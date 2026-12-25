@@ -1,16 +1,9 @@
-import { Scroll, signal, Text, View } from "nsh";
-import { Popover } from "nsh/base";
-import {
-  artifactBasename,
-  formatAggregatedCommentPillLabel,
-  formatAnchorLabel,
-} from "../../app/artifact-comments-store";
-import type { ArtifactCommentRef } from "../../client";
+import { Text, View } from "nsh";
+import { artifactBasename } from "../../app/artifact-comments-store";
+import type { ArtifactCommentAnchor, ArtifactCommentRef } from "../../client";
 import { language } from "../../i18n";
-import { popupEnd, popupStart, popupTransition } from "../../motion/popup";
-import { MetaTag, V2Button } from "../../primitives";
+import { LabelTooltip, PressableRow, UiIcon, type UiIconName } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
-import { popupPaper } from "../../theme/overlay";
 
 export interface CommentRefChipProps {
   readonly refs: readonly ArtifactCommentRef[];
@@ -19,173 +12,114 @@ export interface CommentRefChipProps {
   readonly onJumpToComment?: (ref: ArtifactCommentRef) => void;
 }
 
+/** Picks a compact vector icon for an Antigravity-style numbered comment citation chip. */
+export function commentChipIconName(anchor: ArtifactCommentAnchor): UiIconName {
+  return anchor.kind === "image_pin" || anchor.kind === "image_region" || anchor.kind === "image"
+    ? "map-pin"
+    : "message-square";
+}
+
 /**
- * Zero-bloat aggregated comment pill inside the composer's existing 24px chip row.
- * Renders 0px when `refs` is empty; collapses any number of comments into a single
- * compact capsule with a lightweight popover for per-item preview, jump, or removal.
+ * Formats a concise, path-free tooltip for a numbered citation chip (`#1 · fig.png · body`).
+ * Strictly strips all directory segments so no `/Users/...` or `C:\...` path ever leaks to UI.
+ */
+export function formatCommentChipTooltip(
+  ref: ArtifactCommentRef,
+  index: number,
+  zh = language() === "zh",
+): string {
+  const shortName = artifactBasename(ref.relativePath).replace(/^\/+/, "");
+  const cleanBody = ref.body.trim().replace(/\s+/g, " ");
+  const snippet = cleanBody.length > 48 ? `${cleanBody.slice(0, 47)}…` : cleanBody;
+  if (shortName) {
+    return zh ? `批注 ${index} · ${shortName}：${snippet}` : `Note ${index} · ${shortName}: ${snippet}`;
+  }
+  return zh ? `批注 ${index}：${snippet}` : `Note ${index}: ${snippet}`;
+}
+
+/**
+ * Antigravity-style minimal numbered hyperlink citation chips inside the conversation composer.
+ * Auto-populated as draft comments are saved; renders zero absolute paths and jumps directly
+ * to the referenced artifact & anchor on click, with a compact inline `×` remove button.
  */
 export function CommentRefChip(props: CommentRefChipProps) {
-  const open = signal(false);
   const zh = () => language() === "zh";
-  const label = () => formatAggregatedCommentPillLabel(props.refs, zh());
 
   return (
     <If when={props.refs.length > 0}>
-      <View testID="composer-comment-ref-chip" style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-        <Popover
-          open={open()}
-          placement="top"
-          align="start"
-          offset={6}
-          closeOnEscape={true}
-          closeOnPressOutside={true}
-          onOpenChange={(e) => open.set(e.open)}
-          onCancel={() => open.set(false)}
-          popupStartingStyle={popupStart(4)}
-          popupEndingStyle={popupEnd()}
-          popupStyle={{
-            ...popupPaper(),
-            ...popupTransition(),
-            width: 380,
-            maxWidth: 460,
-            borderRadius: RADIUS.overlay,
-            borderWidth: 1,
-            borderColor: palette().borderStrong,
-            padding: 10,
-            gap: 8,
-          }}
-          trigger={
-            <V2Button
-              testID="composer-comment-ref-pill-btn"
-              variant="secondary"
-              size="xs"
-              height={24}
-              selected={open()}
-              onPress={() => open.set(!open())}
+      <View
+        testID="composer-comment-ref-chip"
+        style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4 }}
+      >
+        <Each of={props.refs} key={(item) => item.id}>
+          {(item, idx) => (
+            <View
+              testID={`composer-comment-ref-item-${item().id}`}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                height: 22,
+                borderRadius: RADIUS.pill,
+                borderWidth: 1,
+                borderColor: palette().borderStrong,
+                backgroundColor: palette().chips.paper.bg,
+                paddingLeft: 6,
+                paddingRight: props.onRemove ? 3 : 7,
+                gap: 2,
+              }}
             >
-              {label()}
-            </V2Button>
-          }
-        >
-          <View testID="composer-comment-ref-popover" style={{ gap: 8 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>
-                {zh()
-                  ? `待发送批注引用 (${props.refs.length})`
-                  : `Attached comments (${props.refs.length})`}
-              </Text>
-              <If when={Boolean(props.onClearAll)}>
-                <V2Button
-                  testID="composer-comment-ref-clear-all"
-                  variant="ghost"
-                  size="xs"
-                  onPress={() => {
-                    open.set(false);
-                    props.onClearAll?.();
+              <PressableRow
+                testID={`composer-comment-ref-jump-${item().id}`}
+                radius={RADIUS.pill}
+                tooltip={<LabelTooltip label={formatCommentChipTooltip(item(), idx() + 1, zh())} />}
+                accessibilityLabel={formatCommentChipTooltip(item(), idx() + 1, zh())}
+                onPress={() => props.onJumpToComment?.(item())}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 3,
+                  paddingRight: 2,
+                }}
+              >
+                <UiIcon
+                  name={commentChipIconName(item().anchor)}
+                  size={11}
+                  color={palette().accent}
+                  strokeWidth={1.9}
+                />
+                <Text
+                  testID={`composer-comment-ref-num-${item().id}`}
+                  style={{
+                    fontSize: TYPOGRAPHY.fontSize.dense,
+                    fontWeight: "700",
+                    color: palette().chips.paper.fg,
+                    textDecorationLine: "underline",
+                    fontVariant: [...TYPOGRAPHY.tabularNums],
                   }}
                 >
-                  {zh() ? "清空" : "Clear"}
-                </V2Button>
+                  {String(idx() + 1)}
+                </Text>
+              </PressableRow>
+
+              <If when={Boolean(props.onRemove)}>
+                <PressableRow
+                  testID={`composer-comment-ref-remove-${item().id}`}
+                  radius={RADIUS.pill}
+                  accessibilityLabel={zh() ? "移除批注引用" : "Remove comment ref"}
+                  onPress={() => props.onRemove?.(item().id)}
+                  style={{
+                    width: 16,
+                    height: 16,
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <UiIcon name="x" size={10} color={palette().inkSubtle} strokeWidth={1.9} />
+                </PressableRow>
               </If>
             </View>
-
-            <Scroll style={{ maxHeight: 260 }} contentStyle={{ gap: 6 }}>
-              <Each of={props.refs} key={(item) => item.id}>
-                {(item) => (
-                  <View
-                    testID={`composer-comment-ref-item-${item().id}`}
-                    style={{
-                      borderRadius: RADIUS.control,
-                      borderWidth: 1,
-                      borderColor: palette().border,
-                      backgroundColor: palette().surfaceSubtle,
-                      padding: 8,
-                      gap: 4,
-                    }}
-                  >
-                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flex: 1, minWidth: 0 }}>
-                        <Text
-                          style={{
-                            fontSize: TYPOGRAPHY.fontSize.dense,
-                            fontWeight: "600",
-                            color: palette().ink,
-                            numberOfLines: 1,
-                            textOverflow: "ellipsis",
-                          }}
-                        >
-                          {artifactBasename(item().relativePath)}
-                        </Text>
-                        <MetaTag>{formatAnchorLabel(item().anchor, zh())}</MetaTag>
-                        <If when={Boolean(item().reanchored)}>
-                          <MetaTag tone="accent">{zh() ? "已自动跟进" : "Re-anchored"}</MetaTag>
-                        </If>
-                        <If when={Boolean(item().outdated)}>
-                          <MetaTag>{zh() ? "已过期" : "Outdated"}</MetaTag>
-                        </If>
-                      </View>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
-                        <If when={Boolean(props.onJumpToComment)}>
-                          <V2Button
-                            testID={`composer-comment-ref-jump-${item().id}`}
-                            variant="ghost"
-                            size="xs"
-                            onPress={() => {
-                              open.set(false);
-                              props.onJumpToComment?.(item());
-                            }}
-                          >
-                            {zh() ? "定位" : "Locate"}
-                          </V2Button>
-                        </If>
-                        <If when={Boolean(props.onRemove)}>
-                          <V2Button
-                            testID={`composer-comment-ref-remove-${item().id}`}
-                            variant="ghost"
-                            size="xs"
-                            accessibilityLabel={zh() ? "移除批注引用" : "Remove comment ref"}
-                            onPress={() => props.onRemove?.(item().id)}
-                          >
-                            ×
-                          </V2Button>
-                        </If>
-                      </View>
-                    </View>
-                    <If when={Boolean(item().anchor.exact?.trim())}>
-                      <Text
-                        style={{
-                          fontSize: TYPOGRAPHY.fontSize.dense,
-                          color: palette().inkSubtle,
-                          fontFamily: "monospace",
-                          numberOfLines: 1,
-                          textOverflow: "ellipsis",
-                        }}
-                      >
-                        {`“${item().anchor.exact!.trim().replace(/\s+/g, " ")}”`}
-                      </Text>
-                    </If>
-                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink, lineHeight: 17 }}>
-                      {item().body}
-                    </Text>
-                  </View>
-                )}
-              </Each>
-            </Scroll>
-          </View>
-        </Popover>
-
-        <If when={Boolean(props.onClearAll)}>
-          <V2Button
-            testID="composer-comment-ref-clear-x"
-            variant="ghost"
-            size="xs"
-            height={24}
-            accessibilityLabel={zh() ? "清空批注引用" : "Clear comment refs"}
-            onPress={() => props.onClearAll?.()}
-          >
-            ×
-          </V2Button>
-        </If>
+          )}
+        </Each>
       </View>
     </If>
   );
@@ -198,88 +132,60 @@ export interface MessageCommentRefsStripProps {
 }
 
 /**
- * Ultra-compact collapsible comment-ref strip for user message bubbles.
- * Never renders raw XML; collapses by default into a single summary toggle.
+ * Antigravity-style inline numbered hyperlink citation chips inside sent user message bubbles.
+ * Zero absolute paths; clicking any numbered badge immediately opens the artifact and focuses the anchor.
  */
 export function MessageCommentRefsStrip(props: MessageCommentRefsStripProps) {
-  const expanded = signal(false);
   const zh = () => language() === "zh";
   const refs = () => props.refs ?? [];
 
-  const summaryText = () => {
-    const list = refs();
-    if (list.length === 0) return "";
-    const files = [...new Set(list.map((r) => artifactBasename(r.relativePath)))];
-    const fileLabel = files.length === 1 ? files[0]! : (zh() ? `${files.length} 个文件` : `${files.length} files`);
-    return zh()
-      ? `附带 ${list.length} 条产物批注 · ${fileLabel}`
-      : `${list.length} artifact ${list.length === 1 ? "comment" : "comments"} · ${fileLabel}`;
-  };
-
   return (
     <If when={refs().length > 0}>
-      <View testID={props.testID ?? "message-comment-refs-strip"} style={{ gap: 6, marginTop: 4 }}>
-        <View style={{ flexDirection: "row", alignItems: "center" }}>
-          <V2Button
-            testID="message-comment-refs-toggle"
-            variant="secondary"
-            size="xs"
-            height={24}
-            icon="message-square"
-            selected={expanded()}
-            onPress={() => expanded.set(!expanded())}
-          >
-            {summaryText()}
-          </V2Button>
-        </View>
-
-        <If when={expanded()}>
-          <View
-            testID="message-comment-refs-expanded"
-            style={{
-              borderRadius: RADIUS.control,
-              borderWidth: 1,
-              borderColor: palette().border,
-              backgroundColor: palette().surface,
-              padding: 8,
-              gap: 6,
-            }}
-          >
-            <Each of={refs()} key={(item) => item.id}>
-              {(item) => (
-                <View
-                  testID={`message-comment-ref-row-${item().id}`}
-                  style={{ gap: 2, paddingBottom: 4, borderBottomWidth: 1, borderBottomColor: palette().border }}
-                >
-                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flex: 1, minWidth: 0 }}>
-                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().ink }}>
-                        {artifactBasename(item().relativePath)}
-                      </Text>
-                      <MetaTag>{formatAnchorLabel(item().anchor, zh())}</MetaTag>
-                      <If when={Boolean(item().reanchored)}>
-                        <MetaTag tone="accent">{zh() ? "已自动跟进" : "Re-anchored"}</MetaTag>
-                      </If>
-                    </View>
-                    <If when={Boolean(props.onJumpToComment)}>
-                      <V2Button
-                        testID={`message-comment-ref-jump-${item().id}`}
-                        variant="ghost"
-                        size="xs"
-                        onPress={() => props.onJumpToComment?.(item())}
-                      >
-                        {zh() ? "定位" : "Locate"}
-                      </V2Button>
-                    </If>
-                  </View>
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink, lineHeight: 17 }}>
-                    {item().body}
-                  </Text>
-                </View>
-              )}
-            </Each>
-          </View>
-        </If>
+      <View
+        testID={props.testID ?? "message-comment-refs-strip"}
+        style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4, marginTop: 4 }}
+      >
+        <Each of={refs()} key={(item) => item.id}>
+          {(item, idx) => (
+            <PressableRow
+              testID={`message-comment-ref-jump-${item().id}`}
+              radius={RADIUS.pill}
+              tooltip={<LabelTooltip label={formatCommentChipTooltip(item(), idx() + 1, zh())} />}
+              accessibilityLabel={formatCommentChipTooltip(item(), idx() + 1, zh())}
+              onPress={() => props.onJumpToComment?.(item())}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 3,
+                height: 22,
+                paddingHorizontal: 7,
+                borderRadius: RADIUS.pill,
+                borderWidth: 1,
+                borderColor: palette().borderStrong,
+                backgroundColor: palette().chips.paper.bg,
+              }}
+            >
+              <UiIcon
+                name={commentChipIconName(item().anchor)}
+                size={11}
+                color={palette().accent}
+                strokeWidth={1.9}
+              />
+              <Text
+                testID={`message-comment-ref-num-${item().id}`}
+                style={{
+                  fontSize: TYPOGRAPHY.fontSize.dense,
+                  fontWeight: "700",
+                  color: palette().chips.paper.fg,
+                  textDecorationLine: "underline",
+                  fontVariant: [...TYPOGRAPHY.tabularNums],
+                }}
+              >
+                {String(idx() + 1)}
+              </Text>
+            </PressableRow>
+          )}
+        </Each>
       </View>
     </If>
   );

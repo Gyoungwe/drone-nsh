@@ -5,6 +5,20 @@ import type { ArtifactCommentRef } from "../client";
 export const stagedCommentRefsBySession = signal<Record<string, readonly ArtifactCommentRef[]>>({});
 export const stagedCommentSessionId = signal<string | null>(null);
 
+export interface SubmittedCommentIdsEvent {
+  readonly seq: number;
+  readonly ids: readonly string[];
+}
+
+/** Broadcasts comment IDs submitted from the conversation composer so open preview rails sync `draft -> submitted`. */
+export const submittedCommentIdsEvent = signal<SubmittedCommentIdsEvent | null>(null);
+let submittedIdsSeq = 0;
+
+export function notifyCommentRefsSubmitted(ids: readonly string[]): void {
+  if (ids.length === 0) return;
+  submittedCommentIdsEvent.set({ seq: ++submittedIdsSeq, ids: [...ids] });
+}
+
 /** Reactive reader for the most recently staged session's comment refs (backward-compatible). */
 export function stagedCommentRefs(): readonly ArtifactCommentRef[] {
   const sid = stagedCommentSessionId();

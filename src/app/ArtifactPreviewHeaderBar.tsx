@@ -26,9 +26,6 @@ export interface ArtifactPreviewHeaderBarProps {
   readonly commentButtonTestID?: string;
   readonly commentButtonActive?: boolean;
   readonly onAddComment?: () => void;
-  readonly secondaryCommentLabel?: string;
-  readonly secondaryCommentTestID?: string;
-  readonly onSecondaryComment?: () => void;
   readonly textZoomScale?: number;
   readonly onResetTextZoom?: () => void;
 }
@@ -184,7 +181,7 @@ export function ArtifactPreviewHeaderBar(props: ArtifactPreviewHeaderBarProps) {
           </If>
         </View>
 
-        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4, flexShrink: 1, minWidth: 0 }}>
           <If when={typeof props.textZoomScale === "number" && Math.abs(props.textZoomScale - 1) > 0.01 && Boolean(props.onResetTextZoom)}>
             <V2Button
               testID="artifact-preview-text-zoom-reset"
@@ -218,16 +215,6 @@ export function ArtifactPreviewHeaderBar(props: ArtifactPreviewHeaderBarProps) {
               onPress={() => props.onAddComment?.()}
             >
               {props.commentButtonLabel ?? ""}
-            </V2Button>
-          </If>
-          <If when={Boolean(props.secondaryCommentLabel && props.onSecondaryComment)}>
-            <V2Button
-              testID={props.secondaryCommentTestID}
-              variant="ghost"
-              size="xs"
-              onPress={() => props.onSecondaryComment?.()}
-            >
-              {props.secondaryCommentLabel ?? ""}
             </V2Button>
           </If>
           <If when={Boolean(props.supportsSourceToggle && props.onToggleViewMode)}>

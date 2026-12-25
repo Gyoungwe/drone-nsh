@@ -2,10 +2,9 @@ import { effect, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { ArtifactComment, ArtifactCommentAnchor } from "../client";
 import { language } from "../i18n";
-import { CloseButton, fieldStyle, MetaTag, StatusChip, V2Button } from "../primitives";
+import { CloseButton, fieldStyle, MetaTag, PressableRow, StatusChip, V2Button } from "../primitives";
 import { droneToast } from "../primitives/ToastHost";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
-import { formatAnchorLabel } from "./artifact-comments-store";
 
 export interface MarkdownSelectionDraft {
   readonly text: string;
@@ -19,7 +18,13 @@ export interface ArtifactCommentSelectionBarProps {
   readonly onDismiss: () => void;
 }
 
-/** Lightweight floating bar shown next to a finished Markdown selection (`!dragging && text.trim()`). */
+/** Formats a minimal single-line comment label (`批注 1：内容` / `Note 1: body`) with zero coordinate/selector noise. */
+export function formatMinimalCommentLine(index: number, body: string, zh = language() === "zh"): string {
+  const clean = body.trim().replace(/\s+/g, " ");
+  return zh ? `批注 ${index}：${clean}` : `Note ${index}: ${clean}`;
+}
+
+/** Lightweight floating bar shown next to a finished Markdown/text selection (`!dragging && text.trim()`). */
 export function ArtifactCommentSelectionBar(props: ArtifactCommentSelectionBarProps) {
   const zh = () => language() === "zh";
   const excerpt = () => {
@@ -37,7 +42,7 @@ export function ArtifactCommentSelectionBar(props: ArtifactCommentSelectionBarPr
           borderWidth: 1, borderColor: palette().borderStrong, backgroundColor: palette().popover,
         }}
       >
-        <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted, numberOfLines: 1, textOverflow: "ellipsis" }}>
+        <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted, numberOfLines: 1, textOverflow: "ellipsis" }}>
           {excerpt()}
         </Text>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
@@ -47,7 +52,7 @@ export function ArtifactCommentSelectionBar(props: ArtifactCommentSelectionBarPr
             size="xs"
             onPress={() => { const sel = props.selection; if (sel) props.onAddComment(sel); }}
           >
-            {zh() ? "+ 批注" : "+ Comment"}
+            {zh() ? "+ 批注" : "+ Note"}
           </V2Button>
           <CloseButton testID="artifact-selection-dismiss-btn" accessibilityLabel={zh() ? "关闭" : "Dismiss"} onPress={props.onDismiss} />
         </View>
@@ -67,27 +72,23 @@ export interface ArtifactCommentPopoverProps {
   readonly onDeleteComment: (id: string) => Promise<void> | void;
   readonly onResolveComment: (id: string, resolved: boolean) => Promise<void> | void;
   readonly onJumpToComment: (comment: ArtifactComment) => void;
+  readonly onEditComment?: (comment: ArtifactComment) => void;
   readonly onSubmitDrafts: (drafts: readonly ArtifactComment[]) => void;
-  readonly onStageComments: (items: readonly ArtifactComment[]) => void;
-}
-
-function statusLabel(status: ArtifactComment["status"], zh: boolean): string {
-  if (status === "draft") return zh ? "草稿" : "Draft";
-  if (status === "submitted") return zh ? "已提交" : "Submitted";
-  if (status === "resolved") return zh ? "已解决" : "Resolved";
-  return zh ? "已过期" : "Outdated";
+  readonly onStageComments?: (items: readonly ArtifactComment[]) => void;
 }
 
 /**
- * Antigravity-style right-rail artifact review comments panel.
- * Houses active comments, inline draft composer, primary one-click "提交批注 (N)" (0px composer touch),
- * secondary "引用到输入框" (single compact pill), `reanchored` badges, and collapsible outdated section.
+ * Ultra-minimal Antigravity-style artifact comments rail:
+ * - Single-line collapsible list (`批注 1：内容`) with strict `flex: 1, minWidth: 0` truncation.
+ * - Inline edit/create bubble opened directly by clicking numbered image pins/regions or list items.
+ * - Zero noisy coordinate/draft/selector metadata clutter.
  */
 export function ArtifactCommentPopover(props: ArtifactCommentPopoverProps) {
   const zh = () => language() === "zh";
   const bodyDraft = signal("");
   const saving = signal(false);
   const saveError = signal<string | null>(null);
+  const collapsed = signal(false);
   const showOutdated = signal(false);
 
   const activeList = () => props.comments.filter((c) => c.status !== "outdated");
@@ -95,13 +96,28 @@ export function ArtifactCommentPopover(props: ArtifactCommentPopoverProps) {
   const outdatedList = () => props.comments.filter((c) => c.status === "outdated");
   const hasComposer = () => props.pendingAnchor !== null || props.editingComment != null;
   const composerAnchor = (): ArtifactCommentAnchor | null => props.pendingAnchor ?? props.editingComment?.anchor ?? null;
+
+  const editingIndex = (): number => {
+    const edit = props.editingComment;
+    if (!edit) return -1;
+    const idx = activeList().findIndex((c) => c.id === edit.id);
+    return idx >= 0 ? idx + 1 : -1;
+  };
+
   let lastComposerKey = "";
+  let saveSeq = 0;
   effect(() => {
     const edit = props.editingComment;
     const anchor = props.pendingAnchor;
-    const key = edit ? `edit:${edit.id}` : anchor ? `new:${anchor.kind}:${anchor.startLine ?? ""}:${anchor.startOffset ?? ""}:${anchor.page ?? ""}:${anchor.x ?? ""}:${anchor.y ?? ""}:${anchor.width ?? ""}:${anchor.height ?? ""}:${anchor.selector ?? ""}:${anchor.exact ?? ""}` : "";
+    const key = edit
+      ? `edit:${edit.id}`
+      : anchor
+        ? `new:${anchor.kind}:${anchor.startLine ?? ""}:${anchor.startOffset ?? ""}:${anchor.page ?? ""}:${anchor.x ?? ""}:${anchor.y ?? ""}:${anchor.width ?? ""}:${anchor.height ?? ""}:${anchor.selector ?? ""}:${anchor.exact ?? ""}`
+        : "";
     if (key !== lastComposerKey) {
       lastComposerKey = key;
+      saveSeq += 1;
+      saving.set(false);
       bodyDraft.set(edit?.body ?? "");
       saveError.set(null);
     }
@@ -111,18 +127,38 @@ export function ArtifactCommentPopover(props: ArtifactCommentPopoverProps) {
     const anchor = composerAnchor();
     const text = bodyDraft().trim();
     if (!anchor || !text || saving()) return;
+    const seq = ++saveSeq;
     saving.set(true);
     saveError.set(null);
     try {
       await props.onSaveComment({ id: props.editingComment?.id, anchor, body: text });
-      bodyDraft.set("");
+      if (seq === saveSeq) bodyDraft.set("");
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err ?? (zh() ? "保存批注失败" : "Failed to save comment"));
-      saveError.set(msg);
+      if (seq === saveSeq) saveError.set(msg);
       droneToast.push({ title: zh() ? "保存批注失败" : "Failed to save comment", description: msg, tone: "error", kind: "error" });
     } finally {
-      saving.set(false);
+      if (seq === saveSeq) saving.set(false);
     }
+  };
+
+  const handleDeleteEditing = async () => {
+    const edit = props.editingComment;
+    if (!edit || saving()) return;
+    bodyDraft.set("");
+    props.onCancelDraft();
+    await props.onDeleteComment(edit.id);
+  };
+
+  const composerTitle = () => {
+    const idx = editingIndex();
+    if (props.editingComment) {
+      return idx > 0
+        ? (zh() ? `编辑批注 ${idx}` : `Edit Note ${idx}`)
+        : (zh() ? "编辑批注" : "Edit Note");
+    }
+    const nextIdx = activeList().length + 1;
+    return zh() ? `新建批注 ${nextIdx}` : `New Note ${nextIdx}`;
   };
 
   return (
@@ -131,23 +167,29 @@ export function ArtifactCommentPopover(props: ArtifactCommentPopoverProps) {
         testID="artifact-comments-panel"
         style={{
           width: "100%", borderRadius: RADIUS.control, borderWidth: 1,
-          borderColor: palette().border, backgroundColor: palette().surface, padding: 10, gap: 8,
+          borderColor: palette().border, backgroundColor: palette().surface,
+          paddingHorizontal: 8, paddingVertical: 6, gap: 6,
         }}
       >
-        <View testID="artifact-comments-header" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>
-              {zh() ? `产物批注 (${activeList().length})` : `Comments (${activeList().length})`}
-            </Text>
+        <View testID="artifact-comments-header" style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flex: 1, minWidth: 0 }}>
+            <V2Button
+              testID="artifact-comments-collapse-toggle"
+              variant="ghost"
+              size="xs"
+              icon={collapsed() ? "chevron-right" : "chevron-down"}
+              onPress={() => collapsed.set(!collapsed())}
+            >
+              {zh() ? `批注 (${activeList().length})` : `Notes (${activeList().length})`}
+            </V2Button>
             <If when={Boolean(props.loading)}>
-              <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>{zh() ? "同步中…" : "Syncing…"}</Text>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>
+                {zh() ? "同步中…" : "Syncing…"}
+              </Text>
             </If>
           </View>
           <If when={draftList().length > 0}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-              <V2Button testID="artifact-comments-stage-all-btn" variant="secondary" size="xs" onPress={() => props.onStageComments(draftList())}>
-                {zh() ? "引用到输入框" : "Quote to Input"}
-              </V2Button>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
               <V2Button testID="artifact-comments-submit-all-btn" variant="primary" size="xs" onPress={() => props.onSubmitDrafts(draftList())}>
                 {zh() ? `提交批注 (${draftList().length})` : `Submit (${draftList().length})`}
               </V2Button>
@@ -158,81 +200,93 @@ export function ArtifactCommentPopover(props: ArtifactCommentPopoverProps) {
         <If when={hasComposer() && composerAnchor() !== null}>
           <View testID="artifact-comment-composer" style={{ borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().borderStrong, backgroundColor: palette().stageCard, padding: 8, gap: 6 }}>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-              <MetaTag tone="accent" testID="artifact-comment-composer-anchor">{formatAnchorLabel(composerAnchor()!, zh())}</MetaTag>
+              <MetaTag tone="accent" testID="artifact-comment-composer-anchor">{composerTitle()}</MetaTag>
               <V2Button testID="artifact-comment-composer-cancel" variant="ghost" size="xs" onPress={() => { bodyDraft.set(""); props.onCancelDraft(); }}>
                 {zh() ? "取消" : "Cancel"}
               </V2Button>
             </View>
-            <If when={Boolean(composerAnchor()?.exact?.trim())}>
-              <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, fontFamily: "monospace", numberOfLines: 2, textOverflow: "ellipsis" }}>
-                {`“${composerAnchor()!.exact!.trim()}”`}
-              </Text>
-            </If>
             <Input
               testID="artifact-comment-composer-input"
               value={bodyDraft()}
               multiline={true}
-              placeholder={zh() ? "写下修改意见或批注…" : "Write review comment…"}
+              placeholder={zh() ? "写下修改意见…" : "Write a note…"}
               onChange={(e) => bodyDraft.set(e.value)}
               onSubmit={() => void handleSave()}
-              style={{ ...fieldStyle({ multiline: true, density: "compact" }), minHeight: 52, maxHeight: 120 }}
+              style={{ ...fieldStyle({ multiline: true, density: "compact" }), minHeight: 48, maxHeight: 112 }}
             />
             <If when={Boolean(saveError())}>
               <Text testID="artifact-comment-save-error" style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().destructive }}>
                 {saveError() ?? ""}
               </Text>
             </If>
-            <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 6 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+              <View style={{ flexDirection: "row", alignItems: "center" }}>
+                <If when={Boolean(props.editingComment)}>
+                  <V2Button testID="artifact-comment-composer-delete" variant="ghost" size="xs" onPress={() => void handleDeleteEditing()}>
+                    {zh() ? "删除" : "Delete"}
+                  </V2Button>
+                </If>
+              </View>
               <V2Button testID="artifact-comment-composer-save" variant="primary" size="xs" busy={saving()} disabled={!bodyDraft().trim() || saving()} onPress={() => void handleSave()}>
-                {zh() ? "保存批注" : "Save"}
+                {zh() ? "保存" : "Save"}
               </V2Button>
             </View>
           </View>
         </If>
 
-        <If when={activeList().length > 0}>
-          <Scroll style={{ maxHeight: 240 }} contentStyle={{ gap: 6 }}>
+        <If when={!collapsed() && activeList().length > 0}>
+          <Scroll style={{ maxHeight: 168 }} contentStyle={{ gap: 4 }}>
             <Each of={activeList()} key={(item) => item.id}>
-              {(item) => {
+              {(item, idx) => {
                 const isSelected = () => props.activeCommentId === item().id;
                 const isResolved = () => item().status === "resolved";
                 return (
                   <View
                     testID={`artifact-comment-card-${item().id}`}
                     style={{
-                      borderRadius: RADIUS.control, borderWidth: 1, padding: 8, gap: 4,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 6,
+                      borderRadius: RADIUS.control,
+                      borderWidth: 1,
+                      paddingHorizontal: 8,
+                      paddingVertical: 4,
                       borderColor: isSelected() ? palette().primary : palette().border,
                       backgroundColor: isSelected() ? palette().infoSurface : palette().surfaceSubtle,
                     }}
                   >
-                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4 }}>
-                      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4, flex: 1 }}>
-                        <V2Button testID={`artifact-comment-jump-${item().id}`} variant="ghost" size="xs" onPress={() => props.onJumpToComment(item())}>
-                          {formatAnchorLabel(item().anchor, zh())}
-                        </V2Button>
-                        <StatusChip tone={item().status === "resolved" ? "ok" : item().status === "submitted" ? "working" : "idle"}>
-                          {statusLabel(item().status, zh())}
-                        </StatusChip>
-                        <If when={Boolean(item().reanchored)}>
-                          <MetaTag tone="accent" testID={`artifact-comment-reanchored-${item().id}`}>{zh() ? "已自动跟进" : "Re-anchored"}</MetaTag>
-                        </If>
-                      </View>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
-                        <V2Button testID={`artifact-comment-stage-${item().id}`} variant="ghost" size="xs" onPress={() => props.onStageComments([item()])}>{zh() ? "引用" : "Quote"}</V2Button>
-                        <V2Button testID={`artifact-comment-resolve-${item().id}`} variant="ghost" size="xs" onPress={() => void props.onResolveComment(item().id, !isResolved())}>
-                          {isResolved() ? (zh() ? "重开" : "Reopen") : (zh() ? "解决" : "Resolve")}
-                        </V2Button>
-                        <V2Button testID={`artifact-comment-delete-${item().id}`} variant="ghost" size="xs" onPress={() => void props.onDeleteComment(item().id)}>{zh() ? "删" : "Del"}</V2Button>
-                      </View>
-                    </View>
-                    <If when={Boolean(item().anchor.exact?.trim())}>
-                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, fontFamily: "monospace", numberOfLines: 1, textOverflow: "ellipsis" }}>
-                        {`“${item().anchor.exact!.trim().replace(/\s+/g, " ")}”`}
+                    <PressableRow
+                      testID={`artifact-comment-jump-${item().id}`}
+                      radius={RADIUS.tag}
+                      onPress={() => {
+                        props.onJumpToComment(item());
+                        props.onEditComment?.(item());
+                      }}
+                      style={{ flex: 1, minWidth: 0, paddingVertical: 2 }}
+                    >
+                      <Text
+                        testID={`artifact-comment-line-${item().id}`}
+                        style={{
+                          flex: 1,
+                          minWidth: 0,
+                          fontSize: TYPOGRAPHY.fontSize.xs,
+                          color: isResolved() ? palette().inkSubtle : palette().ink,
+                          numberOfLines: 1,
+                          textOverflow: "ellipsis",
+                        }}
+                      >
+                        {formatMinimalCommentLine(idx() + 1, item().body, zh())}
                       </Text>
-                    </If>
-                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: isResolved() ? palette().inkSubtle : palette().ink, lineHeight: 17 }}>
-                      {item().body}
-                    </Text>
+                    </PressableRow>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
+                      <V2Button testID={`artifact-comment-resolve-${item().id}`} variant="ghost" size="xs" onPress={() => void props.onResolveComment(item().id, !isResolved())}>
+                        {isResolved() ? (zh() ? "重开" : "Reopen") : (zh() ? "解决" : "Done")}
+                      </V2Button>
+                      <V2Button testID={`artifact-comment-delete-${item().id}`} variant="ghost" size="xs" onPress={() => void props.onDeleteComment(item().id)}>
+                        {zh() ? "删" : "Del"}
+                      </V2Button>
+                    </View>
                   </View>
                 );
               }}
@@ -240,8 +294,8 @@ export function ArtifactCommentPopover(props: ArtifactCommentPopoverProps) {
           </Scroll>
         </If>
 
-        <If when={outdatedList().length > 0}>
-          <View testID="artifact-comments-outdated-section" style={{ borderTopWidth: 1, borderTopColor: palette().border, paddingTop: 6, gap: 6 }}>
+        <If when={!collapsed() && outdatedList().length > 0}>
+          <View testID="artifact-comments-outdated-section" style={{ borderTopWidth: 1, borderTopColor: palette().border, paddingTop: 4, gap: 4 }}>
             <V2Button
               testID="artifact-comments-outdated-toggle"
               variant="ghost"
@@ -249,26 +303,22 @@ export function ArtifactCommentPopover(props: ArtifactCommentPopoverProps) {
               icon={showOutdated() ? "chevron-down" : "chevron-right"}
               onPress={() => showOutdated.set(!showOutdated())}
             >
-              {zh()
-                ? `已过期批注 (${outdatedList().length})`
-                : `Outdated comments (${outdatedList().length})`}
+              {zh() ? `已过期批注 (${outdatedList().length})` : `Outdated (${outdatedList().length})`}
             </V2Button>
             <If when={showOutdated()}>
-              <View testID="artifact-comments-outdated-list" style={{ gap: 6 }}>
+              <View testID="artifact-comments-outdated-list" style={{ gap: 4 }}>
                 <Each of={outdatedList()} key={(item) => item.id}>
-                  {(item) => (
-                    <View testID={`artifact-comment-outdated-${item().id}`} style={{ borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surfaceSubtle, padding: 8, gap: 3 }}>
-                      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                          <MetaTag>{formatAnchorLabel(item().anchor, zh())}</MetaTag>
-                          <StatusChip tone="warn">{zh() ? "已过期" : "Outdated"}</StatusChip>
-                        </View>
-                        <V2Button testID={`artifact-comment-outdated-delete-${item().id}`} variant="ghost" size="xs" onPress={() => void props.onDeleteComment(item().id)}>{zh() ? "删除" : "Delete"}</V2Button>
+                  {(item, idx) => (
+                    <View testID={`artifact-comment-outdated-${item().id}`} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6, borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surfaceSubtle, paddingHorizontal: 8, paddingVertical: 4 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flex: 1, minWidth: 0 }}>
+                        <StatusChip tone="warn">{zh() ? "过期" : "Old"}</StatusChip>
+                        <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                          {formatMinimalCommentLine(idx() + 1, item().body, zh())}
+                        </Text>
                       </View>
-                      <If when={Boolean(item().anchor.exact?.trim())}>
-                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, fontFamily: "monospace" }}>{`“${item().anchor.exact!.trim()}”`}</Text>
-                      </If>
-                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, lineHeight: 16 }}>{item().body}</Text>
+                      <V2Button testID={`artifact-comment-outdated-delete-${item().id}`} variant="ghost" size="xs" onPress={() => void props.onDeleteComment(item().id)}>
+                        {zh() ? "删" : "Del"}
+                      </V2Button>
                     </View>
                   )}
                 </Each>

@@ -14,6 +14,7 @@ export interface ArtifactImagePinOverlayProps {
   readonly comments: readonly ArtifactComment[];
   readonly stageSize: Size2D;
   readonly naturalDims: Size2D | null;
+  readonly annotateMode?: boolean;
   readonly activeCommentId?: string | null;
   readonly pulseCommentId?: string | null;
   readonly draftDragRect?: Rect2D | null;
@@ -67,7 +68,7 @@ export function ArtifactImagePinOverlay(props: ArtifactImagePinOverlayProps) {
         left: 0,
         right: 0,
         bottom: 0,
-        pointerEvents: "box-none",
+        pointerEvents: props.annotateMode ? "none" : "box-none",
       }}
     >
       <Each of={items()} key={(entry) => entry.comment.id}>
