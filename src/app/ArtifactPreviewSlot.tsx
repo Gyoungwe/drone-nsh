@@ -339,7 +339,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
 
         <If when={isContentReady() && fmt().kind === "image"}>
           <ArtifactImagePreview
-            path={props.artifact.path} title={props.artifact.title} maxHeight={previewMaxHeight()} annotateMode={annotateMode()} comments={commentsStore.comments()} activeCommentId={activeCommentId()}
+            path={props.artifact.path} title={props.artifact.title} maxHeight={previewMaxHeight()} client={effectiveClient()} projectCwd={effectiveCwd()} annotateMode={annotateMode()} comments={commentsStore.comments()} activeCommentId={activeCommentId()}
             zoomCommand={imageZoomCmd()} focusRequest={imageFocusReq()} onOpenExternal={props.artifact.path ? handleOpenExternal : undefined} onDimensionsChange={(dims) => imageDimensions.set(dims)}
             onCreateAnchor={(anchor) => { startNewAnchor(anchor, imgAnchorY(anchor.y), 22); annotateMode.set(false); }}
             onSelectComment={(c) => { annotateMode.set(false); handleJumpToComment(c, true, imgAnchorY(c.anchor.y), 22, true); }}

@@ -1,5 +1,11 @@
 import { describe, expect, test } from "nsh/test";
 import { resolveLocalImageSrc, toFileImageSrc } from "./ArtifactImagePreview";
+import {
+  formatImageLoadError,
+  IMAGE_PREVIEW_THUMBNAIL_MAX_WIDTH,
+  isImageTooLargePixelsError,
+  resolveImagePreviewSrc,
+} from "./artifact-image-src";
 import { computeArtifactPreviewHeight } from "./ArtifactPreviewSlot";
 import { decoratePreviewHtml } from "../screens/literature/LazyArtifactWebView";
 import {
@@ -190,6 +196,65 @@ describe("image data-URL resolution and full-size preview height", () => {
       expect(res.src).toBeNull();
       expect(res.error).not.toBeNull();
     }
+  });
+
+  test("resolveImagePreviewSrc prefers host thumbnail, falls back on missing thumbnail, and formats IMAGE_TOO_LARGE_PIXELS gently", async () => {
+    const thumbCalls: Array<{ path: string; cwd?: string; maxWidth?: number }> = [];
+    let nativeCalls = 0;
+
+    // 1. Prefers host workspace.readImageThumbnail({ maxWidth: 1600 }) without calling native full-image reader
+    const thumbRes = await resolveImagePreviewSrc("/research/48mp_heatmap.png", {
+      cwd: "/research",
+      thumbnailReader: {
+        readImageThumbnail: async (input) => {
+          thumbCalls.push(input);
+          return {
+            dataUrl: "data:image/png;base64,iVBORw0KGgo=",
+            width: 1600,
+            height: 1200,
+            isThumbnail: true,
+          };
+        },
+      },
+      nativeReader: {
+        readImageDataUrl: async () => {
+          nativeCalls += 1;
+          return "data:image/png;base64,FULL";
+        },
+      },
+    });
+    expect(thumbCalls).toEqual([
+      { path: "/research/48mp_heatmap.png", cwd: "/research", maxWidth: IMAGE_PREVIEW_THUMBNAIL_MAX_WIDTH },
+    ]);
+    expect(nativeCalls).toBe(0);
+    expect(thumbRes).toEqual({
+      src: "data:image/png;base64,iVBORw0KGgo=",
+      error: null,
+      isThumbnail: true,
+      tooLargePixels: false,
+      dimensions: { width: 1600, height: 1200 },
+    });
+
+    // 2. Falls back to SystemOs.readImageDataUrl when host thumbnail fails and surfaces IMAGE_TOO_LARGE_PIXELS gently
+    const bombRes = await resolveImagePreviewSrc("/research/bomb_16k.png", {
+      thumbnailReader: {
+        readImageThumbnail: async () => {
+          throw new Error("thumbnail unavailable");
+        },
+      },
+      nativeReader: {
+        readImageDataUrl: async () => {
+          nativeCalls += 1;
+          throw new Error("IMAGE_TOO_LARGE_PIXELS: 16000x16000 (256000000 pixels) exceeds 48000000 pixel limit");
+        },
+      },
+    });
+    expect(nativeCalls).toBe(1);
+    expect(bombRes.src).toBeNull();
+    expect(bombRes.tooLargePixels).toBe(true);
+    expect(isImageTooLargePixelsError(bombRes.error)).toBe(true);
+    expect(formatImageLoadError(bombRes.error, true)).toContain("用系统预览打开");
+    expect(formatImageLoadError(bombRes.error, false)).toContain("Open in System Viewer");
   });
 
   test("computeArtifactPreviewHeight fills tall viewports instead of capping JSON at 440px", () => {

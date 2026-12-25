@@ -242,3 +242,44 @@ test("formatMentionsForPrompt appends structured referenced assets block", () =>
   expect(filteredOut).not.toContain("SECRET_LOG_A");
   expect(formatMentionsForPrompt([jobRefA], "run", { targetProjectDir: "" })).toBe("run");
 });
+
+test("GlobalAssetIndexCache actively deletes expired entries and enforces strict LRU capacity", () => {
+  const cache = new GlobalAssetIndexCache(1_000, 3);
+  cache.set("k1", "v1", 100);
+  cache.set("k2", "v2", 200);
+  cache.set("k3", "v3", 300);
+  expect(cache.size).toBe(3);
+
+  // Reading k1 promotes it in LRU order so k2 becomes the least-recently-used key
+  expect(cache.get<string>("k1", 400)).toBe("v1");
+  cache.set("k4", "v4", 450);
+  expect(cache.size).toBe(3);
+  expect(cache.get<string>("k2", 460)).toBeNull();
+  expect(cache.get<string>("k1", 460)).toBe("v1");
+  expect(cache.get<string>("k3", 460)).toBe("v3");
+  expect(cache.get<string>("k4", 460)).toBe("v4");
+
+  // Once TTL elapses, reading any key actively evicts all expired entries so size drops to 0
+  expect(cache.get<string>("k1", 2_000)).toBeNull();
+  expect(cache.size).toBe(0);
+
+  // Writing a fresh entry after partial expiration evicts expired entries before enforcing cap
+  cache.set("old1", 1, 100);
+  cache.set("old2", 2, 100);
+  cache.set("fresh", 3, 900);
+  expect(cache.size).toBe(3);
+  cache.set("newest", 4, 1_200);
+  expect(cache.size).toBe(2);
+  expect(cache.get<number>("old1", 1_200)).toBeNull();
+  expect(cache.get<number>("fresh", 1_200)).toBe(3);
+  expect(cache.get<number>("newest", 1_200)).toBe(4);
+
+  // Default cap (<= 64) bounds size under heavy churn
+  const defaultCache = new GlobalAssetIndexCache(10_000);
+  for (let i = 0; i < 120; i += 1) {
+    defaultCache.set(`item-${i}`, i, 1_000 + i);
+  }
+  expect(defaultCache.size).toBeLessThanOrEqual(64);
+  expect(defaultCache.get<number>("item-0", 2_000)).toBeNull();
+  expect(defaultCache.get<number>("item-119", 2_000)).toBe(119);
+});

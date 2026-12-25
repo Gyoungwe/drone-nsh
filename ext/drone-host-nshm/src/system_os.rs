@@ -297,7 +297,176 @@ fn validate_open_local_path(raw: &str) -> Result<PathBuf, String> {
     Ok(canonical)
 }
 
+fn resolve_drone_logs_dir_from_home(home: &str) -> Result<PathBuf, String> {
+    let trimmed = home.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control()) {
+        return Err("home directory is unavailable".into());
+    }
+    let home_path = Path::new(trimmed);
+    if !home_path.is_absolute()
+        || home_path
+            .components()
+            .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err("home directory must be a safe absolute path".into());
+    }
+    #[cfg(windows)]
+    {
+        use std::path::Prefix;
+        for comp in home_path.components() {
+            if let Component::Prefix(prefix) = comp {
+                match prefix.kind() {
+                    Prefix::Disk(_) | Prefix::VerbatimDisk(_) => {}
+                    _ => return Err("UNC and device home paths are not allowed".into()),
+                }
+            }
+        }
+    }
+    Ok(home_path.join(".pi").join("agent").join("drone").join("logs"))
+}
+
+fn ensure_drone_logs_dir(dir: &Path) -> Result<PathBuf, String> {
+    #[cfg(unix)]
+    {
+        let probe = trusted_target(&dir.join(".probe"), true, false)?;
+        let parent = probe.parent().ok_or("Missing logs directory")?.to_path_buf();
+        let meta = fs::symlink_metadata(&parent).map_err(|e| e.to_string())?;
+        if !meta.is_dir() {
+            return Err("logs path must be a directory".into());
+        }
+        Ok(parent)
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        let canonical = std::fs::canonicalize(dir).map_err(|e| e.to_string())?;
+        if !std::fs::metadata(&canonical)
+            .map_err(|e| e.to_string())?
+            .is_dir()
+        {
+            return Err("logs path must be a directory".into());
+        }
+        Ok(canonical)
+    }
+}
+
 const MAX_LOCAL_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
+const MAX_DECODE_PIXELS: u64 = 48_000_000;
+const IMAGE_HEADER_SNIFF_BYTES: u64 = 64 * 1024;
+
+fn parse_png_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 24 || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") || &bytes[12..16] != b"IHDR" {
+        return None;
+    }
+    let width = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+    let height = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+    (width > 0 && height > 0).then_some((width, height))
+}
+
+fn parse_gif_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 10 || !(bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")) {
+        return None;
+    }
+    let width = u16::from_le_bytes([bytes[6], bytes[7]]) as u32;
+    let height = u16::from_le_bytes([bytes[8], bytes[9]]) as u32;
+    (width > 0 && height > 0).then_some((width, height))
+}
+
+fn parse_webp_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 16 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+        return None;
+    }
+    match &bytes[12..16] {
+        b"VP8X" if bytes.len() >= 30 => {
+            let width = 1 + (bytes[24] as u32 | ((bytes[25] as u32) << 8) | ((bytes[26] as u32) << 16));
+            let height = 1 + (bytes[27] as u32 | ((bytes[28] as u32) << 8) | ((bytes[29] as u32) << 16));
+            Some((width, height))
+        }
+        b"VP8L" if bytes.len() >= 25 && bytes[20] == 0x2f => {
+            let bits = u32::from_le_bytes([bytes[21], bytes[22], bytes[23], bytes[24]]);
+            let width = (bits & 0x3fff) + 1;
+            let height = ((bits >> 14) & 0x3fff) + 1;
+            Some((width, height))
+        }
+        b"VP8 " if bytes.len() >= 30 && bytes[23..26] == [0x9d, 0x01, 0x2a] => {
+            let width = (u16::from_le_bytes([bytes[26], bytes[27]]) & 0x3fff) as u32;
+            let height = (u16::from_le_bytes([bytes[28], bytes[29]]) & 0x3fff) as u32;
+            (width > 0 && height > 0).then_some((width, height))
+        }
+        _ => None,
+    }
+}
+
+fn parse_jpeg_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 4 || bytes[0] != 0xff || bytes[1] != 0xd8 {
+        return None;
+    }
+    let mut i = 2usize;
+    while i < bytes.len() {
+        while i < bytes.len() && bytes[i] != 0xff {
+            i += 1;
+        }
+        while i < bytes.len() && bytes[i] == 0xff {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        let marker = bytes[i];
+        i += 1;
+        if marker == 0xd9 || marker == 0xda {
+            break;
+        }
+        if marker == 0x01 || marker == 0xd8 || (0xd0..=0xd7).contains(&marker) {
+            continue;
+        }
+        if i + 2 > bytes.len() {
+            break;
+        }
+        let seg_len = u16::from_be_bytes([bytes[i], bytes[i + 1]]) as usize;
+        if seg_len < 2 {
+            break;
+        }
+        let is_sof = matches!(
+            marker,
+            0xc0..=0xc3 | 0xc5..=0xc7 | 0xc9..=0xcb | 0xcd..=0xcf
+        );
+        if is_sof {
+            if i + 7 <= bytes.len() {
+                let height = u16::from_be_bytes([bytes[i + 3], bytes[i + 4]]) as u32;
+                let width = u16::from_be_bytes([bytes[i + 5], bytes[i + 6]]) as u32;
+                if width > 0 && height > 0 {
+                    return Some((width, height));
+                }
+            }
+            break;
+        }
+        i = i.checked_add(seg_len)?;
+    }
+    None
+}
+
+fn parse_image_dimensions(mime: &str, bytes: &[u8]) -> Option<(u32, u32)> {
+    match mime {
+        "image/png" => parse_png_dimensions(bytes),
+        "image/jpeg" => parse_jpeg_dimensions(bytes),
+        "image/webp" => parse_webp_dimensions(bytes),
+        "image/gif" => parse_gif_dimensions(bytes),
+        _ => None,
+    }
+}
+
+fn check_image_pixel_budget(mime: &str, bytes: &[u8]) -> Result<(), String> {
+    if let Some((width, height)) = parse_image_dimensions(mime, bytes) {
+        let pixels = (width as u64).saturating_mul(height as u64);
+        if pixels > MAX_DECODE_PIXELS {
+            return Err(format!(
+                "IMAGE_TOO_LARGE_PIXELS: {width}x{height} ({pixels} pixels) exceeds {MAX_DECODE_PIXELS} pixel limit"
+            ));
+        }
+    }
+    Ok(())
+}
 
 fn image_mime_for_path(path: &Path) -> Option<&'static str> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
@@ -722,18 +891,37 @@ fn read_local_image_data_url_sync(raw: &str) -> Result<String, String> {
         return Err("image file exceeds 20 MiB preview limit".into());
     }
 
-    let cap = (meta.len() as usize).min(MAX_LOCAL_IMAGE_BYTES as usize);
-    let mut bytes = Vec::with_capacity(cap);
-    file.take(MAX_LOCAL_IMAGE_BYTES + 1)
+    let header_cap = (meta.len() as usize).min(IMAGE_HEADER_SNIFF_BYTES as usize);
+    let mut bytes = Vec::with_capacity(header_cap);
+    let mut reader = file.take(MAX_LOCAL_IMAGE_BYTES + 1);
+    reader
+        .by_ref()
+        .take(IMAGE_HEADER_SNIFF_BYTES)
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
     if bytes.is_empty() {
         return Err("image file is empty".into());
     }
+    if mime != "image/svg+xml" {
+        verify_image_magic(mime, &bytes)?;
+        check_image_pixel_budget(mime, &bytes)?;
+    }
+
+    let remaining_cap = (meta.len() as usize)
+        .min(MAX_LOCAL_IMAGE_BYTES as usize)
+        .saturating_sub(bytes.len());
+    if remaining_cap > 0 {
+        bytes.reserve(remaining_cap);
+    }
+    reader.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
     if bytes.len() as u64 > MAX_LOCAL_IMAGE_BYTES {
         return Err("image file exceeds 20 MiB preview limit".into());
     }
-    verify_image_magic(mime, &bytes)?;
+    if mime == "image/svg+xml" {
+        verify_image_magic(mime, &bytes)?;
+    } else if mime == "image/jpeg" {
+        check_image_pixel_budget(mime, &bytes)?;
+    }
 
     let encoded = BASE64_STANDARD.encode(&bytes);
     Ok(format!("data:{mime};base64,{encoded}"))
@@ -782,6 +970,17 @@ impl SystemOs {
     pub async fn open_local_path(path: String) -> Result<bool, String> {
         let validated = validate_open_local_path(&path)?;
         open_path(validated).await?;
+        Ok(true)
+    }
+
+    /// Safely resolves and opens `~/.pi/agent/drone/logs` in the native file manager.
+    pub async fn open_logs_dir() -> Result<bool, String> {
+        #[cfg(windows)]
+        let home = std::env::var("USERPROFILE").map_err(|_| "USERPROFILE is not set".to_owned())?;
+        #[cfg(not(windows))]
+        let home = std::env::var("HOME").map_err(|_| "HOME is not set".to_owned())?;
+        let logs_dir = ensure_drone_logs_dir(&resolve_drone_logs_dir_from_home(&home)?)?;
+        open_path(logs_dir).await?;
         Ok(true)
     }
 
@@ -1156,6 +1355,121 @@ mod tests {
                 .starts_with("data:image/bmp;base64,")
         );
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_image_data_url_enforces_decode_pixel_limit_before_full_decode() {
+        let dir = std::env::temp_dir().join(format!("drone-img-pixels-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let make_png_header = |w: u32, h: u32| -> Vec<u8> {
+            let mut buf = Vec::with_capacity(33);
+            buf.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+            buf.extend_from_slice(&13u32.to_be_bytes());
+            buf.extend_from_slice(b"IHDR");
+            buf.extend_from_slice(&w.to_be_bytes());
+            buf.extend_from_slice(&h.to_be_bytes());
+            buf.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0]);
+            buf
+        };
+
+        let make_jpeg_sof0 = |w: u16, h: u16| -> Vec<u8> {
+            let mut buf = vec![0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00];
+            buf.extend_from_slice(&[0xff, 0xc0, 0x00, 0x0b, 0x08]);
+            buf.extend_from_slice(&h.to_be_bytes());
+            buf.extend_from_slice(&w.to_be_bytes());
+            buf.extend_from_slice(&[0x03, 0x01, 0x11, 0x00]);
+            buf
+        };
+
+        let make_webp_vp8x = |w: u32, h: u32| -> Vec<u8> {
+            let mut buf = Vec::with_capacity(30);
+            buf.extend_from_slice(b"RIFF");
+            buf.extend_from_slice(&22u32.to_le_bytes());
+            buf.extend_from_slice(b"WEBP");
+            buf.extend_from_slice(b"VP8X");
+            buf.extend_from_slice(&10u32.to_le_bytes());
+            buf.extend_from_slice(&[0u8; 4]);
+            let wm1 = w - 1;
+            let hm1 = h - 1;
+            buf.extend_from_slice(&[(wm1 & 0xff) as u8, ((wm1 >> 8) & 0xff) as u8, ((wm1 >> 16) & 0xff) as u8]);
+            buf.extend_from_slice(&[(hm1 & 0xff) as u8, ((hm1 >> 8) & 0xff) as u8, ((hm1 >> 16) & 0xff) as u8]);
+            buf
+        };
+
+        let make_gif = |w: u16, h: u16| -> Vec<u8> {
+            let mut buf = Vec::with_capacity(13);
+            buf.extend_from_slice(b"GIF89a");
+            buf.extend_from_slice(&w.to_le_bytes());
+            buf.extend_from_slice(&h.to_le_bytes());
+            buf.extend_from_slice(&[0, 0, 0]);
+            buf
+        };
+
+        // 1. Normal images & exact 48MP boundary (8000x6000) pass
+        let ok_png = dir.join("ok_48mp.png");
+        std::fs::write(&ok_png, make_png_header(8000, 6000)).unwrap();
+        assert!(
+            read_local_image_data_url_sync(ok_png.to_str().unwrap())
+                .expect("48MP boundary PNG should pass")
+                .starts_with("data:image/png;base64,")
+        );
+
+        let ok_jpg = dir.join("ok.jpg");
+        std::fs::write(&ok_jpg, make_jpeg_sof0(4032, 3024)).unwrap();
+        assert!(read_local_image_data_url_sync(ok_jpg.to_str().unwrap()).is_ok());
+
+        let ok_webp = dir.join("ok.webp");
+        std::fs::write(&ok_webp, make_webp_vp8x(2400, 1600)).unwrap();
+        assert!(read_local_image_data_url_sync(ok_webp.to_str().unwrap()).is_ok());
+
+        let ok_gif = dir.join("ok.gif");
+        std::fs::write(&ok_gif, make_gif(1200, 900)).unwrap();
+        assert!(read_local_image_data_url_sync(ok_gif.to_str().unwrap()).is_ok());
+
+        // 2. Forged 16000x16000 PNG pixel bomb (256MP) is rejected with IMAGE_TOO_LARGE_PIXELS
+        let bomb_png = dir.join("bomb_16k.png");
+        std::fs::write(&bomb_png, make_png_header(16_000, 16_000)).unwrap();
+        let err = read_local_image_data_url_sync(bomb_png.to_str().unwrap())
+            .expect_err("16000x16000 PNG bomb must be rejected");
+        assert!(err.contains("IMAGE_TOO_LARGE_PIXELS"), "unexpected err: {err}");
+
+        // 3. Over-limit JPEG, WebP, and GIF headers are also rejected
+        let bomb_jpg = dir.join("bomb.jpg");
+        std::fs::write(&bomb_jpg, make_jpeg_sof0(8001, 6000)).unwrap();
+        let err = read_local_image_data_url_sync(bomb_jpg.to_str().unwrap())
+            .expect_err("8001x6000 JPEG must be rejected");
+        assert!(err.contains("IMAGE_TOO_LARGE_PIXELS"), "unexpected err: {err}");
+
+        let bomb_webp = dir.join("bomb.webp");
+        std::fs::write(&bomb_webp, make_webp_vp8x(10_000, 6_000)).unwrap();
+        let err = read_local_image_data_url_sync(bomb_webp.to_str().unwrap())
+            .expect_err("10000x6000 WebP must be rejected");
+        assert!(err.contains("IMAGE_TOO_LARGE_PIXELS"), "unexpected err: {err}");
+
+        let bomb_gif = dir.join("bomb.gif");
+        std::fs::write(&bomb_gif, make_gif(10_000, 5_000)).unwrap();
+        let err = read_local_image_data_url_sync(bomb_gif.to_str().unwrap())
+            .expect_err("10000x5000 GIF must be rejected");
+        assert!(err.contains("IMAGE_TOO_LARGE_PIXELS"), "unexpected err: {err}");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resolve_drone_logs_dir_validates_home_and_creates_safe_dir() {
+        assert!(resolve_drone_logs_dir_from_home("").is_err());
+        assert!(resolve_drone_logs_dir_from_home("relative/home").is_err());
+        assert!(resolve_drone_logs_dir_from_home("/tmp/../etc").is_err());
+        assert!(resolve_drone_logs_dir_from_home("/tmp/bad\0home").is_err());
+
+        let dir = std::env::temp_dir().join(format!("drone-logs-home-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let resolved = resolve_drone_logs_dir_from_home(dir.to_str().unwrap()).expect("valid home");
+        assert!(resolved.ends_with(Path::new(".pi").join("agent").join("drone").join("logs")));
+        let ensured = ensure_drone_logs_dir(&resolved).expect("ensured logs dir");
+        assert!(ensured.is_dir());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

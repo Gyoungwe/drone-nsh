@@ -31,23 +31,51 @@ export interface ActiveMentionMatch { readonly start: number; readonly end: numb
 export interface MentionAssetGroup { readonly kind: MentionAssetKind; readonly items: readonly MentionReference[] }
 export interface GlobalAssetSearchResult { readonly groups: readonly MentionAssetGroup[]; readonly items: readonly MentionReference[]; readonly usedFallbackFiles: boolean }
 
+const DEFAULT_MAX_CACHE_ENTRIES = 64;
+
 export class GlobalAssetIndexCache {
   private readonly ttlMs: number;
+  private readonly maxEntries: number;
   private readonly buckets = new Map<string, { value: unknown; expiresAt: number }>();
 
-  constructor(ttlMs = 15_000) {
-    this.ttlMs = ttlMs;
+  constructor(ttlMs = 15_000, maxEntries = DEFAULT_MAX_CACHE_ENTRIES) {
+    this.ttlMs = Math.max(0, ttlMs);
+    this.maxEntries = Math.max(1, Math.floor(maxEntries));
+  }
+
+  get size(): number {
+    return this.buckets.size;
+  }
+
+  pruneExpired(now = Date.now()): number {
+    let removed = 0;
+    for (const [key, entry] of this.buckets.entries()) {
+      if (entry.expiresAt <= now) {
+        this.buckets.delete(key);
+        removed += 1;
+      }
+    }
+    return removed;
   }
 
   get<T>(key: string, now = Date.now()): T | null {
+    this.pruneExpired(now);
     const hit = this.buckets.get(key);
-    return hit && hit.expiresAt > now ? (hit.value as T) : null;
+    if (!hit) return null;
+    // Promote on read to preserve strict LRU eviction order
+    this.buckets.delete(key);
+    this.buckets.set(key, hit);
+    return hit.value as T;
   }
 
   set<T>(key: string, value: T, now = Date.now()): void {
-    if (this.buckets.size > 48 && !this.buckets.has(key)) {
+    this.pruneExpired(now);
+    if (this.buckets.has(key)) this.buckets.delete(key);
+    if (this.ttlMs <= 0) return;
+    while (this.buckets.size >= this.maxEntries) {
       const oldest = this.buckets.keys().next().value;
-      if (oldest !== undefined) this.buckets.delete(oldest);
+      if (oldest === undefined) break;
+      this.buckets.delete(oldest);
     }
     this.buckets.set(key, { value, expiresAt: now + this.ttlMs });
   }

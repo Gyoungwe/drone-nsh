@@ -1,15 +1,5 @@
-import {
-  DEFAULT_HELLO_TIMEOUT_MS,
-  PROTOCOL_VERSION,
-  type HostToClientFrame,
-} from "./protocol.generated";
-import {
-  batchListener,
-  renderPdfPages,
-  resolveInvokeTimeoutMs,
-  sendFrame as send,
-  spawnHost,
-} from "./rust-pipe-helpers";
+import { DEFAULT_HELLO_TIMEOUT_MS, PROTOCOL_VERSION, type HostToClientFrame } from "./protocol.generated";
+import { batchListener, renderPdfPages, resolveInvokeTimeoutMs, sendFrame as send, spawnHost } from "./rust-pipe-helpers";
 import { createHarnessConfigRpcApi } from "./harness-config-client";
 import { createResearchPlanRpcApi } from "./research-plan-client";
 import { createCalendarRpcApi } from "./calendar-client";

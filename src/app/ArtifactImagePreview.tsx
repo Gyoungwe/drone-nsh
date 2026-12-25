@@ -1,45 +1,21 @@
 import {
-  cleanup,
-  effect,
-  Image,
-  keymap,
-  reduceMotion,
-  Scroll,
-  signal,
-  Text,
-  untracked,
-  View,
-  type ContextMenuEvent,
-  type MouseEvent,
-  type PinchEvent,
-  type Point,
-  type PressEvent,
-  type ScrollRef,
-  type WheelEvent,
+  cleanup, effect, Image, keymap, reduceMotion, Scroll, signal, Text, untracked, View,
+  type ContextMenuEvent, type MouseEvent, type PinchEvent, type Point, type PressEvent, type ScrollRef, type WheelEvent,
 } from "nsh";
-import type { ArtifactComment, ArtifactCommentAnchor } from "../client";
+import type { ArtifactComment, ArtifactCommentAnchor, DroneClient } from "../client";
 import { language } from "../i18n";
 import { V2Button } from "../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
 import { popupPaper } from "../theme/overlay";
-import { isAbsoluteLocalPath, resolveLocalImageSrc, toFileImageSrc } from "./artifact-image-src";
 import {
-  classifyPinOrRegionGesture,
-  clampImageZoom,
-  computeActualSizeZoomScale,
-  computeDoubleClickZoomTarget,
-  computeDragBoxStageRect,
-  computeFocusPointForAnchor,
-  computeZoomStep,
-  IMAGE_MAX_ZOOM,
-  IMAGE_MIN_ZOOM,
-  sanitizeImageDimensions,
-  stagePointToNormalizedImage,
-  viewportPointToContentPoint,
-  type NormalizedImagePoint,
-  type Point2D,
-  type Rect2D,
-  type Size2D,
+  formatImageLoadError, IMAGE_ORIGINAL_UPGRADE_ZOOM_THRESHOLD, IMAGE_PREVIEW_THUMBNAIL_MAX_WIDTH,
+  isAbsoluteLocalPath, isImageTooLargePixelsError, resolveImagePreviewSrc, resolveLocalImageSrc, toFileImageSrc,
+} from "./artifact-image-src";
+import {
+  classifyPinOrRegionGesture, clampImageZoom, computeActualSizeZoomScale, computeDoubleClickZoomTarget,
+  computeDragBoxStageRect, computeFocusPointForAnchor, computeZoomStep, IMAGE_MAX_ZOOM, IMAGE_MIN_ZOOM,
+  sanitizeImageDimensions, stagePointToNormalizedImage, viewportPointToContentPoint,
+  type NormalizedImagePoint, type Point2D, type Rect2D, type Size2D,
 } from "./artifact-image-viewport";
 import { ArtifactImagePinOverlay, ArtifactImageZoomCapsule } from "./ArtifactImagePinOverlay";
 
@@ -61,6 +37,8 @@ export interface ArtifactImagePreviewProps {
   readonly path: string;
   readonly title: string;
   readonly maxHeight: number;
+  readonly client?: DroneClient | null;
+  readonly projectCwd?: string;
   readonly annotateMode?: boolean;
   readonly comments?: readonly ArtifactComment[];
   readonly activeCommentId?: string | null;
@@ -77,8 +55,10 @@ export interface ArtifactImagePreviewProps {
 export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
   const isZh = () => language() === "zh";
   const resolvedSrc = signal<string | null>(null);
+  const usingThumbnail = signal(false);
   const loading = signal(false);
   const loadError = signal<string | null>(null);
+  const originalUpgradeNotice = signal<string | null>(null);
   const zoomScale = signal(1);
   const naturalDims = signal<Size2D | null>(null);
   const stageSize = signal<Size2D>({ width: 0, height: 0 });
@@ -92,6 +72,7 @@ export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
   let panAnchor: { pageX: number; pageY: number; startX: number; startY: number } | null = null;
   let lastClick: { time: number; x: number; y: number } | null = null;
   let loadSeq = 0;
+  let upgradeAttempted = false;
   let lastZoomCmdSeq = 0;
   let lastFocusSeq = 0;
   let pulseTimer: ReturnType<typeof setTimeout> | null = null;
@@ -101,19 +82,14 @@ export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
 
   effect(() => {
     const filePath = props.path;
+    const thumbnailReader = props.client?.workspace;
+    const cwd = props.projectCwd;
     const seq = ++loadSeq;
     cleanup(() => { loadSeq += 1; });
     untracked(() => {
-      resolvedSrc.set(null);
-      loadError.set(null);
-      zoomScale.set(1);
-      naturalDims.set(null);
-      dragStart.set(null);
-      draftDragRect.set(null);
-      pulseCommentId.set(null);
-      isPanning.set(false);
-      panAnchor = null;
-      lastClick = null;
+      resolvedSrc.set(null); usingThumbnail.set(false); loadError.set(null); originalUpgradeNotice.set(null);
+      upgradeAttempted = false; zoomScale.set(1); naturalDims.set(null); dragStart.set(null);
+      draftDragRect.set(null); pulseCommentId.set(null); isPanning.set(false); panAnchor = null; lastClick = null;
       clearPulseTimer();
       scrollOffset = { x: 0, y: 0 };
       scrollRef?.zoomTo({ scale: 1, animated: false });
@@ -125,15 +101,35 @@ export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
         return;
       }
       loading.set(true);
-      void resolveLocalImageSrc(filePath).then((result) => {
+      void resolveImagePreviewSrc(filePath, { thumbnailReader, cwd, maxWidth: IMAGE_PREVIEW_THUMBNAIL_MAX_WIDTH }).then((result) => {
         if (seq !== loadSeq) return;
         loading.set(false);
         if (result.error || !result.src) {
-          loadError.set(result.error ?? (isZh() ? "图片读取失败" : "Failed to load image"));
+          loadError.set(formatImageLoadError(result.error, isZh()));
           return;
         }
         resolvedSrc.set(result.src);
+        usingThumbnail.set(result.isThumbnail);
+        if (result.dimensions) { naturalDims.set(result.dimensions); props.onDimensionsChange?.(result.dimensions); }
       });
+    });
+  });
+
+  effect(() => {
+    const scale = zoomScale();
+    if (!usingThumbnail() || scale <= IMAGE_ORIGINAL_UPGRADE_ZOOM_THRESHOLD || upgradeAttempted) return;
+    upgradeAttempted = true;
+    const filePath = untracked(() => props.path);
+    const seq = loadSeq;
+    void resolveLocalImageSrc(filePath).then((res) => {
+      if (seq !== loadSeq) return;
+      if (res.src && !res.error) {
+        resolvedSrc.set(res.src);
+        usingThumbnail.set(false);
+        originalUpgradeNotice.set(null);
+      } else if (isImageTooLargePixelsError(res.error)) {
+        originalUpgradeNotice.set(formatImageLoadError(res.error, isZh()));
+      }
     });
   });
 
@@ -365,6 +361,17 @@ export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
           </If>
 
           <ArtifactImageZoomCapsule zoomScale={zoomScale()} onZoomIn={zoomIn} onZoomOut={zoomOut} onZoomFit={zoomFit} onZoomActual={zoomActual} />
+        </View>
+      </If>
+
+      <If when={!loading() && !loadError() && Boolean(originalUpgradeNotice())}>
+        <View testID="artifact-preview-image-oom-notice" style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingHorizontal: 10, paddingVertical: 6, borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surfaceSubtle }}>
+          <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, lineHeight: 16 }}>{originalUpgradeNotice() ?? ""}</Text>
+          <If when={Boolean(props.onOpenExternal)}>
+            <V2Button testID="artifact-preview-image-oom-open-btn" variant="primary" size="xs" onPress={() => props.onOpenExternal?.()}>
+              {isZh() ? "用系统预览打开" : "Open in System Viewer"}
+            </V2Button>
+          </If>
         </View>
       </If>
     </View>
