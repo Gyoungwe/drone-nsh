@@ -173,7 +173,10 @@ export function createResearchPlanSync(opts: ResearchPlanSyncOptions) {
     const sid = opts.getSessionId?.()?.trim() ?? "";
     if (sid !== lastSessionId) {
       lastSessionId = sid;
-      selectedPlanId.set(opts.getInitialPlanId?.() ?? null);
+      batch(() => {
+        selectedPlanId.set(opts.getInitialPlanId?.() ?? null);
+        opts.onReset?.();
+      });
     }
   });
 

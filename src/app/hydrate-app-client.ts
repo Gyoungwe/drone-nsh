@@ -193,14 +193,17 @@ export function hydrateAppClient(opts: {
 
   if (nextClient.memory) {
     const cwd = state.activeCwd().trim();
+    const initialMemRev = state.memoryRevision();
     const listGlobal = nextClient.memory.list("global").catch(() => [] as MemoryItem[]);
     const listProject = cwd
       ? nextClient.memory.list("project", cwd).catch(() => [] as MemoryItem[])
       : Promise.resolve([] as MemoryItem[]);
     void Promise.all([listProject, listGlobal]).then(([projList, globalList]) => {
-      if (!isCurrent()) return;
+      if (!isCurrent() || state.activeCwd().trim() !== cwd || state.memoryRevision() !== initialMemRev) return;
       const scopedProj = cwd
-        ? projList.filter((m) => m.scope === "project" && (!m.projectCwd || isSameNormalizedProjectPath(m.projectCwd, cwd)))
+        ? projList
+            .filter((m) => m.scope === "project" && (!m.projectCwd || isSameNormalizedProjectPath(m.projectCwd, cwd)))
+            .map((m) => (m.projectCwd ? m : { ...m, projectCwd: cwd }))
         : [];
       const scopedGlobal = globalList.filter((m) => m.scope === "global");
       state.memoryItems.set(mergeMemoryItems([scopedProj, scopedGlobal]));

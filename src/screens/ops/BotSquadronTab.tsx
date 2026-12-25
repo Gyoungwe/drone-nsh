@@ -21,6 +21,7 @@ export { countDocStats };
 
 export interface BotSquadronTabProps {
   bots: readonly BotSquadronMember[];
+  hasPendingApprovals?: boolean;
   models?: readonly ModelInfo[];
   onSaveModel?: (id: InsectId, model: string | null) => Promise<void>;
   compact?: boolean;
@@ -236,6 +237,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
             <BotSwitcherBar
               bots={props.bots}
               selectedBot={selectedBot()}
+              hasPendingApprovals={props.hasPendingApprovals}
               onSelectBot={handleSelectRow}
             />
           </If>
@@ -244,6 +246,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
             <BotListRail
               bots={props.bots}
               selectedBotId={selectedBot()?.id}
+              hasPendingApprovals={props.hasPendingApprovals}
               compact={props.compact}
               onSelectBot={handleSelectRow}
             />
@@ -253,7 +256,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
             {() => {
               const bot = () => selectedBot()!;
               const colors = () => assistantTheme(bot().id);
-              const status = () => mapBotStatus(resolveBotDisplayStatus(bot()));
+              const status = () => mapBotStatus(resolveBotDisplayStatus(bot(), { hasPendingApprovals: props.hasPendingApprovals }));
               const runs = () => bot().recentRuns ?? [];
               const handoffs = () => bot().handoffs ?? [];
 

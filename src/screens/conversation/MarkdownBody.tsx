@@ -98,8 +98,9 @@ export function MarkdownBody(props: MarkdownBodyProps) {
             ...props.options,
             streaming: isTail() && streaming(),
           });
-          const wrappedDoc = () =>
-            block().kind === "table" ? null : parseWrappedDocument(block().rawMarkdown, mdOptions(), props.extensions);
+          const wrappedDoc = computed(() =>
+            block().kind === "table" ? null : parseWrappedDocument(block().rawMarkdown, mdOptions(), props.extensions),
+          );
           return (
             <If
               when={block().kind === "table"}

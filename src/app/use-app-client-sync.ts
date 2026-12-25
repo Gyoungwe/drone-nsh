@@ -57,6 +57,7 @@ export function createAppClientSync(state: DroneAppState) {
     if (disposed) return;
     const wasReady = state.connectionState() === "connected";
     state.connectionState.set("disconnected");
+    state.stageSummary.set(undefined);
     memoryProposalsSeq += 1;
     state.trustRequests.set([]);
     if (!state.backendIssue()) state.backendIssue.set(classifyFailure(reason, wasReady));
@@ -203,17 +204,17 @@ export function createAppClientSync(state: DroneAppState) {
         );
         break;
       case "tool_stage": {
+        const isRunningStage = toolStageIndicatesRunning(event);
         if (event.sessionId === inspectorSessionId()) {
-          const pct =
-            event.progress !== undefined ? ` · ${Math.round(event.progress * 100)}%` : "";
-          state.stageSummary.set(`${taskLabel(event.stage)}${pct}`);
-          if (needsContextBreakdown()) {
-            maybeRefreshSessionContext(event.sessionId, activeClient);
+          if (isRunningStage) {
+            const pct = event.progress !== undefined ? ` · ${Math.round(event.progress * 100)}%` : "";
+            state.stageSummary.set(`${taskLabel(event.stage)}${pct}`);
+            if (needsContextBreakdown()) maybeRefreshSessionContext(event.sessionId, activeClient);
+          } else if (!event.handoff && (event.phase === "done" || event.phase === "error")) {
+            state.stageSummary.set(undefined);
           }
         }
-        if (toolStageIndicatesRunning(event)) {
-          markSessionRunning(event.sessionId, true, event.messageId, readRunningEventMeta(event));
-        }
+        if (isRunningStage) markSessionRunning(event.sessionId, true, event.messageId, readRunningEventMeta(event));
         break;
       }
       case "stream_delta": {

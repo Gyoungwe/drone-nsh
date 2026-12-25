@@ -66,6 +66,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
   const opsLoadError = signal<string | null>(null);
   const botsLoadError = signal<string | null>(null);
   const permissionRevision = signal(0);
+  const pendingApprovalIds = signal<readonly string[]>([]);
   let alive = true;
   let opsEpoch = 0;
   let calendarSeq = 0;
@@ -152,7 +153,11 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
       if (cancelled) return;
       if (event.type === "job_updated") {
         jobs.update(rows => mergeJob(rows, event.job));
+      } else if (event.type === "permission_request") {
+        pendingApprovalIds.update((ids) => ids.includes(event.request.requestId) ? ids : [...ids, event.request.requestId]);
+        permissionRevision.update(n => n + 1);
       } else if (event.type === "permission_resolved") {
+        pendingApprovalIds.update((ids) => ids.filter((id) => id !== event.requestId));
         permissionRevision.update(n => n + 1);
       } else if (event.type === "schedule_updated") {
         if (event.reason === "calendar") refreshCalendar();
@@ -169,10 +174,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
     });
 
     return () => {
-      cancelled = true;
-      opsEpoch += 1;
-      runningAuditNow.set(false);
-      unsubscribe();
+      cancelled = true; opsEpoch += 1; runningAuditNow.set(false); pendingApprovalIds.set([]); unsubscribe();
     };
   });
 
@@ -315,6 +317,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
                 stageWidth={props.stageWidth}
                 onSaveModel={props.client.ops.setBotModel ? saveBotModel : undefined}
                 bots={bots()}
+                hasPendingApprovals={pendingApprovalIds().length > 0}
                 onSelectBot={(botId) => props.onSelectBot?.(botId)}
                 onChatWithBot={props.onChatWithBot}
                 onEditBotDoc={props.onEditBotDoc}

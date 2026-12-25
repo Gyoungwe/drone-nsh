@@ -14,6 +14,7 @@ import { opsT } from "./strings";
 export interface BotSwitcherBarProps {
   bots: readonly BotSquadronMember[];
   selectedBot: BotSquadronMember | undefined;
+  hasPendingApprovals?: boolean;
   onSelectBot: (bot: BotSquadronMember) => void;
 }
 
@@ -60,7 +61,9 @@ export function BotSwitcherBar(props: BotSwitcherBarProps) {
   const activeAccent = () =>
     props.selectedBot ? assistantTheme(props.selectedBot.id as InsectId) : null;
   const activeStatus = () =>
-    props.selectedBot ? mapBotStatus(resolveBotDisplayStatus(props.selectedBot)) : null;
+    props.selectedBot
+      ? mapBotStatus(resolveBotDisplayStatus(props.selectedBot, { hasPendingApprovals: props.hasPendingApprovals }))
+      : null;
 
   return (
     <NarrowSwitcherBar
@@ -99,7 +102,7 @@ export function BotSwitcherBar(props: BotSwitcherBarProps) {
       <Each of={props.bots} key={(b) => b.id}>
         {(bot) => {
           const colors = () => assistantTheme(bot().id);
-          const status = () => mapBotStatus(resolveBotDisplayStatus(bot()));
+          const status = () => mapBotStatus(resolveBotDisplayStatus(bot(), { hasPendingApprovals: props.hasPendingApprovals }));
           const isSelected = () => props.selectedBot?.id === bot().id;
 
           return (

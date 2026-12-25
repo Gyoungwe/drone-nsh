@@ -8,6 +8,7 @@ import { botDisplayName, mapBotStatus, resolveBotDisplayStatus } from "./BotSwit
 export function BotListRail(props: {
   readonly bots: readonly BotSquadronMember[];
   readonly selectedBotId?: string;
+  readonly hasPendingApprovals?: boolean;
   readonly compact?: boolean;
   readonly onSelectBot: (bot: BotSquadronMember) => void;
 }) {
@@ -29,7 +30,7 @@ export function BotListRail(props: {
       <Each of={props.bots} key={(b) => b.id}>
         {(bot, idx) => {
           const colors = () => assistantTheme(bot().id);
-          const status = () => mapBotStatus(resolveBotDisplayStatus(bot()));
+          const status = () => mapBotStatus(resolveBotDisplayStatus(bot(), { hasPendingApprovals: props.hasPendingApprovals }));
           const isSelected = () => props.selectedBotId === bot().id;
 
           return (

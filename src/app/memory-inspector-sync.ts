@@ -56,15 +56,17 @@ export function createMemoryInspectorSync(deps: MemoryInspectorSyncDeps) {
 
   const refreshScopedMemories = (activeClient: DroneClient, projectCwd: string): Promise<void> => {
     const seq = ++memListSeq;
-    const listFn = activeClient.memory?.list;
-    if (!listFn) return Promise.resolve();
+    const memoryApi = activeClient.memory;
+    if (!memoryApi) return Promise.resolve();
     const cwd = projectCwd.trim();
-    const listGlobal = listFn("global").catch(() => [] as MemoryItem[]);
-    const listProject = cwd ? listFn("project", cwd).catch(() => [] as MemoryItem[]) : Promise.resolve([] as MemoryItem[]);
+    const listGlobal = memoryApi.list("global").catch(() => [] as MemoryItem[]);
+    const listProject = cwd ? memoryApi.list("project", cwd).catch(() => [] as MemoryItem[]) : Promise.resolve([] as MemoryItem[]);
     return Promise.all([listProject, listGlobal]).then(([projList, globalList]) => {
       if (seq !== memListSeq || state.client() !== activeClient || state.activeCwd().trim() !== cwd) return;
       const scopedProj = cwd
-        ? projList.filter((m) => m.scope === "project" && (!m.projectCwd || isSameNormalizedProjectPath(m.projectCwd, cwd)))
+        ? projList
+            .filter((m) => m.scope === "project" && (!m.projectCwd || isSameNormalizedProjectPath(m.projectCwd, cwd)))
+            .map((m) => (m.projectCwd ? m : { ...m, projectCwd: cwd }))
         : [];
       const scopedGlobal = globalList.filter((m) => m.scope === "global");
       state.memoryItems.set(mergeMemoryItems([scopedProj, scopedGlobal]));
@@ -136,6 +138,14 @@ export function createMemoryInspectorSync(deps: MemoryInspectorSyncDeps) {
         effectiveScope = "session";
       }
       recentAcceptedMemories.set([]);
+      const trimmedCwd = cwd.trim();
+      untracked(() => {
+        const prev = state.memoryItems();
+        const pruned = prev.filter((m) =>
+          m.scope === "global" || (Boolean(trimmedCwd) && Boolean(m.projectCwd) && isSameNormalizedProjectPath(m.projectCwd, trimmedCwd)),
+        );
+        if (pruned.length !== prev.length) state.memoryItems.set(pruned);
+      });
     }
 
     if (conn !== "connected") {

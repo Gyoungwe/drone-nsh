@@ -42,9 +42,10 @@ export function isInReviewStep(ticket: ResearchTicketSnapshot): boolean {
 
 /** Suppress duplicate goal headline in the overview banner when the parent header already displays it. */
 export function shouldShowOverviewGoalHeadline(headline: string, headerTitle?: string): boolean {
-  const h = headline.trim();
-  const top = (headerTitle ?? "").trim();
-  return !(h && top && h === top);
+  const h = headline.replace(/\s+/g, " ").trim();
+  if (!h) return false;
+  const top = (headerTitle ?? "").replace(/\s+/g, " ").trim();
+  return !(top && h.toLowerCase() === top.toLowerCase());
 }
 
 export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionProps) {
