@@ -5,7 +5,10 @@ import type {
   UpdateStateChangedEvent, UpdateStatusSnapshot,
 } from "../client";
 import { language } from "../i18n";
-import { clearAppliedCheckResult, compareSemver, formatUpdateError, isOfficialColdReleaseWithoutHotManifest, isShellUpgradeRequired } from "../screens/settings/update-helpers";
+import {
+  clearAppliedCheckResult, compareSemver, formatUpdateError, isOfficialColdReleaseWithoutHotManifest,
+  isShellUpgradeRequired, sanitizeUpdateDiagnosticText,
+} from "../screens/settings/update-helpers";
 import { isHomebrewUpgradeVerified, resolveHomebrewInstalledVersion, resolveTargetClientVersion } from "../screens/settings/update-summary-model";
 
 export type GlobalUpdateActionKind = "check" | "hot" | "brew" | "channel" | "prefs" | "skip" | "restart" | null;
@@ -15,6 +18,7 @@ export interface UpdateReadyNotice {
 }
 
 const DEFAULT_PREFS: UpdatePreferences = { autoDownloadUpdates: true, checkInterval: "auto" };
+const MAX_REMINDED_KEYS = 256;
 const snapshotSig = signal<UpdateStatusSnapshot | null>(null);
 const checkResultSig = signal<UpdateCheckResult | null>(null);
 const progressSig = signal<UpdateProgressEvent | null>(null);
@@ -35,6 +39,7 @@ let isLoading = false;
 let unsubEvents: (() => void) | null = null;
 let generation = 0;
 let statusSeq = 0;
+let prefsSeq = 0;
 let restartingGen: number | null = null;
 let nextBinderId = 0;
 const activeBinders = new Map<number, { client: DroneClient; connected: boolean }>();
@@ -44,12 +49,17 @@ const setAction = (next: GlobalUpdateActionKind) => { currentAction = next; acti
 const setLoading = (next: boolean) => { isLoading = next; loadingSig.set(next); };
 const dropEventSub = () => { if (!unsubEvents) return; try { unsubEvents(); } catch { /* ignore */ } unsubEvents = null; };
 
-function isUpdateSkipped(snap: UpdateStatusSnapshot | null, check: UpdateCheckResult | null): boolean {
+export function isUpdateSkipped(snap: UpdateStatusSnapshot | null, check: UpdateCheckResult | null): boolean {
   if (!snap) return false;
   const isRolling = (snap.channel ?? check?.channel) === "rolling";
   const targetVer = snap.stagedVersion ?? check?.latestVersion ?? null;
   const targetSeq = snap.stagedSeq ?? check?.latestSeq ?? 0;
-  return isRolling ? Boolean(snap.skippedSeq != null && targetSeq > 0 && targetSeq <= snap.skippedSeq) : Boolean(snap.skippedVersion && targetVer && targetVer === snap.skippedVersion);
+  if (isRolling && targetSeq > 0 && snap.skippedSeq != null) return targetSeq <= snap.skippedSeq;
+  if (snap.skippedVersion && targetVer) {
+    const cmp = compareSemver(targetVer, snap.skippedVersion);
+    return cmp !== null ? cmp <= 0 : targetVer === snap.skippedVersion;
+  }
+  return false;
 }
 
 const shellUpgradeNeeded = () => isShellUpgradeRequired(checkResultSig(), snapshotSig()?.shellVersion ?? checkResultSig()?.currentVersion);
@@ -76,7 +86,17 @@ function resolveStage(): UpdateLifecycleStage {
 function clearTransient(): void {
   setLoading(false); statusLoadFailedSig.set(false); setAction(null);
   snapshotSig.set(null); checkResultSig.set(null); progressSig.set(null);
-  hotResultSig.set(null); brewResultSig.set(null); errorSig.set(null);
+  hotResultSig.set(null); brewResultSig.set(null); errorSig.set(null); pendingNoticeSig.set(null);
+}
+
+function rememberNoticeKey(key: string): boolean {
+  if (remindedKeys.has(key)) return false;
+  if (remindedKeys.size >= MAX_REMINDED_KEYS) {
+    const oldest = remindedKeys.values().next().value;
+    if (oldest !== undefined) remindedKeys.delete(oldest);
+  }
+  remindedKeys.add(key);
+  return true;
 }
 
 function handleStateChanged(ev: UpdateStateChangedEvent): void {
@@ -87,8 +107,7 @@ function handleStateChanged(ev: UpdateStateChangedEvent): void {
   const notifiable = ev.stage === "ready" || ev.stage === "cold-update-available" || ev.stage === "available";
   if (!ev.notify || !notifiable || isUpdateSkipped(snap, snap.lastResult ?? checkResultSig())) return;
   const key = `${ev.channel}:${ev.version}:${ev.seq}`;
-  if (remindedKeys.has(key)) return;
-  remindedKeys.add(key);
+  if (!rememberNoticeKey(key)) return;
   pendingNoticeSig.set({ key, stage: ev.stage, channel: ev.channel, isRolling: ev.isRolling, version: ev.version, seq: ev.seq });
 }
 
@@ -112,8 +131,10 @@ export function bindGlobalUpdatesClient(client: DroneClient, connected: boolean,
   const reuse = sameClient && isConnected && connected && activeBinders.size > 0;
   activeBinders.set(id, { client, connected });
   if (!reuse || opts?.forceRefresh) {
-    const seq = ++generation; statusSeq++;
-    const shouldReset = Boolean(opts?.forceRefresh) || !connected || (activeClient !== null && !sameClient);
+    const seq = ++generation; statusSeq++; prefsSeq++;
+    const switchedClient = activeClient !== null && !sameClient;
+    const shouldReset = Boolean(opts?.forceRefresh) || !connected || switchedClient;
+    if (switchedClient) remindedKeys.clear();
     activeClient = client; isConnected = connected; dropEventSub();
     if (connected && client.events?.subscribe) {
       unsubEvents = client.events.subscribe((ev) => {
@@ -131,7 +152,7 @@ export function bindGlobalUpdatesClient(client: DroneClient, connected: boolean,
   return () => {
     activeBinders.delete(id);
     if (activeBinders.size === 0) {
-      generation++; statusSeq++; dropEventSub(); activeClient = null; isConnected = false;
+      generation++; statusSeq++; prefsSeq++; dropEventSub(); activeClient = null; isConnected = false;
       queueMicrotask(() => { if (activeBinders.size === 0) connectedSig.set(false); });
     }
   };
@@ -206,19 +227,24 @@ export async function setChannel(next: UpdateChannel): Promise<UpdateStatusSnaps
 export async function setPreferences(patch: UpdatePreferencesPatch): Promise<UpdateStatusSnapshot | null> {
   const client = activeClient;
   if (!isConnected || !client?.updates?.setPreferences) return null;
-  const seq = generation; errorSig.set(null);
-  try { const snap = await client.updates.setPreferences(patch); if (seq === generation) snapshotSig.set(snap); return seq === generation ? snap : null; }
-  catch (err) { if (seq === generation) errorSig.set(formatUpdateError(err, "保存更新偏好失败", "Failed to save update preferences", isZh())); return null; }
+  const seq = generation; const reqSeq = ++prefsSeq; statusSeq++; errorSig.set(null);
+  try {
+    const snap = await client.updates.setPreferences(patch);
+    if (seq !== generation || reqSeq !== prefsSeq) return null;
+    snapshotSig.set(snap); return snap;
+  } catch (err) { if (seq === generation && reqSeq === prefsSeq) errorSig.set(formatUpdateError(err, "保存更新偏好失败", "Failed to save update preferences", isZh())); return null; }
 }
 
 export async function skipCurrentUpdate(input?: UpdateSkipInput): Promise<UpdateStatusSnapshot | null> {
+  if (currentAction !== null) return null;
   const client = activeClient; const snap = snapshotSig(); const check = checkResultSig();
   const payload: UpdateSkipInput = input ?? { version: snap?.stagedVersion ?? check?.latestVersion ?? null, seq: snap?.stagedSeq ?? check?.latestSeq ?? null };
   modalOpenSig.set(false);
   if (!isConnected || !client?.updates?.skipVersion) { snapshotSig.update((p) => p ? { ...p, skippedVersion: payload.version ?? null, skippedSeq: payload.seq ?? null, stage: "idle" } : p); return snapshotSig(); }
-  const seq = generation;
+  const seq = generation; statusSeq++; setAction("skip"); errorSig.set(null);
   try { const next = await client.updates.skipVersion(payload); if (seq === generation) snapshotSig.set(next); return seq === generation ? next : null; }
   catch (err) { if (seq === generation) errorSig.set(formatUpdateError(err, "跳过版本失败", "Failed to skip version", isZh())); return null; }
+  finally { if (seq === generation && currentAction === "skip") setAction(null); }
 }
 
 export async function restartApp(fromAutoRestart = false): Promise<AppRestartResult | null> {
@@ -228,7 +254,7 @@ export async function restartApp(fromAutoRestart = false): Promise<AppRestartRes
   try {
     const res = await client.updates.restartApp();
     if (seq !== generation) return null;
-    if (!res.ok) errorSig.set(res.message?.trim() || (isZh() ? "当前环境不支持自动重启，请手动退出并重新打开应用。" : "Automatic restart is unavailable; please restart Drone manually."));
+    if (!res.ok) errorSig.set(sanitizeUpdateDiagnosticText(res.message, 200) || (isZh() ? "当前环境不支持自动重启，请手动退出并重新打开应用。" : "Automatic restart is unavailable; please restart Drone manually."));
     return res;
   } catch (err) { if (seq === generation) errorSig.set(formatUpdateError(err, "重启应用失败", "Failed to restart Drone", isZh())); return null; }
   finally { if (restartingGen === seq) restartingGen = null; if (seq === generation) setAction(null); }
@@ -241,9 +267,9 @@ export const setGlobalUpdateAction = (next: GlobalUpdateActionKind) => setAction
 export const getGlobalUpdatesGeneration = () => generation;
 export const consumePendingUpdateNotice = () => { const n = pendingNoticeSig(); if (n) pendingNoticeSig.set(null); return n; };
 export function resetGlobalUpdatesForTests(): void {
-  generation++; statusSeq++; restartingGen = null; dropEventSub();
+  generation++; statusSeq++; prefsSeq++; restartingGen = null; dropEventSub();
   activeBinders.clear(); activeClient = null; isConnected = false; connectedSig.set(false);
-  remindedKeys.clear(); modalOpenSig.set(false); pendingNoticeSig.set(null); clearTransient();
+  remindedKeys.clear(); modalOpenSig.set(false); clearTransient();
 }
 export function useGlobalUpdates() {
   return {

@@ -1,5 +1,9 @@
 import { describe, expect, open, test } from "nsh/test";
 import { parseDroneDeepLink, registerDesktopIntegration } from "../../app/desktop-integration";
+import { bindGlobalUpdatesClient, isUpdateSkipped, resetGlobalUpdatesForTests, setPreferences, skipCurrentUpdate, useGlobalUpdates } from "../../app/use-global-updates";
+import { createUpdatesRpcApi } from "../../client/rust-pipe-updates";
+import { clampPct } from "../settings/helpers";
+import { formatUpdateError, sanitizeUpdateDiagnosticText } from "../settings/update-helpers";
 
 const HARNESS = "../../../tests/harnesses/screens/shell/__i634_silky_updates_harness__.tsx";
 
@@ -128,11 +132,30 @@ describe("Item #634 silky auto-update UI (T6 + T7)", () => {
 
     await brewApp.press("id:update-modal-brew-btn");
     await brewApp.waitFor("id:updates-progress-box");
+    expect(brewApp.shows("id:update-modal-brew-btn")).toBe(true);
+    expect(brewApp.texts().join("\n")).toContain("正在升级…");
     expect(brewApp.texts().join("\n")).toContain("正在下载 Homebrew 安装包…");
 
     // Finish Homebrew upgrade -> primary CTA transitions smoothly to 立即重启更新
     await brewApp.waitFor("id:update-modal-restart-btn");
     expect(brewApp.texts().join("\n")).toContain("立即重启更新");
+
+    // 1b. Homebrew Tap-not-synced (ok:true, tapNotSynced:true) -> shows inline warning + download fallback
+    const tapApp = await open(HARNESS, {
+      width: 1120,
+      height: 860,
+      platform: "macos",
+      host: { params: { scenario: "cold-brew-tap-not-synced" } },
+    });
+    await tapApp.waitFor("id:btn-push-cold");
+    await tapApp.press("id:btn-push-cold");
+    await tapApp.waitFor("id:sidebar-update-pill-row");
+    await tapApp.press("id:sidebar-update-pill-row");
+    await tapApp.waitFor("id:update-modal-brew-btn");
+    await tapApp.press("id:update-modal-brew-btn");
+    await tapApp.waitFor("id:update-modal-notice");
+    await tapApp.waitFor("id:update-modal-brew-fallback-btn");
+    expect(tapApp.texts().join("\n")).toContain("Homebrew Tap 尚未同步到 v0.43.1");
 
     // 2. Non-Homebrew with unsafe URL -> strictly blocked
     const unsafeApp = await open(HARNESS, {
@@ -173,5 +196,116 @@ describe("Item #634 silky auto-update UI (T6 + T7)", () => {
     await app.press("id:updates-view-notes-btn");
     await app.waitFor("id:software-update-modal");
     expect(app.texts().join("\n")).toContain("丝滑无感后台更新与一键重启");
+
+    // Reconnect while Settings is open -> status & subscribe increment ONLY ONCE (no duplicate fetch/sub)
+    await app.press("id:update-modal-later-btn");
+    await app.waitUntil(() => !app.shows("id:software-update-modal"));
+    await app.press("id:btn-toggle-conn");
+    await new Promise((r) => setTimeout(r, 40));
+    await app.press("id:btn-toggle-conn");
+    await app.waitUntil(() => app.texts().join("\n").includes("status:2"));
+    await new Promise((r) => setTimeout(r, 80));
+    expect(app.texts().join("\n")).toContain("status:2 sub:2");
+  });
+
+  test("Security P1-1 & P1-2: RPC whitelist rejects prototype pollution/invalid args, diagnostics scrub secrets/paths/ANSI", async () => {
+    const calls: Array<{ method: string; args: unknown[] }> = [];
+    const api = createUpdatesRpcApi(async (method, args) => {
+      calls.push({ method, args });
+      return {} as never;
+    });
+
+    expect(() => api.setChannel("nightly" as never)).toThrow("Invalid update channel");
+    expect(() => api.setPreferences(Object.create(null))).toThrow("Invalid update preferences");
+    expect(() => api.setPreferences(JSON.parse('{"__proto__":{"p":1},"autoDownloadUpdates":true}'))).toThrow("Unsupported update preferences key");
+    expect(() => api.setPreferences({ autoDownloadUpdates: true, extra: 1 } as never)).toThrow("Unsupported update preferences key");
+    expect(() => api.setPreferences({ checkInterval: "every-second" as never })).toThrow("Invalid checkInterval");
+    expect(() => api.skipVersion({ version: "1.0.0", seq: -1 } as never)).toThrow("Invalid skip seq");
+    expect(() => api.skipVersion({ extra: true } as never)).toThrow("Unsupported skip version input key");
+
+    await api.setChannel("rolling");
+    await api.setPreferences({ autoDownloadUpdates: false, checkInterval: "daily" });
+    await api.skipVersion({ version: "0.43.1", seq: 42 });
+    expect(calls).toEqual([
+      { method: "updates.setChannel", args: ["rolling"] },
+      { method: "updates.setPreferences", args: [{ autoDownloadUpdates: false, checkInterval: "daily" }] },
+      { method: "updates.skipVersion", args: [{ version: "0.43.1", seq: 42 }] },
+    ]);
+
+    const dirty = "\x1b[31mError\x1b[0m Bearer ghp_1234567890abcdef1234567890 hf_abcdefghijklm https://u:secret@example.com/a /Users/alice/.drone/key C:\\Users\\alice\\AppData\\x \u202ebidi";
+    const clean = sanitizeUpdateDiagnosticText(dirty, 200);
+    expect(clean).not.toContain("\x1b");
+    expect(clean).not.toContain("ghp_1234567890");
+    expect(clean).not.toContain("hf_abcdefghijklm");
+    expect(clean).not.toContain("u:secret");
+    expect(clean).not.toContain("/Users/alice");
+    expect(clean).not.toContain("C:\\Users\\alice");
+    expect(clean).not.toContain("\u202e");
+    expect(formatUpdateError(dirty, "f", "f", true)).not.toContain("ghp_1234567890");
+    expect(clampPct(Number.NaN)).toBe(0);
+    expect(clampPct(Number.POSITIVE_INFINITY)).toBe(0);
+  });
+
+  test("State machine P2-3: SemVer <= skip check, out-of-order setPreferences & skip re-entrancy guard", async () => {
+    const snapBase = {
+      currentVersion: "0.43.0", shellVersion: "0.43.0", installMethod: "homebrew-cask" as const,
+      activeSlot: null, previousSlot: null, highWaterSeq: 0, homebrewAvailable: true,
+      lastCheckedAt: null, lastAppliedAt: null, lastResult: null, restartRecommended: false, channel: "stable" as const,
+    };
+    expect(isUpdateSkipped({ ...snapBase, skippedVersion: "0.43.1", stagedVersion: "v0.43.1" }, null)).toBe(true);
+    expect(isUpdateSkipped({ ...snapBase, skippedVersion: "0.43.1", stagedVersion: "0.43.0" }, null)).toBe(true);
+    expect(isUpdateSkipped({ ...snapBase, skippedVersion: "0.43.1", stagedVersion: "0.43.2" }, null)).toBe(false);
+
+    resetGlobalUpdatesForTests();
+    const deferred: {
+      prefs: ((v: import("../../client").UpdateStatusSnapshot) => void) | null;
+      skip: ((v: import("../../client").UpdateStatusSnapshot) => void) | null;
+    } = { prefs: null, skip: null };
+    let skipCount = 0;
+    const mockClient = {
+      driverKind: "custom" as const,
+      connect: async () => {},
+      disconnect: () => {},
+      events: { subscribe: () => () => {} },
+      updates: {
+        status: async () => ({ ...snapBase, preferences: { autoDownloadUpdates: true, checkInterval: "auto" as const } }),
+        check: async () => { throw new Error("unused"); },
+        applyHotUpdate: async () => { throw new Error("unused"); },
+        upgradeHomebrew: async () => { throw new Error("unused"); },
+        setUpdateChannel: async () => snapBase,
+        restartApp: async () => ({ ok: true, method: "macos-open" as const, message: "ok" }),
+        setPreferences: (patch: { autoDownloadUpdates?: boolean; checkInterval?: "auto" | "hours" | "daily" | "manual" }) => {
+          if (patch.checkInterval === "daily") {
+            return new Promise((r) => { deferred.prefs = r; });
+          }
+          return Promise.resolve({ ...snapBase, preferences: { autoDownloadUpdates: false, checkInterval: "manual" as const } });
+        },
+        skipVersion: () => {
+          skipCount += 1;
+          return new Promise((r) => { deferred.skip = r; });
+        },
+      },
+    } as unknown as import("../../client").DroneClient;
+
+    const unbind = bindGlobalUpdatesClient(mockClient, true);
+    await new Promise((r) => setTimeout(r, 20));
+
+    // Out-of-order setPreferences: slower first request must NOT overwrite newer second request
+    const p1 = setPreferences({ checkInterval: "daily" });
+    const p2 = setPreferences({ autoDownloadUpdates: false, checkInterval: "manual" });
+    await p2;
+    deferred.prefs?.({ ...snapBase, preferences: { autoDownloadUpdates: true, checkInterval: "daily" as const } });
+    await p1;
+    expect(useGlobalUpdates().preferences()).toEqual({ autoDownloadUpdates: false, checkInterval: "manual" });
+
+    // skipCurrentUpdate re-entrancy guard: second concurrent call is ignored
+    const s1 = skipCurrentUpdate({ version: "0.43.1" });
+    const s2 = skipCurrentUpdate({ version: "0.43.1" });
+    expect(await s2).toBeNull();
+    expect(skipCount).toBe(1);
+    deferred.skip?.({ ...snapBase, skippedVersion: "0.43.1", stage: "idle" });
+    await s1;
+    unbind();
+    resetGlobalUpdatesForTests();
   });
 });

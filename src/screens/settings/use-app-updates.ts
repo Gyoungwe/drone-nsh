@@ -20,24 +20,32 @@ export function useAppUpdatesController(props: { readonly client: DroneClient; r
   const isZh = () => language() === "zh";
   const localBanner = signal<UpdateBannerState | null>(null);
   let hasBound = false;
+  let prevConnected = false;
+  let lastClient: DroneClient | null = null;
   let mounted = true;
   let autoRestartTimer: ReturnType<typeof setTimeout> | null = null;
 
-  const clearAutoRestartTimer = () => {
-    if (autoRestartTimer !== null) { clearTimeout(autoRestartTimer); autoRestartTimer = null; }
+  const clearAutoRestartTimer = (resetRestartAction = false) => {
+    if (autoRestartTimer !== null) {
+      clearTimeout(autoRestartTimer);
+      autoRestartTimer = null;
+      if (resetRestartAction && u.action() === "restart") setGlobalUpdateAction(null);
+    }
   };
 
   effect(() => {
     const client = props.client;
     const connected = props.connected;
-    const forceRefresh = hasBound;
+    const forceRefresh = hasBound && connected && prevConnected && client === lastClient;
     hasBound = true;
+    prevConnected = connected;
+    lastClient = client;
     mounted = true;
     if (forceRefresh) queueMicrotask(() => { if (mounted) localBanner.set(null); });
     const unbind = bindGlobalUpdatesClient(client, connected, { forceRefresh });
     return () => {
       mounted = false;
-      clearAutoRestartTimer();
+      clearAutoRestartTimer(true);
       unbind();
     };
   });

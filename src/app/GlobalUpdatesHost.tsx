@@ -35,15 +35,18 @@ function defaultIsMainWindowFocused(): boolean {
  */
 export function GlobalUpdatesHost(props: GlobalUpdatesHostProps) {
   const updates = useGlobalUpdates();
+  let disposed = false;
 
+  effect(() => () => { disposed = true; });
   effect(() => bindGlobalUpdatesClient(props.client, props.connected));
 
   effect(() => {
     const pending = updates.pendingNotice();
     if (!pending) return;
     queueMicrotask(() => {
+      if (disposed) return;
       const notice = consumePendingUpdateNotice();
-      if (!notice) return;
+      if (!notice || disposed) return;
       const zh = language() === "zh";
       const ver = formatVersionTag(notice.version);
       const isReady = notice.stage === "ready";
@@ -54,25 +57,32 @@ export function GlobalUpdatesHost(props: GlobalUpdatesHostProps) {
         ? (zh ? `${ver} 已在后台准备完成，点击查看更新内容并重启生效` : `${ver} is ready in the background. Click to review and restart.`)
         : (zh ? `新版本 ${ver} 已发布，点击查看更新内容` : `Version ${ver} is available. Click to view what's new.`);
 
+      const pushInteractiveToast = () => {
+        if (disposed) return;
+        droneToast.push({
+          id: "drone-update-ready",
+          title,
+          description: isReady
+            ? (zh ? `${ver} 已在后台准备完成` : `${ver} is ready in the background`)
+            : (zh ? `新版本 ${ver} 可用` : `Version ${ver} is available`),
+          tone: "info",
+          durationMs: 7000,
+          action: {
+            label: zh ? "查看更新内容" : "View Updates",
+            onPress: openGlobalUpdateModal,
+          },
+        });
+      };
+
       const focused = (props.isWindowFocused ?? defaultIsMainWindowFocused)();
       if (!focused && props.notifyDesktop) {
-        void props.notifyDesktop({ id: "drone://update", title: zh ? `Drone ${title}` : `Drone ${title}`, body });
+        void Promise.resolve(props.notifyDesktop({ id: "drone://update", title: `Drone ${title}`, body }))
+          .then((shown) => { if (!shown) pushInteractiveToast(); })
+          .catch(() => { pushInteractiveToast(); });
         return;
       }
 
-      droneToast.push({
-        id: "drone-update-ready",
-        title,
-        description: isReady
-          ? (zh ? `${ver} 已在后台准备完成` : `${ver} is ready in the background`)
-          : (zh ? `新版本 ${ver} 可用` : `Version ${ver} is available`),
-        tone: "info",
-        durationMs: 7000,
-        action: {
-          label: zh ? "查看更新内容" : "View Updates",
-          onPress: openGlobalUpdateModal,
-        },
-      });
+      pushInteractiveToast();
     });
   });
 

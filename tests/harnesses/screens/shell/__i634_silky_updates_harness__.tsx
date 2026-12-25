@@ -13,6 +13,7 @@ import { createMockFixtureDriver } from "../../../mocks";
 export type SilkyScenario =
   | "hot-ready"
   | "cold-brew"
+  | "cold-brew-tap-not-synced"
   | "cold-dmg"
   | "cold-unsafe-url"
   | "dev-restart-unsupported";
@@ -30,8 +31,10 @@ export default function SilkyUpdatesHarness() {
   setLanguage(params.language ?? "zh");
   const scenario = params.scenario ?? "hot-ready";
   const isFocused = signal(params.focused ?? true);
+  const connected = signal(true);
   const showSettings = signal(false);
   const statusCalls = signal(0);
+  const subCalls = signal(0);
   const skipCalls = signal(0);
   const restartCalls = signal(0);
   const prefsCalls = signal(0);
@@ -75,6 +78,7 @@ export default function SilkyUpdatesHarness() {
     ...baseClient,
     events: {
       subscribe(fn) {
+        queueMicrotask(() => subCalls.update((n) => n + 1));
         listeners.add(fn);
         return () => listeners.delete(fn);
       },
@@ -118,6 +122,19 @@ export default function SilkyUpdatesHarness() {
       async upgradeHomebrew() {
         emit({ type: "update_progress", stage: "downloading", percent: 55, message: "正在下载 Homebrew 安装包…" });
         await new Promise<void>((r) => { setTimeout(r, 140); });
+        if (scenario === "cold-brew-tap-not-synced") {
+          return {
+            ok: true,
+            command: ["brew", "upgrade", "--cask", "gyoungwe/drone/drone"],
+            stdout: "Warning: Not upgrading drone, the latest version is already installed",
+            stderr: "",
+            exitCode: 0,
+            installedVersion: "0.43.0",
+            targetVersion: "0.43.1",
+            tapNotSynced: true,
+            status: { ...currentSnap },
+          };
+        }
         const nextSnap: UpdateStatusSnapshot = {
           ...currentSnap,
           stagedVersion: "0.43.1",
@@ -245,12 +262,13 @@ export default function SilkyUpdatesHarness() {
   return (
     <View style={{ flex: 1, backgroundColor: palette().canvas, padding: 12, gap: 10 }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
-        <Text testID="harness-counters">{`status:${statusCalls()} skip:${skipCalls()} restart:${restartCalls()} prefs:${prefsCalls()} osNotif:${desktopNotices().length}`}</Text>
+        <Text testID="harness-counters">{`status:${statusCalls()} sub:${subCalls()} skip:${skipCalls()} restart:${restartCalls()} prefs:${prefsCalls()} osNotif:${desktopNotices().length}`}</Text>
         <V2Button testID="btn-push-ready" size="xs" onPress={() => pushReady(true, false, 1766892)}>Push Ready</V2Button>
         <V2Button testID="btn-push-supersede" size="xs" onPress={() => pushReady(false, true, 1766999)}>Push Supersede</V2Button>
         <V2Button testID="btn-push-cold" size="xs" onPress={pushCold}>Push Cold</V2Button>
         <V2Button testID="btn-set-en" size="xs" onPress={() => setLanguage("en")}>EN</V2Button>
         <V2Button testID="btn-toggle-settings" size="xs" onPress={() => showSettings.update((v) => !v)}>Toggle Settings</V2Button>
+        <V2Button testID="btn-toggle-conn" size="xs" onPress={() => connected.update((v) => !v)}>Toggle Conn</V2Button>
       </View>
 
       <View style={{ flexDirection: "row", gap: 16, alignItems: "flex-start" }}>
@@ -263,12 +281,12 @@ export default function SilkyUpdatesHarness() {
       </View>
 
       <If when={showSettings()}>
-        <AppUpdatesCard client={client} connected={true} />
+        <AppUpdatesCard client={client} connected={connected()} />
       </If>
 
       <GlobalUpdatesHost
         client={client}
-        connected={true}
+        connected={connected()}
         isWindowFocused={() => isFocused()}
         notifyDesktop={async (opts) => {
           desktopNotices.update((list) => [...list, `${opts.id}|${opts.title}`]);

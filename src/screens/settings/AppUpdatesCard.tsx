@@ -7,6 +7,7 @@ import {
   formatShellUpgradeBanner,
   isOfficialColdReleaseWithoutHotManifest,
   OFFICIAL_RELEASE_PREFIX,
+  sanitizeUpdateDiagnosticText,
 } from "./update-helpers";
 import {
   formatConciseCheckedAt,
@@ -64,7 +65,7 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
       return null;
     }
     return (
-      res.reason?.trim() ||
+      sanitizeUpdateDiagnosticText(res.reason, 220) ||
       (isZh()
         ? "签名校验未通过，出于安全考虑已禁用一键热更新，请稍后重试检查或前往官方发布页下载安装包。"
         : "Signature verification failed; one-click hot update is disabled for safety. Retry or download from the official release page.")
@@ -121,7 +122,7 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
                 fontVariant: [...TYPOGRAPHY.tabularNums],
               }}
             >
-              {`${isZh() ? "当前版本" : "Current"} ${formatVersionTag(c.status()?.currentVersion)}`}
+              {`${isZh() ? "当前版本" : "Current"} ${formatVersionTag(c.status()?.runningVersion ?? c.status()?.currentVersion)}`}
             </Text>
             <StatusChip testID="updates-status-chip" tone={badge().tone}>
               {badge().label}
