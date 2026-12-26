@@ -177,6 +177,8 @@ export interface SubBotReceiptArtifact {
 	readonly summary?: string;
 }
 
+export type ScientificVerdict = "signal_detected" | "no_signal_detected" | "not_tested" | "not_applicable";
+
 export interface SubBotReceipt {
 	readonly receiptKey: string;
 	readonly parentSessionId: string;
@@ -191,6 +193,7 @@ export interface SubBotReceipt {
 	readonly createdAt: number;
 	readonly outcome: "succeeded" | "failed" | "blocked" | "cancelled";
 	readonly verdict?: string;
+	readonly scientificVerdict?: ScientificVerdict;
 	readonly subject?: string;
 	readonly summary: string;
 	readonly body?: string;

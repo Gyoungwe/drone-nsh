@@ -8,7 +8,6 @@ import type {
   ProcessTraceStep as ProtocolProcessTraceStep,
   SessionDetail as ProtocolSessionDetail,
   SessionSummary as ProtocolSessionSummary,
-  SubBotReceipt as ProtocolSubBotReceipt,
   SubagentHandoffSnapshot as ProtocolSubagentHandoffSnapshot,
   TodoItem,
 } from "./protocol.generated";
@@ -21,20 +20,9 @@ export interface SessionSummary extends Omit<ProtocolSessionSummary, "botId"> {
   model?: string;
 }
 
-export type ScientificVerdict =
-  | "signal_detected"
-  | "no_signal_detected"
-  | "not_tested"
-  | "not_applicable";
-
-export interface SubBotReceipt extends ProtocolSubBotReceipt {
-  readonly scientificVerdict?: ScientificVerdict;
-}
-
 export interface SubagentHandoffSnapshot
-  extends Omit<ProtocolSubagentHandoffSnapshot, "botId" | "childMessages" | "receipt"> {
+  extends Omit<ProtocolSubagentHandoffSnapshot, "botId" | "childMessages"> {
   readonly botId: InsectId;
-  readonly receipt?: SubBotReceipt;
   readonly childMessages: readonly ChatMessage[];
 }
 
@@ -117,6 +105,8 @@ export type {
   MobileAccessMode,
   PermissionDecision,
   SlashCommandInfo,
+  ScientificVerdict,
+  SubBotReceipt,
   SubBotReceiptArtifact,
   ContextBreakdownItem,
   ContextBreakdownSegment,
