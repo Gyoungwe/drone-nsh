@@ -1,4 +1,4 @@
-import { cleanup, effect, signal, View, type MouseEvent, type PressEvent } from "nsh";
+import { cleanup, effect, keymap, signal, untracked, View, type MouseEvent, type PressEvent } from "nsh";
 import {
   consumePendingSlideDraft,
   pendingSlideDraft,
@@ -11,11 +11,13 @@ import { palette } from "../../theme";
 import { ConversationScreen, type AttachmentChipItem } from "../conversation";
 import { SlideCanvasStage } from "./SlideCanvasStage";
 import { SlideDeckGallery } from "./SlideDeckGallery";
+import { SlideHistoryDrawer } from "./SlideHistoryDrawer";
 import { SlideNewDeckModal } from "./SlideNewDeckModal";
 import { SlideNotesDrawer } from "./SlideNotesDrawer";
 import { SlideOnboardingView } from "./SlideOnboardingView";
 import { SlideThumbnailRail } from "./SlideThumbnailRail";
 import { createSlideDeckState } from "./use-slide-deck-state";
+import { createSlideEditHistory } from "./use-slide-edit-history";
 
 export interface SlideStudioScreenProps {
   readonly client: DroneClient;
@@ -58,7 +60,7 @@ export function resolveSlideStudioLayout(stageWidth: number | undefined): SlideS
  * Top-level Slide Studio screen orchestrating:
  * - State A: SlideOnboardingView (engine not installed)
  * - State B: SlideDeckGallery + SlideNewDeckModal (deck list & creation)
- * - State C: Three-pane studio (ThumbnailRail + CanvasStage/NotesDrawer + ConversationScreen)
+ * - State C: Three-pane studio (ThumbnailRail + CanvasStage/NotesDrawer + ConversationScreen + SlideHistoryDrawer)
  */
 export function SlideStudioScreen(props: SlideStudioScreenProps) {
   const state = createSlideDeckState({
@@ -66,95 +68,46 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
     active: () => props.active,
   });
 
+  const history = createSlideEditHistory({
+    client: () => props.client,
+    active: () => props.active,
+    deckId: () => state.activeDeckId(),
+    snapshot: () => state.snapshot(),
+    currentIndex: () => state.currentIndex(),
+    onSnapshotUpdated: (snap) => state.snapshot.set(snap),
+    onPreviewUpdated: (prev) => state.preview.set(prev),
+    onSvgPatched: (svgContent, slideIndex) => {
+      const prev = untracked(() => state.preview());
+      if (prev && prev.index === slideIndex) {
+        state.preview.set({ ...prev, svgContent, revision: prev.revision + 1 });
+      }
+    },
+    onThumbnailUpdated: (idx, dataUrl) => {
+      state.thumbnails.set({ ...untracked(() => state.thumbnails()), [idx]: dataUrl });
+    },
+    onCurrentIndexAdjusted: (idx) => state.currentIndex.set(idx),
+  });
+
   const newDeckModalOpen = signal(false);
   const modalDraft = signal<PendingSlideDraft | null>(null);
   const chatWidth = signal(DEFAULT_CHAT_WIDTH);
   const editMode = signal(false);
-  const railBusy = signal(false);
-  const lockedSlideIds = signal<Readonly<Record<string, boolean>>>({});
+  const historyOpen = signal(false);
 
   let resizeStartX: number | null = null;
   let resizeStartWidth = DEFAULT_CHAT_WIDTH;
 
   effect(() => {
-    const deckId = state.activeDeckId();
-    const rev = state.snapshot()?.revision;
-    if (!deckId || rev === undefined) {
-      queueMicrotask(() => lockedSlideIds.set({}));
-      return;
-    }
-    const listHist = props.client.slides?.listHistory;
-    if (!listHist) return;
-    void listHist({ deckId, limit: 1 }).then((res) => {
-      const locks: Record<string, boolean> = {};
-      for (const [id, guard] of Object.entries(res.userEditGuards ?? {})) {
-        if (guard?.lockedByUser) locks[id] = true;
-      }
-      lockedSlideIds.set(locks);
-    }).catch(() => undefined);
+    if (!props.active || !state.activeDeckId()) return;
+    return keymap.bind(
+      {
+        "mod+z": () => { if (history.canUndo()) void history.undo(); },
+        "mod+shift+z": () => { if (history.canRedo()) void history.redo(); },
+        e: () => editMode.set(!editMode()),
+      },
+      { when: "notEditing" },
+    );
   });
-
-  const handleMoveSlide = async (index: number, direction: "up" | "down") => {
-    const snap = state.snapshot();
-    const api = props.client.slides;
-    if (!snap || !api || railBusy()) return;
-    const ids = snap.slides.map((s) => s.id);
-    const pos = snap.slides.findIndex((s) => s.index === index);
-    const targetPos = direction === "up" ? pos - 1 : pos + 1;
-    if (pos < 0 || targetPos < 0 || targetPos >= ids.length) return;
-    const nextOrder = [...ids];
-    const [moved] = nextOrder.splice(pos, 1);
-    nextOrder.splice(targetPos, 0, moved!);
-    railBusy.set(true);
-    try {
-      await api.manageSlides({ deckId: snap.deck.id, action: { op: "reorder", order: nextOrder }, expectedHeadRev: snap.headRevId, actor: "user" });
-      await state.openDeck(snap.deck.id);
-    } finally { railBusy.set(false); }
-  };
-
-  const handleDuplicateSlide = async (index: number) => {
-    const snap = state.snapshot();
-    const api = props.client.slides;
-    if (!snap || !api || railBusy()) return;
-    railBusy.set(true);
-    try {
-      await api.manageSlides({ deckId: snap.deck.id, action: { op: "duplicate", slideIndex: index }, expectedHeadRev: snap.headRevId, actor: "user" });
-      await state.openDeck(snap.deck.id);
-    } finally { railBusy.set(false); }
-  };
-
-  const handleDeleteSlide = async (index: number) => {
-    const snap = state.snapshot();
-    const api = props.client.slides;
-    if (!snap || !api || railBusy() || snap.slides.length <= 1) return;
-    railBusy.set(true);
-    try {
-      await api.manageSlides({ deckId: snap.deck.id, action: { op: "delete", slideIndex: index }, expectedHeadRev: snap.headRevId, actor: "user" });
-      await state.openDeck(snap.deck.id);
-    } finally { railBusy.set(false); }
-  };
-
-  const handleToggleLockSlide = async (index: number, locked: boolean) => {
-    const snap = state.snapshot();
-    const api = props.client.slides;
-    if (!snap || !api || railBusy()) return;
-    railBusy.set(true);
-    try {
-      const res = await api.setSlideLock({ deckId: snap.deck.id, slideIndex: index, locked });
-      lockedSlideIds.set({ ...lockedSlideIds(), [res.slideId]: res.locked });
-    } finally { railBusy.set(false); }
-  };
-
-  const handleInsertBlankSlide = async () => {
-    const snap = state.snapshot();
-    const api = props.client.slides;
-    if (!snap || !api || railBusy()) return;
-    railBusy.set(true);
-    try {
-      await api.manageSlides({ deckId: snap.deck.id, action: { op: "insert_blank", insertAfter: state.currentIndex() }, expectedHeadRev: snap.headRevId, actor: "user" });
-      await state.openDeck(snap.deck.id);
-    } finally { railBusy.set(false); }
-  };
 
   effect(() => {
     if (!props.onOpenSlidesRoute) return;
@@ -183,7 +136,11 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
     const consumed = consumePendingSlideDraft(draft.seq);
     if (!consumed) return;
     modalDraft.set(consumed);
-    if (state.activeDeckId()) state.closeDeck();
+    if (state.activeDeckId()) {
+      editMode.set(false);
+      historyOpen.set(false);
+      state.closeDeck();
+    }
     newDeckModalOpen.set(true);
   });
 
@@ -239,10 +196,7 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
           error={state.error()}
           stageWidth={props.stageWidth}
           onOpenDeck={(id) => void state.openDeck(id)}
-          onOpenNewDeck={() => {
-            modalDraft.set(null);
-            newDeckModalOpen.set(true);
-          }}
+          onOpenNewDeck={() => { modalDraft.set(null); newDeckModalOpen.set(true); }}
           onRenameDeck={(id, title) => state.renameDeck(id, title)}
           onRevealDeck={(id) => void state.revealDeckFolder(id)}
           onArchiveDeck={(id) => state.archiveDeck(id)}
@@ -255,11 +209,7 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
       <If when={isInstalled() && Boolean(state.activeDeckId()) && activeSnap() !== null}>
         <View
           testID="slide-studio-workbench"
-          style={{
-            flex: 1,
-            minHeight: 0,
-            flexDirection: isLarge() ? "row" : "column",
-          }}
+          style={{ flex: 1, minHeight: 0, flexDirection: isLarge() ? "row" : "column" }}
         >
           <SlideThumbnailRail
             slides={activeSnap()!.slides}
@@ -267,24 +217,19 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
             thumbnails={state.thumbnails()}
             compact={!isLarge()}
             editMode={editMode()}
-            busy={railBusy()}
-            lockedSlideIds={lockedSlideIds()}
+            busy={history.busy()}
+            lockedSlideIds={history.lockedSlideIds()}
             onSelectSlide={state.selectSlide}
-            onMoveSlide={(idx, dir) => void handleMoveSlide(idx, dir)}
-            onDuplicateSlide={(idx) => void handleDuplicateSlide(idx)}
-            onDeleteSlide={(idx) => void handleDeleteSlide(idx)}
-            onToggleLockSlide={(idx, locked) => void handleToggleLockSlide(idx, locked)}
-            onInsertBlankSlide={() => void handleInsertBlankSlide()}
+            onMoveSlide={(idx, dir) => void history.moveSlide(idx, dir)}
+            onDuplicateSlide={(idx) => void history.duplicateSlide(idx)}
+            onDeleteSlide={(idx) => void history.deleteSlide(idx)}
+            onToggleLockSlide={(idx, locked) => void history.setSlideLock(idx, locked)}
+            onInsertBlankSlide={() => void history.insertBlankSlide()}
           />
 
           <View
             testID={isExpanded() ? "slide-studio-expanded-split" : "slide-studio-main-split"}
-            style={{
-              flex: 1,
-              minWidth: 0,
-              minHeight: 0,
-              flexDirection: isCompact() ? "column" : "row",
-            }}
+            style={{ flex: 1, minWidth: 0, minHeight: 0, flexDirection: isCompact() ? "column" : "row" }}
           >
             <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
               <SlideCanvasStage
@@ -293,12 +238,23 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
                 preview={state.preview()}
                 currentIndex={state.currentIndex()}
                 active={props.active}
-                exporting={state.exporting()}
+                exporting={history.exporting()}
                 editMode={editMode()}
                 onEditModeChange={(next) => editMode.set(next)}
-                onBack={() => { editMode.set(false); state.closeDeck(); }}
+                onPatchElements={(input) => history.patchElements(input)}
+                canUndo={history.canUndo()}
+                canRedo={history.canRedo()}
+                headRevId={history.headRevId() || activeSnap()!.headRevId}
+                historyOpen={historyOpen()}
+                historyBusy={history.busy()}
+                historyNotice={history.notice()}
+                onUndo={() => void history.undo()}
+                onRedo={() => void history.redo()}
+                onToggleHistory={() => historyOpen.set(!historyOpen())}
+                onDismissNotice={history.dismissNotice}
+                onBack={() => { editMode.set(false); historyOpen.set(false); state.closeDeck(); }}
                 onStepSlide={state.stepSlide}
-                onExportPptx={() => void state.exportPptx()}
+                onExportPptx={() => void history.exportPptx()}
                 onOpenPptx={(revealOnly) => void state.openPptx(Boolean(revealOnly))}
               />
 
@@ -320,11 +276,7 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
                 onPressDown={handleResizeDown}
                 onMouseMove={handleResizeMove}
                 onMouseUp={handleResizeUp}
-                style={{
-                  width: 4,
-                  flexShrink: 0,
-                  backgroundColor: palette().border,
-                }}
+                style={{ width: 4, flexShrink: 0, backgroundColor: palette().border }}
               />
             </If>
 
@@ -332,18 +284,8 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
               testID="slide-studio-chat-pane"
               style={
                 isCompact()
-                  ? {
-                      height: 280,
-                      minHeight: 220,
-                      maxHeight: 340,
-                      borderTopWidth: 1,
-                      borderTopColor: palette().border,
-                    }
-                  : {
-                      width: effectiveChatWidth(),
-                      flexShrink: 0,
-                      minHeight: 0,
-                    }
+                  ? { height: 280, minHeight: 220, maxHeight: 340, borderTopWidth: 1, borderTopColor: palette().border }
+                  : { width: effectiveChatWidth(), flexShrink: 0, minHeight: 0 }
               }
             >
               <ConversationScreen
@@ -364,6 +306,21 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
             </View>
           </View>
         </View>
+
+        <SlideHistoryDrawer
+          open={historyOpen()}
+          compact={isCompact()}
+          headRevId={history.headRevId() || activeSnap()!.headRevId || ""}
+          currentSlideIndex={state.currentIndex()}
+          revisions={history.revisions()}
+          diffs={history.diffs()}
+          diffLoadingRev={history.diffLoadingRev()}
+          busy={history.busy()}
+          onClose={() => historyOpen.set(false)}
+          onCheckpoint={(label) => history.checkpoint(label)}
+          onSelectRevision={(rev) => void history.loadDiffForRevision(rev)}
+          onRollback={(targetRev, scope) => void history.rollback(targetRev, scope, state.currentIndex())}
+        />
       </If>
 
       <SlideNewDeckModal
@@ -373,17 +330,11 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
         templates={state.templates()}
         pendingDraft={modalDraft()}
         creating={state.creatingDeck()}
-        onClose={() => {
-          newDeckModalOpen.set(false);
-          modalDraft.set(null);
-        }}
+        onClose={() => { newDeckModalOpen.set(false); modalDraft.set(null); }}
         onImportTemplate={() => state.importTemplate()}
         onCreate={async (input) => {
           const created = await state.createDeck(input);
-          if (created) {
-            newDeckModalOpen.set(false);
-            modalDraft.set(null);
-          }
+          if (created) { newDeckModalOpen.set(false); modalDraft.set(null); }
         }}
       />
     </View>

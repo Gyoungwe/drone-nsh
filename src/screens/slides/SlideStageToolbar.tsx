@@ -21,10 +21,12 @@ export interface SlideStageToolbarProps {
   readonly onSvgAnnotateSubmodeChange: (mode: "element" | "region") => void;
   readonly onExportPptx: () => void;
   readonly onOpenPptx: (revealOnly?: boolean) => void;
-  /** Reserved Wave 2B history & undo/redo hooks (optional in Wave 2A). */
+  /** Wave 2B history & undo/redo hooks. */
   readonly canUndo?: boolean;
   readonly canRedo?: boolean;
   readonly headRevId?: string;
+  readonly historyOpen?: boolean;
+  readonly historyBusy?: boolean;
   readonly onUndo?: () => void;
   readonly onRedo?: () => void;
   readonly onToggleHistory?: () => void;
@@ -120,6 +122,46 @@ export function SlideStageToolbar(props: SlideStageToolbarProps) {
             onPress={() => props.onSvgAnnotateSubmodeChange("region")}
           >
             {st("stage.annotateMode.region")}
+          </V2Button>
+        </If>
+
+        <If when={Boolean(props.onUndo)}>
+          <V2Button
+            testID="slide-undo-btn"
+            variant="ghost"
+            size="xs"
+            iconOnly
+            disabled={!props.canUndo || Boolean(props.historyBusy)}
+            accessibilityLabel={st("stage.undo")}
+            onPress={props.onUndo}
+          >
+            <UiIcon name="undo-2" size={14} color={palette().inkMuted} />
+          </V2Button>
+        </If>
+
+        <If when={Boolean(props.onRedo)}>
+          <V2Button
+            testID="slide-redo-btn"
+            variant="ghost"
+            size="xs"
+            iconOnly
+            disabled={!props.canRedo || Boolean(props.historyBusy)}
+            accessibilityLabel={st("stage.redo")}
+            onPress={props.onRedo}
+          >
+            <UiIcon name="redo-2" size={14} color={palette().inkMuted} />
+          </V2Button>
+        </If>
+
+        <If when={Boolean(props.onToggleHistory)}>
+          <V2Button
+            testID="slide-history-toggle-btn"
+            variant={props.historyOpen ? "primary" : "secondary"}
+            size="xs"
+            icon="clock"
+            onPress={props.onToggleHistory}
+          >
+            {props.headRevId ? st("stage.historyRev", { rev: props.headRevId }) : st("stage.history")}
           </V2Button>
         </If>
 

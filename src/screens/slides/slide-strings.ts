@@ -86,10 +86,14 @@ const ZH_SLIDE_STRINGS = {
   "stage.annotateMode.region": "框选区域",
   "stage.edit": "编辑 (E)",
   "stage.editActive": "直编中 (E)",
-  "stage.export": "导出 .pptx",
-  "stage.reexport": "重新导出",
+  "stage.export": "导出原生 PPTX",
+  "stage.reexport": "重新导出 PPTX",
   "stage.openPptx": "打开 .pptx",
   "stage.revealPptx": "在文件管理器显示",
+  "stage.undo": "撤销 (Cmd+Z)",
+  "stage.redo": "重做 (Cmd+Shift+Z)",
+  "stage.history": "历史",
+  "stage.historyRev": "历史 ({rev})",
   "stage.emptyCanvasTitle": "正在等待页面生成",
   "stage.emptyCanvasHint": "在右侧对话中描述主题或等待助手完成排版，页面落盘后将自动呈现。",
   "stage.slideCount": "共 {count} 页",
@@ -153,6 +157,30 @@ const ZH_SLIDE_STRINGS = {
   "rail.unlock": "解除锁定",
   "rail.lockedBadge": "已锁定",
   "rail.insertBlank": "+ 新建空白页",
+  "history.title": "修改历史",
+  "history.close": "关闭修改历史",
+  "history.checkpointPlaceholder": "输入里程碑名称（如：组会定稿前）",
+  "history.checkpointSave": "保存里程碑",
+  "history.empty": "暂无修订记录，编辑或生成页面后将自动记录。",
+  "history.actor.user": "我",
+  "history.actor.agent": "AI 助手",
+  "history.actor.system": "系统",
+  "history.head": "当前",
+  "history.diffLoading": "正在对比差异…",
+  "history.diffBaseline": "初始基线版本，无更早差异。",
+  "history.diffEmpty": "此版本无页面元素或备注差异。",
+  "history.diffAdded": "新增页：{slides}",
+  "history.diffRemoved": "删除页：{slides}",
+  "history.diffChanged": "{slide}：{count} 处元素变动",
+  "history.diffNotes": "含备注变动",
+  "history.rollbackSlide": "仅回滚此页",
+  "history.rollbackDeck": "回滚整套演示",
+  "history.conflictTitle": "页面已被外部或 AI 助手更新",
+  "history.conflictDetail": "已自动刷新至最新修订，请确认内容后重试。",
+  "export.done": "已导出 {name}",
+  "export.nativeStats": "原生对象：{tables} 表格 · {charts} 图表 · {formulas} 公式",
+  "export.runtimeMissing": "尚未安装演示排版引擎，请先在引擎设置中完成安装后再导出原生 PPTX。",
+  "export.dismiss": "知道了",
   "entry.generateSlides": "生成演示",
 } as const;
 
@@ -244,10 +272,14 @@ const EN_SLIDE_STRINGS: Record<SlideStringKey, string> = {
   "stage.annotateMode.region": "Drag Region",
   "stage.edit": "Edit (E)",
   "stage.editActive": "Editing (E)",
-  "stage.export": "Export .pptx",
-  "stage.reexport": "Re-export",
+  "stage.export": "Export Native PPTX",
+  "stage.reexport": "Re-export PPTX",
   "stage.openPptx": "Open .pptx",
   "stage.revealPptx": "Reveal in Folder",
+  "stage.undo": "Undo (Cmd+Z)",
+  "stage.redo": "Redo (Cmd+Shift+Z)",
+  "stage.history": "History",
+  "stage.historyRev": "History ({rev})",
   "stage.emptyCanvasTitle": "Waiting for slides",
   "stage.emptyCanvasHint": "Describe your deck in the right-hand chat or wait for pages to finish rendering.",
   "stage.slideCount": "{count} slides",
@@ -311,6 +343,30 @@ const EN_SLIDE_STRINGS: Record<SlideStringKey, string> = {
   "rail.unlock": "Unlock slide",
   "rail.lockedBadge": "Locked",
   "rail.insertBlank": "+ Blank Slide",
+  "history.title": "Revision History",
+  "history.close": "Close revision history",
+  "history.checkpointPlaceholder": "Milestone label (e.g., Before lab review)",
+  "history.checkpointSave": "Save Milestone",
+  "history.empty": "No revisions yet. Edits and AI updates appear here automatically.",
+  "history.actor.user": "Me",
+  "history.actor.agent": "AI Assistant",
+  "history.actor.system": "System",
+  "history.head": "HEAD",
+  "history.diffLoading": "Loading diff…",
+  "history.diffBaseline": "Initial baseline revision.",
+  "history.diffEmpty": "No slide element or note changes.",
+  "history.diffAdded": "Added: {slides}",
+  "history.diffRemoved": "Removed: {slides}",
+  "history.diffChanged": "{slide}: {count} element changes",
+  "history.diffNotes": "notes updated",
+  "history.rollbackSlide": "Rollback Slide",
+  "history.rollbackDeck": "Rollback Deck",
+  "history.conflictTitle": "Deck updated by AI or external edit",
+  "history.conflictDetail": "Refreshed to the latest revision. Review and retry.",
+  "export.done": "Exported {name}",
+  "export.nativeStats": "Native objects: {tables} tables · {charts} charts · {formulas} formulas",
+  "export.runtimeMissing": "Slide engine is not installed. Install it in Engine Settings before exporting native PPTX.",
+  "export.dismiss": "Dismiss",
   "entry.generateSlides": "Create Slides",
 };
 
@@ -327,20 +383,10 @@ export function formatSlideInstallError(rawError: string | null | undefined): st
   const text = (rawError ?? "").trim();
   if (!text) return st("onboarding.error.unknown");
   const lower = text.toLowerCase();
-  if (/pipe\s+invoke\s+timeout|timed?\s*out|etimedout/.test(lower)) {
-    return st("onboarding.error.timeout");
-  }
-  if (/archive\s+exceeds|max\s+file\s+count|invalid\s+archive|corrupt\s+archive|extract(?:ion)?\s+fail|unpack\s+fail/.test(lower)) {
-    return st("onboarding.error.archive");
-  }
-  if (/attribution|integrity|checksum|sha-?256|digest\s+mismatch|signature\s+invalid|agpl/.test(lower)) {
-    return st("onboarding.error.integrity");
-  }
-  if (/enotfound|econnrefused|econnreset|eai_again|dns|network|fetch\s+failed|socket\s+hang|ssl|tls|certificate|proxy|could\s+not\s+resolve|failed\s+to\s+download|download\s+failed|offline/.test(lower)) {
-    return st("onboarding.error.network");
-  }
-  if (language() === "zh" && CLEAN_ZH_ONLY_RE.test(text) && /[\u4e00-\u9fff]/.test(text)) {
-    return text;
-  }
+  if (/pipe\s+invoke\s+timeout|timed?\s*out|etimedout/.test(lower)) return st("onboarding.error.timeout");
+  if (/archive\s+exceeds|max\s+file\s+count|invalid\s+archive|corrupt\s+archive|extract(?:ion)?\s+fail|unpack\s+fail/.test(lower)) return st("onboarding.error.archive");
+  if (/attribution|integrity|checksum|sha-?256|digest\s+mismatch|signature\s+invalid|agpl/.test(lower)) return st("onboarding.error.integrity");
+  if (/enotfound|econnrefused|econnreset|eai_again|dns|network|fetch\s+failed|socket\s+hang|ssl|tls|certificate|proxy|could\s+not\s+resolve|failed\s+to\s+download|download\s+failed|offline/.test(lower)) return st("onboarding.error.network");
+  if (language() === "zh" && CLEAN_ZH_ONLY_RE.test(text) && /[\u4e00-\u9fff]/.test(text)) return text;
   return st("onboarding.error.unknown");
 }

@@ -1,34 +1,28 @@
-import { effect, keymap, signal, View } from "nsh";
+import { effect, keymap, signal, Text, View } from "nsh";
 import { ArtifactFloatingCommentCard } from "../../app/ArtifactFloatingCommentCard";
 import { ArtifactImagePinOverlay } from "../../app/ArtifactImagePinOverlay";
 import { ArtifactImagePreview } from "../../app/ArtifactImagePreview";
 import type { Size2D } from "../../app/artifact-image-viewport";
 import { extractSlideErrorCode, sanitizeSlideError, type DroneClient } from "../../client";
 import type {
-  SlideDeckSnapshot,
-  SlideElementOp,
-  SlideElementStyle,
-  SlideInsertKind,
-  SlideNativePayloadKind,
-  SlidePagePreviewResult,
+  SlideDeckSnapshot, SlideElementOp, SlideElementStyle, SlideInsertKind,
+  SlideMutationResult, SlideNativePayloadKind, SlidePagePreviewResult,
 } from "../../client/protocol.generated";
 import { language } from "../../i18n";
-import { EmptyState, InlineBanner } from "../../primitives";
-import { palette, RADIUS, SPACE } from "../../theme";
+import { EmptyState, InlineBanner, V2Button } from "../../primitives";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { LazyArtifactWebView, type LazyArtifactWebViewHandle } from "../literature/LazyArtifactWebView";
 import { buildSandboxedHtmlPreview } from "../literature/reader-continuous-pdf";
 import { SlideElementPropertyBar } from "./SlideElementPropertyBar";
 import { SlideNativeDataModal } from "./SlideNativeDataModal";
 import { SlideStageToolbar } from "./SlideStageToolbar";
 import {
-  buildSlideDirectEditorRestoreJs,
-  buildSlideDirectEditorScript,
-  createSlideEditorBridgeToken,
-  parseSlideDirectEditorMessage,
-  type SlideSelectedElementPayload,
+  buildSlideDirectEditorRestoreJs, buildSlideDirectEditorScript, createSlideEditorBridgeToken,
+  parseSlideDirectEditorMessage, type SlideSelectedElementPayload,
 } from "./slide-direct-editor-script";
 import { st } from "./slide-strings";
 import { createSlideAnnotations } from "./use-slide-annotations";
+import type { SlideHistoryNotice } from "./use-slide-edit-history";
 
 export interface SlideCanvasStageProps {
   readonly client: DroneClient;
@@ -39,7 +33,18 @@ export interface SlideCanvasStageProps {
   readonly exporting: boolean;
   readonly editMode?: boolean;
   readonly onEditModeChange?: (next: boolean) => void;
+  readonly onPatchElements?: (input: { readonly slideIndex: number; readonly ops: readonly SlideElementOp[]; readonly summary?: string }) => Promise<SlideMutationResult | null>;
   readonly onSlideMutated?: (svgContent?: string) => void;
+  readonly canUndo?: boolean;
+  readonly canRedo?: boolean;
+  readonly headRevId?: string;
+  readonly historyOpen?: boolean;
+  readonly historyBusy?: boolean;
+  readonly historyNotice?: SlideHistoryNotice | null;
+  readonly onUndo?: () => void;
+  readonly onRedo?: () => void;
+  readonly onToggleHistory?: () => void;
+  readonly onDismissNotice?: () => void;
   readonly onBack: () => void;
   readonly onStepSlide: (delta: -1 | 1) => void;
   readonly onExportPptx: () => void;
@@ -155,23 +160,27 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
 
   effect(() => {
     if (!props.active) return;
-    return keymap.bind(
-      { e: () => setEditMode(!isEditMode()), c: toggleAnnotateMode, up: () => props.onStepSlide(-1), down: () => props.onStepSlide(1) },
-      { when: "notEditing" },
-    );
+    const bindings: Record<string, () => void> = {
+      c: toggleAnnotateMode,
+      up: () => props.onStepSlide(-1),
+      down: () => props.onStepSlide(1),
+    };
+    if (!props.onEditModeChange) bindings.e = () => setEditMode(!isEditMode());
+    return keymap.bind(bindings, { when: "notEditing" });
   });
 
   const runPatchOps = async (ops: readonly SlideElementOp[], summary: string, keepSelectionId?: string | null) => {
-    const api = props.client.slides;
-    if (!api || patchBusy()) return;
+    if (patchBusy()) return;
     patchBusy.set(true); editError.set(null);
     try {
-      const res = await api.patchElements({
-        deckId: props.snapshot.deck.id, slideIndex: props.currentIndex, ops,
-        expectedHeadRev: props.snapshot.headRevId, summary, actor: "user", source: "canvas_edit",
-      });
-      if (res.svgContent) localSvgOverride.set(res.svgContent);
-      props.onSlideMutated?.(res.svgContent);
+      const res = props.onPatchElements
+        ? await props.onPatchElements({ slideIndex: props.currentIndex, ops, summary })
+        : await props.client.slides?.patchElements({
+            deckId: props.snapshot.deck.id, slideIndex: props.currentIndex, ops,
+            expectedHeadRev: props.snapshot.headRevId, summary, actor: "user", source: "canvas_edit",
+          });
+      if (res?.svgContent) localSvgOverride.set(res.svgContent);
+      if (res) props.onSlideMutated?.(res.svgContent);
       if (keepSelectionId && webViewHandle) {
         queueMicrotask(() => webViewHandle?.injectJavaScript(buildSlideDirectEditorRestoreJs(keepSelectionId)));
       }
@@ -227,23 +236,15 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
   return (
     <View testID={props.testID ?? "slide-canvas-stage"} style={{ flex: 1, minWidth: 0, minHeight: 0, backgroundColor: palette().canvas }}>
       <SlideStageToolbar
-        title={props.snapshot.deck.title}
-        bindingMode={props.snapshot.deck.bindingMode}
-        bindingBadge={bindingBadge()}
-        hasReviewPng={hasReviewPng()}
-        hasPptx={hasPptx()}
-        viewMode={viewMode()}
-        editMode={isEditMode()}
-        annotateMode={annotateMode()}
-        svgAnnotateSubmode={annotations.svgAnnotateSubmode()}
-        exporting={props.exporting}
-        onBack={props.onBack}
-        onViewModeChange={(m) => viewMode.set(m)}
-        onToggleEdit={() => setEditMode(!isEditMode())}
-        onToggleAnnotate={toggleAnnotateMode}
-        onSvgAnnotateSubmodeChange={(m) => annotations.svgAnnotateSubmode.set(m)}
-        onExportPptx={props.onExportPptx}
-        onOpenPptx={props.onOpenPptx}
+        title={props.snapshot.deck.title} bindingMode={props.snapshot.deck.bindingMode} bindingBadge={bindingBadge()}
+        hasReviewPng={hasReviewPng()} hasPptx={hasPptx()} viewMode={viewMode()} editMode={isEditMode()}
+        annotateMode={annotateMode()} svgAnnotateSubmode={annotations.svgAnnotateSubmode()} exporting={props.exporting}
+        onBack={props.onBack} onViewModeChange={(m) => viewMode.set(m)} onToggleEdit={() => setEditMode(!isEditMode())}
+        onToggleAnnotate={toggleAnnotateMode} onSvgAnnotateSubmodeChange={(m) => annotations.svgAnnotateSubmode.set(m)}
+        onExportPptx={props.onExportPptx} onOpenPptx={props.onOpenPptx}
+        canUndo={props.canUndo} canRedo={props.canRedo} headRevId={props.headRevId}
+        historyOpen={props.historyOpen} historyBusy={props.historyBusy}
+        onUndo={props.onUndo} onRedo={props.onRedo} onToggleHistory={props.onToggleHistory}
       />
 
       <If when={isEditMode()}>
@@ -255,6 +256,37 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
           onOpenNativeData={(elementId, kind, initialJson) => nativeModal.set({ open: true, kind, elementId, initialJson })}
           onInsertElement={handleInsertElement}
         />
+      </If>
+
+      <If when={Boolean(props.historyNotice)}>
+        <View style={{ paddingHorizontal: SPACE.md, paddingTop: SPACE.sm }}>
+          <InlineBanner
+            testID="slide-history-notice-banner"
+            tone={props.historyNotice?.tone ?? "info"}
+            title={props.historyNotice?.title}
+            actions={
+              <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
+                <If when={Boolean(props.historyNotice?.canOpenPptx)}>
+                  <V2Button testID="slide-notice-open-pptx-btn" variant="primary" size="xs" icon="external-link" onPress={() => props.onOpenPptx(false)}>
+                    {st("stage.openPptx")}
+                  </V2Button>
+                </If>
+                <If when={Boolean(props.onDismissNotice)}>
+                  <V2Button testID="slide-notice-dismiss-btn" variant="ghost" size="xs" onPress={props.onDismissNotice}>{st("export.dismiss")}</V2Button>
+                </If>
+              </View>
+            }
+          >
+            <View style={{ gap: SPACE.xxs }}>
+              <If when={Boolean(props.historyNotice?.detail)}>
+                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().ink }}>{props.historyNotice?.detail ?? ""}</Text>
+              </If>
+              <Each of={props.historyNotice?.warnings ?? []} key="index">
+                {(warn) => <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().warn }}>{warn()}</Text>}
+              </Each>
+            </View>
+          </InlineBanner>
+        </View>
       </If>
 
       <If when={Boolean(editError())}>
