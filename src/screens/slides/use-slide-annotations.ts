@@ -43,6 +43,7 @@ export function createSlideAnnotations(options: UseSlideAnnotationsOptions) {
   const draftDragRect = signal<Rect2D | null>(null);
 
   let commentsReqSeq = 0;
+  let lastContextKey = "";
 
   const closeCommentCard = () => {
     pendingAnchor.set(null);
@@ -69,13 +70,18 @@ export function createSlideAnnotations(options: UseSlideAnnotationsOptions) {
     const snap = options.snapshot();
     const deckDir = snap.deck.deckDir;
     const deckId = snap.deck.id;
-    void options.currentIndex();
+    const slideIdx = options.currentIndex();
     const relPath = options.activeRelPath();
+    const contextKey = `${deckId}\0${slideIdx}\0${relPath}`;
+    const contextChanged = contextKey !== lastContextKey;
+    lastContextKey = contextKey;
     const seq = ++commentsReqSeq;
-    queueMicrotask(() => {
-      if (seq !== commentsReqSeq) return;
-      closeCommentCard();
-    });
+    if (contextChanged) {
+      queueMicrotask(() => {
+        if (seq !== commentsReqSeq) return;
+        closeCommentCard();
+      });
+    }
     const listFn = options.client().comments?.list;
     if (!listFn || !deckId || !relPath) return;
     void untracked(() => listFn({ projectCwd: deckDir, relativePath: relPath })).then((rows) => {
@@ -86,9 +92,10 @@ export function createSlideAnnotations(options: UseSlideAnnotationsOptions) {
 
   // Close open comment card if the locked slide disappears during a hot-refresh.
   effect(() => {
+    const slides = options.snapshot().slides;
     const locked = untracked(() => lockedTarget());
     if (!locked) return;
-    const stillExists = options.snapshot().slides.some((s) => s.index === locked.slideIndex);
+    const stillExists = slides.some((s) => s.index === locked.slideIndex);
     if (!stillExists) queueMicrotask(closeCommentCard);
   });
 
@@ -175,6 +182,7 @@ export function createSlideAnnotations(options: UseSlideAnnotationsOptions) {
       relativePath: target?.relativePath ?? options.activeRelPath(),
     }).catch(() => undefined);
     comments.set(comments().filter((c) => c.id !== id));
+    if (editingComment()?.id === id) closeCommentCard();
   };
 
   const pageComments = () =>
