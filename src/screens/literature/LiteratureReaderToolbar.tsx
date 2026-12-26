@@ -70,13 +70,13 @@ export function LiteratureReaderToolbar(props: LiteratureReaderToolbarProps) {
     <View testID="lit-reader-toolbar" style={{ gap: SPACE.smOptical }}>
       <View
         style={{
-          minHeight: CONTROL_HEIGHT.sm + SPACE.sm,
+          minHeight: CONTROL_HEIGHT.sm + SPACE.xs,
           flexDirection: "row",
           flexWrap: "wrap",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: SPACE.sm,
-          paddingHorizontal: SPACE.mdOptical,
+          gap: SPACE.xs,
+          paddingHorizontal: SPACE.sm,
           paddingVertical: SPACE.xs,
           borderRadius: RADIUS.control,
           borderWidth: 1,
@@ -85,12 +85,12 @@ export function LiteratureReaderToolbar(props: LiteratureReaderToolbarProps) {
         }}
       >
         {/* Left: Zoom + Annotation Tools */}
-        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.sm }}>
+        <View style={{ flexDirection: "row", flexWrap: "nowrap", alignItems: "center", gap: SPACE.xs }}>
           <Select
             testID="pdf-zoom-select"
             label={lt("lit.readerZoomLabel")}
             size="sm"
-            triggerWidth={84}
+            triggerWidth={68}
             value={props.zoom}
             onChange={(val) => props.onZoomChange(val as PdfZoomPreset)}
             options={[
@@ -102,7 +102,7 @@ export function LiteratureReaderToolbar(props: LiteratureReaderToolbarProps) {
             ]}
           />
 
-          <View testID="pdf-annotation-tools" style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
+          <View testID="pdf-annotation-tools" style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xxs }}>
             <Each of={TOOL_ITEMS} key={(t) => t.id}>
               {(item) => {
                 const active = () => props.annotationTool === item().id;
@@ -139,7 +139,7 @@ export function LiteratureReaderToolbar(props: LiteratureReaderToolbarProps) {
         </View>
 
         {/* Center: Page Jump Controls */}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
           <V2Button
             testID="pdf-prev"
             variant="ghost"
@@ -167,9 +167,9 @@ export function LiteratureReaderToolbar(props: LiteratureReaderToolbarProps) {
             onBlur={commitPageJump}
             style={{
               ...fieldStyle({ density: "compact" }),
-              width: 48,
+              width: 40,
               textAlign: "center",
-              paddingHorizontal: SPACE.xs,
+              paddingHorizontal: SPACE.xxs,
             }}
           />
           <Text
@@ -196,14 +196,15 @@ export function LiteratureReaderToolbar(props: LiteratureReaderToolbarProps) {
         </View>
 
         {/* Right: ⌘F Search + Pop Out */}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
           <V2Button
             testID="pdf-search-toggle-btn"
             variant={props.searchOpen ? "secondary" : "ghost"}
             size="xs"
+            accessibilityLabel={lt("lit.readerSearchBtn")}
             onPress={props.onToggleSearch}
           >
-            {`⌘F ${lt("lit.readerSearchBtn")}`}
+            {"⌘F"}
           </V2Button>
           <V2Button
             testID="pdf-open-in-window-btn"

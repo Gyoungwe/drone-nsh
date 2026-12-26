@@ -112,6 +112,11 @@ export class ContinuousPageScheduler {
     this.radius = Math.max(1, options.radius ?? DEFAULT_VIEWPORT_RADIUS);
   }
 
+  /** Clear tracked mounted pages so a newly-ready WebView re-mounts cached pages on focusPage. */
+  resetMounted(): void {
+    this.mounted.clear();
+  }
+
   /** Seed an already-fetched page (e.g. initial previewPage) without extra IPC. */
   seedPage(page: number, rawHtml: string, text?: string): void {
     if (this.disposed || !rawHtml) return;

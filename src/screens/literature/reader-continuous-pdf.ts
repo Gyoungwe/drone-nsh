@@ -197,17 +197,10 @@ export function buildSandboxedHtmlPreview(rawContent: string, isSvg = false, opt
   return `<!doctype html><html><head>${PREVIEW_CSP_META}<meta charset="utf-8">${safeStyles.join("")}</head><body>${safeBody}</body></html>`;
 }
 
-export interface ContinuousPdfPage {
-  readonly page: number;
-  readonly html: string;
-}
-
+export interface ContinuousPdfPage { readonly page: number; readonly html: string; }
 export interface ContinuousShellOptions {
-  readonly totalPages: number;
-  readonly pageDimensions?: readonly LiteraturePageDimension[];
-  readonly initialPage?: number;
-  readonly zoom?: string;
-  readonly bridgeToken?: string;
+  readonly totalPages: number; readonly pageDimensions?: readonly LiteraturePageDimension[];
+  readonly initialPage?: number; readonly zoom?: string; readonly bridgeToken?: string;
 }
 
 const CONTINUOUS_READER_CSP_META =
@@ -238,11 +231,11 @@ export function buildContinuousReaderShellHtml(options: ContinuousShellOptions):
 
   const css = [
     "*{box-sizing:border-box}",
-    `html,body{margin:0;padding:0;background:${p.canvas};color:${p.ink};font-family:-apple-system,BlinkMacSystemFont,sans-serif;}`,
-    "#drone-pages-root{max-width:960px;margin:0 auto;padding:12px 16px 48px;transition:max-width .12s ease;}",
+    `html,body{margin:0;padding:0;background:${p.canvas};color:${p.ink};font-family:-apple-system,BlinkMacSystemFont,sans-serif;overflow-x:auto;}`,
+    "#drone-pages-root{width:100%;margin:0 auto;padding:12px 16px 48px;overflow-x:auto;}",
     ".drone-page-sec{margin:0 0 18px;contain:layout style;}",
     `.drone-page-badge{font:500 11px/1.4 -apple-system,BlinkMacSystemFont,sans-serif;color:${p.inkSubtle};padding:4px 8px;margin:0 0 6px;border-bottom:1px solid ${p.border};user-select:none;font-variant-numeric:tabular-nums;}`,
-    `.drone-page-frame{position:relative;width:100%;background:#ffffff;border:1px solid ${p.border};border-radius:4px;overflow:hidden;}`,
+    `.drone-page-frame{position:relative;width:100%;max-width:820px;margin:0 auto;background:#ffffff;border:1px solid ${p.border};border-radius:4px;overflow:hidden;}`,
     ".drone-page-content{position:relative;width:100%;height:100%;}",
     ".drone-page-content img{display:block;width:100%;height:auto;user-select:none;-webkit-user-drag:none;}",
     ".drone-page-content span{position:absolute;color:transparent;white-space:pre;transform-origin:0 0;line-height:1;cursor:text;}",
@@ -261,10 +254,12 @@ export function buildContinuousReaderShellHtml(options: ContinuousShellOptions):
   ].join("");
 
   const runtime = `(function(){
-var TOTAL=${total},lastReported=${initialPage},guardUntil=0,rafId=0,currentSearch="",TOKEN=${safeJsonForJs(options.bridgeToken ?? "")};
+var TOTAL=${total},lastReported=${initialPage},guardUntil=0,rafId=0,scrollTimer=0,zoomTargetPx=0,currentSearch="",TOKEN=${safeJsonForJs(options.bridgeToken ?? "")};
 function post(obj){if(window.nsh&&window.nsh.postMessage){if(TOKEN)obj.token=TOKEN;window.nsh.postMessage(JSON.stringify(obj));}}
 function alignFrame(frame){
-  var w=frame&&frame.clientWidth;if(!w)return;
+  if(!frame)return;
+  var w=frame.clientWidth||zoomTargetPx||820;frame.style.setProperty("--drone-frame-w",w+"px");
+  if(!frame.clientWidth)return;
   var spans=Array.from(frame.querySelectorAll(".drone-page-content span[data-width]"));
   var ks=spans.map(function(e){return e.offsetWidth>0?w*Number(e.dataset.width)/e.offsetWidth:0;});
   spans.forEach(function(e,i){if(Number.isFinite(ks[i])&&ks[i]>0)e.style.transform="scaleX("+ks[i]+")";});
@@ -307,12 +302,19 @@ function recycleDistant(center){
   });
 }
 function emitViewport(p){lastReported=p;recycleDistant(p);post({type:"viewport",visiblePage:p,windowStart:Math.max(1,p-2),windowEnd:Math.min(TOTAL,p+2)});}
+function flushScroll(){
+  if(rafId&&typeof cancelAnimationFrame==="function")cancelAnimationFrame(rafId);
+  if(scrollTimer)clearTimeout(scrollTimer);
+  rafId=0;scrollTimer=0;var p=detectVisiblePage();if(p!==lastReported)emitViewport(p);
+}
 window.addEventListener("scroll",function(){
-  if(Date.now()<guardUntil||rafId)return;
-  var sched=typeof requestAnimationFrame==="function"?requestAnimationFrame:function(fn){return setTimeout(fn,16);};
-  rafId=sched(function(){rafId=0;var p=detectVisiblePage();if(p!==lastReported)emitViewport(p);});
+  if(Date.now()<guardUntil||rafId||scrollTimer)return;
+  if(typeof requestAnimationFrame==="function")rafId=requestAnimationFrame(flushScroll);
+  scrollTimer=setTimeout(flushScroll,80);
 },{passive:true});
-window.addEventListener("resize",function(){document.querySelectorAll('.drone-page-frame[data-hydrated="1"]').forEach(alignFrame);},{passive:true});
+function alignHydrated(){document.querySelectorAll('.drone-page-frame[data-hydrated="1"]').forEach(alignFrame);}
+window.addEventListener("resize",alignHydrated,{passive:true});
+if(typeof ResizeObserver==="function"){var roRoot=document.getElementById("drone-pages-root");if(roRoot)new ResizeObserver(alignHydrated).observe(roRoot);}
 function applySearchOnRoot(root,q){
   root.querySelectorAll('mark[data-drone-hl="1"]').forEach(function(om){var op=om.parentNode;if(op){op.replaceChild(document.createTextNode(om.textContent||""),om);op.normalize();}});
   if(!q)return;
@@ -330,7 +332,7 @@ window.__droneReader={
   mountPage:function(pageNum,safeHtml){
     var sec=document.getElementById("page-"+pageNum);if(!sec)return;
     var frame=sec.querySelector(".drone-page-frame"),content=sec.querySelector(".drone-page-content");if(!frame||!content)return;
-    var tpl=document.createElement("template");tpl.innerHTML=safeHtml;
+    var tpl=document.createElement("template");tpl.innerHTML=String(safeHtml||"").replace(/font-size:\s*([0-9.]+)vw/gi,"font-size:calc($1 * var(--drone-frame-w, 820px) / 100)");
     while(content.firstChild)content.removeChild(content.firstChild);content.appendChild(tpl.content.cloneNode(true));
     frame.dataset.hydrated="1";alignFrame(frame);if(currentSearch)applySearchOnRoot(content,currentSearch);renderPageAnnotations(pageNum);
   },
@@ -342,10 +344,10 @@ window.__droneReader={
   },
   setTool:function(t){activeTool=t||"select";document.body.dataset.tool=activeTool;},
   setZoom:function(z){
-    var root=document.getElementById("drone-pages-root");if(!root)return;
-    if(z==="fit"){root.style.maxWidth="none";root.style.width="100%";}
-    else{var n=Number(z);if(Number.isFinite(n)&&n>=0.5&&n<=2){root.style.maxWidth=Math.round(820*n)+"px";root.style.width="100%";}}
-    document.querySelectorAll('.drone-page-frame[data-hydrated="1"]').forEach(alignFrame);
+    var frames=document.querySelectorAll(".drone-page-frame");
+    if(z==="fit"){zoomTargetPx=0;frames.forEach(function(f){f.style.width="100%";f.style.maxWidth="820px";f.style.minWidth="0";});}
+    else{var n=Number(z);if(Number.isFinite(n)&&n>=0.5&&n<=2){zoomTargetPx=Math.round(820*n);var tp=zoomTargetPx+"px";frames.forEach(function(f){f.style.width=tp;f.style.minWidth=tp;f.style.maxWidth="none";});}}
+    alignHydrated();
   },
   scrollToPage:function(p,opts){
     var sec=document.getElementById("page-"+p);if(!sec)return;
@@ -357,7 +359,7 @@ window.__droneReader={
 };
 window.__droneReader.setZoom(${safeJsonForJs(options.zoom ?? "fit")});
 if(${initialPage}>1){window.__droneReader.scrollToPage(${initialPage},{behavior:"instant"});}
-emitViewport(${initialPage});
+post({type:"reader_ready"});emitViewport(${initialPage});
 })();`;
 
   return `<!doctype html><html data-drone-continuous="1"><head>${CONTINUOUS_READER_CSP_META}<meta charset="utf-8"><style>${css}</style></head><body data-tool="select"><div id="drone-pages-root">${sections.join("")}</div><script>${runtime}</script></body></html>`;
@@ -368,11 +370,8 @@ emitViewport(${initialPage});
  * and `literature-s3-28b.test.tsx`). Fixes H4 by putting `position: relative` on `.drone-page-frame`.
  */
 export function stitchContinuousPdfHtml(
-  pages: readonly (string | ContinuousPdfPage)[],
-  headSource: string,
-  focusPage?: number,
-  _annotations?: readonly LiteratureAnnotation[],
-  totalPages?: number,
+  pages: readonly (string | ContinuousPdfPage)[], headSource: string, focusPage?: number,
+  _annotations?: readonly LiteratureAnnotation[], totalPages?: number,
 ): string {
   const extractedHead = sanitizeStitchedHead(headSource);
   const normalized: ContinuousPdfPage[] = pages.map((entry, idx) =>
@@ -380,19 +379,14 @@ export function stitchContinuousPdfHtml(
   );
   const resolvedTotal = Math.max(totalPages ?? 0, normalized.reduce((acc, item) => Math.max(acc, item.page), 0), 1);
   const safeFocus = typeof focusPage === "number" && Number.isFinite(focusPage) && focusPage >= 1 ? Math.floor(focusPage) : (normalized[0]?.page ?? 1);
-  const sections = normalized
-    .map(({ page, html }) => {
-      if (!html) return "";
-      const inner = sanitizeStitchedPageBody(html);
-      if (!inner) return "";
-      const safePage = Math.max(1, Math.floor(page));
-      return `<section id="page-${safePage}" data-page="${safePage}"><div class="drone-page-badge">第 ${safePage} / ${resolvedTotal} 页</div><div class="drone-page-frame" data-page="${safePage}" data-hydrated="1">${inner}</div></section>`;
-    })
-    .filter(Boolean)
-    .join("\n");
+  const sections = normalized.map(({ page, html }) => {
+    const inner = html ? sanitizeStitchedPageBody(html) : "";
+    if (!inner) return "";
+    const safePage = Math.max(1, Math.floor(page));
+    return `<section id="page-${safePage}" data-page="${safePage}"><div class="drone-page-badge">第 ${safePage} / ${resolvedTotal} 页</div><div class="drone-page-frame" data-page="${safePage}" data-hydrated="1">${inner}</div></section>`;
+  }).filter(Boolean).join("\n");
   const sectionStyle = `<style>section[data-page]{margin-bottom:16px;contain:layout style;}.drone-page-frame{position:relative;}.drone-page-badge{font:500 11px/1.4 -apple-system,BlinkMacSystemFont,sans-serif;color:${palette().inkSubtle};padding:4px 10px;margin:0 0 6px;border-bottom:1px solid ${palette().border};user-select:none;}</style>`;
   const focusScript = typeof focusPage === "number" && Number.isFinite(focusPage) && focusPage >= 1
-    ? `<script>(function(){var el=document.getElementById("page-${safeFocus}");if(el&&el.scrollIntoView)el.scrollIntoView({behavior:"instant",block:"start"});})();</script>`
-    : "";
+    ? `<script>(function(){var el=document.getElementById("page-${safeFocus}");if(el&&el.scrollIntoView)el.scrollIntoView({behavior:"instant",block:"start"});})();</script>` : "";
   return `<!doctype html><html data-drone-continuous="1"><head>${extractedHead}${sectionStyle}</head><body>${sections}${focusScript}</body></html>`;
 }

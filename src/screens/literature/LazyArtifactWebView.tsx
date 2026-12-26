@@ -124,6 +124,16 @@ function tryParseBridgePayload(raw: string): unknown {
   return raw;
 }
 
+export function createWebViewReadyController(notify: () => void) {
+  let fallbackFired = false;
+  let realLoadFired = false;
+  return {
+    reset: () => { fallbackFired = false; realLoadFired = false; },
+    notifyFallback: () => { if (!fallbackFired && !realLoadFired) { fallbackFired = true; notify(); } },
+    notifyRealLoad: () => { if (!realLoadFired) { realLoadFired = true; notify(); } },
+  };
+}
+
 export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
   const loadState = signal<"loading" | "ready" | "error">("loading");
   const webError = signal<string | null>(null);
@@ -131,7 +141,6 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
   let prevOpen: boolean | undefined;
   let prevPdfHtml: string | undefined;
   let readyTimer: ReturnType<typeof setTimeout> | undefined;
-  let readyNotified = false;
   let lastInjectedExtraBridgeJs: string | undefined;
   const pickerToken = `pk_${Math.random().toString(36).slice(2)}_${Date.now().toString(36)}`;
 
@@ -140,6 +149,7 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
       if (js) webViewRef?.injectJavaScript(js);
     },
   };
+  const readyCtrl = createWebViewReadyController(() => props.onReady?.(handle));
 
   const clearReadyTimer = () => {
     if (readyTimer !== undefined) { clearTimeout(readyTimer); readyTimer = undefined; }
@@ -153,13 +163,14 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
     });
   };
 
-  const syncBridgesAndReady = () => {
+  const syncBridgesAndReady = (source: "fallback" | "load") => {
     if (props.kind === "html" && props.enableElementPicker) {
       webViewRef?.injectJavaScript(buildPickerJs(untracked(() => Boolean(props.elementPickerActive))));
     }
     const extra = untracked(() => props.extraBridgeJs);
     if (extra && extra !== lastInjectedExtraBridgeJs) { lastInjectedExtraBridgeJs = extra; webViewRef?.injectJavaScript(extra); }
-    if (!readyNotified) { readyNotified = true; props.onReady?.(handle); }
+    if (source === "fallback") readyCtrl.notifyFallback();
+    else readyCtrl.notifyRealLoad();
   };
 
   const scheduleInlineReady = (expectedHtml: string | undefined) => {
@@ -169,7 +180,7 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
       readyTimer = undefined;
       if (loadState() === "loading" && prevOpen && prevPdfHtml === expectedHtml) {
         loadState.set("ready");
-        syncBridgesAndReady();
+        syncBridgesAndReady("fallback");
       }
     }, 120);
   };
@@ -180,7 +191,7 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
     if (open === prevOpen && html === prevPdfHtml) return;
     const isInitial = prevOpen === undefined;
     prevOpen = open; prevPdfHtml = html;
-    readyNotified = false; lastInjectedExtraBridgeJs = undefined;
+    readyCtrl.reset(); lastInjectedExtraBridgeJs = undefined;
     if (!isInitial) {
       queueMicrotask(() => {
         if (prevOpen === open && prevPdfHtml === html) { loadState.set("loading"); webError.set(null); }
@@ -353,7 +364,7 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
                 onLoad={() => {
                   clearReadyTimer();
                   loadState.set("ready");
-                  syncBridgesAndReady();
+                  syncBridgesAndReady("load");
                 }}
                 onError={(e) => {
                   clearReadyTimer();

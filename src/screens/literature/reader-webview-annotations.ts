@@ -14,6 +14,7 @@ export interface ReaderAnchorPoint {
 }
 
 export type ReaderBridgeMessage =
+  | { readonly type: "reader_ready" }
   | { readonly type: "viewport"; readonly visiblePage: number; readonly windowStart: number; readonly windowEnd: number }
   | { readonly type: "page"; readonly page: number }
   | { readonly type: "selection_ready"; readonly page: number; readonly quote: string; readonly rects: readonly LiteratureAnnotationRect[]; readonly anchor: ReaderAnchorPoint }
@@ -164,6 +165,7 @@ export function parseReaderBridgeMessage(
   const obj = raw as Record<string, unknown>;
   if (expectedToken && obj.token !== expectedToken) return null;
   const type = obj.type;
+  if (type === "reader_ready") return { type: "reader_ready" };
   if (type === "viewport") {
     const vp = Number(obj.visiblePage);
     if (!Number.isFinite(vp) || vp < 1) return null;

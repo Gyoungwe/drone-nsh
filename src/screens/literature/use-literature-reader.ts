@@ -1,4 +1,4 @@
-import { cleanup, effect, keymap, PanResponder, reduceMotion, signal, windowSize } from "nsh";
+import { cleanup, effect, keymap, PanResponder, reduceMotion, signal, untracked, windowSize } from "nsh";
 import type {
   LiteratureAnnotation, LiteratureAnnotationColor, LiteratureOutlineItem,
   LiteratureSearchHit, LiteratureTranslationTerm, ModelInfo, ProviderAuthInfo,
@@ -15,15 +15,9 @@ import { createReaderActions } from "./reader-actions";
 import { buildContinuousReaderShellHtml } from "./reader-continuous-pdf";
 import { ContinuousPageScheduler, resolveAdaptiveRailLayout } from "./reader-pdf-perf";
 import {
-  buildMountPageJs,
-  buildScrollToPageJs,
-  buildSearchHighlightJs,
-  buildSetAnnotationsJs,
-  buildSetToolJs,
-  buildSetZoomJs,
-  parseReaderBridgeMessage,
-  type ReaderAnchorPoint,
-  type ReaderAnnotationTool,
+  buildMountPageJs, buildScrollToPageJs, buildSearchHighlightJs, buildSetAnnotationsJs,
+  buildSetToolJs, buildSetZoomJs, parseReaderBridgeMessage,
+  type ReaderAnchorPoint, type ReaderAnnotationTool,
 } from "./reader-webview-annotations";
 import { lt } from "./strings";
 import { cleanLiteratureTitle } from "./text-clean";
@@ -166,87 +160,99 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
     return () => { cancelled = true; };
   });
 
-  // Mount-Once Continuous Shell + Scheduler initialization per paper
+  // Mount-Once Continuous Shell + Scheduler initialization per paper (tracks ONLY paperId)
   let prevReaderPaperId: string | null = null;
   effect(() => {
-    const paper = props.paper;
-    const paperId = paper.id;
-    const activeClient = props.client;
+    const paperId = props.paper?.id ?? null;
     if (paperId === prevReaderPaperId) return;
     flushLastPage();
     scheduler?.dispose();
     scheduler = null;
     webViewHandle = null;
     prevReaderPaperId = paperId;
+    if (!paperId) return;
 
-    translateSeq++; actions.resetSearchSeq();
-    if (autoTimer !== undefined) clearTimeout(autoTimer);
-    selectionText.set(""); translating.set(false); translatedText.set(null);
-    translatedModel.set(null); translatedTerms.set([]); translateError.set(null);
-    copyFeedback.set(null); vaultBanner.set(null); searchHits.set([]); activeHitIndex.set(0);
-    pendingDraft.set(null); editingAnnotation.set(null); editingAnchor.set(null); annotationTool.set("select");
-    activeBridgeToken = `br_${Math.random().toString(36).slice(2)}_${Date.now().toString(36)}`;
-    const initPage = Math.max(1, props.pdfPage?.number ?? paper.lastPage ?? 1);
-    currentPage.set(initPage); documentReady.set(false); shellHtml.set(undefined);
-
-    const annSeq = ++annotationSeq;
-    void loadPaperAnnotations(activeClient, paperId)
-      .then((loaded) => {
-        if (annSeq === annotationSeq && props.paper.id === paperId) annotations.set(loaded);
-      })
-      .catch(() => {});
-
-    const seq = ++outlineSeq;
-    outlineLoading.set(true);
-    void (activeClient.literature.outline ? activeClient.literature.outline(paperId) : Promise.resolve([]))
-      .then((items) => { if (seq === outlineSeq && props.paper.id === paperId) outlineItems.set(items); })
-      .catch(() => { if (seq === outlineSeq && props.paper.id === paperId) outlineItems.set([]); })
-      .finally(() => { if (seq === outlineSeq && props.paper.id === paperId) outlineLoading.set(false); });
-
-    const sSeq = ++shellSeq;
-    void (activeClient.literature.pageMetrics ? activeClient.literature.pageMetrics(paperId).catch(() => null) : Promise.resolve(null))
-      .then((metrics) => {
-        if (sSeq !== shellSeq || props.paper.id !== paperId) return;
-        const count = Math.max(1, metrics?.pageCount ?? props.pdfPage?.pages ?? paper.pageCount ?? 1);
-        totalPages.set(count);
-        const target = Math.max(1, Math.min(count, initPage));
-        currentPage.set(target);
-        shellHtml.set(buildContinuousReaderShellHtml({
-          totalPages: count, pageDimensions: metrics?.pages, initialPage: target, zoom: zoom(), bridgeToken: activeBridgeToken,
-        }));
-        documentReady.set(true);
-        if (activeClient.literature.previewPage) {
-          scheduler = new ContinuousPageScheduler({
-            paperId, totalPages: count,
-            fetchPage: (id, p) => activeClient.literature.previewPage!(id, p),
-            onPageReady: (p, safeInnerHtml) => { webViewHandle?.injectJavaScript(buildMountPageJs(p, safeInnerHtml)); },
-          });
-        }
-      });
-
-    cleanup(() => {
+    untracked(() => {
+      const paper = props.paper;
+      const activeClient = props.client;
+      translateSeq++; actions.resetSearchSeq();
       if (autoTimer !== undefined) clearTimeout(autoTimer);
-      flushLastPage();
-      scheduler?.dispose();
-      scheduler = null;
+      selectionText.set(""); translating.set(false); translatedText.set(null);
+      translatedModel.set(null); translatedTerms.set([]); translateError.set(null);
+      copyFeedback.set(null); vaultBanner.set(null); searchHits.set([]); activeHitIndex.set(0);
+      pendingDraft.set(null); editingAnnotation.set(null); editingAnchor.set(null); annotationTool.set("select");
+      activeBridgeToken = `br_${Math.random().toString(36).slice(2)}_${Date.now().toString(36)}`;
+      const initPage = Math.max(1, props.pdfPage?.number ?? paper.lastPage ?? 1);
+      currentPage.set(initPage); documentReady.set(false); shellHtml.set(undefined);
+
+      const annSeq = ++annotationSeq;
+      void loadPaperAnnotations(activeClient, paperId)
+        .then((loaded) => {
+          if (annSeq === annotationSeq && props.paper.id === paperId) annotations.set(loaded);
+        })
+        .catch(() => {});
+
+      const seq = ++outlineSeq;
+      outlineLoading.set(true);
+      void (activeClient.literature.outline ? activeClient.literature.outline(paperId) : Promise.resolve([]))
+        .then((items) => { if (seq === outlineSeq && props.paper.id === paperId) outlineItems.set(items); })
+        .catch(() => { if (seq === outlineSeq && props.paper.id === paperId) outlineItems.set([]); })
+        .finally(() => { if (seq === outlineSeq && props.paper.id === paperId) outlineLoading.set(false); });
+
+      const sSeq = ++shellSeq;
+      void (activeClient.literature.pageMetrics ? activeClient.literature.pageMetrics(paperId).catch(() => null) : Promise.resolve(null))
+        .then((metrics) => {
+          if (sSeq !== shellSeq || props.paper.id !== paperId) return;
+          const count = Math.max(1, metrics?.pageCount ?? props.pdfPage?.pages ?? paper.pageCount ?? 1);
+          totalPages.set(count);
+          const target = Math.max(1, Math.min(count, initPage));
+          currentPage.set(target);
+          shellHtml.set(buildContinuousReaderShellHtml({
+            totalPages: count, pageDimensions: metrics?.pages, initialPage: target, zoom: zoom(), bridgeToken: activeBridgeToken,
+          }));
+          documentReady.set(true);
+          if (activeClient.literature.previewPage) {
+            scheduler = new ContinuousPageScheduler({
+              paperId, totalPages: count,
+              fetchPage: (id, p) => activeClient.literature.previewPage!(id, p),
+              onPageReady: (p, safeInnerHtml) => { webViewHandle?.injectJavaScript(buildMountPageJs(p, safeInnerHtml)); },
+            });
+            const seeded = untracked(() => props.pdfPage);
+            if (seeded?.html) scheduler.seedPage(seeded.number, seeded.html, seeded.text);
+          }
+        });
     });
   });
+
+  // Seed late-arriving initial pdfPage into an already-live scheduler without disposing it
+  effect(() => {
+    const page = props.pdfPage;
+    if (!page?.html || !scheduler) return;
+    if (untracked(() => props.paper?.id ?? null) !== prevReaderPaperId) return;
+    scheduler.seedPage(page.number, page.html, page.text);
+  });
+
+  // Unmount-only disposal for scheduler and timers
+  cleanup(() => { if (autoTimer !== undefined) clearTimeout(autoTimer); flushLastPage(); scheduler?.dispose(); scheduler = null; });
 
   // Zero-reload hot updates via injectJavaScript
   effect(() => { webViewHandle?.injectJavaScript(buildSetAnnotationsJs(annotations())); });
   effect(() => { webViewHandle?.injectJavaScript(buildSetToolJs(annotationTool())); });
   effect(() => { webViewHandle?.injectJavaScript(buildSetZoomJs(zoom())); });
 
-  const handleWebViewReady = (handle: LazyArtifactWebViewHandle) => {
-    webViewHandle = handle;
-    handle.injectJavaScript(buildSetZoomJs(zoom()));
-    handle.injectJavaScript(buildSetToolJs(annotationTool()));
-    handle.injectJavaScript(buildSetAnnotationsJs(annotations()));
-    if (props.pdfPage?.html) {
-      scheduler?.seedPage(props.pdfPage.number, props.pdfPage.html, props.pdfPage.text);
-    }
+  const syncWebViewBridge = (handle?: LazyArtifactWebViewHandle | null) => {
+    const active = handle ?? webViewHandle;
+    if (!active) return;
+    webViewHandle = active;
+    active.injectJavaScript(buildSetZoomJs(zoom()));
+    active.injectJavaScript(buildSetToolJs(annotationTool()));
+    active.injectJavaScript(buildSetAnnotationsJs(annotations()));
+    scheduler?.resetMounted();
+    const seeded = untracked(() => props.pdfPage);
+    if (seeded?.html) scheduler?.seedPage(seeded.number, seeded.html, seeded.text);
     scheduler?.focusPage(currentPage());
   };
+  const handleWebViewReady = (handle: LazyArtifactWebViewHandle) => { syncWebViewBridge(handle); };
 
   const handleTranslate = (overrideText?: string) => {
     const raw = (overrideText ?? selectionText()).trim();
@@ -278,6 +284,10 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
   const handleBridgeMessage = (raw: unknown) => {
     const msg = parseReaderBridgeMessage(raw, activeBridgeToken || undefined);
     if (!msg) return;
+    if (msg.type === "reader_ready") {
+      syncWebViewBridge();
+      return;
+    }
     if (msg.type === "viewport" || msg.type === "page") {
       const target = msg.type === "viewport" ? msg.visiblePage : msg.page;
       const clamped = Math.max(1, Math.min(totalPages(), target));
@@ -318,11 +328,7 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
     const draft = pendingDraft();
     if (!draft) return;
     actions.handleCreateAnnotation({
-      page: draft.page,
-      kind: draft.kind,
-      color,
-      rects: draft.rects,
-      quote: draft.quote,
+      page: draft.page, kind: draft.kind, color, rects: draft.rects, quote: draft.quote,
       ...(comment ? { comment, note: comment } : {}),
     });
     pendingDraft.set(null);
