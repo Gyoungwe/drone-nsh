@@ -8,7 +8,7 @@ import type {
 } from "../../client/protocol.generated";
 import { language } from "../../i18n";
 import { Fold, InlineBanner, MetaTag, Segmented, StatusChip, Switch, V2Button, type StatusTone } from "../../primitives";
-import { assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
+import { assistantTheme, palette, RADIUS, SPACE, TYPOGRAPHY, type InsectId } from "../../theme";
 import { formatRunSummary } from "./BotActivitySections";
 import { formatLocalDateKey } from "./cn-holidays";
 import { formatScheduleUiError, sanitizeScheduleSummary } from "./rsi-audit-helpers";
@@ -18,6 +18,14 @@ import { formatScheduleNextRun, formatSchedulePastTime } from "./schedule-format
 import { ScheduleRemindersPane } from "./ScheduleRemindersPane";
 import { ScheduleTemplatesBar } from "./ScheduleTemplatesBar";
 import { opsT } from "./strings";
+
+/** Minimum stage width (pt) to place the Reminders pane side-by-side next to the calendar. */
+export const SCHEDULE_REMINDERS_SIDE_BY_SIDE_MIN_WIDTH = 1040;
+
+/** Returns true when stageWidth is wide enough for side-by-side calendar + reminders pane. */
+export function isScheduleRemindersSideBySide(stageWidth?: number): boolean {
+  return (stageWidth ?? 1080) >= SCHEDULE_REMINDERS_SIDE_BY_SIDE_MIN_WIDTH;
+}
 
 export interface SchedulesTabProps {
   schedules: readonly ScheduleEntry[];
@@ -78,7 +86,13 @@ export function SchedulesTab(props: SchedulesTabProps) {
 
   const items = () => props.calendarItems ?? [];
   const reminders = () => items().filter((i): i is ReminderItem => i.kind === "reminder");
-  const wideLayout = () => (props.stageWidth ?? 1080) >= 820;
+  const wideLayout = () => isScheduleRemindersSideBySide(props.stageWidth);
+  const calendarAvailableWidth = () => {
+    if (typeof props.stageWidth !== "number" || !Number.isFinite(props.stageWidth)) return undefined;
+    if (!wideLayout()) return props.stageWidth;
+    const sidebarW = remindersCollapsed() ? 116 : 272;
+    return Math.max(360, props.stageWidth - sidebarW - SPACE.md);
+  };
 
   const fail = (err?: unknown) => {
     if (!alive) return;
@@ -125,9 +139,9 @@ export function SchedulesTab(props: SchedulesTabProps) {
     const historyOpen = () => Boolean(expandedHistory()[entry().id]);
     const runs = () => entry().recentRuns ?? [];
     return (
-      <View testID={`ops-schedule-row-${entry().id}`} style={{ borderTopWidth: idx() === 0 ? 0 : 1, borderTopColor: palette().border, paddingHorizontal: 14, paddingVertical: 11, gap: 7, opacity: entry().enabled ? 1 : 0.72 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 7, flex: 1, flexWrap: "wrap" }}>
+      <View testID={`ops-schedule-row-${entry().id}`} style={{ borderTopWidth: idx() === 0 ? 0 : 1, borderTopColor: palette().border, paddingHorizontal: SPACE.md, paddingVertical: SPACE.md, gap: SPACE.sm, opacity: entry().enabled ? 1 : 0.72 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flex: 1, flexWrap: "wrap" }}>
             <View style={{ width: 8, height: 8, borderRadius: RADIUS.pill, backgroundColor: insect().fill, borderWidth: 1, borderColor: insect().stroke }} />
             <Text style={{ fontSize: 12, fontWeight: "500", color: palette().inkMuted }}>{zh() ? insect().labelZh : insect().labelEn}</Text>
             <If when={outcome() !== null}>
@@ -213,7 +227,7 @@ export function SchedulesTab(props: SchedulesTabProps) {
                         {zh() ? "查看周报" : "View Report"}
                       </V2Button>
                     </If>
-                    <Text style={{ fontSize: 11, color: palette().inkSubtle }}>{formatSchedulePastTime(run().startedAt)}</Text>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>{formatSchedulePastTime(run().startedAt)}</Text>
                   </View>
                 </View>
               )}
@@ -269,14 +283,22 @@ export function SchedulesTab(props: SchedulesTabProps) {
         </V2Button>
       </View>
 
-      <View style={{ flexDirection: wideLayout() ? "row" : "column", alignItems: "flex-start", gap: 12 }}>
-        <View style={{ flex: 1, minWidth: 0, gap: 10 }}>
+      <View
+        testID="ops-schedules-layout"
+        style={{
+          flexDirection: wideLayout() ? "row" : "column",
+          alignItems: wideLayout() ? "flex-start" : "stretch",
+          gap: SPACE.md,
+        }}
+      >
+        <View style={wideLayout() ? { flex: 1, minWidth: 0, gap: SPACE.mdOptical } : { width: "100%", minWidth: 0, gap: SPACE.mdOptical }}>
           <If when={view() !== "list"}>
             <ScheduleCalendar
               unit={view() === "month" ? "month" : "week"}
               schedules={props.schedules}
               calendarItems={items()}
               selected={selectedScheduleId()}
+              availableWidth={calendarAvailableWidth()}
               now={props.now}
               onOpen={(id) => selectedScheduleId.set(id === selectedScheduleId() ? "" : id)}
               onOpenCalendarItem={(item) => editorTarget.set({ mode: item.kind === "reminder" ? "reminder" : "event", calendarItem: item })}
@@ -289,13 +311,13 @@ export function SchedulesTab(props: SchedulesTabProps) {
             </View>
           </If>
           <If when={view() === "list" && props.schedules.length === 0}>
-            <View style={{ borderRadius: RADIUS.panel, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surface, padding: 18 }}>
-              <Text style={{ fontSize: 12, color: palette().inkSubtle }}>{opsT("scheduleEmpty")}</Text>
+            <View style={{ borderRadius: RADIUS.panel, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surface, padding: SPACE.lg }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>{opsT("scheduleEmpty")}</Text>
             </View>
           </If>
         </View>
 
-        <View style={{ width: wideLayout() ? (remindersCollapsed() ? 116 : 272) : "100%", flexShrink: 0 }}>
+        <View testID="ops-schedules-reminders-slot" style={{ width: wideLayout() ? (remindersCollapsed() ? 116 : 272) : "100%", flexShrink: 0 }}>
           <ScheduleRemindersPane
             reminders={reminders()}
             collapsed={remindersCollapsed()}

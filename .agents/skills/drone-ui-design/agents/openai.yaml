@@ -1,0 +1,6 @@
+interface:
+  display_name: "Drone UI Design"
+  short_description: "Enforce DESIGN.md tokens, 4-system layout grammar, and 6-step visual QA in drone-nsh"
+  default_prompt: "Follow DESIGN.md and the 6-step drone-ui-design closed loop (read tokens, run static gates, render 4 viewports, capture background Contact Sheet, run 12-point visual self-audit, and auto-fix)."
+policy:
+  allow_implicit_invocation: true

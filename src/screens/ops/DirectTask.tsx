@@ -3,7 +3,7 @@ import { normalizeScopePath } from "../../app/job-project-scope";
 import { Input } from "nsh/base";
 import type { DirectReview, DroneClient } from "../../client";
 import { language } from "../../i18n";
-import { EditorialModal, fieldStyle, InlineBanner, V2Button } from "../../primitives";
+import { EditorialModal, fieldStyle, inputFocusStyle, InlineBanner, V2Button } from "../../primitives";
 import { palette } from "../../theme";
 
 const copy = (zh: string, en: string) => (language() === "zh" ? zh : en);
@@ -168,34 +168,34 @@ export function DirectTask(props: DirectTaskProps) {
           </Text>
           <If when={!review()}>
             <View style={{ gap: 9 }}>
-              <Input
+              <Input focusVisibleStyle={inputFocusStyle()}
                 testID="direct-task-root-input"
                 style={control()}
                 value={root()}
                 placeholder={copy("根目录（远端绝对路径）", "Remote root (absolute)")}
                 onChange={(event) => root.set(event.value)}
               />
-              <Input
+              <Input focusVisibleStyle={inputFocusStyle()}
                 testID="direct-task-cwd-input"
                 style={control()}
                 value={cwd()}
                 placeholder={copy("工作目录（默认根目录）", "Working directory (defaults to root)")}
                 onChange={(event) => cwd.set(event.value)}
               />
-              <Input
+              <Input focusVisibleStyle={inputFocusStyle()}
                 testID="direct-task-cmd-input"
                 style={control()}
                 value={command()}
                 placeholder={copy("完整命令，不要填写密钥", "Full command, without secrets")}
                 onChange={(event) => command.set(event.value)}
               />
-              <Input
+              <Input focusVisibleStyle={inputFocusStyle()}
                 style={control()}
                 value={resources()}
                 placeholder={copy("资源说明（选填）", "Resource notes (optional)")}
                 onChange={(event) => resources.set(event.value)}
               />
-              <Input
+              <Input focusVisibleStyle={inputFocusStyle()}
                 style={control()}
                 value={result()}
                 placeholder={copy(

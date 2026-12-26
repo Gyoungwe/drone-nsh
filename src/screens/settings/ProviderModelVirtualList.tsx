@@ -5,7 +5,7 @@ import { modelRef } from "../../client/model-options";
 import {
   ActionChip,
   Checkbox,
-  fieldStyle,
+  fieldStyle, inputFocusStyle,
   MetaTag,
   Switch,
   V2Button,
@@ -116,7 +116,7 @@ export function ProviderModelVirtualList(props: ProviderModelVirtualListProps) {
                   />
                 )}
               </Each>
-              <Input
+              <Input focusVisibleStyle={inputFocusStyle()}
                 testID={`settings-ctx-input-${m().id}`}
                 accessibilityLabel={settingsT("contextWindowLabel")}
                 value={props.ctxDraft()}

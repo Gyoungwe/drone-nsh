@@ -4,7 +4,7 @@ import type { ComputeHost, DroneClient } from "../../client";
 import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
 import { EditorialModal, InlineBanner, MetaTag, Segmented, StatusChip, V2Button } from "../../primitives";
-import { fieldStyle } from "../../primitives/fields";
+import { fieldStyle, inputFocusStyle } from "../../primitives/fields";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import type { HostTestResult } from "./compute-sort";
 import { DirectTask } from "./DirectTask";
@@ -218,8 +218,8 @@ export function ComputeHostsSection(props: ComputeHostsSectionProps) {
         <View testID="ops-host-add-form" style={{ borderRadius: RADIUS.overlay, borderWidth: 1, borderColor: palette().borderStrong, backgroundColor: palette().surface, padding: 12, gap: 9 }}>
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>{opsT("computeAddHostTitle")}</Text>
           <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-            <Input testID="ops-host-label-input" value={hostLabelDraft()} placeholder={opsT("computeHostLabelPlaceholder")} onChange={(e) => hostLabelDraft.set(e.value)} style={{ ...fieldStyle({ density: "compact", tone: "canvas" }), flex: 1, minWidth: 160 }} />
-            <Input testID="ops-host-address-input" value={hostAddressDraft()} placeholder={opsT("computeHostAddressPlaceholder")} onChange={(e) => hostAddressDraft.set(e.value)} onSubmit={handleAddHost} style={{ ...fieldStyle({ density: "compact", tone: "canvas" }), flex: 1, minWidth: 160, fontFamily: "monospace" }} />
+            <Input focusVisibleStyle={inputFocusStyle()} testID="ops-host-label-input" value={hostLabelDraft()} placeholder={opsT("computeHostLabelPlaceholder")} onChange={(e) => hostLabelDraft.set(e.value)} style={{ ...fieldStyle({ density: "compact", tone: "canvas" }), flex: 1, minWidth: 160 }} />
+            <Input focusVisibleStyle={inputFocusStyle()} testID="ops-host-address-input" value={hostAddressDraft()} placeholder={opsT("computeHostAddressPlaceholder")} onChange={(e) => hostAddressDraft.set(e.value)} onSubmit={handleAddHost} style={{ ...fieldStyle({ density: "compact", tone: "canvas" }), flex: 1, minWidth: 160, fontFamily: "monospace" }} />
           </View>
           <View style={rowStyle}>
             <Segmented<"slurm" | "ssh"> testID="ops-host-scheduler-seg" label={opsT("computeHostSchedulerLabel")} size="sm" value={hostSchedulerDraft()} options={[{ value: "slurm", label: "Slurm" }, { value: "ssh", label: "SSH" }]} onChange={(v) => hostSchedulerDraft.set(v)} />
@@ -289,8 +289,8 @@ export function ComputeHostsSection(props: ComputeHostsSectionProps) {
                   <If when={isEditing()}>
                     <View testID={`ops-host-edit-form-${host().id}`} style={{ padding: 10, borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().borderStrong, backgroundColor: palette().canvas, gap: 8 }}>
                       <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                        <Input testID={`ops-host-edit-label-${host().id}`} value={editHostLabel()} placeholder={opsT("computeHostLabelPlaceholder")} onChange={(e) => editHostLabel.set(e.value)} style={{ ...fieldStyle({ density: "compact", tone: "surface" }), flex: 1, minWidth: 160 }} />
-                        <Input testID={`ops-host-edit-address-${host().id}`} value={editHostAddress()} placeholder={opsT("computeHostAddressPlaceholder")} onChange={(e) => editHostAddress.set(e.value)} onSubmit={() => handleSaveHost(host().id)} style={{ ...fieldStyle({ density: "compact", tone: "surface" }), flex: 1, minWidth: 160, fontFamily: "monospace" }} />
+                        <Input focusVisibleStyle={inputFocusStyle()} testID={`ops-host-edit-label-${host().id}`} value={editHostLabel()} placeholder={opsT("computeHostLabelPlaceholder")} onChange={(e) => editHostLabel.set(e.value)} style={{ ...fieldStyle({ density: "compact", tone: "surface" }), flex: 1, minWidth: 160 }} />
+                        <Input focusVisibleStyle={inputFocusStyle()} testID={`ops-host-edit-address-${host().id}`} value={editHostAddress()} placeholder={opsT("computeHostAddressPlaceholder")} onChange={(e) => editHostAddress.set(e.value)} onSubmit={() => handleSaveHost(host().id)} style={{ ...fieldStyle({ density: "compact", tone: "surface" }), flex: 1, minWidth: 160, fontFamily: "monospace" }} />
                       </View>
                       <View style={rowStyle}>
                         <Segmented<"slurm" | "ssh"> testID={`ops-host-edit-scheduler-${host().id}`} label={opsT("computeHostSchedulerLabel")} size="sm" value={editHostScheduler()} options={[{ value: "slurm", label: "Slurm" }, { value: "ssh", label: "SSH" }]} onChange={(v) => editHostScheduler.set(v)} />

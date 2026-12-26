@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import type { LiteratureRecord, SessionSummary } from "../../client/types";
 import { language } from "../../i18n";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { formatBadgeCount, PressableRow } from "../../primitives";
 import { sessionTitle } from "../conversation/layout";
 
@@ -14,6 +14,7 @@ export interface HomeLaunchCardsProps {
   readonly onOpenKnowledge?: () => void;
   readonly onOpenLiterature?: () => void;
   readonly compact?: boolean;
+  readonly stageWidth?: number;
 }
 
 /**
@@ -28,15 +29,16 @@ export function HomeLaunchCards(props: HomeLaunchCardsProps) {
     (props.recentSessions ?? []).find((s) => !s.archived) ?? null;
   const pendingCount = () => props.pendingProposalsCount ?? 0;
 
+  const isStacked = () => Boolean(props.compact) || (props.stageWidth !== undefined && props.stageWidth < 620);
+
   const cardBaseStyle = () => ({
     backgroundColor: palette().paperTint,
-    flex: 1,
-    minWidth: props.compact ? 220 : 196,
+    ...(isStacked() ? { width: "100%" as const, minWidth: 0 } : { flex: 1, minWidth: 196 }),
     borderRadius: RADIUS.panel,
     borderWidth: 0,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    gap: 6,
+    paddingHorizontal: SPACE.lg,
+    paddingVertical: SPACE.md,
+    gap: SPACE.smOptical,
     alignItems: "flex-start" as const,
   });
 
@@ -46,8 +48,8 @@ export function HomeLaunchCards(props: HomeLaunchCardsProps) {
       style={{
         width: "100%",
         maxWidth: 720,
-        flexDirection: props.compact ? "column" : "row",
-        gap: 10,
+        flexDirection: isStacked() ? "column" : "row",
+        gap: SPACE.mdOptical,
         alignItems: "stretch",
       }}
     >
@@ -128,8 +130,8 @@ export function HomeLaunchCards(props: HomeLaunchCardsProps) {
             <View
               testID="home-knowledge-pending-badge"
               style={{
-                paddingHorizontal: 6,
-                paddingVertical: 1,
+                paddingHorizontal: SPACE.smOptical,
+                paddingVertical: SPACE.xxs,
                 borderRadius: RADIUS.pill,
 
               }}

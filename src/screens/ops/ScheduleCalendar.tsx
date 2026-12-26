@@ -3,7 +3,7 @@ import type { ScheduleEntry } from "../../client";
 import type { CalendarEventItem, CalendarItem, ReminderItem } from "../../client/protocol.generated";
 import { language } from "../../i18n";
 import { V2Button } from "../../primitives";
-import { palette, TYPOGRAPHY } from "../../theme";
+import { palette, SPACE, TYPOGRAPHY } from "../../theme";
 import { ScheduleMonthGrid } from "./ScheduleMonthGrid";
 import { ScheduleWeekGrid } from "./ScheduleWeekGrid";
 
@@ -93,6 +93,7 @@ export interface ScheduleCalendarProps {
   schedules: readonly ScheduleEntry[];
   calendarItems?: readonly CalendarItem[];
   selected: string;
+  availableWidth?: number;
   now?: Date;
   onOpen: (id: string) => void;
   onOpenSchedule?: (entry: ScheduleEntry) => void;
@@ -103,6 +104,7 @@ export interface ScheduleCalendarProps {
 export function ScheduleCalendar(props: ScheduleCalendarProps) {
   const initialNow = () => props.now ?? new Date();
   const cursor = signal(initialNow());
+  const todayResetTick = signal(0);
   const zh = () => language() === "zh";
   const rows = () => calendarRows(cursor(), props.unit);
 
@@ -144,24 +146,22 @@ export function ScheduleCalendar(props: ScheduleCalendarProps) {
   };
 
   return (
-    <View style={{ gap: 8 }}>
+    <View style={{ gap: SPACE.sm }}>
       <View
         style={{
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: 8,
+          gap: SPACE.sm,
           flexWrap: "wrap",
         }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <V2Button testID="calendar-prev" size="xs" variant="secondary" onPress={() => move(-1)}>
-            ‹
-          </V2Button>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
+          <V2Button testID="calendar-prev" size="xs" variant="secondary" icon="chevron-left" accessibilityLabel={zh() ? "上一周期" : "Previous period"} onPress={() => move(-1)} />
           <Text
             testID="calendar-title"
             style={{
-              fontSize: 15,
+              fontSize: TYPOGRAPHY.fontSize.md,
               fontWeight: "600",
               color: palette().ink,
               fontVariant: [...TYPOGRAPHY.tabularNums],
@@ -169,22 +169,21 @@ export function ScheduleCalendar(props: ScheduleCalendarProps) {
           >
             {titleLabel()}
           </Text>
-          <V2Button testID="calendar-next" size="xs" variant="secondary" onPress={() => move(1)}>
-            ›
-          </V2Button>
+          <V2Button testID="calendar-next" size="xs" variant="secondary" icon="chevron-right" accessibilityLabel={zh() ? "下一周期" : "Next period"} onPress={() => move(1)} />
           <V2Button
             testID="calendar-today"
             size="xs"
             variant="ghost"
             onPress={() => {
               cursor.set(initialNow());
+              todayResetTick.update((n) => n + 1);
               props.onOpen("");
             }}
           >
             {zh() ? "今天" : "Today"}
           </V2Button>
         </View>
-        <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
+        <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>
           {zh() ? "点击日期或时段快速新建" : "Click any day or slot to create"}
         </Text>
       </View>
@@ -195,6 +194,8 @@ export function ScheduleCalendar(props: ScheduleCalendarProps) {
           schedules={props.schedules}
           calendarItems={props.calendarItems ?? []}
           selectedScheduleId={props.selected}
+          availableWidth={props.availableWidth}
+          resetKey={todayResetTick()}
           now={initialNow()}
           onOpenSchedule={handleOpenSchedule}
           onOpenCalendarItem={handleOpenCalendarItem}

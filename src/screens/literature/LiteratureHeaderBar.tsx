@@ -13,12 +13,13 @@ import {
   V2Button,
   type FilterPillItem,
 } from "../../primitives";
-import { editorialTitleStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { CARBON_DENSITY, editorialTitleStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import type { LiteratureSortMode, LiteratureViewMode, VerificationFilter } from "./literature-state";
 import { lt } from "./strings";
 
 export interface LiteratureHeaderBarProps {
   readonly visibleCount: number;
+  readonly stageWidth?: number;
   readonly searchQuery: string;
   readonly onSearchChange: (q: string) => void;
   readonly viewMode: LiteratureViewMode;
@@ -52,27 +53,29 @@ export function LiteratureHeaderBar(props: LiteratureHeaderBarProps) {
   const isZh = () => language() === "zh";
   const allCategoriesOpen = signal(false);
   const hasManyCategories = () => props.categoryItems.length > 6;
+  const isNarrowHeader = () =>
+    typeof props.stageWidth === "number" && Number.isFinite(props.stageWidth) && props.stageWidth < 760;
 
   return (
-    <View style={{ gap: 8 }}>
+    <View style={{ gap: SPACE.sm }}>
       <View
         style={{
-          gap: 8,
-          paddingBottom: 10,
+          gap: SPACE.sm,
+          paddingBottom: SPACE.mdOptical,
           borderBottomWidth: 1,
           borderBottomColor: palette().border,
         }}
       >
         <SectionActions wrap>
-          <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
+          <View style={{ flexDirection: "row", alignItems: "baseline", gap: SPACE.sm }}>
             <Text style={{ ...editorialTitleStyle("title"), color: palette().ink }}>
               {lt("lit.title")}
             </Text>
             <CountBadge count={props.visibleCount} testID="lit-visible-count" />
           </View>
 
-          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 210 }}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.sm }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, minWidth: 200 }}>
               <Input
                 testID="lit-search-input"
                 value={props.searchQuery}
@@ -128,8 +131,25 @@ export function LiteratureHeaderBar(props: LiteratureHeaderBarProps) {
           </View>
         </SectionActions>
 
-        <View style={{ gap: 6 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, width: "100%" }}>
+        <View
+          testID="lit-filter-strip"
+          style={{
+            flexDirection: isNarrowHeader() || allCategoriesOpen() ? "column" : "row",
+            alignItems: isNarrowHeader() || allCategoriesOpen() ? "stretch" : "center",
+            justifyContent: "space-between",
+            minHeight: CARBON_DENSITY.short.toolbar,
+            gap: SPACE.sm,
+          }}
+        >
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: SPACE.smOptical,
+              flex: isNarrowHeader() || allCategoriesOpen() ? undefined : 1,
+              minWidth: 0,
+            }}
+          >
             <If
               when={!allCategoriesOpen()}
               else={
@@ -148,7 +168,7 @@ export function LiteratureHeaderBar(props: LiteratureHeaderBarProps) {
                 horizontal={true}
                 scrollbar={false}
                 style={{ flex: 1, minWidth: 0 }}
-                contentStyle={{ flexDirection: "row", alignItems: "center", paddingRight: 12 }}
+                contentStyle={{ flexDirection: "row", alignItems: "center", paddingRight: SPACE.md }}
               >
                 <FilterPillGroup
                   testID="lit-category-filters"
@@ -172,11 +192,34 @@ export function LiteratureHeaderBar(props: LiteratureHeaderBarProps) {
               </V2Button>
             </If>
           </View>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+
+          <If when={!isNarrowHeader() && !allCategoriesOpen()}>
+            <View
+              testID="lit-filter-divider"
+              style={{
+                width: 1,
+                height: 20,
+                backgroundColor: palette().border,
+                flexShrink: 0,
+              }}
+            />
+          </If>
+
+          <View
+            style={{
+              flexDirection: "row",
+              flexWrap: isNarrowHeader() ? "wrap" : "nowrap",
+              alignItems: "center",
+              justifyContent: isNarrowHeader() ? "space-between" : "flex-end",
+              gap: SPACE.sm,
+              flexShrink: 0,
+            }}
+          >
             <FilterPillGroup
               testID="lit-verification-filters"
               ariaLabel={lt("lit.filterLabel")}
               items={props.verificationItems}
+              singleRow={!isNarrowHeader()}
               onToggle={(id) => props.onToggleVerification(id as VerificationFilter)}
             />
             <View style={{ flexShrink: 0 }}>

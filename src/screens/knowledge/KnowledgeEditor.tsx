@@ -7,7 +7,7 @@ import { language } from "../../i18n";
 import {
   EditorialModal,
   EmptyState,
-  fieldStyle,
+  fieldStyle, inputFocusStyle,
   InlineBanner,
   UnderlineTabs,
   V2Button,
@@ -286,7 +286,7 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
                 </View>
               </If>
               <If when={props.mode === "edit"}>
-                <Input
+                <Input focusVisibleStyle={inputFocusStyle()}
                   testID="knowledge-editor-input"
                   accessibilityDescribedBy={props.banner?.tone === "err" ? saveError() : null}
                   accessibilityLabel={kt("kb.editorLabel")}

@@ -30,6 +30,7 @@ import { DOCK_GAP, ICON_RAIL_WIDTH } from "./workbench-dock-styles";
 
 export interface UseWorkbenchDockOptions {
   readonly isCompact: () => boolean;
+  readonly isMedium?: () => boolean;
   readonly desktopSidebarOpen: () => boolean;
   readonly desktopInspectorOpen: () => boolean;
   readonly leftWidth: () => number;
@@ -103,8 +104,8 @@ export function useWorkbenchDock(opts: UseWorkbenchDockOptions) {
   /** Width (pt) the DockArea gets once the sidebar/rail and inspector took theirs. */
   const dockAvailableWidth = () => adaptive().dockAvailableWidth;
 
-  effect(() => opts.onSidebarWidthChange?.(!opts.isCompact() ? (effectiveSidebarOpen() ? opts.leftWidth() : ICON_RAIL_WIDTH) : 0));
-  effect(() => opts.onInspectorWidthChange?.(!opts.isCompact() && effectiveInspectorOpen() ? opts.rightWidth() : 0));
+  effect(() => opts.onSidebarWidthChange?.(opts.isCompact() ? 0 : opts.isMedium?.() ? ICON_RAIL_WIDTH : (effectiveSidebarOpen() ? opts.leftWidth() : ICON_RAIL_WIDTH)));
+  effect(() => opts.onInspectorWidthChange?.(!opts.isCompact() && !opts.isMedium?.() && effectiveInspectorOpen() ? opts.rightWidth() : 0));
 
   let lastWidthsKey = "";
   effect(() => {
@@ -128,7 +129,7 @@ export function useWorkbenchDock(opts: UseWorkbenchDockOptions) {
   });
 
   const visibleDockPanels = computed<ReadonlySet<DockPanelId>>(() => {
-    if (opts.isCompact()) return new Set<DockPanelId>(["stage"]);
+    if (opts.isCompact() || opts.isMedium?.()) return new Set<DockPanelId>(["stage"]);
     const l = effectiveDockLayout();
     return new Set<DockPanelId>([
       ...collectActiveDockPanels(l.center),

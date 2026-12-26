@@ -1,5 +1,4 @@
 import { effect, signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
 import type {
   DroneClient,
   UsageStatsQuery,
@@ -12,11 +11,10 @@ import {
   EditorialModal,
   InlineBanner,
   Segmented,
-  SlidingTabBar,
   SlidingTabPanel,
   V2Button,
 } from "../../primitives";
-import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { extractErrorMessage } from "./helpers";
 import { formatUsageKeyLabel } from "./usage-format";
 import { ShelfListHeader } from "./ShelfListHeader";
@@ -156,95 +154,104 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
   };
 
   return (
-    <View testID="settings-tab-usage" style={{ gap: 14 }}>
+    <View testID="settings-tab-usage" style={{ gap: SPACE.lg }}>
       {/* Top Control Bar */}
-      <View testID="usage-top-control-bar" style={{ gap: 10 }}>
+      <View testID="usage-top-control-bar" style={{ gap: SPACE.mdOptical }}>
         <ShelfListHeader
           variant="page"
           testID="usage-page-header"
           titleTestID="usage-page-title"
           title={settingsT("usageInsightsTitle")}
           subtitle={settingsT("usageInsightsPrivacyHint")}
-          trailing={
-            <If when={!unsupported()}>
-              <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                <SlidingTabBar<UsageStatsRange>
-                  testID="usage-range-segmented"
-                  size="sm"
-                  ariaLabel={isZh() ? "时间范围" : "Time Range"}
-                  value={range()}
-                  tabs={[
-                    { id: "7d", label: isZh() ? "近 7 天" : "7d", testID: "usage-range-7d" },
-                    { id: "30d", label: isZh() ? "近 30 天" : "30d", testID: "usage-range-30d" },
-                    { id: "all", label: isZh() ? "全部" : "All", testID: "usage-range-all" },
-                  ]}
-                  onChange={(next) => range.set(next)}
-                />
-                <If when={pendingGovernance() > 0}>
-                  <V2Button testID="usage-governance-entry" variant="secondary" size="xs" onPress={openGovernance}>
-                    {waveC3T("govEntry", { count: pendingGovernance() })}
-                  </V2Button>
-                </If>
-                <Segmented<CurrencyCode>
-                  testID="usage-currency-toggle"
-                  size="sm"
-                  label={isZh() ? "显示币种" : "Currency"}
-                  value={currency()}
-                  options={[
-                    { value: "USD", label: "$ USD", testID: "usage-currency-usd" },
-                    { value: "CNY", label: "¥ CNY", testID: "usage-currency-cny" },
-                  ]}
-                  onChange={(next) => currency.set(next)}
-                />
-                <V2Button
-                  testID="usage-reset-btn"
-                  variant="ghost"
-                  size="sm"
-                  icon="trash-2"
-                  disabled={resetting() || loading() || totalCapabilities() === 0}
-                  onPress={() => resetModalOpen.set(true)}
-                >
-                  {settingsT("usageResetBtn")}
-                </V2Button>
-              </View>
-            </If>
-          }
         />
 
-        {/* Active Date Drilldown Pill */}
-        <If when={!unsupported() && selectedDate() !== null}>
-          <View style={{ flexDirection: "row", alignItems: "center" }}>
-            <View
-              testID="usage-date-filter-pill"
-              style={{
-                ...surfaceProps("pillTrack"),
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 6,
-                paddingLeft: 10,
-                paddingRight: 6,
-                paddingVertical: 4,
-                borderRadius: RADIUS.pill,
-                borderWidth: 1,
-              }}
-            >
-              <Text
-                style={{
-                  fontSize: 11,
-                  fontWeight: "600",
-                  color: palette().primary,
-                  fontVariant: [...TYPOGRAPHY.tabularNums],
-                }}
-              >
-                {isZh() ? `已按 ${selectedDate()} 筛选` : `Filtered by ${selectedDate()}`}
-              </Text>
-              <CloseButton
-                testID="usage-date-filter-clear"
-                accessibilityLabel={isZh() ? "清除日期筛选" : "Clear date filter"}
-                onPress={() => selectedDate.set(null)}
-                borderRadius={RADIUS.pill}
-                color={palette().inkMuted}
+        <If when={!unsupported()}>
+          <View
+            testID="usage-controls-strip"
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: SPACE.sm,
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: SPACE.sm }}>
+              <Segmented<UsageStatsRange>
+                testID="usage-range-segmented"
+                size="sm"
+                label={isZh() ? "时间范围" : "Time Range"}
+                value={range()}
+                options={[
+                  { value: "7d", label: isZh() ? "近 7 天" : "7d", testID: "usage-range-7d" },
+                  { value: "30d", label: isZh() ? "近 30 天" : "30d", testID: "usage-range-30d" },
+                  { value: "all", label: isZh() ? "全部" : "All", testID: "usage-range-all" },
+                ]}
+                onChange={(next) => range.set(next)}
               />
+              <If when={selectedDate() !== null}>
+                <View
+                  testID="usage-date-filter-pill"
+                  style={{
+                    ...surfaceProps("pillTrack"),
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: SPACE.smOptical,
+                    paddingLeft: SPACE.mdOptical,
+                    paddingRight: SPACE.smOptical,
+                    paddingVertical: SPACE.xs,
+                    borderRadius: RADIUS.pill,
+                    borderWidth: 1,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: TYPOGRAPHY.fontSize.dense,
+                      fontWeight: "600",
+                      color: palette().primary,
+                      fontVariant: [...TYPOGRAPHY.tabularNums],
+                    }}
+                  >
+                    {isZh() ? `已按 ${selectedDate()} 筛选` : `Filtered by ${selectedDate()}`}
+                  </Text>
+                  <CloseButton
+                    testID="usage-date-filter-clear"
+                    accessibilityLabel={isZh() ? "清除日期筛选" : "Clear date filter"}
+                    onPress={() => selectedDate.set(null)}
+                    borderRadius={RADIUS.pill}
+                    color={palette().inkMuted}
+                  />
+                </View>
+              </If>
+            </View>
+
+            <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: SPACE.sm }}>
+              <If when={pendingGovernance() > 0}>
+                <V2Button testID="usage-governance-entry" variant="secondary" size="xs" onPress={openGovernance}>
+                  {waveC3T("govEntry", { count: pendingGovernance() })}
+                </V2Button>
+              </If>
+              <Segmented<CurrencyCode>
+                testID="usage-currency-toggle"
+                size="sm"
+                label={isZh() ? "显示币种" : "Currency"}
+                value={currency()}
+                options={[
+                  { value: "USD", label: "$ USD", testID: "usage-currency-usd" },
+                  { value: "CNY", label: "¥ CNY", testID: "usage-currency-cny" },
+                ]}
+                onChange={(next) => currency.set(next)}
+              />
+              <V2Button
+                testID="usage-reset-btn"
+                variant="ghost"
+                size="sm"
+                icon="trash-2"
+                disabled={resetting() || loading() || totalCapabilities() === 0}
+                onPress={() => resetModalOpen.set(true)}
+              >
+                {settingsT("usageResetBtn")}
+              </V2Button>
             </View>
           </View>
         </If>
@@ -257,9 +264,9 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
       <If when={!unsupported() && governanceInline() && !props.onOpenGovernance}>
         <View
           testID="usage-governance-inline"
-          style={{ ...surfaceProps("card"), borderRadius: RADIUS.panel, borderWidth: 1, padding: 14, gap: 8 }}
+          style={{ ...surfaceProps("card"), borderRadius: RADIUS.panel, borderWidth: 1, padding: SPACE.lg, gap: SPACE.sm }}
         >
-          <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>{waveC3T("govTitle")}</Text>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>{waveC3T("govTitle")}</Text>
           <UsageGovernancePanel
             client={props.client}
             candidates={report()?.cleanupCandidates ?? []}
@@ -280,17 +287,17 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
             ...surfaceProps("card"),
             borderRadius: RADIUS.panel,
             borderWidth: 1,
-            padding: 18,
+            padding: SPACE.lg,
           }}
         >
-          <Text style={{ fontSize: 12, color: palette().inkSubtle }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
             {settingsT("usageUnavailableHint")}
           </Text>
         </View>
       </If>
 
       <If when={!unsupported()}>
-        <SlidingTabPanel tabKey={range()} style={{ gap: 14 }}>
+        <SlidingTabPanel tabKey={range()} style={{ gap: SPACE.lg }}>
         {/* Row 1: 2x3 KPI + 7d Dual-Axis Bar Chart + 12w Compact Heatmap */}
         <UsageBentoRow1
           report={report()}

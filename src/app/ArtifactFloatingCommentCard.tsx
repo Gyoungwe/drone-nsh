@@ -2,7 +2,7 @@ import { effect, keymap, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { ArtifactComment, ArtifactCommentAnchor } from "../client";
 import { language } from "../i18n";
-import { fieldStyle, PressableRow, V2Button } from "../primitives";
+import { fieldStyle, inputFocusStyle, PressableRow, V2Button } from "../primitives";
 import { droneToast } from "../primitives/ToastHost";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
 import { popupPaper } from "../theme/overlay";
@@ -190,7 +190,7 @@ export function ArtifactFloatingCommentCard(props: ArtifactFloatingCommentCardPr
             </View>
           </If>
 
-          <Input
+          <Input focusVisibleStyle={inputFocusStyle()}
             testID="artifact-comment-composer-input"
             autoFocus={true}
             value={bodyDraft()}

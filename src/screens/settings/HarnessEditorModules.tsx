@@ -1,7 +1,7 @@
 import { effect, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { motionTransition } from "../../motion";
-import { CloseButton, fieldStyle, V2Button } from "../../primitives";
+import { CloseButton, fieldStyle, inputFocusStyle, V2Button } from "../../primitives";
 import { accentSoft, palette, RADIUS } from "../../theme";
 import { domainLabel } from "./harness-copy";
 import { laneKeyAt, moveAliasTag, type LaneRect } from "./harness-canvas-helpers";
@@ -133,7 +133,7 @@ function DomainLane(props: {
 
         <If when={!props.disabled}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <Input
+            <Input focusVisibleStyle={inputFocusStyle()}
               testID={`harness-alias-input-${props.domain}`}
               value={input()}
               placeholder={harnessT("aliasPlaceholder")}

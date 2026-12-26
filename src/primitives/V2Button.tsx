@@ -3,7 +3,7 @@ import { BusySpinner, BUSY_DELAY_MS } from "../motion/BusySpinner";
 import { cleanup, effect, platform, signal, Text, type JSX, type ViewStyle } from "nsh";
 import { Button } from "nsh/base";
 import { motionTransition } from "../motion";
-import { focusRingStyle, palette, RADIUS, scaledFontSize, TYPOGRAPHY } from "../theme";
+import { accentSoft, CONTROL_HEIGHT, focusRingStyle, palette, RADIUS, scaledFontSize, SPACE, TYPOGRAPHY } from "../theme";
 import { UiIcon, type UiIconName } from "./UiIcon";
 
 export type V2ButtonVariant = "primary" | "secondary" | "ghost" | "destructive" | "link";
@@ -36,10 +36,10 @@ export interface V2ButtonProps {
 }
 
 const SIZE_METRICS: Record<V2ButtonSize, { minHeight: number; px: number; fontSize: number }> = {
-  xs: { minHeight: 26, px: 8, fontSize: 12 },
-  sm: { minHeight: 32, px: 12, fontSize: 12 },
-  md: { minHeight: 36, px: 14, fontSize: 13 },
-  touch: { minHeight: TYPOGRAPHY.touchMinHeight, px: 16, fontSize: 14 },
+  xs: { minHeight: CONTROL_HEIGHT.xs, px: SPACE.sm, fontSize: 12 },
+  sm: { minHeight: CONTROL_HEIGHT.sm, px: SPACE.md, fontSize: 12 },
+  md: { minHeight: CONTROL_HEIGHT.md, px: SPACE.lg, fontSize: 13 },
+  touch: { minHeight: CONTROL_HEIGHT.touch, px: SPACE.lg, fontSize: 14 },
 };
 
 const ICON_ONLY_MIN_TARGET = 28;
@@ -137,12 +137,16 @@ export function V2Button(props: V2ButtonProps) {
       case "secondary":
         return {
           ...base,
-          backgroundColor: p.surface,
+          backgroundColor: props.selected ? accentSoft() : p.surface,
           borderWidth: 1,
-          borderColor: p.borderStrong,
+          borderColor: props.selected ? p.primary : p.borderStrong,
         };
       case "ghost":
-        return { ...base, backgroundColor: "transparent" };
+        return {
+          ...base,
+          backgroundColor: props.selected ? accentSoft() : "transparent",
+          ...(props.selected ? { borderWidth: 1, borderColor: p.primary } : {}),
+        };
       case "destructive":
         return {
           ...base,
@@ -155,7 +159,7 @@ export function V2Button(props: V2ButtonProps) {
           ...base,
           minHeight: undefined,
           height: undefined,
-          paddingHorizontal: spinning() && locked ? 0 : 2,
+          paddingHorizontal: spinning() && locked ? 0 : SPACE.xxs,
           backgroundColor: "transparent",
         };
     }
@@ -176,7 +180,7 @@ export function V2Button(props: V2ButtonProps) {
       case "destructive":
         return p.destructive;
       case "ghost":
-        return p.inkMuted;
+        return props.selected ? p.ink : p.inkMuted;
       case "link":
         return p.ink;
       default:
@@ -218,9 +222,15 @@ export function V2Button(props: V2ButtonProps) {
       activeStyle={pressStyle()}
       focusVisibleStyle={props.disabled ? undefined : focusRingStyle()}
       hoverStyle={
-        (variant() === "ghost" || variant() === "secondary") && !props.disabled && !props.busy
-          ? { backgroundColor: palette().surfaceHover }
-          : undefined
+        props.disabled || props.busy
+          ? undefined
+          : variant() === "primary"
+            ? { opacity: 0.92 }
+            : variant() === "destructive"
+              ? { opacity: 0.9 }
+              : variant() === "ghost" || variant() === "secondary"
+                ? { backgroundColor: props.selected ? accentSoft() : palette().surfaceHover }
+                : undefined
       }
     >
       <If when={spinning()}><BusySpinner color={textColor()} /></If>
@@ -237,7 +247,7 @@ export function V2Button(props: V2ButtonProps) {
         <Text
           style={{
             fontSize: scaledFontSize(metrics.fontSize),
-            fontWeight: variant() === "primary" ? "600" : "500",
+            fontWeight: variant() === "primary" || props.selected ? "600" : "500",
             color: textColor(),
             textDecorationLine: variant() === "link" ? "underline" : "none",
             ...(props.busy ? { numberOfLines: 1, textOverflow: "ellipsis" as const } : {}),

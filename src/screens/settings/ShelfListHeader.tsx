@@ -1,5 +1,5 @@
 import { Text, View, type JSX } from "nsh";
-import { editorialTitleStyle, palette, TYPOGRAPHY } from "../../theme";
+import { CONTROL_HEIGHT, editorialTitleStyle, palette, TYPOGRAPHY } from "../../theme";
 
 /** Shared scroll-area geometry for every Resource shelf left index list (Skill, MCP, Extensions, ACP). */
 export const SHELF_LIST_PADDING = {
@@ -9,9 +9,9 @@ export const SHELF_LIST_PADDING = {
   gap: 4,
 } as const;
 
-/** Shared row geometry for Resource shelf index section headers (fixed 30px single-line baseline). */
+/** Shared row geometry for Resource shelf index section headers (fixed 32px single-line baseline). */
 export const SHELF_LIST_HEADER_METRICS = {
-  minHeight: 30,
+  minHeight: CONTROL_HEIGHT.sm,
   paddingHorizontal: 10,
   paddingVertical: 2,
   topGap: 12,

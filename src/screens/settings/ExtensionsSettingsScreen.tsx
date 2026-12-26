@@ -14,7 +14,7 @@ import { connectedModels } from "../../client/model-options";
 import { extractLoggedInAccountLabel } from "../../app/app-helpers";
 import { settingsTabToUsageKey, trackUsageEvent } from "../../lib/usage-telemetry";
 import { InlineBanner, InsetScrollArea } from "../../primitives";
-import { palette } from "../../theme";
+import { isExpandedOrLarger, palette } from "../../theme";
 import { isCompactWidth, PAGE } from "../../theme/page";
 import { AboutSection } from "./AboutSection";
 import { AppearanceSection } from "./AppearanceSection";
@@ -231,7 +231,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
   };
 
   const effectiveWidth = () => props.stageWidth ?? windowSize().width;
-  const isWide = () => effectiveWidth() >= 720 && windowSize().width > 1080;
+  const isWide = () => effectiveWidth() >= 720 && isExpandedOrLarger(windowSize().width);
   const padX = () => (isCompactWidth(windowSize().width) ? 16 : SETTINGS_LAYOUT.contentPadX);
   const contentWidth = () => {
     const inner = Math.max(320, effectiveWidth() - padX() * 2);

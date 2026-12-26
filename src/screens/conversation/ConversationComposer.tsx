@@ -11,7 +11,7 @@ import { resolveWorkspaceFilePath } from "../projects/project-helpers";
 import { homeStr } from "../home/strings";
 import { language } from "../../i18n";
 import { BotSelect } from "../home/BotSelect";
-import { CloseButton, fieldStyle, InlineBanner, PressableRow, Select, UiIcon, V2Button } from "../../primitives";
+import { CloseButton, fieldStyle, inputFocusStyle, InlineBanner, PressableRow, Select, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS } from "../../theme";
 import { abbreviateFileName } from "./attachment-format";
 import { CommentRefChip } from "./CommentRefChip";
@@ -216,7 +216,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
         onSelect={handleSelectMention}
         onDismiss={() => mentionDismissed.set(true)}
       />
-      <Input
+      <Input focusVisibleStyle={inputFocusStyle()}
         ref={setInputRef}
         testID={home() ? "research-composer-input" : child() ? "subagent-input" : "conversation-input"}
         onFocus={() => focused.set(true)} onBlur={() => focused.set(false)}

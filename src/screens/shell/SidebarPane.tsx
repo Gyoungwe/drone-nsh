@@ -3,8 +3,8 @@ import { Button, Input, TitleBar } from "nsh/base";
 import type { ProjectSpace, SessionSummary } from "../../client/types";
 import { language, t } from "../../i18n";
 import { SlidingIndicator } from "../../motion";
-import { fieldStyle, ScrollArea, UiIcon, V2Button } from "../../primitives";
-import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { fieldStyle, inputFocusStyle, ScrollArea, UiIcon, V2Button } from "../../primitives";
+import { focusRingStyle, palette, RADIUS, SPACE, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { PAGE } from "../../theme/page";
 import {
   DEFAULT_SIDEBAR_PROJECT_PREFS,
@@ -77,7 +77,7 @@ export interface SidebarPaneProps {
   testID?: string;
 }
 
-const NAV_ROW_HEIGHT = 29;
+const NAV_ROW_HEIGHT = 28;
 
 /**
  * Quiet Paper Light left sidebar rail (`248pt` desktop width, `1px` right hairline).
@@ -233,7 +233,7 @@ export function SidebarPane(props: SidebarPaneProps) {
       >
         <If when={!props.inSheet}>
           <TitleBar testID="sidebar-header-titlebar" desktop={{ windowDrag: true }} style={{ width: "100%", minWidth: 0, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4, minHeight: 28, marginTop: -4 }}>
-            <View style={{ flex: 1, minWidth: 0, overflow: "hidden", flexDirection: "row", alignItems: "center", gap: 5 }}>
+            <View style={{ flex: 1, minWidth: 0, overflow: "hidden", flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
               <UiIcon name="sparkles" size={15} color={palette().accent} />
               <Text testID="sidebar-brand-title" style={{ flexShrink: 0, fontFamily: "Georgia", fontSize: 17, fontWeight: "600", color: palette().ink, numberOfLines: 1 }}>Drone</Text>
             </View>
@@ -251,7 +251,7 @@ export function SidebarPane(props: SidebarPaneProps) {
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <View style={{ flex: 1 }}>
             <V2Button testID="sidebar-new-session" variant="primary" onPress={props.onNewSession}>
-              <View style={{ width: "100%", flexDirection: "row", alignItems: "center", gap: 7 }}>
+              <View style={{ width: "100%", flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
                 <UiIcon name="sparkles" size={14} color={palette().primaryForeground} />
                 <Text style={{ flex: 1, color: palette().primaryForeground, fontWeight: "600", fontSize: 13 }}>
                   {language() === "zh" ? "新建研究" : "New research"}
@@ -263,13 +263,13 @@ export function SidebarPane(props: SidebarPaneProps) {
           <If when={props.inSheet}>{searchButton()}</If>
         </View>
 
-        <View testID="sidebar-nav-routes" style={{ position: "relative", gap: 1 }}>
+        <View testID="sidebar-nav-routes" style={{ position: "relative", gap: SPACE.xxs }}>
           <If when={activeNavIndex() >= 0}>
             <SlidingIndicator
               testID="sidebar-nav-indicator"
               variant="bar"
               x={0}
-              y={activeNavIndex() * (NAV_ROW_HEIGHT + 1) + 6}
+              y={activeNavIndex() * (NAV_ROW_HEIGHT + SPACE.xxs) + 6}
               width={2.5}
               height={17}
               color={palette().ink}
@@ -283,14 +283,15 @@ export function SidebarPane(props: SidebarPaneProps) {
                   testID={`sidebar-nav-${item().id}`}
                   selected={isSelected()}
                   onPress={() => props.onRouteChange(item().id)}
+                  focusVisibleStyle={focusRingStyle()}
                   style={{
                     height: NAV_ROW_HEIGHT,
-                    paddingHorizontal: 10,
+                    paddingHorizontal: SPACE.mdOptical,
                     borderRadius: RADIUS.control,
                     backgroundColor: isSelected() ? palette().surfaceHover : "transparent",
                     flexDirection: "row",
                     alignItems: "center",
-                    gap: 8,
+                    gap: SPACE.sm,
                   }}
                   hoverStyle={{ backgroundColor: palette().surfaceHover }}
                 >
@@ -312,17 +313,18 @@ export function SidebarPane(props: SidebarPaneProps) {
           value={searchQuery()}
           placeholder={shellStr("sidebar.searchPlaceholder")}
           onChange={(e) => searchQuery.set(e.value)}
+          focusVisibleStyle={inputFocusStyle()}
           style={{
             ...fieldStyle({ density: "compact", tone: "surface" }),
             height: 30,
-            paddingHorizontal: 9,
+            paddingHorizontal: SPACE.mdOptical,
             borderWidth: 0, backgroundColor: palette().paperTint,
             fontSize: TYPOGRAPHY.fontSize.sm,
           }}
         />
       </View>
 
-      <ScrollArea testID="sidebar-session-list" scrollbarInsetRight={2} contentStyle={{ paddingLeft: 8, paddingRight: 14, paddingVertical: 8, gap: 10 }}>
+      <ScrollArea testID="sidebar-session-list" scrollbarInsetRight={2} contentStyle={{ paddingLeft: SPACE.sm, paddingRight: SPACE.md, paddingVertical: SPACE.sm, gap: SPACE.mdOptical }}>
         <SidebarProjectList
           route={props.route}
           activeSessionId={props.activeSessionId}

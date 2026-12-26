@@ -2,8 +2,8 @@ import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { ReminderItem } from "../../client/protocol.generated";
 import { language } from "../../i18n";
-import { fieldStyle, MetaTag, Segmented, UiIcon, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { fieldStyle, inputFocusStyle, MetaTag, Segmented, UiIcon, V2Button } from "../../primitives";
+import { focusRingStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { formatLocalDateKey } from "./cn-holidays";
 import { formatHourMinute } from "./ScheduleCalendar";
 
@@ -146,7 +146,7 @@ export function ScheduleRemindersPane(props: ScheduleRemindersPaneProps) {
 
       {/* Quick add input */}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <Input
+        <Input focusVisibleStyle={inputFocusStyle()}
           testID="reminders-quick-add-input"
           value={quickTitle()}
           placeholder={zh() ? "输入提醒，回车快速添加…" : "Add reminder, press Enter…"}
@@ -181,7 +181,7 @@ export function ScheduleRemindersPane(props: ScheduleRemindersPaneProps) {
         </Text>
       </If>
 
-      <View style={{ gap: 6 }}>
+      <View style={{ gap: SPACE.smOptical }}>
         <Each of={filtered()} key={(r) => r.id}>
           {(item) => (
             <View
@@ -189,9 +189,9 @@ export function ScheduleRemindersPane(props: ScheduleRemindersPaneProps) {
               style={{
                 flexDirection: "row",
                 alignItems: "flex-start",
-                gap: 8,
-                paddingHorizontal: 8,
-                paddingVertical: 7,
+                gap: SPACE.sm,
+                paddingHorizontal: SPACE.sm,
+                paddingVertical: SPACE.sm,
                 borderRadius: RADIUS.control,
                 backgroundColor: palette().surfaceSubtle,
                 opacity: item().completed ? 0.65 : 1,
@@ -202,10 +202,13 @@ export function ScheduleRemindersPane(props: ScheduleRemindersPaneProps) {
                 testID={`reminder-check-${item().id}`}
                 accessibilityLabel={item().title}
                 onPress={() => void props.onToggleComplete(item(), !item().completed)}
+                hoverStyle={{ backgroundColor: palette().surfaceHover }}
+                activeStyle={{ transform: [{ scale: 0.94 }] }}
+                focusVisibleStyle={focusRingStyle()}
                 style={{
                   width: 18,
                   height: 18,
-                  marginTop: 1,
+                  marginTop: SPACE.xxs,
                   borderRadius: RADIUS.pill,
                   borderWidth: 1,
                   borderColor: item().completed ? palette().ok : priorityColor(item().priority),
@@ -222,8 +225,12 @@ export function ScheduleRemindersPane(props: ScheduleRemindersPaneProps) {
               <View
                 role="button"
                 testID={`reminder-open-${item().id}`}
+                accessibilityLabel={item().title}
                 onPress={() => props.onOpenReminder(item())}
-                style={{ flex: 1, minWidth: 0, gap: 2 }}
+                hoverStyle={{ backgroundColor: palette().surfaceHover }}
+                activeStyle={{ opacity: 0.85 }}
+                focusVisibleStyle={focusRingStyle({ offset: 1 })}
+                style={{ flex: 1, minWidth: 0, gap: SPACE.xxs, borderRadius: RADIUS.tag }}
               >
                 <Text
                   style={{

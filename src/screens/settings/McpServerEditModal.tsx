@@ -3,7 +3,7 @@ import { Input } from "nsh/base";
 import type { DroneClient, McpConfigScope, McpExposure, McpReloadReceipt, ScopedIntegrationEntry } from "../../client";
 import { language } from "../../i18n";
 import { CloseButton, EditorialModal, InlineBanner, Segmented, V2Button } from "../../primitives";
-import { fieldStyle } from "../../primitives/fields";
+import { fieldStyle, inputFocusStyle } from "../../primitives/fields";
 import { palette, TYPOGRAPHY } from "../../theme";
 import { extractErrorMessage } from "./helpers";
 import {
@@ -59,7 +59,7 @@ function SecretKvEditor(props: {
       <Each of={props.rows} key={(r) => r.id}>
         {(row, idx) => (
           <View testID={`settings-mcp-${props.kind}-row-${idx()}`} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <Input
+            <Input focusVisibleStyle={inputFocusStyle()}
               testID={`settings-mcp-${props.kind}-key-${idx()}`}
               value={row().key}
               disabled={row().isExisting}
@@ -67,7 +67,7 @@ function SecretKvEditor(props: {
               onChange={(e) => updateRow(row().id, { key: e.value })}
               style={{ ...fieldStyle({ density: "compact", tone: "surface" }), flex: 1, minWidth: 0 }}
             />
-            <Input
+            <Input focusVisibleStyle={inputFocusStyle()}
               testID={`settings-mcp-${props.kind}-val-${idx()}`}
               value={row().value}
               masked={true}
@@ -209,7 +209,7 @@ export function McpServerEditModal(props: McpServerEditModalProps) {
   };
 
   const input = (testID: string, value: () => string, set: (v: string) => void, placeholder: string, disabled: () => boolean = () => false) => (
-    <Input
+    <Input focusVisibleStyle={inputFocusStyle()}
       testID={testID}
       value={value()}
       disabled={disabled()}

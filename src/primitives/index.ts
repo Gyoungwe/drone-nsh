@@ -30,7 +30,7 @@ export {
   type ExpandToggleBadgeProps,
   type ExpandToggleBadgeSize,
 } from "./ExpandToggleBadge";
-export { fieldStyle, inputFocusStyle } from "./fields";
+export { fieldStyle, inputFieldProps, inputFocusStyle, type FieldOptions } from "./fields";
 export { splitGraphemes, truncateGraphemes } from "./graphemes";
 export {
   CardFrame,

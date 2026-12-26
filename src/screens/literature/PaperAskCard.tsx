@@ -3,7 +3,7 @@ import { Input } from "nsh/base";
 import type { DroneClient, LiteratureCitation, LiteratureRecord } from "../../client";
 import { actionError } from "../../i18n/feedback";
 import { ActionChip, InlineBanner, MetaTag, V2Button } from "../../primitives";
-import { fieldStyle } from "../../primitives/fields";
+import { fieldStyle, inputFocusStyle } from "../../primitives/fields";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { normalizeCitations } from "./bibtex";
 import { lt } from "./strings";
@@ -228,7 +228,7 @@ export function PaperAskCard(props: PaperAskCardProps) {
 
       {/* Question input + submit */}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <Input
+        <Input focusVisibleStyle={inputFocusStyle()}
           testID="lit-ask-input"
           value={questionDraft()}
           placeholder={lt("lit.askPlaceholder")}

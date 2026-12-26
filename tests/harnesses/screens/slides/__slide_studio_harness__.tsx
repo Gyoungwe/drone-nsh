@@ -75,6 +75,7 @@ export default function SlideStudioHarness() {
   const params = (host.params ?? {}) as {
     mode?: "onboarding" | "onboarding-fail" | "onboarding-draft" | "gallery" | "stage" | "stage-race" | "entries";
     language?: Language;
+    stageWidth?: number;
   };
   setLanguage(params.language ?? "zh");
 
@@ -391,7 +392,7 @@ export default function SlideStudioHarness() {
       <SlideStudioScreen
         client={client}
         active={studioActive()}
-        stageWidth={1280}
+        stageWidth={typeof params.stageWidth === "number" ? params.stageWidth : 1280}
         projects={MOCK_PROJECTS}
         onOpenSlidesRoute={() => navigatedRoute.set("slides")}
       />

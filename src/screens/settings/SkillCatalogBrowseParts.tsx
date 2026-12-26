@@ -3,7 +3,7 @@ import { Input } from "nsh/base";
 import type { RemoteSkillCatalogItem, SkillCatalogSourceInfo } from "../../client";
 import {
   CardFrame,
-  fieldStyle,
+  fieldStyle, inputFocusStyle,
   MetaTag,
   StatusChip,
   V2Button,
@@ -138,7 +138,7 @@ export function SkillCatalogCustomPanel(props: {
         {settingsT("skillCatalogCustomLabel")}
       </Text>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <Input
+        <Input focusVisibleStyle={inputFocusStyle()}
           testID="skill-catalog-custom-input"
           value={props.value}
           placeholder={settingsT("skillCatalogCustomPlaceholder")}

@@ -8,7 +8,7 @@ import type {
 } from "../../client";
 import { requestLiteratureTearOff } from "../../app/TearOffWindowsHost";
 import { CloseButton, V2Button } from "../../primitives";
-import { fieldStyle } from "../../primitives/fields";
+import { fieldStyle, inputFocusStyle } from "../../primitives/fields";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { ANNOTATION_COLORS, ANNOTATION_COLOR_STYLE } from "./annotations";
 import { LazyArtifactWebView } from "./LazyArtifactWebView";
@@ -188,7 +188,7 @@ export function ReaderPdfStage(props: ReaderPdfStageProps) {
 
           <If when={props.noteComposerOpen}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <Input
+              <Input focusVisibleStyle={inputFocusStyle()}
                 testID="lit-ann-note-input"
                 value={props.noteDraft}
                 placeholder={lt("lit.annBarNotePlaceholder")}

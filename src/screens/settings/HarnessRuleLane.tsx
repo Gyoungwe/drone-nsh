@@ -2,7 +2,7 @@ import { signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { HarnessPromptFragment } from "../../client";
 import { motionTransition } from "../../motion";
-import { fieldStyle, Switch, V2Button } from "../../primitives";
+import { fieldStyle, inputFocusStyle, Switch, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { dropSlotIndex, reorderFragments } from "./harness-canvas-helpers";
 import {
@@ -187,7 +187,7 @@ export function HarnessRuleLane(props: {
                 <If when={open()}>
                   <View style={{ gap: 6 }}>
                     <If when={idBroken()}>
-                      <Input
+                      <Input focusVisibleStyle={inputFocusStyle()}
                         testID={`harness-fragment-id-${index()}`}
                         value={item().id}
                         disabled={props.readOnly}
@@ -196,7 +196,7 @@ export function HarnessRuleLane(props: {
                         onChange={(e) => update(index(), { id: e.value })}
                       />
                     </If>
-                    <Input
+                    <Input focusVisibleStyle={inputFocusStyle()}
                       testID={`harness-fragment-title-${index()}`}
                       value={item().title}
                       disabled={props.readOnly}
@@ -204,7 +204,7 @@ export function HarnessRuleLane(props: {
                       style={fieldStyle({ density: "compact" })}
                       onChange={(e) => update(index(), { title: e.value })}
                     />
-                    <Input
+                    <Input focusVisibleStyle={inputFocusStyle()}
                       testID={`harness-fragment-content-${index()}`}
                       multiline={true}
                       value={item().content}

@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { language } from "../../i18n";
-import { fieldStyle, V2Button } from "../../primitives";
+import { fieldStyle, inputFocusStyle, V2Button } from "../../primitives";
 import { textStats } from "../../text";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 
@@ -33,14 +33,14 @@ export function SharedMemoryCreateForm(props: SharedMemoryCreateFormProps) {
         gap: 8,
       }}
     >
-      <Input
+      <Input focusVisibleStyle={inputFocusStyle()}
         testID="memory-create-title-input"
         value={props.title}
         placeholder={isZh() ? "记忆标题（例如：批次校正参数约定）" : "Memory title…"}
         onChange={(e) => props.onTitleChange(e.value)}
         style={fieldStyle({ density: "compact", tone: "surface" })}
       />
-      <Input
+      <Input focusVisibleStyle={inputFocusStyle()}
         testID="memory-create-content-input"
         multiline={true}
         value={props.content}

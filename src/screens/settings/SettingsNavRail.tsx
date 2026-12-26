@@ -1,7 +1,7 @@
-import { Text, View } from "nsh";
+import { Scroll, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
-import { fieldStyle, UnderlineTabs, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { fieldStyle, inputFocusStyle, UnderlineTabs, V2Button } from "../../primitives";
+import { focusRingStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import type { SettingsDomainId } from "./helpers";
 import { iaT } from "./strings-ia";
 import { settingsT } from "./strings";
@@ -9,10 +9,10 @@ import { settingsT } from "./strings";
 /** Shared geometry of the settings pane (rail flush left, content fills the rest). */
 export const SETTINGS_LAYOUT = {
   railWidth: 220,
-  railPad: 14,
+  railPad: SPACE.lg,
   contentPadX: 28,
-  contentPadTop: 20,
-  sectionGap: 14,
+  contentPadTop: SPACE.xl,
+  sectionGap: SPACE.lg,
   formMaxWidth: 1040,
 } as const;
 
@@ -49,6 +49,7 @@ export function SettingsSearchField(props: {
         value={props.query}
         placeholder={settingsT("searchPlaceholder")}
         onChange={(e) => props.onChange(e.value)}
+        focusVisibleStyle={inputFocusStyle()}
         style={{ ...fieldStyle({ density: "compact", tone: "surface" }), flex: 1 }}
       />
       <If when={Boolean(props.query.trim())}>
@@ -99,13 +100,16 @@ export function SettingsWideNavRail(props: {
                 testID={`settings-nav-${item().id}`}
                 selected={active()}
                 onPress={() => props.onSelectDomain(item().id)}
+                focusVisibleStyle={focusRingStyle()}
+                hoverStyle={active() ? undefined : { backgroundColor: palette().surfaceHover }}
+                activeStyle={{ backgroundColor: palette().surfaceSubtle }}
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
                   justifyContent: "space-between",
-                  gap: 8,
-                  paddingHorizontal: 10,
-                  paddingVertical: 8,
+                  gap: SPACE.sm,
+                  paddingHorizontal: SPACE.mdOptical,
+                  paddingVertical: SPACE.sm,
                   borderRadius: RADIUS.control,
                   backgroundColor: active() ? palette().surfaceHover : "transparent",
                 }}
@@ -150,18 +154,26 @@ export function SettingsCompactNav(props: {
   onSelectDomain: (id: SettingsDomainId) => void;
 }) {
   return (
-    <View style={{ gap: 12 }}>
-      <UnderlineTabs<SettingsDomainId>
-        testID="settings-compact-nav"
-        ariaLabel={settingsT("tabsAria")}
-        value={props.currentDomain}
-        onChange={props.onSelectDomain}
-        tabs={props.items.map((item) => ({
-          id: item.id,
-          label: item.shortLabel,
-          testID: `settings-nav-${item.id}`,
-        }))}
-      />
+    <View style={{ gap: SPACE.md }}>
+      <Scroll
+        testID="settings-compact-nav-scroll"
+        horizontal={true}
+        scrollbar={false}
+        style={{ width: "100%" }}
+        contentStyle={{ flexDirection: "row", alignItems: "center", paddingRight: SPACE.md }}
+      >
+        <UnderlineTabs<SettingsDomainId>
+          testID="settings-compact-nav"
+          ariaLabel={settingsT("tabsAria")}
+          value={props.currentDomain}
+          onChange={props.onSelectDomain}
+          tabs={props.items.map((item) => ({
+            id: item.id,
+            label: item.shortLabel,
+            testID: `settings-nav-${item.id}`,
+          }))}
+        />
+      </Scroll>
       <SettingsSearchField query={props.searchQuery} onChange={props.onSearchChange} />
     </View>
   );

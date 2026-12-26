@@ -9,8 +9,8 @@ import { interpolate } from "../i18n";
 import { createOpsActions } from "./ops/actions";
 import { mapJobState } from "./ops/job-state";
 
-test("page and shell use the same 800 point boundary", () => {
-  expect([759, 760, 799, 800].map(isCompactWidth)).toEqual([true, true, true, false]);
+test("page and shell use the M3 compact (< 600pt) boundary", () => {
+  expect([598, 599, 600, 840].map(isCompactWidth)).toEqual([true, true, false, false]);
   const compact = fieldStyle({ density: "compact" });
   expect("height" in compact && compact.height).toBe(32);
   expect("height" in fieldStyle({ multiline: true })).toBe(false);

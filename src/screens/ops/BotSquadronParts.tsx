@@ -3,7 +3,7 @@ import { Button, Input, TextView } from "nsh/base";
 import type { BotSquadronMember, ModelInfo } from "../../client";
 import { modelOptions } from "../../client/model-options";
 import { language } from "../../i18n";
-import { fieldStyle, InlineBanner, Select, UiIcon, V2Button } from "../../primitives";
+import { fieldStyle, inputFocusStyle, InlineBanner, Select, UiIcon, V2Button } from "../../primitives";
 import { textStats } from "../../text";
 import { palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
 import { openSafePreviewLink, sanitizeBotDocPreviewMarkdown } from "./doc-preview";
@@ -261,7 +261,7 @@ export function BotInlineDocEditor(props: BotInlineDocEditorProps) {
       </If>
 
       <If when={props.mode === "edit"}>
-        <Input
+        <Input focusVisibleStyle={inputFocusStyle()}
           testID="ops-bot-doc-textarea"
           multiline={true}
           value={props.draft}

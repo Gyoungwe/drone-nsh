@@ -3,6 +3,7 @@ import { popupPaper } from "../theme/overlay";
 import type { ViewRef, ViewStyle } from "nsh";
 import { effect, signal, Text, View, type JSX } from "nsh";
 import {
+  Button,
   Collapsible,
   ContextMenu as BaseContextMenu,
   MenuItem,
@@ -11,7 +12,7 @@ import {
   Tooltip,
 } from "nsh/base";
 import { createSpringMotion, MOTION_TOKENS, motionAllowed, SHAKE_KEYFRAMES, SPRING } from "../motion";
-import { palette, RADIUS } from "../theme";
+import { focusRingStyle, palette, RADIUS, SPACE } from "../theme";
 import { ExpandToggleBadge } from "./ExpandToggleBadge";
 import { UiIcon } from "./UiIcon";
 import {
@@ -67,7 +68,7 @@ export function PopoverCard(props: PopoverCardProps) {
  */
 export function LabelTooltip(props: { readonly label: string }) {
   return (
-    <Tooltip style={{ backgroundColor: palette().ink, borderRadius: RADIUS.tag, paddingHorizontal: 7, paddingVertical: 4 }}>
+    <Tooltip style={{ backgroundColor: palette().ink, borderRadius: RADIUS.tag, paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs }}>
       <Text style={{ fontSize: 12, color: palette().surface }}>{props.label}</Text>
     </Tooltip>
   );
@@ -212,19 +213,20 @@ export function Fold(props: FoldProps) {
             gap: 8,
           }}
         >
-          <View
-            role="button"
+          <Button
             testID={props.triggerTestID}
             accessibilityLabel={props.triggerLabel ?? props.summary}
             onPress={toggle}
             accessibilityState={{ expanded: isOpen() }}
+            focusVisibleStyle={focusRingStyle()}
             style={{
               flex: 1,
               minWidth: 0,
               flexDirection: "row",
               alignItems: "center",
-              gap: 8,
-              paddingVertical: 2,
+              gap: SPACE.sm,
+              paddingVertical: SPACE.xxs,
+              borderRadius: RADIUS.tag,
             }}
           >
             <If when={!props.hideCaret}>
@@ -244,7 +246,7 @@ export function Fold(props: FoldProps) {
                 </If>
               </View>
             )}
-          </View>
+          </Button>
           <If when={Boolean(props.trailing)}>
             <View style={{ flexShrink: 0 }}>{props.trailing}</View>
           </If>
@@ -319,7 +321,7 @@ export function InlineBanner(props: InlineBannerProps) {
         transform: [{ translateX: shake.translateX }],
       }}
     >
-      <View style={{ flex: 1, gap: 3 }}>
+      <View style={{ flex: 1, gap: SPACE.xs }}>
         <If when={Boolean(props.title)}>
           <Text style={{ fontSize: 12, fontWeight: "600", color: colors().accent }}>
             {props.title}

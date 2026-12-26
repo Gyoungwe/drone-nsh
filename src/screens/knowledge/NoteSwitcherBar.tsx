@@ -3,7 +3,7 @@ import { Input } from "nsh/base";
 import type { KnowledgeDocument, KnowledgeNode } from "../../client";
 import { language } from "../../i18n";
 import {
-  fieldStyle,
+  fieldStyle, inputFocusStyle,
   NarrowSwitcherBar,
   narrowSwitcherItemStyle,
   PressableRow,
@@ -71,7 +71,7 @@ export function NoteSwitcherBar(props: NoteSwitcherBarProps) {
       }
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <Input
+        <Input focusVisibleStyle={inputFocusStyle()}
           testID="knowledge-search-input"
           value={props.searchQuery}
           placeholder={kt("kb.searchPlaceholder")}

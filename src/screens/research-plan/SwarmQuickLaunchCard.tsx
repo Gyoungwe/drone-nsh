@@ -1,7 +1,7 @@
 import { signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { language } from "../../i18n";
-import { fieldStyle, UiIcon, V2Button } from "../../primitives";
+import { fieldStyle, inputFocusStyle, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, surfaceProps } from "../../theme";
 import { buildSwarmPrompt, SWARM_TEMPLATES, type SwarmTemplateSpec } from "./swarm-strings";
 
@@ -79,7 +79,7 @@ export function SwarmQuickLaunchCard(props: SwarmQuickLaunchCardProps) {
 
       {/* Goal input + primary launch button */}
       <View style={{ gap: 8 }}>
-        <Input
+        <Input focusVisibleStyle={inputFocusStyle()}
           testID="swarm-launch-goal-input"
           multiline={true}
           value={goal()}

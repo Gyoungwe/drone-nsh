@@ -4,7 +4,7 @@ import type { LiteratureSearchHit } from "../../client";
 import { requestLiteratureTearOff } from "../../app/TearOffWindowsHost";
 import { language } from "../../i18n";
 import { CloseButton, Segmented, Select, UiIcon, V2Button } from "../../primitives";
-import { fieldStyle } from "../../primitives/fields";
+import { fieldStyle, inputFocusStyle } from "../../primitives/fields";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { lt } from "./strings";
 import type { RefinedFontSize } from "./RefinedTextView";
@@ -150,7 +150,7 @@ export function LiteratureReaderToolbar(props: LiteratureReaderToolbarProps) {
           >
             ‹
           </V2Button>
-          <Input
+          <Input focusVisibleStyle={inputFocusStyle()}
             testID="pdf-page-input"
             value={displayPageValue()}
             onFocus={() => {
@@ -236,7 +236,7 @@ export function LiteratureReaderToolbar(props: LiteratureReaderToolbarProps) {
           }}
         >
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <Input
+            <Input focusVisibleStyle={inputFocusStyle()}
               testID="pdf-search-input"
               value={props.searchQuery}
               placeholder={lt("lit.readerSearchPlaceholder")}

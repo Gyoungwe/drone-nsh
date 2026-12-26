@@ -4,7 +4,7 @@ import { Cell, Plot } from "nsh/base/plot";
 import type { UsageDailyPoint } from "../../client";
 import { language } from "../../i18n";
 import { Segmented, V2Button } from "../../primitives";
-import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { settingsT } from "./strings";
 import {
   aggregateMonthlyBuckets,
@@ -233,15 +233,15 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
             />
           </Plot>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-            <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>
               {isZh() ? "点击任意日期方格全页下钻筛选" : "Click any day cell to filter dashboard"}
             </Text>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-              <Text style={{ fontSize: 10, color: palette().inkSubtle }}>{settingsT("usageHeatmapLegendLess")}</Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>{settingsT("usageHeatmapLegendLess")}</Text>
               <Each of={palette().heatmapScale} key={(_, i) => `leg-${i}`}>
                 {(c) => <View style={{ width: 10, height: 10, borderRadius: RADIUS.swatch, backgroundColor: c() }} />}
               </Each>
-              <Text style={{ fontSize: 10, color: palette().inkSubtle }}>{settingsT("usageHeatmapLegendMore")}</Text>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>{settingsT("usageHeatmapLegendMore")}</Text>
             </View>
           </View>
         </View>
@@ -265,10 +265,10 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
                   gap: 2,
                 }}
               >
-                <Text style={{ fontSize: 11, fontWeight: "600", color: m().level >= 3 ? palette().primaryForeground : palette().ink }}>
+                <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: m().level >= 3 ? palette().primaryForeground : palette().ink }}>
                   {formatHeatmapMonthLabel(m().monthKey, isZh())}
                 </Text>
-                <Text style={{ fontSize: 10, color: m().level >= 3 ? palette().primaryForeground : palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: m().level >= 3 ? palette().primaryForeground : palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                   {`${formatCompactTokens(m().tokens)} · ${formatCurrency(m().costUsd, cur())}`}
                 </Text>
               </Button>
@@ -300,17 +300,17 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
                             gap: 2,
                           }}
                         >
-                          <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
-                            <Text style={{ fontSize: 11, fontWeight: "600", color: cell()!.level >= 3 ? palette().primaryForeground : palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
+                            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: cell()!.level >= 3 ? palette().primaryForeground : palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                               {String(cell()!.day)}
                             </Text>
                             <If when={cell()!.isLatest}>
-                              <Text testID="heatmap-day-today-badge" style={{ fontSize: 9, fontWeight: "700", color: cell()!.level >= 3 ? palette().primaryForeground : palette().primary }}>
+                              <Text testID="heatmap-day-today-badge" style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "700", color: cell()!.level >= 3 ? palette().primaryForeground : palette().primary }}>
                                 {settingsT("usageHeatmapTodayBadge")}
                               </Text>
                             </If>
                           </View>
-                          <Text style={{ fontSize: 9, color: cell()!.level >= 3 ? palette().primaryForeground : palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                          <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: cell()!.level >= 3 ? palette().primaryForeground : palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                             {formatCompactTokens(cell()!.point.tokens)}
                           </Text>
                         </Button>

@@ -31,6 +31,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { lexSource } from "./audit-motion.mjs";
+import { analyzeDesignRatchets, evaluateDesignRatchets } from "./check-design-ratchets.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -420,7 +421,17 @@ export function analyzeSourceFile(rel, content) {
     }
   }
 
-  return { violations, lines, rawButtonCount, hardcodedFontSizeCount, halfCount, sub11Count };
+  const designRatchets = analyzeDesignRatchets(rel, codeOnly);
+
+  return {
+    violations,
+    lines,
+    rawButtonCount,
+    hardcodedFontSizeCount,
+    halfCount,
+    sub11Count,
+    ...designRatchets,
+  };
 }
 
 function runCli() {
@@ -430,6 +441,9 @@ function runCli() {
   const currentOverLimit = {};
   const currentHalfPixelFontSizes = {};
   const currentSub11FontSizes = {};
+  const currentForbiddenSpacing = {};
+  const currentInputMissingFocus = {};
+  const currentRawBreakpoints = {};
   let rawButtonCount = 0;
   let hardcodedFontSizeCount = 0;
 
@@ -460,6 +474,15 @@ function runCli() {
     if (res.sub11Count > 0) {
       currentSub11FontSizes[rel] = res.sub11Count;
     }
+    if (res.forbiddenSpacingCount > 0) {
+      currentForbiddenSpacing[rel] = res.forbiddenSpacingCount;
+    }
+    if (res.inputMissingFocusCount > 0) {
+      currentInputMissingFocus[rel] = res.inputMissingFocusCount;
+    }
+    if (res.rawBreakpointCount > 0) {
+      currentRawBreakpoints[rel] = res.rawBreakpointCount;
+    }
   }
 
   if (UPDATE_MODE) {
@@ -469,10 +492,13 @@ function runCli() {
       files: sortedFiles,
       halfPixelFontSizeFiles: sortRecord(currentHalfPixelFontSizes),
       sub11FontSizeFiles: sortRecord(currentSub11FontSizes),
+      forbiddenSpacingFiles: sortRecord(currentForbiddenSpacing),
+      inputMissingFocusFiles: sortRecord(currentInputMissingFocus),
+      rawBreakpointFiles: sortRecord(currentRawBreakpoints),
     };
     fs.writeFileSync(BASELINE_PATH, JSON.stringify(payload, null, 2) + "\n", "utf8");
     console.log(
-      `Updated ${toPosix(path.relative(ROOT, BASELINE_PATH))} (${Object.keys(sortedFiles).length} files > ${MAX_NEW_FILE_LINES}L, ${Object.keys(currentHalfPixelFontSizes).length} half-px fontSize files, ${Object.keys(currentSub11FontSizes).length} <11px fontSize files).`,
+      `Updated ${toPosix(path.relative(ROOT, BASELINE_PATH))} (${Object.keys(sortedFiles).length} files > ${MAX_NEW_FILE_LINES}L, ${Object.keys(currentHalfPixelFontSizes).length} half-px fontSize files, ${Object.keys(currentSub11FontSizes).length} <11px fontSize files, ${Object.keys(currentForbiddenSpacing).length} spacing files, ${Object.keys(currentInputMissingFocus).length} input-focus files, ${Object.keys(currentRawBreakpoints).length} raw-breakpoint files).`,
     );
     process.exit(0);
   }
@@ -525,6 +551,17 @@ function runCli() {
       );
     }
   }
+
+  violations.push(
+    ...evaluateDesignRatchets(
+      {
+        forbiddenSpacingFiles: currentForbiddenSpacing,
+        inputMissingFocusFiles: currentInputMissingFocus,
+        rawBreakpointFiles: currentRawBreakpoints,
+      },
+      baseline,
+    ),
+  );
 
   if (rawButtonCount > MAX_RAW_BUTTONS) {
     violations.push(

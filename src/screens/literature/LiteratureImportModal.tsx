@@ -8,7 +8,7 @@ import {
   InlineBanner,
   V2Button,
 } from "../../primitives";
-import { fieldStyle } from "../../primitives/fields";
+import { fieldStyle, inputFocusStyle } from "../../primitives/fields";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import type { FormattedImportError } from "./bibtex";
 import { lt } from "./strings";
@@ -203,7 +203,7 @@ export function LiteratureImportModal(props: LiteratureImportModalProps) {
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkMuted }}>
             {lt("lit.importQueryLabel")}
           </Text>
-          <Input
+          <Input focusVisibleStyle={inputFocusStyle()}
             testID="lit-import-query-input"
             accessibilityDescribedBy={props.error ? props.errorMessageRef : null}
             value={props.query}
@@ -229,7 +229,7 @@ export function LiteratureImportModal(props: LiteratureImportModalProps) {
               )}
             </Each>
           </View>
-          <Input
+          <Input focusVisibleStyle={inputFocusStyle()}
             testID="lit-import-category-input"
             accessibilityDescribedBy={props.error ? props.errorMessageRef : null}
             value={props.category}

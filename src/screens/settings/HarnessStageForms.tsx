@@ -1,7 +1,7 @@
 import { Text, View, type JSX } from "nsh";
 import { Input } from "nsh/base";
 import type { HarnessConfigSnapshot, HarnessDeliveryStyle, HarnessEvaporationKey, HarnessOverridePayload } from "../../client";
-import { fieldStyle, Segmented, Switch, UiIcon } from "../../primitives";
+import { fieldStyle, inputFocusStyle, Segmented, Switch, UiIcon } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
 import { builtinPrinciples, EVAPORATION_FIELD_ORDER, evaporationFieldLabel, redlineItems } from "./harness-copy";
 import { exceedsMaxChars, HARNESS_MAX_CUSTOM_NOTE_CHARS, validateEvaporationInput } from "./harness-helpers";
@@ -103,7 +103,7 @@ export function DeliveryStyleForm(props: {
         note={exceedsMaxChars(ds().customNote ?? "", HARNESS_MAX_CUSTOM_NOTE_CHARS) ? harnessT("customNoteErrTooLong") : harnessT("deliveryGuide")}
         customized={Boolean(ds().customNote?.trim())}
       >
-        <Input
+        <Input focusVisibleStyle={inputFocusStyle()}
           testID="harness-style-note"
           disabled={props.readOnly}
           value={ds().customNote ?? ""}
@@ -140,7 +140,7 @@ export function EvaporationForm(props: {
                   <CustomizedDot testID={`harness-evap-customized-${key()}`} label={true} />
                 </If>
               </View>
-              <Input
+              <Input focusVisibleStyle={inputFocusStyle()}
                 testID={`harness-evap-input-${key()}`}
                 disabled={props.readOnly}
                 value={raw()}

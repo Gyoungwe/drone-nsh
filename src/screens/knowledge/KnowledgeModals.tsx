@@ -1,4 +1,4 @@
-import { fieldStyle } from "../../primitives/fields";
+import { fieldStyle, inputFocusStyle } from "../../primitives/fields";
 import { Text, View, type ViewRef } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { KnowledgeVaultInfo } from "../../client";
@@ -114,7 +114,7 @@ export function KnowledgeModals(props: KnowledgeModalsProps) {
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkMuted }}>
               {isZh() ? "相对路径（含 .md）" : "Relative Path (.md)"}
             </Text>
-            <Input
+            <Input focusVisibleStyle={inputFocusStyle()}
               testID="knowledge-new-note-path-input"
               accessibilityDescribedBy={props.newNoteError ? props.noteErrorRef : null}
               value={props.newNotePath}
@@ -128,7 +128,7 @@ export function KnowledgeModals(props: KnowledgeModalsProps) {
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkMuted }}>
               {isZh() ? "笔记标题" : "Note Title"}
             </Text>
-            <Input
+            <Input focusVisibleStyle={inputFocusStyle()}
               testID="knowledge-new-note-title-input"
               value={props.newNoteTitle}
               placeholder={isZh() ? "例如：空间转录组质控阈值记录" : "e.g. Spatial QC Thresholds"}
@@ -141,7 +141,7 @@ export function KnowledgeModals(props: KnowledgeModalsProps) {
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkMuted }}>
               {isZh() ? "标签（逗号分隔，可选）" : "Tags (comma-separated, optional)"}
             </Text>
-            <Input
+            <Input focusVisibleStyle={inputFocusStyle()}
               testID="knowledge-new-note-tags-input"
               value={props.newNoteTags}
               placeholder={isZh() ? "空间转录组, QC" : "spatial, qc"}
@@ -154,7 +154,7 @@ export function KnowledgeModals(props: KnowledgeModalsProps) {
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkMuted }}>
               {isZh() ? "初始正文（可选）" : "Initial Content (optional)"}
             </Text>
-            <Input
+            <Input focusVisibleStyle={inputFocusStyle()}
               testID="knowledge-new-note-content-input"
               multiline={true}
               value={props.newNoteContent}
@@ -257,7 +257,7 @@ export function KnowledgeModals(props: KnowledgeModalsProps) {
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkSubtle }}>
               {isZh() ? "添加知识库目录" : "Add Knowledge Base Folder"}
             </Text>
-            <Input
+            <Input focusVisibleStyle={inputFocusStyle()}
               testID="knowledge-vault-name-input"
               accessibilityDescribedBy={props.bindVaultError ? props.vaultErrorRef : null}
               value={props.bindVaultName}
@@ -266,7 +266,7 @@ export function KnowledgeModals(props: KnowledgeModalsProps) {
               style={fieldStyle()}
             />
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <Input
+              <Input focusVisibleStyle={inputFocusStyle()}
                 testID="knowledge-vault-path-input"
                 accessibilityDescribedBy={props.bindVaultError ? props.vaultErrorRef : null}
                 value={props.bindVaultPath}

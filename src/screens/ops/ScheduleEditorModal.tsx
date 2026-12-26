@@ -9,7 +9,7 @@ import type {
 } from "../../client/protocol.generated";
 import { language } from "../../i18n";
 import { pad2 } from "../../lib/format";
-import { EditorialModal, fieldStyle, FilterPillGroup, Segmented, Switch, V2Button } from "../../primitives";
+import { EditorialModal, fieldStyle, inputFocusStyle, FilterPillGroup, Segmented, Switch, V2Button } from "../../primitives";
 import { assistantInsect, assistantTheme, palette, type InsectId, TYPOGRAPHY } from "../../theme";
 import { formatLocalDateKey } from "./cn-holidays";
 import { formatScheduleUiError } from "./rsi-audit-helpers";
@@ -259,7 +259,7 @@ export function ScheduleEditorModal(props: ScheduleEditorModalProps) {
         />
       </If>
 
-      <Input
+      <Input focusVisibleStyle={inputFocusStyle()}
         testID="schedule-editor-title"
         value={title()}
         placeholder={mode() === "event" ? (zh() ? "日程标题，如：课题组周会 / 论文讨论" : "Event title") : mode() === "reminder" ? (zh() ? "提醒内容，如：提交伦理审查材料" : "Reminder title") : opsT("scheduleTitlePlaceholder")}
@@ -270,7 +270,7 @@ export function ScheduleEditorModal(props: ScheduleEditorModalProps) {
 
       <If when={mode() === "event" || mode() === "reminder"}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <Input testID="schedule-editor-date" value={dateKey()} placeholder="YYYY-MM-DD" onChange={(e) => dateKey.set(e.value)} style={{ ...fieldStyle({ density: "compact", tone: "canvas" }), width: 124, fontFamily: "monospace" }} />
+          <Input focusVisibleStyle={inputFocusStyle()} testID="schedule-editor-date" value={dateKey()} placeholder="YYYY-MM-DD" onChange={(e) => dateKey.set(e.value)} style={{ ...fieldStyle({ density: "compact", tone: "canvas" }), width: 124, fontFamily: "monospace" }} />
           <If when={mode() === "event"}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>{zh() ? "全天" : "All-day"}</Text>
@@ -278,11 +278,11 @@ export function ScheduleEditorModal(props: ScheduleEditorModalProps) {
             </View>
           </If>
           <If when={mode() === "reminder" || !allDay()}>
-            <Input testID="schedule-editor-start" value={startTime()} placeholder="09:00" onChange={(e) => startTime.set(e.value)} style={{ ...fieldStyle({ density: "compact", tone: "canvas" }), width: 78, fontFamily: "monospace" }} />
+            <Input focusVisibleStyle={inputFocusStyle()} testID="schedule-editor-start" value={startTime()} placeholder="09:00" onChange={(e) => startTime.set(e.value)} style={{ ...fieldStyle({ density: "compact", tone: "canvas" }), width: 78, fontFamily: "monospace" }} />
           </If>
           <If when={mode() === "event" && !allDay()}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>–</Text>
-            <Input testID="schedule-editor-end" value={endTime()} placeholder="10:00" onChange={(e) => endTime.set(e.value)} style={{ ...fieldStyle({ density: "compact", tone: "canvas" }), width: 78, fontFamily: "monospace" }} />
+            <Input focusVisibleStyle={inputFocusStyle()} testID="schedule-editor-end" value={endTime()} placeholder="10:00" onChange={(e) => endTime.set(e.value)} style={{ ...fieldStyle({ density: "compact", tone: "canvas" }), width: 78, fontFamily: "monospace" }} />
           </If>
         </View>
       </If>
@@ -304,7 +304,7 @@ export function ScheduleEditorModal(props: ScheduleEditorModalProps) {
       </If>
 
       <If when={mode() === "event" || mode() === "reminder"}>
-        <Input testID="schedule-editor-notes" multiline={true} value={notes()} placeholder={zh() ? "备注（选填）" : "Notes (optional)"} onChange={(e) => notes.set(e.value)} style={{ ...fieldStyle({ multiline: true, tone: "canvas" }), minHeight: 56 }} />
+        <Input focusVisibleStyle={inputFocusStyle()} testID="schedule-editor-notes" multiline={true} value={notes()} placeholder={zh() ? "备注（选填）" : "Notes (optional)"} onChange={(e) => notes.set(e.value)} style={{ ...fieldStyle({ multiline: true, tone: "canvas" }), minHeight: 56 }} />
       </If>
 
       <If when={mode() === "routine"}>
@@ -314,13 +314,13 @@ export function ScheduleEditorModal(props: ScheduleEditorModalProps) {
             items={BOT_IDS.map((id) => { const ins = assistantTheme(id); return { id, label: zh() ? ins.labelZh : ins.labelEn, active: botId() === id, testID: `ops-schedule-bot-${id}` }; })}
             onToggle={(id) => botId.set(id as InsectId)}
           />
-          <Input testID="ops-schedule-task-input" multiline={true} value={task()} placeholder={zh() ? "具体任务指令（选填）" : "Task instructions (optional)"} onChange={(e) => task.set(e.value)} style={{ ...fieldStyle({ multiline: true, tone: "canvas" }), minHeight: 58 }} />
+          <Input focusVisibleStyle={inputFocusStyle()} testID="ops-schedule-task-input" multiline={true} value={task()} placeholder={zh() ? "具体任务指令（选填）" : "Task instructions (optional)"} onChange={(e) => task.set(e.value)} style={{ ...fieldStyle({ multiline: true, tone: "canvas" }), minHeight: 58 }} />
           <FilterPillGroup
             ariaLabel={zh() ? "执行频率预设" : "Schedule presets"}
             items={SCHEDULE_PRESETS.map((preset) => ({ id: preset.key, label: zh() ? preset.labelZh : preset.labelEn, active: rhythm().trim() === preset.build(startTime().trim() || "08:30"), testID: `ops-schedule-preset-${preset.key}` }))}
             onToggle={(key) => { const preset = SCHEDULE_PRESETS.find((p) => p.key === key); if (preset) rhythm.set(preset.build(startTime().trim() || "08:30")); }}
           />
-          <Input testID="ops-schedule-rhythm-input" value={rhythm()} placeholder={opsT("scheduleRhythmPlaceholder")} onChange={(e) => rhythm.set(e.value)} onSubmit={handleSave} style={fieldStyle({ density: "compact", tone: "canvas" })} />
+          <Input focusVisibleStyle={inputFocusStyle()} testID="ops-schedule-rhythm-input" value={rhythm()} placeholder={opsT("scheduleRhythmPlaceholder")} onChange={(e) => rhythm.set(e.value)} onSubmit={handleSave} style={fieldStyle({ density: "compact", tone: "canvas" })} />
           <If when={Boolean(rhythmError())}>
             <Text testID="ops-schedule-rhythm-err" style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().destructive }}>{rhythmError() ?? ""}</Text>
           </If>

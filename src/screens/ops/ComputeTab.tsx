@@ -1,6 +1,7 @@
 import { signal, View } from "nsh";
 import type { ComputeHost, ComputeJob, DroneClient, ProjectSpace, SessionSummary } from "../../client";
 import { InlineBanner } from "../../primitives";
+import { SPACE } from "../../theme";
 import { sortComputeJobs, type HostTestResult } from "./compute-sort";
 import { ComputeHostsSection } from "./ComputeHostsSection";
 import { ComputeJobsSection } from "./ComputeJobsSection";
@@ -10,6 +11,7 @@ export { sortComputeJobs, type HostTestResult };
 export interface ComputeTabProps {
   hosts: readonly ComputeHost[];
   jobs: readonly ComputeJob[];
+  stageWidth?: number;
   projectDir?: string;
   sessions?: readonly SessionSummary[];
   projects?: readonly ProjectSpace[];
@@ -35,7 +37,7 @@ export function ComputeTab(props: ComputeTabProps) {
   const noticeBanner = signal<string | null>(null);
 
   return (
-    <View testID="ops-compute-tab" style={{ gap: 18 }}>
+    <View testID="ops-compute-tab" style={{ gap: SPACE.lg }}>
       <If when={errorBanner() !== null}>
         <InlineBanner testID="ops-compute-error-banner" tone="err">
           {errorBanner() ?? ""}
@@ -62,6 +64,7 @@ export function ComputeTab(props: ComputeTabProps) {
       <ComputeJobsSection
         hosts={props.hosts}
         jobs={props.jobs}
+        stageWidth={props.stageWidth}
         projectDir={props.projectDir}
         sessions={props.sessions}
         projects={props.projects}

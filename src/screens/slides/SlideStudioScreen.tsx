@@ -35,9 +35,24 @@ export interface SlideStudioScreenProps {
   readonly testID?: string;
 }
 
-const MIN_CHAT_WIDTH = 320;
+const MIN_CHAT_WIDTH = 280;
 const MAX_CHAT_WIDTH = 520;
 const DEFAULT_CHAT_WIDTH = 380;
+
+export type SlideStudioLayoutTier = "large" | "expanded" | "compact";
+
+/**
+ * M3 3-tier progressive Slide Studio layout:
+ * - `large` (`>= 1080`): 3-column horizontal (204px left thumbnail rail + 16:9 canvas + right chat)
+ * - `expanded` (`720..1079`, e.g. 1080×760 laptop ~800px stage): top compact filmstrip + bottom side-by-side canvas | chat
+ * - `compact` (`< 720`): vertical stack (top filmstrip + canvas + bottom chat)
+ */
+export function resolveSlideStudioLayout(stageWidth: number | undefined): SlideStudioLayoutTier {
+  const w = stageWidth ?? 1280;
+  if (w >= 1080) return "large";
+  if (w >= 720) return "expanded";
+  return "compact";
+}
 
 /**
  * Top-level Slide Studio screen orchestrating:
@@ -89,7 +104,16 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
     newDeckModalOpen.set(true);
   });
 
-  const isNarrow = () => (props.stageWidth ?? 1280) < 1080;
+  const layoutTier = () => resolveSlideStudioLayout(props.stageWidth);
+  const isLarge = () => layoutTier() === "large";
+  const isExpanded = () => layoutTier() === "expanded";
+  const isCompact = () => layoutTier() === "compact";
+  const effectiveChatWidth = () => {
+    const base = chatWidth();
+    if (!isExpanded()) return base;
+    const maxForExpanded = Math.max(MIN_CHAT_WIDTH, Math.round((props.stageWidth ?? 800) * 0.44));
+    return Math.min(base, maxForExpanded);
+  };
 
   const handleResizeDown = (ev: PressEvent) => {
     resizeStartX = ev.pagePosition.x;
@@ -151,88 +175,100 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
           style={{
             flex: 1,
             minHeight: 0,
-            flexDirection: isNarrow() ? "column" : "row",
+            flexDirection: isLarge() ? "row" : "column",
           }}
         >
           <SlideThumbnailRail
             slides={activeSnap()!.slides}
             currentIndex={state.currentIndex()}
             thumbnails={state.thumbnails()}
-            compact={isNarrow()}
+            compact={!isLarge()}
             onSelectSlide={state.selectSlide}
           />
 
-          <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
-            <SlideCanvasStage
-              client={props.client}
-              snapshot={activeSnap()!}
-              preview={state.preview()}
-              currentIndex={state.currentIndex()}
-              active={props.active}
-              exporting={state.exporting()}
-              onBack={state.closeDeck}
-              onStepSlide={state.stepSlide}
-              onExportPptx={() => void state.exportPptx()}
-              onOpenPptx={(revealOnly) => void state.openPptx(Boolean(revealOnly))}
-            />
+          <View
+            testID={isExpanded() ? "slide-studio-expanded-split" : "slide-studio-main-split"}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              minHeight: 0,
+              flexDirection: isCompact() ? "column" : "row",
+            }}
+          >
+            <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+              <SlideCanvasStage
+                client={props.client}
+                snapshot={activeSnap()!}
+                preview={state.preview()}
+                currentIndex={state.currentIndex()}
+                active={props.active}
+                exporting={state.exporting()}
+                onBack={state.closeDeck}
+                onStepSlide={state.stepSlide}
+                onExportPptx={() => void state.exportPptx()}
+                onOpenPptx={(revealOnly) => void state.openPptx(Boolean(revealOnly))}
+              />
 
-            <If when={activeSnap()!.slides.length > 0}>
-              <SlideNotesDrawer
-                slideIndex={state.currentIndex()}
-                value={state.noteDraft()}
-                saving={state.noteSaving()}
-                saved={state.noteSaved()}
-                onChange={state.setNoteDraft}
-                onSave={() => void state.saveSlideNote()}
+              <If when={activeSnap()!.slides.length > 0}>
+                <SlideNotesDrawer
+                  slideIndex={state.currentIndex()}
+                  value={state.noteDraft()}
+                  saving={state.noteSaving()}
+                  saved={state.noteSaved()}
+                  onChange={state.setNoteDraft}
+                  onSave={() => void state.saveSlideNote()}
+                />
+              </If>
+            </View>
+
+            <If when={!isCompact()}>
+              <View
+                testID="slide-chat-resize-handle"
+                onPressDown={handleResizeDown}
+                onMouseMove={handleResizeMove}
+                onMouseUp={handleResizeUp}
+                style={{
+                  width: 4,
+                  flexShrink: 0,
+                  backgroundColor: palette().border,
+                }}
               />
             </If>
-          </View>
 
-          <If when={!isNarrow()}>
             <View
-              testID="slide-chat-resize-handle"
-              onPressDown={handleResizeDown}
-              onMouseMove={handleResizeMove}
-              onMouseUp={handleResizeUp}
-              style={{
-                width: 4,
-                flexShrink: 0,
-                backgroundColor: palette().border,
-              }}
-            />
-          </If>
-
-          <View
-            testID="slide-studio-chat-pane"
-            style={
-              isNarrow()
-                ? {
-                    height: 300,
-                    borderTopWidth: 1,
-                    borderTopColor: palette().border,
-                  }
-                : {
-                    width: chatWidth(),
-                    flexShrink: 0,
-                    minHeight: 0,
-                  }
-            }
-          >
-            <ConversationScreen
-              testID="slide-studio-conversation"
-              client={props.client}
-              sessionId={activeSnap()!.deck.sessionId}
-              project={activeSnap()!.deck.projectName ?? activeSnap()!.deck.title}
-              workspacePath={activeSnap()!.deck.workspaceCwd}
-              active={props.active}
-              focused={props.active}
-              models={props.models}
-              selectedModelId={props.selectedModelId}
-              onSelectModel={props.onSelectModel}
-              selectedBot={props.selectedBot}
-              onSelectBot={props.onSelectBot}
-              onOpenAttachment={props.onOpenAttachment}
-            />
+              testID="slide-studio-chat-pane"
+              style={
+                isCompact()
+                  ? {
+                      height: 280,
+                      minHeight: 220,
+                      maxHeight: 340,
+                      borderTopWidth: 1,
+                      borderTopColor: palette().border,
+                    }
+                  : {
+                      width: effectiveChatWidth(),
+                      flexShrink: 0,
+                      minHeight: 0,
+                    }
+              }
+            >
+              <ConversationScreen
+                testID="slide-studio-conversation"
+                client={props.client}
+                sessionId={activeSnap()!.deck.sessionId}
+                project={activeSnap()!.deck.projectName ?? activeSnap()!.deck.title}
+                workspacePath={activeSnap()!.deck.workspaceCwd}
+                active={props.active}
+                focused={props.active}
+                models={props.models}
+                selectedModelId={props.selectedModelId}
+                onSelectModel={props.onSelectModel}
+                selectedBot={props.selectedBot}
+                onSelectBot={props.onSelectBot}
+                onOpenAttachment={props.onOpenAttachment}
+              />
+            </View>
           </View>
         </View>
       </If>

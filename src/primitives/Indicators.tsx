@@ -1,7 +1,7 @@
 import { Text, View, type JSX } from "nsh";
 import { Button, Toggle, ToggleGroup } from "nsh/base";
 import { motionTransition } from "../motion";
-import { focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../theme";
+import { CONTROL_HEIGHT, focusRingStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../theme";
 import { UiIcon } from "./UiIcon";
 
 export type StatusTone = "ok" | "idle" | "err" | "working" | "warn";
@@ -103,8 +103,8 @@ export function FilterPillGroup(props: FilterPillGroupProps) {
             disabled={item().disabled}
             onChange={() => props.onToggle(item().id)}
             style={{
-              height: 26,
-              paddingHorizontal: 10,
+              height: CONTROL_HEIGHT.xs,
+              paddingHorizontal: SPACE.mdOptical,
               borderRadius: RADIUS.pill,
               borderWidth: 1,
               borderColor: item().active ? palette().primary : palette().border,
@@ -112,13 +112,13 @@ export function FilterPillGroup(props: FilterPillGroupProps) {
               flexDirection: "row",
               alignItems: "center",
               flexShrink: props.singleRow ? 0 : undefined,
-              gap: 5,
+              gap: SPACE.xs,
               opacity: item().disabled ? 0.45 : 1,
-              ...motionTransition("transform", "micro"),
+              ...motionTransition("colors, transform", "micro"),
             }}
             activeStyle={item().disabled ? undefined : { transform: [{ scale: 0.97 }] }}
             focusVisibleStyle={item().disabled ? undefined : focusRingStyle()}
-            hoverStyle={!item().disabled && !item().active ? { backgroundColor: palette().surfaceHover } : undefined}
+            hoverStyle={item().disabled ? undefined : item().active ? { opacity: 0.92 } : { backgroundColor: palette().surfaceHover }}
           >
             <Text
               style={{
@@ -169,21 +169,21 @@ export function ActionChip(props: ActionChipProps) {
       testID={props.testID}
       onPress={props.onPress}
       style={{
-        height: 26,
-        paddingHorizontal: 10,
+        height: CONTROL_HEIGHT.xs,
+        paddingHorizontal: SPACE.mdOptical,
         borderRadius: RADIUS.pill,
         borderWidth: 1,
         borderColor: props.active ? palette().borderStrong : palette().border,
         backgroundColor: props.active ? palette().surfaceHover : palette().surface,
         flexDirection: "row",
         alignItems: "center",
-        gap: 5,
+        gap: SPACE.xs,
         opacity: props.disabled ? 0.45 : 1,
-        ...motionTransition("transform", "micro"),
+        ...motionTransition("colors, transform", "micro"),
       }}
       activeStyle={props.disabled ? undefined : { transform: [{ scale: 0.97 }] }}
       focusVisibleStyle={props.disabled ? undefined : focusRingStyle()}
-      hoverStyle={props.disabled ? undefined : { backgroundColor: palette().surfaceHover }}
+      hoverStyle={props.disabled ? undefined : props.active ? { opacity: 0.92 } : { backgroundColor: palette().surfaceHover }}
     >
       {props.icon}
       <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().ink }}>{props.label}</Text>
@@ -287,9 +287,9 @@ export function CountBadge(props: CountBadgeProps) {
       testID={props.testID}
       accessibilityLabel={formatted().full}
       style={{
-        minWidth: 18,
-        height: 18,
-        paddingHorizontal: 6,
+        minWidth: 20,
+        height: 20,
+        paddingHorizontal: SPACE.smOptical,
         borderRadius: RADIUS.pill,
         backgroundColor: isWarn() ? palette().warnSurface : palette().surfaceSubtle,
         borderWidth: 1,

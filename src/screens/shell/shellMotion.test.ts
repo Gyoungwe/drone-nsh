@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { getPaletteForPreset } from "../../theme";
+import { NAV_ROUTES } from "./nav-routes";
 import {
   computeRailIndicatorY,
   createThemeCrossfadeController,
@@ -7,9 +8,22 @@ import {
   resolveThemeTransitionValue,
 } from "./ShellMotion";
 
-test("computeRailIndicatorY maps 52px SidebarIconRail routes monotonically and hides on non-rail routes", () => {
+test("computeRailIndicatorY maps all 7 NAV_ROUTES monotonically and hides on non-rail routes", () => {
+  expect(RAIL_ROUTE_IDS).toEqual(NAV_ROUTES.map((r) => r.id));
+  expect(RAIL_ROUTE_IDS).toEqual([
+    "home",
+    "projects",
+    "knowledge",
+    "literature",
+    "slides",
+    "squadron",
+    "resources",
+  ]);
   const offsets = RAIL_ROUTE_IDS.map((route) => computeRailIndicatorY(route));
-  expect(offsets).toEqual([8, 46, 84, 122, 160]);
+  expect(offsets).toEqual([8, 46, 84, 122, 160, 198, 236]);
+  expect(computeRailIndicatorY("slides")).toBe(160);
+  expect(computeRailIndicatorY("squadron")).toBe(198);
+  expect(computeRailIndicatorY("resources")).toBe(236);
   expect(computeRailIndicatorY("conversation")).toBeNull();
   expect(computeRailIndicatorY("settings")).toBeNull();
 });

@@ -3,7 +3,7 @@ import { Input } from "nsh/base";
 import type { DroneClient, LiteratureAnnotation, LiteratureRecord } from "../client";
 import { language } from "../i18n";
 import { MetaTag, V2Button } from "../primitives";
-import { fieldStyle } from "../primitives/fields";
+import { fieldStyle, inputFocusStyle } from "../primitives/fields";
 import { droneToast } from "../primitives/ToastHost";
 import { LazyArtifactWebView } from "../screens/literature/LazyArtifactWebView";
 import {
@@ -108,7 +108,7 @@ export function DetachedPaperPane(props: {
         <MetaTag>{isZh() ? `共享状态 · ${annotations().length} 条批注` : `Synced · ${annotations().length} notes`}</MetaTag>
       </View>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <Input
+        <Input focusVisibleStyle={inputFocusStyle()}
           testID={`tearoff-ann-input-${props.panelKey}`}
           value={highlightDraft()}
           placeholder={isZh() ? "添加高亮批注（即时同步主窗 @ 检索）…" : "Add highlight note (syncs immediately)…"}
@@ -228,7 +228,7 @@ export function DetachedNotePane(props: {
         </V2Button>
       </View>
       <Scroll style={{ flex: 1 }}>
-        <Input
+        <Input focusVisibleStyle={inputFocusStyle()}
           testID={`tearoff-note-input-${props.panelKey}`}
           value={content()}
           multiline={true}

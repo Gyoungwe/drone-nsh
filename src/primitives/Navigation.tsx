@@ -2,7 +2,7 @@ import { signal, Text, View } from "nsh";
 import { Tab, Tabs, Toggle, ToggleGroup } from "nsh/base";
 import { motionTransition, SlidingIndicator } from "../motion";
 import { formatBadgeCount } from "./Indicators";
-import { focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../theme";
+import { CONTROL_HEIGHT, focusRingStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../theme";
 
 /** Container border: `onLayout` frames include it, absolute offsets do not. */
 const SEGMENTED_BORDER = 1;
@@ -42,7 +42,7 @@ export interface SegmentedProps<T extends string = string> {
  * frame); until a segment is measured it paints its own background.
  */
 export function Segmented<T extends string = string>(props: SegmentedProps<T>) {
-  const height = (props.size ?? "md") === "sm" ? 28 : 32;
+  const height = (props.size ?? "md") === "sm" ? CONTROL_HEIGHT.xs : CONTROL_HEIGHT.sm;
   const frames = signal<Record<string, SegmentFrame>>({});
   const activeFrame = () => frames()[props.value];
 
@@ -85,6 +85,8 @@ export function Segmented<T extends string = string>(props: SegmentedProps<T>) {
               disabled={opt().disabled}
               onChange={() => props.onChange(opt().value)}
               focusVisibleStyle={opt().disabled ? undefined : focusRingStyle({ offset: 1 })}
+              hoverStyle={!opt().disabled && !isSelected() ? { backgroundColor: palette().surfaceHover } : undefined}
+              activeStyle={opt().disabled ? undefined : { transform: [{ scale: 0.98 }] }}
               onLayout={(e) => {
                 const { origin, size } = e.bounds;
                 const prev = frames()[opt().value];
@@ -94,16 +96,17 @@ export function Segmented<T extends string = string>(props: SegmentedProps<T>) {
               style={{
                 flex: props.fullWidth ? 1 : undefined,
                 minHeight: height - 4,
-                paddingHorizontal: 10,
+                paddingHorizontal: SPACE.mdOptical,
                 borderRadius: RADIUS.pill,
                 flexDirection: "row",
                 alignItems: "center",
                 justifyContent: "center",
-                gap: 5,
+                gap: SPACE.xs,
                 borderWidth: 1,
                 borderColor: isSelected() ? palette().borderStrong : "transparent",
                 backgroundColor: isSelected() && !activeFrame() ? palette().popover : "transparent",
                 opacity: opt().disabled ? 0.45 : 1,
+                ...motionTransition("colors, transform", "micro"),
               }}
             >
               <Text
@@ -165,7 +168,7 @@ export function UnderlineTabs<T extends string = string>(props: UnderlineTabsPro
       style={{
         flexDirection: "row",
         alignItems: "center",
-        gap: 18,
+        gap: SPACE.lg,
         borderBottomWidth: 1,
         borderBottomColor: palette().border,
       }}
@@ -186,13 +189,17 @@ export function UnderlineTabs<T extends string = string>(props: UnderlineTabsPro
               disabled={tab().disabled}
               onPress={() => props.onChange(tab().id)}
               focusVisibleStyle={tab().disabled ? undefined : focusRingStyle({ offset: 1 })}
+              hoverStyle={!tab().disabled && !isSelected() ? { backgroundColor: palette().surfaceHover } : undefined}
+              activeStyle={tab().disabled ? undefined : { backgroundColor: palette().surfaceSubtle }}
               style={{
-                paddingVertical: 8,
+                paddingVertical: SPACE.sm,
+                paddingHorizontal: SPACE.xs,
                 borderRadius: RADIUS.tag,
                 flexDirection: "row",
                 alignItems: "center",
-                gap: 6,
+                gap: SPACE.smOptical,
                 opacity: tab().disabled ? 0.45 : 1,
+                ...motionTransition("colors", "micro"),
               }}
             >
               <Text
@@ -209,8 +216,8 @@ export function UnderlineTabs<T extends string = string>(props: UnderlineTabsPro
                   style={{
                     borderRadius: RADIUS.pill,
                     backgroundColor: palette().surfaceSubtle,
-                    paddingHorizontal: 6,
-                    paddingVertical: 1,
+                    paddingHorizontal: SPACE.smOptical,
+                    paddingVertical: SPACE.xxs,
                   }}
                 >
                   <Text

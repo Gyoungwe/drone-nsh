@@ -2,7 +2,7 @@ import { cleanup, Clipboard, openUrl, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { canonicalProviderId } from "../../client/model-options";
 import { BusySpinner } from "../../motion/BusySpinner";
-import { fieldStyle, InlineBanner, V2Button } from "../../primitives";
+import { fieldStyle, inputFocusStyle, InlineBanner, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { openSafeAuthUrl, validateSafeAuthUrl, type OAuthInlineState } from "./auth-helpers";
 import { settingsInsetStyle } from "./SettingsSectionCard";
@@ -215,7 +215,7 @@ export function OAuthInlinePanel(props: OAuthInlinePanelProps) {
         </If>
         <If when={!isSelectPrompt()}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Input
+            <Input focusVisibleStyle={inputFocusStyle()}
               testID="settings-oauth-callback-input"
               value={props.promptDraft}
               placeholder={s().promptPlaceholder ?? authT("inlineCallbackPlaceholder")}

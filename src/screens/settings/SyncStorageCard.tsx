@@ -3,7 +3,7 @@ import { Input } from "nsh/base";
 import type { DroneClient } from "../../client";
 import { language } from "../../i18n";
 import { InlineBanner, MetaTag, Switch, V2Button } from "../../primitives";
-import { fieldStyle } from "../../primitives/fields";
+import { fieldStyle, inputFocusStyle } from "../../primitives/fields";
 import { palette } from "../../theme";
 import { extractErrorMessage, validateWebdavUrl } from "./helpers";
 import { SettingsSectionCard } from "./SettingsSectionCard";
@@ -172,7 +172,7 @@ export function SyncStorageCard(props: SyncStorageCardProps) {
             <Text style={{ fontSize: 11, fontWeight: "500", color: palette().inkMuted }}>
               {settingsT("webdavUrlLabel")}
             </Text>
-            <Input
+            <Input focusVisibleStyle={inputFocusStyle()}
               testID="settings-webdav-url-input"
               value={urlDraft()}
               placeholder={settingsT("webdavUrlPlaceholder")}
@@ -190,7 +190,7 @@ export function SyncStorageCard(props: SyncStorageCardProps) {
               <Text style={{ fontSize: 11, fontWeight: "500", color: palette().inkMuted }}>
                 {settingsT("webdavUserLabel")}
               </Text>
-              <Input
+              <Input focusVisibleStyle={inputFocusStyle()}
                 testID="settings-webdav-username-input"
                 value={usernameDraft()}
                 placeholder={settingsT("webdavUserPlaceholder")}
@@ -205,7 +205,7 @@ export function SyncStorageCard(props: SyncStorageCardProps) {
               <Text style={{ fontSize: 11, fontWeight: "500", color: palette().inkMuted }}>
                 {settingsT("webdavPassLabel")}
               </Text>
-              <Input
+              <Input focusVisibleStyle={inputFocusStyle()}
                 testID="settings-webdav-password-input"
                 value={passwordDraft()}
                 masked={true}
