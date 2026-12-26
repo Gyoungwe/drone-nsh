@@ -114,6 +114,7 @@ export interface LiteratureDetailPaneProps {
   inlineAskOpen?: boolean;
   qaHistory?: readonly PaperQaTurn[];
   annotations?: readonly LiteratureAnnotation[];
+  annotationsRefreshSeq?: number;
   focusMode?: boolean;
   onToggleFocusMode?: () => void;
   onAbstractModeChange: (mode: AbstractViewMode) => void;
@@ -151,21 +152,28 @@ export function createDetailState(props: LiteratureDetailPaneProps) {
   const linkedNotes = signal<readonly LinkedPaperNote[]>([]);
 
   let prevDetailPaperId: string | null = null;
+  let prevRefreshSeq: number | undefined;
   let annSeq = 0;
   effect(() => {
     const nextId = props.paper?.id ?? null;
-    if (nextId === prevDetailPaperId) return;
+    const refreshSeq = props.annotationsRefreshSeq ?? 0;
+    const paperChanged = nextId !== prevDetailPaperId;
+    const refreshChanged = prevRefreshSeq !== undefined && refreshSeq !== prevRefreshSeq;
+    if (!paperChanged && !refreshChanged) return;
     prevDetailPaperId = nextId;
-    editing.set(false); confirmDelete.set(false); savingMeta.set(false);
-    deleting.set(false); reverifying.set(false); generatingSummary.set(false);
-    savingVault.set(false); vaultBanner.set(null); feedbackMsg.set(null);
-    actionErr.set(null); authorsExpanded.set(false); detailTab.set("abstract");
-    loadedAnnotations.set([]); linkedNotes.set([]);
+    prevRefreshSeq = refreshSeq;
+    if (paperChanged) {
+      editing.set(false); confirmDelete.set(false); savingMeta.set(false);
+      deleting.set(false); reverifying.set(false); generatingSummary.set(false);
+      savingVault.set(false); vaultBanner.set(null); feedbackMsg.set(null);
+      actionErr.set(null); authorsExpanded.set(false); detailTab.set("abstract");
+      loadedAnnotations.set([]); linkedNotes.set([]);
+    }
     if (nextId && props.annotations === undefined && props.client) {
       const seq = ++annSeq;
       void loadPaperAnnotations(props.client, nextId).then((items) => {
         if (seq === annSeq && props.paper?.id === nextId) loadedAnnotations.set(items);
-      });
+      }).catch(() => {});
     }
   });
 

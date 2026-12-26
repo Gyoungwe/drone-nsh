@@ -22,7 +22,9 @@ import type {
   InstallCatalogConnectorInput, InstallSkillInput, KnowledgeProposal,
   LocalEmbedStatusSnapshot, LocalEmbedUnloadResult,
   KnowledgeProposalPreview, KnowledgeProposalResolution, LiteratureAnnotation, LiteratureAskOptions,
-  LiteratureOutlineItem, LiteratureSearchHit, LiteratureUpdatePatch, McpConfigScope, McpExposure,
+  CreateLiteratureAnnotationInput, LiteratureDeleteAnnotationResult, LiteratureExportAnnotationsOptions,
+  LiteratureOutlineItem, LiteraturePageMetricsResult, LiteratureSearchHit, LiteratureUpdatePatch,
+  UpdateLiteratureAnnotationPatch, McpConfigScope, McpExposure,
   McpIntegrationScopeMeta, McpReloadFailure, McpReloadReceipt, McpSecretFieldSummary, McpServerInput,
   McpServerMutationResult, McpServerRefreshWithReloadResult, McpServerView, McpStatusSnapshot,
   MemoryGroomApplyInput, MemoryGroomApplyResult, MemoryGroomPreviewInput, MemoryGroomPreviewResult,
@@ -183,6 +185,7 @@ export interface DroneClient {
     inspect(id: string): Promise<LiteratureRecord>;
     previewUrl(id: string, page?: number): Promise<string>;
     previewPage?(id: string, page: number): Promise<{ html: string; pages: number; pageCount?: number; page?: number; text?: string; blocks?: readonly { readonly id?: string; readonly kind: "heading" | "subheading" | "paragraph" | "code" | "list" | "caption" | "figure"; readonly level?: number; readonly text?: string; readonly items?: readonly string[]; readonly src?: string; readonly imageUrl?: string; readonly width?: number; readonly height?: number; readonly caption?: string; readonly label?: string }[]; figures?: readonly { readonly id?: string; readonly src: string; readonly caption?: string; readonly label?: string }[] }>;
+    pageMetrics?(paperId: string): Promise<LiteraturePageMetricsResult>;
     importPaths?(input: { paths: string[]; category?: string }): Promise<LiteratureRecord[]>;
     importRecord(input: { queryOrDoi: string; category?: string }): Promise<LiteratureRecord>;
     translateSelection(text: string, targetLang: "zh" | "en"): Promise<LiteratureTranslateResult>;
@@ -194,6 +197,13 @@ export interface DroneClient {
     reverify?(id: string, options?: { applySuggested?: boolean }): Promise<LiteratureRecord>;
     generateSummary?(id: string): Promise<LiteratureRecord>;
     saveExcerptToVault?(id: string, payload: LiteratureSaveExcerptPayload): Promise<LiteratureSaveExcerptResult>;
+    annotations?: {
+      list(paperId: string): Promise<LiteratureAnnotation[]>;
+      create(paperId: string, input: CreateLiteratureAnnotationInput): Promise<LiteratureAnnotation>;
+      update(paperId: string, annotationId: string, patch: UpdateLiteratureAnnotationPatch): Promise<LiteratureAnnotation>;
+      delete(paperId: string, annotationId: string): Promise<LiteratureDeleteAnnotationResult>;
+      exportToVault(paperId: string, options?: LiteratureExportAnnotationsOptions): Promise<LiteratureSaveExcerptResult>;
+    };
     listAnnotations?(paperId: string): Promise<LiteratureAnnotation[]>;
     saveAnnotation?(paperId: string, input: SaveLiteratureAnnotationInput): Promise<LiteratureAnnotation>;
     deleteAnnotation?(paperId: string, annotationId: string): Promise<{ deleted?: boolean } | void>;

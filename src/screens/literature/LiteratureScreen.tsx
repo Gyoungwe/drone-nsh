@@ -97,6 +97,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
           initialTab={s.readerInitialTab()}
           pdfPage={s.pdfPage()}
           onPage={(number) => s.handleOpenPreview(s.inspectedPaper()!, number, s.readerInitialTab())}
+          onPersistLastPage={s.handlePersistLastPage}
           previewLoading={s.previewLoading()}
           previewError={s.previewError()}
           onRetryPreview={() => {
@@ -244,6 +245,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
                   abstractMode={s.abstractMode()}
                   inlineAskOpen={s.inlineAskOpen()}
                   qaHistory={s.activeQaHistory()}
+                  annotationsRefreshSeq={s.annotationsRefreshSeq()}
                   focusMode={focusMode()}
                   onToggleFocusMode={() => focusMode.set(!focusMode())}
                   onAbstractModeChange={(mode) => s.abstractMode.set(mode)}

@@ -56,6 +56,7 @@ export function createLiteratureState(props: LiteratureScreenProps) {
   const batchCategoryDraft = signal<string>("");
   const batchFeedback = signal<string | null>(null);
   const previewOpen = signal<boolean>(false);
+  const annotationsRefreshSeq = signal<number>(0);
   const readerInitialTab = signal<ReaderRightTab>("translate");
   const pdfPage = signal<ReaderPdfPageData | null>(null);
   const previewLoading = signal<boolean>(false);
@@ -76,6 +77,7 @@ export function createLiteratureState(props: LiteratureScreenProps) {
   let searchTimer: number | undefined;
   let activePreviewPaper: LiteratureRecord | null = null;
   let activePreviewPage = 1;
+  let annotationsRefreshCounter = 0;
   const zh = () => language() === "zh";
 
   if (!props.initialViewMode) {
@@ -98,6 +100,7 @@ export function createLiteratureState(props: LiteratureScreenProps) {
   };
 
   const closePreview = () => {
+    const wasOpen = activePreviewPaper !== null;
     if (activePreviewPaper && activePreviewPage >= 1) persistLastPage(activePreviewPaper, activePreviewPage);
     activePreviewPaper = null;
     activePreviewPage = 1;
@@ -106,6 +109,17 @@ export function createLiteratureState(props: LiteratureScreenProps) {
     previewOpen.set(false);
     previewLoading.set(false);
     previewError.set(null);
+    if (wasOpen) annotationsRefreshSeq.set(++annotationsRefreshCounter);
+  };
+
+  const handlePersistLastPage = (paperId: string, pageNum: number) => {
+    if (pageNum < 1) return;
+    if (activePreviewPaper?.id === paperId) activePreviewPage = pageNum;
+    const target = allRecords().find((r) => r.id === paperId) ?? (inspectedPaper()?.id === paperId ? inspectedPaper() : null);
+    if (!target || target.lastPage === pageNum) return;
+    const updated: LiteratureRecord = { ...target, lastPage: pageNum };
+    allRecords.set(allRecords().map((r) => (r.id === paperId ? updated : r)));
+    if (inspectedPaper()?.id === paperId) inspectedPaper.set(updated);
   };
 
   const inspectRecord = async (id: string) => {
@@ -343,11 +357,11 @@ export function createLiteratureState(props: LiteratureScreenProps) {
     allRecords, searchQuery, categoryFilter, verificationFilter, sortMode, viewMode, setViewMode,
     selectedId, inspectedPaper, loadingDetail, abstractMode, loadError,
     batchMode, checkedIds, batchCategoryDraft, batchFeedback,
-    pdfPage, previewLoading, previewError, readerInitialTab, inlineAskOpen,
+    pdfPage, previewLoading, previewError, readerInitialTab, inlineAskOpen, annotationsRefreshSeq,
     importOpen, paths, importQuery, importCategory, importSubmitting, importMessage, importError,
     setImportButton: (node: ViewRef) => { importButton = node; },
     restoreImportFocus: () => importButton?.focus(),
-    visibleRecords, syncSelection, inspectRecord, closePreview, handleSearchChange, clearAllFilters,
+    visibleRecords, syncSelection, inspectRecord, closePreview, handlePersistLastPage, handleSearchChange, clearAllFilters,
     categoryFilterItems, filterItems, handleOpenPreview, handleAppendQaTurn, handlePaperUpdated,
     handlePaperDeleted, toggleCheck, handleBatchCopyBibtex, handleBatchCopyRis, handleBatchCategoryApply,
     selectPaths: imports.selectPaths, choosePaths: imports.choosePaths,

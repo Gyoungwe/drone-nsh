@@ -5,6 +5,7 @@ import { language } from "../i18n";
 import { MetaTag, V2Button } from "../primitives";
 import { fieldStyle, inputFocusStyle } from "../primitives/fields";
 import { droneToast } from "../primitives/ToastHost";
+import { createPaperAnnotation, loadPaperAnnotations } from "../screens/literature/annotations";
 import { LazyArtifactWebView } from "../screens/literature/LazyArtifactWebView";
 import {
   defaultPanelTitle,
@@ -58,7 +59,7 @@ export function DetachedPaperPane(props: {
         if (!alive || !rec) return;
         paper.set(rec);
         const [anns, page] = await Promise.all([
-          props.client.literature.listAnnotations?.(rec.id).catch(() => []) ?? Promise.resolve([]),
+          loadPaperAnnotations(props.client, rec.id).catch(() => []),
           props.client.literature.previewPage?.(rec.id, rec.lastPage ?? 1).catch(() => null) ?? Promise.resolve(null),
         ]);
         if (!alive) return;
@@ -75,8 +76,8 @@ export function DetachedPaperPane(props: {
     if (!rec || !quote || saving()) return;
     saving.set(true);
     try {
-      const saved = await props.client.literature.saveAnnotation?.(rec.id, {
-        kind: "highlight", color: "yellow", page: rec.lastPage ?? 1, quote, note: quote,
+      const saved = await createPaperAnnotation(props.client, rec.id, {
+        kind: "highlight", color: "yellow", page: rec.lastPage ?? 1, quote, comment: quote, note: quote,
       });
       if (!mounted) return;
       if (saved) annotations.update((list) => [saved, ...list]);
@@ -129,7 +130,6 @@ export function DetachedPaperPane(props: {
         <LazyArtifactWebView
           open={true}
           pdfHtml={pageHtml()}
-          annotations={annotations()}
           title={paper()?.title || resolveDetachedPanelLabel(props.panelKey, props.meta)}
           kind={paper()?.previewKind ?? "pdf"}
           onClose={props.onClose}

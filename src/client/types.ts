@@ -10,9 +10,15 @@ export type * from "./session-types";
 export type * from "./types-v0403";
 export type {
   ChatInlineImage,
+  CreateLiteratureAnnotationInput,
   DeliveredArtifact,
   DiscoveredExtensionEntry,
   ExtensionSourceKind,
+  LiteratureAnnotationRect,
+  LiteratureDeleteAnnotationResult,
+  LiteratureExportAnnotationsOptions,
+  LiteraturePageDimension,
+  LiteraturePageMetricsResult,
   LoadedResourceFile,
   McpStatusSnapshot,
   MemoryGroomAction,
@@ -28,6 +34,7 @@ export type {
   MemoryProposalType,
   ResolveProposalOptions,
   SessionLoadedResources,
+  UpdateLiteratureAnnotationPatch,
   WorkspaceCopyImageResult,
   WorkspaceImageThumbnail,
   WorkspacePathInput,
@@ -310,7 +317,9 @@ export interface SaveLiteratureAnnotationInput {
   readonly page: number;
   readonly kind: LiteratureAnnotationKind;
   readonly color: LiteratureAnnotationColor;
+  readonly rects?: readonly import("./protocol.generated").LiteratureAnnotationRect[];
   readonly quote: string;
+  readonly comment?: string;
   readonly note?: string;
 }
 

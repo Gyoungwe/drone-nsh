@@ -32,7 +32,7 @@ const SAMPLE_ANNOTATIONS: readonly LiteratureAnnotation[] = [
     page: 4,
     kind: "highlight",
     color: "yellow",
-    sortIndex: "00004|000001",
+    sortIndex: "00004|00000|00000",
     quote: "scANVI leverages semi-supervised cell-type labels during integration.",
     note: "半监督标签显著降低过校正",
     createdAt: 1,
@@ -44,7 +44,7 @@ const SAMPLE_ANNOTATIONS: readonly LiteratureAnnotation[] = [
     page: 9,
     kind: "note",
     color: "green",
-    sortIndex: "00009|000002",
+    sortIndex: "00009|00000|00000",
     quote: "Benchmarked across 12 tissue atlases.",
     createdAt: 2,
     updatedAt: 2,
@@ -68,6 +68,18 @@ function Wave2LiteratureHarness() {
     ...baseClient,
     literature: {
       ...baseClient.literature,
+      annotations: baseClient.literature.annotations
+        ? {
+            ...baseClient.literature.annotations,
+            async exportToVault(paperId: string) {
+              vaultCalls.set(vaultCalls() + 1);
+              if (params.failVaultCode) {
+                throw Object.assign(new Error("Vault unavailable"), { code: params.failVaultCode });
+              }
+              return { path: `literature/${paperId}-note.md`, title: `${paperId} · Notes` };
+            },
+          }
+        : undefined,
       async saveExcerptToVault(
         paperId: string,
         payload: Parameters<NonNullable<typeof baseClient.literature.saveExcerptToVault>>[1],

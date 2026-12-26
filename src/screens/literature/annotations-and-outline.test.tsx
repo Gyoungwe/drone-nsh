@@ -1,126 +1,178 @@
-import { createMockFixtureDriver } from "../../../tests/mocks";
+import { Storage } from "nsh";
 import { describe, expect, open, test } from "nsh/test";
+import { createMockFixtureDriver } from "../../../tests/mocks";
 import { type LiteratureAnnotation } from "../../client";
-import { buildAnnotationsScript, parseRefinedBlocks } from "./annotations";
-import { computeContinuousWindow, stitchContinuousPdfHtml } from "./LiteratureReaderView";
-import { INITIAL_LITERATURE } from "../../../tests/mocks/mock-fixtures";
+import {
+  ANNOTATION_COLORS,
+  createPaperAnnotation,
+  deletePaperAnnotation,
+  loadPaperAnnotations,
+  sortAnnotations,
+  updatePaperAnnotation,
+} from "./annotations";
+import { buildContinuousReaderShellHtml, stitchContinuousPdfHtml } from "./LiteratureReaderView";
+import {
+  buildScrollToPageJs,
+  buildSetAnnotationsJs,
+  computeAnnotationSortIndex,
+  mergeSameLineRects,
+  normalizeAnnotationRects,
+  parseReaderBridgeMessage,
+} from "./reader-webview-annotations";
 
-describe("Literature continuous outline jump, annotations, and refined text mode (W4)", () => {
-  test("computeContinuousWindow and stitchContinuousPdfHtml anchor #page-10 with badges and XSS-safe annotations", () => {
-    // <= 12 pages loads full range
-    expect(computeContinuousWindow(5, 10)).toEqual({
-      start: 1,
-      end: 10,
-      hasPrev: false,
-      hasNext: false,
+describe("Item #646 Mount-Once continuous reader, Zotero 5-color annotations & persistence", () => {
+  test("Mount-Once shell fixes H4 frame origin, embeds Zotero multiply overlay, and XSS-hardens annotations", () => {
+    const shell = buildContinuousReaderShellHtml({
+      totalPages: 14,
+      pageDimensions: [{ page: 1, width: 612, height: 792 }],
+      initialPage: 3,
+      zoom: "fit",
     });
-    // > 12 pages loads [max(1, target-2), min(total, target+5)]
-    expect(computeContinuousWindow(10, 22)).toEqual({
-      start: 8,
-      end: 15,
-      hasPrev: true,
-      hasNext: true,
-    });
-    expect(computeContinuousWindow(1, 22)).toEqual({
-      start: 1,
-      end: 6,
-      hasPrev: false,
-      hasNext: true,
-    });
+    expect(shell).toContain('data-drone-continuous="1"');
+    expect(shell).toContain('<section id="page-1" data-page="1" class="drone-page-sec">');
+    expect(shell).toContain('<section id="page-14" data-page="14" class="drone-page-sec">');
+    expect(shell).toContain(".drone-page-frame{position:relative;");
+    expect(shell).toContain("mix-blend-mode:multiply");
+    expect(shell).toContain("window.__droneReader");
+    expect(shell).toContain("aspect-ratio:612/792");
+    expect(shell).toContain("第 14 / 14 页");
 
-    const pages = [8, 9, 10, 11].map((p) => ({
-      page: p,
-      html: `<!doctype html><html><head><meta charset="utf-8"></head><body><span>Page ${p} content</span></body></html>`,
-    }));
+    // 5 Warm Alabaster academic colors including purple
+    expect(ANNOTATION_COLORS).toEqual(["yellow", "green", "blue", "pink", "purple"]);
+
+    // Same-line rect merging (|dy| < 0.006, gap < 0.008) + out-of-bounds clamping
+    const merged = mergeSameLineRects([
+      { x: 0.1, y: 0.2, w: 0.12, h: 0.02 },
+      { x: 0.224, y: 0.201, w: 0.15, h: 0.02 }, // merges with first
+      { x: 0.1, y: 0.25, w: 0.3, h: 0.02 }, // second line
+    ]);
+    expect(merged.length).toBe(2);
+    expect(merged[0]!.x).toBe(0.1);
+    expect(merged[0]!.w).toBeCloseTo(0.274, 3);
+    expect(merged[1]!.y).toBe(0.25);
+
+    const clamped = normalizeAnnotationRects([{ x: -0.2, y: 0.9, w: 1.5, h: 0.5 }]);
+    expect(clamped[0]).toEqual({ x: 0, y: 0.9, w: 1, h: 0.1 });
+
+    // Zotero sortIndex ordering
+    expect(computeAnnotationSortIndex(3, [{ x: 0.115, y: 0.412, w: 0.2, h: 0.02 }])).toBe("00003|04120|01150");
+
+    // XSS-safe setAnnotations injection
     const maliciousAnn: LiteratureAnnotation = {
       id: "ann-1",
       paperId: "lit-001",
       page: 10,
       kind: "highlight",
-      color: "yellow",
-      sortIndex: "00010|000001",
+      color: "purple",
+      rects: [{ x: 0.1, y: 0.2, w: 0.3, h: 0.02 }],
+      sortIndex: "00010|02000|01000",
       quote: "Page 10 </script><img src=x onerror=alert(1)>",
+      comment: "Check </script> safety",
       createdAt: 1,
       updatedAt: 1,
     };
-    const underlineAnn: LiteratureAnnotation = {
-      id: "ann-2",
-      paperId: "lit-001",
-      page: 10,
-      kind: "underline",
-      color: "blue",
-      sortIndex: "00010|000002",
-      quote: "Page 10 content",
-      createdAt: 2,
-      updatedAt: 2,
-    };
+    const js = buildSetAnnotationsJs([maliciousAnn]);
+    expect(js).toContain("window.__droneReader");
+    expect(js).not.toContain("</script>");
+    expect(js).toContain("\\u003c/script\\u003e");
 
-    const stitched = stitchContinuousPdfHtml(
-      pages,
-      pages[0]!.html,
-      10,
-      [maliciousAnn, underlineAnn],
-      22,
-    );
-    expect(stitched).toContain('<section id="page-10" data-page="10">');
-    expect(stitched).toContain("第 10 / 22 页");
-    expect(stitched).toContain('document.getElementById("page-10")');
-    expect(stitched).toContain('scrollIntoView({behavior:"instant",block:"start"})');
-    expect(stitched).toContain("data-drone-ann");
-    expect(stitched).not.toContain("innerHTML");
-    expect(stitched).not.toContain("</script><img");
-    expect(stitched).toContain("\\u003c/script\\u003e");
+    // Scroll + pulse respects reduceMotion
+    expect(buildScrollToPageJs(5, { pulseAnnotationId: "ann-1", reduceMotion: true })).toContain('"behavior":"instant"');
+    expect(buildScrollToPageJs(5, { pulseAnnotationId: "ann-1", reduceMotion: false })).toContain('"behavior":"smooth"');
 
-    const singleScript = buildAnnotationsScript([maliciousAnn, underlineAnn], 10);
-    expect(singleScript).not.toContain("innerHTML");
-    expect(singleScript).toContain("border-bottom:2px solid");
+    // Bridge message parsing for viewport, selection_ready, area_ready, pin_ready, annotation_click
+    expect(parseReaderBridgeMessage({ type: "viewport", visiblePage: 4, windowStart: 2, windowEnd: 6 })).toEqual({
+      type: "viewport",
+      visiblePage: 4,
+      windowStart: 2,
+      windowEnd: 6,
+    });
+    const selMsg = parseReaderBridgeMessage({
+      type: "selection_ready",
+      page: 2,
+      quote: "thediagnostics",
+      rects: [{ x: 0.1, y: 0.2, w: 0.1, h: 0.02 }, { x: 0.203, y: 0.2, w: 0.1, h: 0.02 }],
+      anchor: { clientX: 120, clientY: 200 },
+    });
+    expect(selMsg?.type).toBe("selection_ready");
+    if (selMsg?.type === "selection_ready") {
+      expect(selMsg.quote).toBe("the diagnostics");
+      expect(selMsg.rects.length).toBe(1);
+    }
+    expect(parseReaderBridgeMessage({ type: "area_ready", page: 3, rects: [{ x: 0.1, y: 0.2, w: 0.4, h: 0.3 }], anchor: { clientX: 50, clientY: 60 } })?.type).toBe("area_ready");
+    expect(parseReaderBridgeMessage({ type: "pin_ready", page: 4, rects: [{ x: 0.5, y: 0.5, w: 0, h: 0 }], anchor: { clientX: 50, clientY: 60 } })?.type).toBe("pin_ready");
+    expect(parseReaderBridgeMessage({ type: "annotation_click", id: "ann-1", page: 4, anchor: { clientX: 50, clientY: 60 } })?.type).toBe("annotation_click");
 
-    // Refined blocks parser extracts structured headings & paragraphs
-    const blocks = parseRefinedBlocks(
-      "1. Introduction\n\nFirst academic paragraph.\n\n2.1 Statistical methods\n\nSecond paragraph.",
-      undefined,
-      INITIAL_LITERATURE[0]!,
-      1,
-    );
-    expect(blocks.map((b) => b.kind)).toEqual(["heading", "paragraph", "subheading", "paragraph"]);
+    // Legacy stitchContinuousPdfHtml still fixes H4 with .drone-page-frame{position:relative;}
+    const stitched = stitchContinuousPdfHtml([{ page: 10, html: "<body><span>Hi</span></body>" }], "<head></head>", 10, [], 22);
+    expect(stitched).toContain(".drone-page-frame{position:relative;}");
   });
 
-  test("mock driver persists listAnnotations, saveAnnotation, and deleteAnnotation", async () => {
+  test("v2 annotations API (create/update/delete/exportToVault/pageMetrics) + orphan local migration", async () => {
     const client = createMockFixtureDriver({ streamChunkDelayMs: 1 });
     await client.connect();
-    expect(await client.literature.listAnnotations!("lit-001")).toEqual([]);
 
-    const saved = await client.literature.saveAnnotation!("lit-001", {
-      page: 10,
-      kind: "highlight",
+    const metrics = await client.literature.pageMetrics!("lit-001");
+    expect(metrics.pageCount).toBeGreaterThanOrEqual(1);
+    expect(metrics.pages.length).toBe(metrics.pageCount);
+
+    // Seed an orphan local annotation in Storage and verify loadPaperAnnotations migrates it once
+    const orphanKey = "drone.literature.annotations.lit-001";
+    await Storage.setItem(
+      orphanKey,
+      JSON.stringify([
+        {
+          id: "ann-local-legacy-1",
+          paperId: "lit-001",
+          page: 2,
+          kind: "highlight",
+          color: "purple",
+          sortIndex: "00002|01000|01000",
+          quote: "Legacy orphan highlight",
+          note: "Preserved on upgrade",
+          createdAt: 100,
+          updatedAt: 100,
+        },
+      ]),
+    );
+
+    const loaded = await loadPaperAnnotations(client, "lit-001");
+    expect(loaded.length).toBe(1);
+    expect(loaded[0]!.quote).toBe("Legacy orphan highlight");
+    expect(loaded[0]!.color).toBe("purple");
+    expect(loaded[0]!.id.startsWith("ann-local-")).toBe(false);
+
+    // Create area & note annotations and verify sortIndex order
+    const areaAnn = await createPaperAnnotation(client, "lit-001", {
+      page: 1,
+      kind: "area",
       color: "green",
-      quote: "Cross-batch harmonization",
-      note: "Key finding",
+      rects: [{ x: 0.1, y: 0.3, w: 0.5, h: 0.25 }],
+      quote: "",
+      comment: "Figure 1A UMAP cluster",
     });
-    expect(saved.page).toBe(10);
-    expect(saved.color).toBe("green");
+    expect(areaAnn.kind).toBe("area");
+    expect(areaAnn.sortIndex).toBe("00001|03000|01000");
 
-    const updated = await client.literature.saveAnnotation!("lit-001", {
-      id: saved.id,
-      page: 10,
-      kind: "highlight",
-      color: "green",
-      quote: "Cross-batch harmonization",
-      note: "Updated key finding",
+    const updated = await updatePaperAnnotation(client, "lit-001", areaAnn, {
+      color: "pink",
+      comment: "Updated Figure 1A",
     });
-    expect(updated.id).toBe(saved.id);
-    expect(updated.note).toBe("Updated key finding");
+    expect(updated.color).toBe("pink");
+    expect(updated.comment).toBe("Updated Figure 1A");
 
-    const listed = await client.literature.listAnnotations!("lit-001");
-    expect(listed.length).toBe(1);
-    expect(listed[0]!.note).toBe("Updated key finding");
+    const all = sortAnnotations(await client.literature.annotations!.list("lit-001"));
+    expect(all.map((a) => a.page)).toEqual([1, 2]);
 
-    await client.literature.deleteAnnotation!("lit-001", saved.id);
-    expect(await client.literature.listAnnotations!("lit-001")).toEqual([]);
+    const exported = await client.literature.annotations!.exportToVault("lit-001");
+    expect(exported.path).toContain("lit-001");
+
+    await deletePaperAnnotation(client, "lit-001", updated.id);
+    expect((await client.literature.annotations!.list("lit-001")).length).toBe(1);
     client.disconnect();
   });
 
-  test("continuous outline jump to p.10, original <-> refined text toggle, and annotation lifecycle", async () => {
+  test("unified continuous reader removes single/continuous & refined toggles, supports Zotero tools, filter & search", async () => {
     const app = await open("../../../tests/harnesses/screens/literature/__v2_harness__.tsx", {
       width: 1280,
       height: 820,
@@ -134,52 +186,49 @@ describe("Literature continuous outline jump, annotations, and refined text mode
     await app.waitFor("id:literature-reader-view");
     await app.waitFor("id:lazy-artifact-webview");
 
-    // 1. Switch to Continuous scroll mode and jump to page 10 via Outline
-    await app.press("id:pdf-scroll-mode-continuous");
+    // Verify Plan A & unified continuous mode: old toggles are completely removed
+    expect(app.count("id:lit-reader-view-mode")).toBe(0);
+    expect(app.count("id:pdf-scroll-mode-segmented")).toBe(0);
+    expect(app.count("id:pdf-continuous-load-prev")).toBe(0);
+    expect(app.count("id:pdf-continuous-load-next")).toBe(0);
+    expect(app.count("id:lazy-artifact-webview")).toBe(1);
+
+    // Verify Zotero annotation tool buttons exist
+    await app.waitFor("id:pdf-tool-select");
+    await app.waitFor("id:pdf-tool-area");
+    await app.waitFor("id:pdf-tool-note");
+    await app.press("id:pdf-tool-area");
+    await app.press("id:pdf-tool-select");
+
+    // Jump to page 10 via Outline (Mount-Once WebView stays 1)
     await app.press("id:lit-tab-outline");
     await app.waitFor("id:lit-reader-outline");
-    // Item 6 in mock outline is "4. Discussion & Limitations" on p.10
     await app.press("id:lit-outline-item-6");
     await app.waitUntil(() => app.value("id:pdf-page-input") === "10");
+    expect(app.count("id:lazy-artifact-webview")).toBe(1);
 
-    // 2. Switch to Refined Text reading mode (精排文本) and verify clickable paragraphs
-    await app.press("id:lit-view-mode-refined");
-    await app.waitFor("id:lit-refined-view");
-    await app.waitFor("id:lit-refined-font-size");
-    await app.press("id:lit-refined-font-lg");
-    expect(app.count("id:lazy-artifact-webview")).toBe(0);
-
-    // Click first paragraph -> activates Quick Annotation Bar
-    await app.waitFor("id:lit-refined-para-0");
-    await app.press("id:lit-refined-para-0");
-    await app.waitFor("id:lit-annotation-bar");
-
-    // 3. Add a yellow highlight, a note, and a bookmark
-    await app.press("id:lit-ann-hl-yellow");
-    await app.press("id:lit-ann-note-toggle");
-    await app.waitFor("id:lit-ann-note-input");
-    await app.type("id:lit-ann-note-input", "Important discussion point");
-    await app.press("id:lit-ann-note-save");
-    await app.press("id:lit-ann-bookmark");
-
-    // 4. Open Annotations tab (标注 (3)) and verify items, export to Vault, and delete
+    // Open Annotations tab, add a bookmark, verify 5-color filter + search + export + delete
     await app.press("id:lit-tab-annotations");
+    await app.waitFor("id:lit-annotations-bookmark-btn");
+    await app.press("id:lit-annotations-bookmark-btn");
     await app.waitFor("id:lit-annotations-list");
-    await app.waitUntil(() => app.texts().join("\n").includes("标注 (3)"));
-    expect(app.texts().join("\n")).toContain("Important discussion point");
-    expect(app.texts().join("\n")).toContain("p.10");
+    await app.waitUntil(() => app.texts().join("\n").includes("标注 (1)"));
+    await app.waitFor("id:lit-annotations-color-filter");
+    await app.waitFor("id:lit-ann-filter-purple");
+    await app.waitFor("id:lit-annotations-search-input");
 
-    // Export all annotations to Knowledge Vault
+    // Filter by purple (0 items) -> shows empty search result; switch back to All -> 1 item
+    await app.press("id:lit-ann-filter-purple");
+    await app.waitFor("id:lit-annotations-empty");
+    await app.press("id:lit-ann-filter-all");
+    await app.waitFor("id:lit-annotations-list");
+
+    // Export all annotations to Vault
     await app.press("id:lit-annotations-export-vault");
     await app.waitFor("id:lit-annotations-vault-banner");
 
-    // Delete the first annotation -> count drops from 3 to 2
+    // Delete annotation -> count drops to 0
     await app.press("id:lit-annotations-list >> 删除 >> nth=0");
-    await app.waitUntil(() => app.texts().join("\n").includes("标注 (2)"));
-
-    // 5. Switch back to Original Layout (原排版) -> WebView mounts cleanly
-    await app.press("id:lit-view-mode-original");
-    await app.waitFor("id:lazy-artifact-webview");
-    expect(app.count("id:lazy-artifact-webview")).toBe(1);
+    await app.waitUntil(() => app.texts().join("\n").includes("标注 (0)"));
   });
 });

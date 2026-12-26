@@ -1,18 +1,23 @@
 import { Storage } from "nsh";
 import type {
+  CreateLiteratureAnnotationInput,
   DroneClient,
   LiteratureAnnotation,
   LiteratureAnnotationColor,
+  LiteratureExportAnnotationsOptions,
   LiteratureRecord,
-  SaveLiteratureAnnotationInput,
+  LiteratureSaveExcerptResult,
+  UpdateLiteratureAnnotationPatch,
 } from "../../client";
 import { LITERATURE_ANNOTATION_STYLES } from "../../theme";
+import { computeAnnotationSortIndex } from "./reader-webview-annotations";
 
 export const ANNOTATION_COLORS: readonly LiteratureAnnotationColor[] = [
   "yellow",
   "green",
   "blue",
   "pink",
+  "purple",
 ] as const;
 
 export const ANNOTATION_COLOR_STYLE: Record<
@@ -32,254 +37,204 @@ function storageKey(paperId: string): string {
   return `${STORAGE_PREFIX}${paperId}`;
 }
 
-export function sortAnnotations(list: readonly LiteratureAnnotation[]): LiteratureAnnotation[] {
-  return [...list].sort((a, b) => a.page - b.page || a.createdAt - b.createdAt);
+function normalizeAnnotation(raw: LiteratureAnnotation): LiteratureAnnotation {
+  const comment = raw.comment ?? raw.note;
+  return {
+    ...raw,
+    sortIndex: raw.sortIndex || computeAnnotationSortIndex(raw.page, raw.rects),
+    ...(comment !== undefined ? { comment, note: comment } : {}),
+  };
 }
 
-async function readLocalAnnotations(paperId: string): Promise<LiteratureAnnotation[]> {
+export function sortAnnotations(list: readonly LiteratureAnnotation[]): LiteratureAnnotation[] {
+  return list
+    .map(normalizeAnnotation)
+    .sort(
+      (a, b) =>
+        a.sortIndex.localeCompare(b.sortIndex) ||
+        a.page - b.page ||
+        a.createdAt - b.createdAt,
+    );
+}
+
+async function readOrphanLocalAnnotations(paperId: string): Promise<LiteratureAnnotation[]> {
   try {
     const raw = await Storage.getItem(storageKey(paperId));
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return sortAnnotations(
-      parsed.filter(
+    return parsed
+      .filter(
         (item): item is LiteratureAnnotation =>
           Boolean(item) &&
           typeof item === "object" &&
           typeof (item as LiteratureAnnotation).id === "string" &&
+          (item as LiteratureAnnotation).id.startsWith("ann-local-") &&
           typeof (item as LiteratureAnnotation).page === "number",
-      ),
-    );
+      )
+      .map(normalizeAnnotation);
   } catch {
     return [];
   }
 }
 
-async function writeLocalAnnotations(
-  paperId: string,
-  list: readonly LiteratureAnnotation[],
-): Promise<void> {
+async function clearLocalAnnotationsKey(paperId: string): Promise<void> {
   try {
-    await Storage.setItem(storageKey(paperId), JSON.stringify(sortAnnotations(list)));
+    await Storage.removeItem(storageKey(paperId));
   } catch {
-    // Storage write failures should never break reading flow
+    try {
+      await Storage.setItem(storageKey(paperId), "[]");
+    } catch {
+      // Ignore storage cleanup error
+    }
   }
 }
 
+/**
+ * Loads annotations from backend as single source of truth.
+ * If legacy orphan `ann-local-*` records exist in local Storage, migrates them
+ * once to the backend and clears the local key ONLY after successful migration.
+ */
 export async function loadPaperAnnotations(
   client: DroneClient,
   paperId: string,
 ): Promise<LiteratureAnnotation[]> {
-  if (client.literature.listAnnotations) {
+  const listFn = client.literature.annotations?.list ?? client.literature.listAnnotations;
+  if (!listFn) return [];
+  const remote = sortAnnotations(await listFn(paperId));
+
+  const orphans = await readOrphanLocalAnnotations(paperId);
+  if (orphans.length === 0) return remote;
+
+  const merged = [...remote];
+  let allMigrated = true;
+  for (const orphan of orphans) {
+    const duplicate = merged.some(
+      (item) =>
+        item.page === orphan.page &&
+        item.kind === orphan.kind &&
+        item.quote === orphan.quote &&
+        (item.comment ?? item.note ?? "") === (orphan.comment ?? orphan.note ?? ""),
+    );
+    if (duplicate) continue;
     try {
-      const remote = await client.literature.listAnnotations(paperId);
-      const sorted = sortAnnotations(remote);
-      await writeLocalAnnotations(paperId, sorted);
-      return sorted;
+      const saved = await createPaperAnnotation(client, paperId, {
+        page: orphan.page,
+        kind: orphan.kind,
+        color: orphan.color,
+        ...(orphan.rects ? { rects: orphan.rects } : {}),
+        quote: orphan.quote,
+        ...(orphan.comment ?? orphan.note ? { comment: orphan.comment ?? orphan.note } : {}),
+      });
+      merged.push(saved);
     } catch {
-      // Gracefully fall back to local Storage when host does not support annotations RPC
+      allMigrated = false;
     }
   }
-  return readLocalAnnotations(paperId);
+  if (allMigrated) {
+    await clearLocalAnnotationsKey(paperId);
+  }
+  return sortAnnotations(merged);
 }
 
-export async function savePaperAnnotation(
+/**
+ * Creates an annotation on the backend (throws on failure; never silently swallows).
+ */
+export async function createPaperAnnotation(
   client: DroneClient,
   paperId: string,
-  input: SaveLiteratureAnnotationInput,
-  currentList: readonly LiteratureAnnotation[],
-): Promise<{ saved: LiteratureAnnotation; list: LiteratureAnnotation[] }> {
-  if (client.literature.saveAnnotation) {
-    try {
-      const saved = await client.literature.saveAnnotation(paperId, input);
-      const next = sortAnnotations([
-        ...currentList.filter((item) => item.id !== saved.id),
-        saved,
-      ]);
-      await writeLocalAnnotations(paperId, next);
-      return { saved, list: next };
-    } catch {
-      // Gracefully fall back to local Storage
-    }
+  input: CreateLiteratureAnnotationInput,
+): Promise<LiteratureAnnotation> {
+  if (client.literature.annotations?.create) {
+    const saved = await client.literature.annotations.create(paperId, input);
+    return normalizeAnnotation(saved);
   }
-  const now = Date.now();
-  const existing = input.id ? currentList.find((item) => item.id === input.id) : undefined;
-  const saved: LiteratureAnnotation = existing
-    ? {
-        ...existing,
-        page: input.page,
-        kind: input.kind,
-        color: input.color,
-        quote: input.quote,
-        ...(input.note !== undefined ? { note: input.note } : {}),
-        updatedAt: now,
-      }
-    : {
-        id: input.id || `ann-local-${now}-${currentList.length + 1}`,
-        paperId,
-        page: input.page,
-        kind: input.kind,
-        color: input.color,
-        sortIndex: `${String(input.page).padStart(5, "0")}|${String(now).padStart(13, "0")}`,
-        quote: input.quote,
-        ...(input.note !== undefined ? { note: input.note } : {}),
-        createdAt: now,
-        updatedAt: now,
-      };
-  const next = sortAnnotations([
-    ...currentList.filter((item) => item.id !== saved.id),
-    saved,
-  ]);
-  await writeLocalAnnotations(paperId, next);
-  return { saved, list: next };
+  if (client.literature.saveAnnotation) {
+    const saved = await client.literature.saveAnnotation(paperId, {
+      paperId,
+      page: input.page,
+      kind: input.kind,
+      color: input.color,
+      ...(input.rects ? { rects: input.rects } : {}),
+      quote: input.quote ?? "",
+      ...(input.comment !== undefined ? { comment: input.comment, note: input.comment } : input.note !== undefined ? { comment: input.note, note: input.note } : {}),
+    });
+    return normalizeAnnotation(saved);
+  }
+  throw new Error("Annotations backend API is unavailable");
 }
 
+/**
+ * Updates an annotation on the backend (throws on failure; never silently swallows).
+ */
+export async function updatePaperAnnotation(
+  client: DroneClient,
+  paperId: string,
+  existing: LiteratureAnnotation,
+  patch: UpdateLiteratureAnnotationPatch,
+): Promise<LiteratureAnnotation> {
+  if (client.literature.annotations?.update) {
+    const saved = await client.literature.annotations.update(paperId, existing.id, patch);
+    return normalizeAnnotation(saved);
+  }
+  if (client.literature.saveAnnotation) {
+    const comment = patch.comment !== undefined ? patch.comment : patch.note !== undefined ? patch.note : (existing.comment ?? existing.note);
+    const saved = await client.literature.saveAnnotation(paperId, {
+      id: existing.id,
+      paperId,
+      page: patch.page ?? existing.page,
+      kind: patch.kind ?? existing.kind,
+      color: patch.color ?? existing.color,
+      ...(patch.rects !== undefined ? { rects: patch.rects } : existing.rects ? { rects: existing.rects } : {}),
+      quote: patch.quote ?? existing.quote,
+      ...(comment !== undefined ? { comment, note: comment } : {}),
+    });
+    return normalizeAnnotation(saved);
+  }
+  throw new Error("Annotations backend API is unavailable");
+}
+
+/**
+ * Deletes an annotation on the backend (throws on failure).
+ */
 export async function deletePaperAnnotation(
   client: DroneClient,
   paperId: string,
   annotationId: string,
-  currentList: readonly LiteratureAnnotation[],
-): Promise<LiteratureAnnotation[]> {
+): Promise<void> {
+  if (client.literature.annotations?.delete) {
+    await client.literature.annotations.delete(paperId, annotationId);
+    return;
+  }
   if (client.literature.deleteAnnotation) {
-    try {
-      await client.literature.deleteAnnotation(paperId, annotationId);
-    } catch {
-      // Gracefully fall back to local Storage removal
-    }
+    await client.literature.deleteAnnotation(paperId, annotationId);
+    return;
   }
-  const next = sortAnnotations(currentList.filter((item) => item.id !== annotationId));
-  await writeLocalAnnotations(paperId, next);
-  return next;
-}
-
-function safeJsonForInlineScript(value: unknown): string {
-  return JSON.stringify(value)
-    .replace(/</g, "\\u003c")
-    .replace(/>/g, "\\u003e")
-    .replace(/\u2028/g, "\\u2028")
-    .replace(/\u2029/g, "\\u2029");
+  throw new Error("Annotations backend API is unavailable");
 }
 
 /**
- * Generates an XSS-safe inline script that applies saved highlight/underline annotations
- * onto PDF text nodes using DOM APIs only (never `innerHTML`).
+ * Exports annotations to Knowledge Vault via `literature.annotations.exportToVault`
+ * (falling back to `saveExcerptToVault`).
  */
-export function buildAnnotationsScript(
-  annotations: readonly LiteratureAnnotation[],
-  targetPage?: number,
-): string {
-  const visual = annotations.filter(
-    (item) =>
-      (item.kind === "highlight" || item.kind === "underline") &&
-      item.quote.trim().length > 0 &&
-      (targetPage === undefined || item.page === targetPage),
-  );
-  if (visual.length === 0) return "";
-
-  const payload = visual.map((item) => {
-    const paletteEntry = ANNOTATION_COLOR_STYLE[item.color] ?? ANNOTATION_COLOR_STYLE.yellow;
-    return {
-      id: item.id,
-      page: item.page,
-      kind: item.kind,
-      quote: item.quote.trim().slice(0, 240),
-      fill: paletteEntry.fill,
-      underline: paletteEntry.underline,
-    };
-  });
-  const safePayload = safeJsonForInlineScript(payload);
-
-  return `<script>(function(){var list=${safePayload};if(!list.length||!document.body)return;var old=document.querySelectorAll('mark[data-drone-ann="1"]');for(var i=0;i<old.length;i++){var om=old[i],op=om.parentNode;if(op){op.replaceChild(document.createTextNode(om.textContent||""),om);op.normalize();}}function applyToRoot(root,ann){var q=ann.quote;if(!q)return;var re=new RegExp(q.replace(/[.*+?^\${}()|[\\]\\\\]/g,"\\\\$&"),"gi");var w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);var nodes=[];while(w.nextNode())nodes.push(w.currentNode);for(var j=0;j<nodes.length;j++){var n=nodes[j];var p=n.parentElement;if(!p||(p.closest&&p.closest("script,style,noscript,textarea,title,mark"))||p.tagName==="SCRIPT"||p.tagName==="STYLE"||p.tagName==="NOSCRIPT"||p.tagName==="TEXTAREA"||p.tagName==="TITLE"||p.tagName==="MARK")continue;var txt=n.nodeValue||"";re.lastIndex=0;if(!re.test(txt))continue;re.lastIndex=0;var frag=document.createDocumentFragment();var last=0;var m;while((m=re.exec(txt))!==null){if(m[0].length===0){re.lastIndex++;continue;}if(m.index>last)frag.appendChild(document.createTextNode(txt.slice(last,m.index)));var mark=document.createElement("mark");mark.setAttribute("data-drone-ann","1");mark.setAttribute("data-drone-ann-id",ann.id);mark.setAttribute("data-drone-ann-kind",ann.kind);mark.style.cssText=ann.kind==="underline"?"background:transparent;color:inherit;border-bottom:2px solid "+ann.underline+";padding-bottom:1px":"background:"+ann.fill+";color:inherit;border-radius:2px;padding:0 1px";mark.textContent=m[0];frag.appendChild(mark);last=m.index+m[0].length;}if(last<txt.length)frag.appendChild(document.createTextNode(txt.slice(last)));n.parentNode.replaceChild(frag,n);}}for(var k=0;k<list.length;k++){var ann=list[k];var sec=document.querySelector('section[data-page="'+ann.page+'"]');applyToRoot(sec||document.body,ann);}})();</script>`;
-}
-
-export interface RefinedTextBlock {
-  readonly id: string;
-  readonly kind: "heading" | "subheading" | "paragraph";
-  readonly text: string;
-}
-
-function stripHtmlToPlainText(html: string | undefined): string {
-  if (!html) return "";
-  const bodyMatch = /<body[^>]*>([\s\S]*?)<\/body>/i.exec(html);
-  const raw = (bodyMatch ? bodyMatch[1]! : html)
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, " ")
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, " ")
-    .replace(/<\/(?:p|div|h1|h2|h3|h4|h5|h6|li|section|br)>/gi, "\n\n")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"');
-  return raw.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
-}
-
-function classifyBlockKind(line: string, index: number): RefinedTextBlock["kind"] {
-  const trimmed = line.trim();
-  if (trimmed.length <= 96) {
-    if (
-      /^(?:abstract|introduction|results|methods|discussion|conclusions?|references|acknowledgements?|background|summary|摘要|引言|方法|结果|讨论|参考文献)\b/i.test(
-        trimmed,
-      )
-    ) {
-      return "heading";
-    }
-    if (/^(?:section\s+\d+|\d+\.\s+\S|[一二三四五六七八九十]+、)/i.test(trimmed)) {
-      return "heading";
-    }
-    if (/^\d+\.\d+(?:\.\d+)?\s+\S/.test(trimmed)) {
-      return "subheading";
-    }
-    if (index === 0 && trimmed.length >= 12 && !/[.。!?]$/.test(trimmed)) {
-      return "heading";
-    }
-  }
-  return "paragraph";
-}
-
-/**
- * Intelligently reflows extracted PDF page text (falling back to stripped HTML or paper abstract)
- * into structured academic headings, subheadings, and comfortable reading paragraphs.
- */
-export function parseRefinedBlocks(
-  rawText: string | undefined,
-  rawHtml: string | undefined,
+export async function exportPaperAnnotationsToVault(
+  client: DroneClient,
   paper: LiteratureRecord,
-  page: number,
-): RefinedTextBlock[] {
-  const primary = rawText?.trim() || stripHtmlToPlainText(rawHtml);
-  const fallback =
-    primary ||
-    [
-      page === 1 ? paper.title : "",
-      paper.abstractEn?.trim() ? `Abstract\n\n${paper.abstractEn.trim()}` : "",
-      paper.abstractZh?.trim() ? `中文摘要\n\n${paper.abstractZh.trim()}` : "",
-    ]
-      .filter(Boolean)
-      .join("\n\n");
-
-  if (!fallback.trim()) return [];
-
-  const chunks = fallback
-    .replace(/\r\n/g, "\n")
-    .split(/\n{2,}/)
-    .map((chunk) =>
-      chunk
-        .split("\n")
-        .map((l) => l.trim())
-        .filter(Boolean)
-        .join(" ")
-        .replace(/\s{2,}/g, " ")
-        .trim(),
-    )
-    .filter(Boolean);
-
-  return chunks.map((text, idx) => ({
-    id: `p${page}-b${idx}`,
-    kind: classifyBlockKind(text, idx),
-    text,
-  }));
+  annotations: readonly LiteratureAnnotation[],
+  options?: LiteratureExportAnnotationsOptions,
+): Promise<LiteratureSaveExcerptResult> {
+  if (client.literature.annotations?.exportToVault) {
+    return client.literature.annotations.exportToVault(paper.id, options);
+  }
+  if (client.literature.saveExcerptToVault) {
+    return client.literature.saveExcerptToVault(paper.id, {
+      title: `${paper.title} · Notes`,
+      page: paper.lastPage ?? 1,
+      qaSummary: formatAnnotationsMarkdown(paper, annotations),
+      tags: ["literature", "annotations", ...(paper.category ? [paper.category] : [])],
+    });
+  }
+  throw new Error("Knowledge Vault export is unavailable");
 }
 
 export function formatAnnotationsMarkdown(
@@ -287,26 +242,24 @@ export function formatAnnotationsMarkdown(
   annotations: readonly LiteratureAnnotation[],
 ): string {
   const sorted = sortAnnotations(annotations);
-  const lines: string[] = [
-    `# ${paper.title} · Reading Notes`,
-    "",
-  ];
+  const lines: string[] = [`# ${paper.title} · Reading Notes`, ""];
   for (const ann of sorted) {
     const kindLabel =
       ann.kind === "highlight"
         ? "Highlight"
-        : ann.kind === "underline"
-          ? "Underline"
-          : ann.kind === "note"
-            ? "Note"
-            : "Bookmark";
+        : ann.kind === "area"
+          ? "Area"
+          : ann.kind === "underline"
+            ? "Underline"
+            : ann.kind === "note"
+              ? "Note"
+              : "Bookmark";
     lines.push(`### p.${ann.page} · ${kindLabel} (${ann.color})`);
-    if (ann.quote.trim()) {
-      lines.push(`> ${ann.quote.trim()}`);
-    }
-    if (ann.note?.trim()) {
+    if (ann.quote.trim()) lines.push(`> ${ann.quote.trim()}`);
+    const body = (ann.comment ?? ann.note ?? "").trim();
+    if (body) {
       lines.push("");
-      lines.push(ann.note.trim());
+      lines.push(body);
     }
     lines.push("");
   }
