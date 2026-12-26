@@ -37,13 +37,6 @@ export const LITERATURE_ANNOTATION_STYLES = {
     underline: "#64448C",
     border: "#7D5BA6",
   },
-  purple: {
-    dot: "#7C3AED",
-    fill: "rgba(196, 181, 253, 0.40)",
-    softBg: "rgba(221, 214, 254, 0.26)",
-    underline: "#6D28D9",
-    border: "#7C3AED",
-  },
 } as const;
 
 /** 5 muted warm academic book-spine accent colors for LiteratureBookshelf cards (zero cold blue). */
