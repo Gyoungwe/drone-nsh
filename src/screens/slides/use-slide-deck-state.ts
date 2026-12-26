@@ -1,9 +1,33 @@
+import { SystemOs } from "drone-host-nshm";
 import { cleanup, effect, signal, untracked } from "nsh";
 import { sanitizeSlideError, subscribeSlideDeckUpdated, subscribeSlideRuntimeProgress, type DroneClient } from "../../client";
 import type {
   CreateSlideDeckInput, SlideDeckRecord, SlideDeckSnapshot, SlidePagePreviewResult,
   SlidePageSummary, SlideRuntimeProgressEvent, SlideRuntimeStatus, SlideTemplateInfo,
 } from "../../client/protocol.generated";
+import { st } from "./slide-strings";
+
+const PPTX_EXT_RE = /\.pptx$/i;
+
+async function pickTemplatePptxPath(client: DroneClient): Promise<{ path?: string; cancelled?: boolean; invalidExt?: boolean }> {
+  if (client.driverKind === "rust-pipe" && typeof SystemOs?.pickAttachmentPaths === "function") {
+    try {
+      const parsed = JSON.parse(await SystemOs.pickAttachmentPaths());
+      const paths = Array.isArray(parsed)
+        ? parsed.filter((p): p is string => typeof p === "string" && p.trim().length > 0)
+        : [];
+      if (paths.length === 0) return { cancelled: true };
+      const pptx = paths.find((p) => PPTX_EXT_RE.test(p));
+      return pptx ? { path: pptx } : { invalidExt: true };
+    } catch { /* fall through to workspace.pickAttachment */ }
+  }
+  if (typeof client.workspace.pickAttachment === "function") {
+    const picked = await client.workspace.pickAttachment();
+    if (!picked?.path) return { cancelled: true };
+    return PPTX_EXT_RE.test(picked.path) ? { path: picked.path } : { invalidExt: true };
+  }
+  return { cancelled: true };
+}
 
 export interface UseSlideDeckStateOptions {
   readonly client: () => DroneClient;
@@ -225,11 +249,27 @@ export function createSlideDeckState(options: UseSlideDeckStateOptions) {
     finally { upgrading.set(false); }
   };
 
-  const importTemplate = async (): Promise<SlideTemplateInfo | null> => {
+  const importTemplate = async (sourcePathOverride?: string): Promise<SlideTemplateInfo | null> => {
     const api = slidesApi();
     if (!api) return null;
     try {
-      const imported = await api.importTemplate();
+      let sourcePath = sourcePathOverride?.trim();
+      if (sourcePath) {
+        if (!PPTX_EXT_RE.test(sourcePath)) {
+          error.set(st("settings.importTemplateInvalidExt"));
+          return null;
+        }
+      } else {
+        const picked = await pickTemplatePptxPath(options.client());
+        if (picked.cancelled) return null;
+        if (picked.invalidExt || !picked.path) {
+          error.set(st("settings.importTemplateInvalidExt"));
+          return null;
+        }
+        sourcePath = picked.path;
+      }
+      error.set(null);
+      const imported = await api.importTemplate({ sourcePath });
       templates.set([...templates().filter((t) => t.id !== imported.id), imported]);
       return imported;
     } catch (err) { error.set(sanitizeSlideError(err)); return null; }

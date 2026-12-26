@@ -11,8 +11,14 @@ const ZH_SLIDE_STRINGS = {
   "onboarding.item3.title": "成品视觉核验（可选）",
   "onboarding.item3.desc": "自动检测本机办公套件与渲染工具，未安装也可正常预览矢量页面与导出 .pptx。",
   "onboarding.installCta": "一键安装演示引擎",
+  "onboarding.retryCta": "重新安装演示引擎",
   "onboarding.installing": "正在准备演示引擎…",
   "onboarding.retry": "重试",
+  "onboarding.error.timeout": "安装耗时较长或连接超时，请检查网络后重试",
+  "onboarding.error.archive": "演示引擎安装包校验未通过，请稍后重试",
+  "onboarding.error.integrity": "组件完整性校验未通过，已安全中止安装",
+  "onboarding.error.network": "网络连接异常，无法获取演示引擎组件，请检查网络或代理后重试",
+  "onboarding.error.unknown": "安装未能完成，请稍后重试",
   "onboarding.phase.downloading": "正在获取组件",
   "onboarding.phase.extracting": "正在展开组件",
   "onboarding.phase.venv": "正在配置隔离环境",
@@ -46,6 +52,7 @@ const ZH_SLIDE_STRINGS = {
   "settings.templatesTitle": "自定义母版模板",
   "settings.templatesEmpty": "尚未导入母版模板，升级引擎时独立模板目录将完整保留。",
   "settings.importTemplate": "导入模板 (.pptx)",
+  "settings.importTemplateInvalidExt": "请选择 .pptx 格式的母版模板文件",
   "newDeck.title": "新建演示文稿",
   "newDeck.topicLabel": "演示标题",
   "newDeck.topicPlaceholder": "例如：单细胞转录组中期汇报",
@@ -108,8 +115,14 @@ const EN_SLIDE_STRINGS: Record<SlideStringKey, string> = {
   "onboarding.item3.title": "Visual Deck Review (Optional)",
   "onboarding.item3.desc": "Detects local office and rendering tools automatically; vector preview and .pptx export work even without them.",
   "onboarding.installCta": "Install Slide Engine",
+  "onboarding.retryCta": "Reinstall Slide Engine",
   "onboarding.installing": "Preparing slide engine…",
   "onboarding.retry": "Retry",
+  "onboarding.error.timeout": "Installation timed out. Please check your network and try again.",
+  "onboarding.error.archive": "Slide engine package verification failed. Please try again later.",
+  "onboarding.error.integrity": "Component integrity check failed. Installation was safely aborted.",
+  "onboarding.error.network": "Network connection error while fetching slide engine components. Please check your network or proxy and try again.",
+  "onboarding.error.unknown": "Installation could not be completed. Please try again later.",
   "onboarding.phase.downloading": "Fetching components",
   "onboarding.phase.extracting": "Unpacking components",
   "onboarding.phase.venv": "Setting up isolated environment",
@@ -143,6 +156,7 @@ const EN_SLIDE_STRINGS: Record<SlideStringKey, string> = {
   "settings.templatesTitle": "Custom Master Templates",
   "settings.templatesEmpty": "No custom templates yet. Your templates stay untouched across engine upgrades.",
   "settings.importTemplate": "Import Template (.pptx)",
+  "settings.importTemplateInvalidExt": "Please select a .pptx master template file.",
   "newDeck.title": "New Presentation",
   "newDeck.topicLabel": "Presentation Title",
   "newDeck.topicPlaceholder": "e.g., Single-Cell Transcriptomics Midterm Review",
@@ -196,4 +210,29 @@ export function st(key: SlideStringKey, vars?: Readonly<Record<string, string | 
   const template = language() === "zh" ? ZH_SLIDE_STRINGS[key] : EN_SLIDE_STRINGS[key];
   if (!vars) return template;
   return template.replace(/\{(\w+)\}/g, (_m, k) => String(vars[k] ?? ""));
+}
+
+const CLEAN_ZH_ONLY_RE = /^[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef0-9\s，。！？、：；（）《》“”‘’·—…\-]+$/;
+
+/** Maps raw backend/transport errors into user-facing localized copy without leaking English stack traces or internal codes. */
+export function formatSlideInstallError(rawError: string | null | undefined): string {
+  const text = (rawError ?? "").trim();
+  if (!text) return st("onboarding.error.unknown");
+  const lower = text.toLowerCase();
+  if (/pipe\s+invoke\s+timeout|timed?\s*out|etimedout/.test(lower)) {
+    return st("onboarding.error.timeout");
+  }
+  if (/archive\s+exceeds|max\s+file\s+count|invalid\s+archive|corrupt\s+archive|extract(?:ion)?\s+fail|unpack\s+fail/.test(lower)) {
+    return st("onboarding.error.archive");
+  }
+  if (/attribution|integrity|checksum|sha-?256|digest\s+mismatch|signature\s+invalid|agpl/.test(lower)) {
+    return st("onboarding.error.integrity");
+  }
+  if (/enotfound|econnrefused|econnreset|eai_again|dns|network|fetch\s+failed|socket\s+hang|ssl|tls|certificate|proxy|could\s+not\s+resolve|failed\s+to\s+download|download\s+failed|offline/.test(lower)) {
+    return st("onboarding.error.network");
+  }
+  if (language() === "zh" && CLEAN_ZH_ONLY_RE.test(text) && /[\u4e00-\u9fff]/.test(text)) {
+    return text;
+  }
+  return st("onboarding.error.unknown");
 }
