@@ -807,6 +807,301 @@ export interface NshLocalEmbedRpcMethods {
 	"settings.localEmbedUnload": () => Promise<LocalEmbedUnloadResult>;
 }
 
+// --- types-slides-edit.ts ---
+export type SlideRevisionActor = "user" | "agent" | "system";
+
+export type SlideRevisionSource =
+	| "baseline"
+	| "canvas_edit"
+	| "notes_edit"
+	| "slide_reorder"
+	| "slide_manage"
+	| "agent_tool"
+	| "ppt_master_external"
+	| "checkpoint"
+	| "rollback";
+
+export type SlideStaleDerivedKind = "svg_final" | "review" | "pptx";
+
+export interface SlideRevisionSummary {
+	readonly revId: string;
+	readonly parentRevId: string | null;
+	readonly actor: SlideRevisionActor;
+	readonly source: SlideRevisionSource;
+	readonly summary: string;
+	readonly touchedSlides: readonly string[];
+	readonly touchedElements?: readonly string[];
+	readonly baseRevision?: string;
+	readonly checkpointLabel?: string;
+	readonly createdAt: number;
+}
+
+export interface SlideUserEditGuard {
+	readonly lastUserRevId: string;
+	readonly lastUserAt: number;
+	readonly touchedElements: readonly string[];
+	readonly summary: string;
+	readonly lockedByUser?: boolean;
+}
+
+export interface SlideRevisionManifest {
+	readonly version: 1;
+	readonly headRevId: string;
+	readonly undoCursorRevId: string;
+	readonly redoStack: readonly string[];
+	readonly nextSeq: number;
+	readonly activeSource: "svg_output";
+	readonly staleDerived: readonly SlideStaleDerivedKind[];
+	readonly userEditGuards: Readonly<Record<string, SlideUserEditGuard>>;
+	readonly revisions: readonly SlideRevisionSummary[];
+}
+
+export interface SlideElementDiff {
+	readonly id: string;
+	readonly change: "added" | "removed" | "text" | "geometry" | "style" | "native_payload";
+	readonly before?: string;
+	readonly after?: string;
+}
+
+export interface SlidePageDiff {
+	readonly slideId: string;
+	readonly elementDiffs: readonly SlideElementDiff[];
+	readonly notesChanged: boolean;
+}
+
+export interface SlideRevisionDiffResult {
+	readonly fromRev: string;
+	readonly toRev: string;
+	readonly addedSlides: readonly string[];
+	readonly removedSlides: readonly string[];
+	readonly changedSlides: readonly SlidePageDiff[];
+}
+
+export type SlidePptxTier = 1 | 2 | 3;
+
+export interface SlideBbox {
+	readonly x: number;
+	readonly y: number;
+	readonly w: number;
+	readonly h: number;
+}
+
+export type SlideElementKind =
+	| "text"
+	| "shape"
+	| "image"
+	| "connector"
+	| "table"
+	| "chart"
+	| "formula"
+	| "group"
+	| "path";
+
+export type SlideNativePayloadKind = "table" | "chart" | "formula";
+
+export type SlideSemanticRole =
+	| "header"
+	| "footer"
+	| "page-number"
+	| "logo"
+	| "background"
+	| "chrome"
+	| "decoration"
+	| "watermark";
+
+export interface SlideInspectedElement {
+	readonly id: string;
+	readonly tag: string;
+	readonly kind: SlideElementKind;
+	readonly pptxTier: SlidePptxTier;
+	readonly bbox: SlideBbox;
+	readonly nodeIndexPath: string;
+	readonly text?: string;
+	readonly fill?: string;
+	readonly stroke?: string;
+	readonly strokeWidth?: number;
+	readonly opacity?: number;
+	readonly fontSize?: number;
+	readonly fontFamily?: string;
+	readonly fontWeight?: string;
+	readonly textAnchor?: string;
+	readonly semanticRole?: SlideSemanticRole;
+	readonly nativePayloadKind?: SlideNativePayloadKind;
+	readonly nativePayloadSummary?: string;
+	readonly lastEditedBy?: SlideRevisionActor;
+}
+
+export interface SlideInspectResult {
+	readonly deckId: string;
+	readonly headRevId: string;
+	readonly slideIndex: number;
+	readonly slideId: string;
+	readonly svgRelativePath: string;
+	readonly pageRole?: string;
+	readonly viewBox: SlideBbox;
+	readonly notePreview: string;
+	readonly userEditGuard?: SlideUserEditGuard;
+	readonly elements: readonly SlideInspectedElement[];
+}
+
+export interface SlideTextRun {
+	readonly text: string;
+	readonly bold?: boolean;
+	readonly italic?: boolean;
+	readonly fill?: string;
+	readonly fontSize?: number;
+}
+
+export interface SlideElementStyle {
+	readonly fill?: string;
+	readonly stroke?: string;
+	readonly strokeWidth?: number;
+	readonly opacity?: number;
+	readonly fontSize?: number;
+	readonly fontFamily?: string;
+	readonly fontWeight?: string;
+	readonly textAnchor?: "start" | "middle" | "end";
+	readonly rx?: number;
+}
+
+export type SlideInsertKind = "text" | "shape" | "image" | "connector" | "table" | "chart" | "formula";
+
+export type SlideElementOp =
+	| {
+			readonly op: "update_text";
+			readonly elementId: string;
+			readonly text: string;
+			readonly runs?: readonly SlideTextRun[];
+	  }
+	| {
+			readonly op: "transform";
+			readonly elementId: string;
+			readonly x?: number;
+			readonly y?: number;
+			readonly width?: number;
+			readonly height?: number;
+			readonly dx?: number;
+			readonly dy?: number;
+			readonly rotate?: number;
+	  }
+	| {
+			readonly op: "update_style";
+			readonly elementId: string;
+			readonly fill?: string;
+			readonly stroke?: string;
+			readonly strokeWidth?: number;
+			readonly opacity?: number;
+			readonly fontSize?: number;
+			readonly fontFamily?: string;
+			readonly fontWeight?: string;
+			readonly textAnchor?: "start" | "middle" | "end";
+			readonly rx?: number;
+	  }
+	| {
+			readonly op: "delete";
+			readonly elementId: string;
+	  }
+	| {
+			readonly op: "insert";
+			readonly kind: SlideInsertKind;
+			readonly elementId?: string;
+			readonly bbox: SlideBbox;
+			readonly props?: Readonly<Record<string, unknown>>;
+			readonly nativeJson?: Readonly<Record<string, unknown>>;
+	  }
+	| {
+			readonly op: "update_native_payload";
+			readonly elementId: string;
+			readonly kind: SlideNativePayloadKind;
+			readonly nativeJson: Readonly<Record<string, unknown>>;
+	  }
+	| {
+			readonly op: "set_semantic_role";
+			readonly elementId: string;
+			readonly role: SlideSemanticRole | null;
+	  };
+
+export type SlideManageOp =
+	| { readonly op: "reorder"; readonly order: readonly string[] }
+	| { readonly op: "duplicate"; readonly slideIndex: number }
+	| { readonly op: "delete"; readonly slideIndex: number }
+	| {
+			readonly op: "insert_blank";
+			readonly insertAfter?: number;
+			readonly title?: string;
+			readonly pageRole?: "cover" | "toc" | "section" | "content" | "ending";
+	  };
+
+export interface SlideExportNativeParams {
+	readonly deckId: string;
+	readonly mode?: "native" | "roundtrip";
+	readonly nativeChartsAndTables?: boolean;
+	readonly pptxStructure?: "flat" | "structured";
+	readonly outputName?: string;
+}
+
+export interface SlideExportNativeResult {
+	readonly ok: true;
+	readonly outputPath: string;
+	readonly relativePath: string;
+	readonly fileSizeBytes: number;
+	readonly mode: "native" | "roundtrip";
+	readonly nativeObjects: {
+		readonly tables: number;
+		readonly charts: number;
+		readonly formulas: number;
+	};
+	readonly warnings: readonly string[];
+	readonly durationMs: number;
+}
+
+export interface SlideMutationResult {
+	readonly deckId: string;
+	readonly headRevId: string;
+	readonly revision: SlideRevisionSummary;
+	readonly warnings?: readonly string[];
+	readonly svgContent?: string;
+	readonly slideIndex?: number;
+	readonly slideId?: string;
+}
+
+export interface SlidePatchElementsParams {
+	readonly deckId: string;
+	readonly slideIndex: number;
+	readonly ops: readonly SlideElementOp[];
+	readonly expectedHeadRev?: string;
+	readonly acknowledgeUserEditRev?: string;
+	readonly summary?: string;
+	readonly actor?: SlideRevisionActor;
+	readonly source?: SlideRevisionSource;
+}
+
+export interface SlideManageSlidesParams {
+	readonly deckId: string;
+	readonly action: SlideManageOp;
+	readonly expectedHeadRev?: string;
+	readonly acknowledgeUserEditRev?: string;
+	readonly summary?: string;
+	readonly actor?: SlideRevisionActor;
+}
+
+export interface SlideRollbackParams {
+	readonly deckId: string;
+	readonly targetRev: string;
+	readonly scope: "deck" | "slide";
+	readonly slideIndex?: number;
+	readonly expectedHeadRev?: string;
+	readonly acknowledgeUserEditRev?: string;
+	readonly summary?: string;
+	readonly actor?: SlideRevisionActor;
+}
+
+export interface SlideSetLockParams {
+	readonly deckId: string;
+	readonly slideIndex: number;
+	readonly locked: boolean;
+}
+
 // --- types-slides.ts ---
 export type SlideBindingMode = "project-bound" | "standalone";
 export type SlideGenerationMode = "quick" | "guided";
@@ -888,6 +1183,8 @@ export interface SlideDeckSnapshot {
 	readonly pptxFiles: readonly SlidePptxFileSummary[];
 	readonly hasDesignSpec: boolean;
 	readonly revision: number;
+	readonly headRevId?: string;
+	readonly staleDerived?: readonly SlideStaleDerivedKind[];
 }
 
 export interface SlidePagePreviewResult {
@@ -994,6 +1291,51 @@ export interface NshSlidesRpcMethods {
 		readonly slideIndex?: number;
 		readonly templateId?: string;
 	}) => Promise<{ readonly prompt: string }>;
+	"slides.inspectSlide": (input: {
+		readonly deckId: string;
+		readonly slideIndex: number;
+	}) => Promise<SlideInspectResult>;
+	"slides.listHistory": (input: {
+		readonly deckId: string;
+		readonly limit?: number;
+		readonly slideId?: string;
+	}) => Promise<{
+		readonly headRevId: string;
+		readonly undoCursorRevId: string;
+		readonly canUndo: boolean;
+		readonly canRedo: boolean;
+		readonly revisions: readonly SlideRevisionSummary[];
+		readonly userEditGuards: SlideRevisionManifest["userEditGuards"];
+	}>;
+	"slides.diffRevisions": (input: {
+		readonly deckId: string;
+		readonly fromRev: string;
+		readonly toRev: string;
+		readonly slideId?: string;
+	}) => Promise<SlideRevisionDiffResult>;
+	"slides.patchElements": (input: SlidePatchElementsParams) => Promise<SlideMutationResult>;
+	"slides.manageSlides": (input: SlideManageSlidesParams) => Promise<SlideMutationResult>;
+	"slides.undo": (input: {
+		readonly deckId: string;
+		readonly expectedHeadRev?: string;
+	}) => Promise<SlideMutationResult>;
+	"slides.redo": (input: {
+		readonly deckId: string;
+		readonly expectedHeadRev?: string;
+	}) => Promise<SlideMutationResult>;
+	"slides.rollback": (input: SlideRollbackParams) => Promise<SlideMutationResult>;
+	"slides.checkpoint": (input: {
+		readonly deckId: string;
+		readonly label: string;
+		readonly expectedHeadRev?: string;
+		readonly actor?: "user" | "agent" | "system";
+	}) => Promise<SlideMutationResult>;
+	"slides.setSlideLock": (input: SlideSetLockParams) => Promise<{
+		readonly deckId: string;
+		readonly slideId: string;
+		readonly locked: boolean;
+	}>;
+	"slides.exportPptx": (input: SlideExportNativeParams) => Promise<SlideExportNativeResult>;
 }
 
 // --- types-research-ledger.ts ---
@@ -1115,6 +1457,264 @@ export interface NshResearchLedgerRpcMethods {
 	"researchLedger.exportBundle": (
 		input: ResearchLedgerExportBundleParams,
 	) => Promise<ResearchLedgerExportBundleResult>;
+}
+
+// --- types-knowledge.ts ---
+export interface LiteratureSuggestedMetadata {
+	title?: string;
+	authors?: string;
+	journal?: string;
+	year?: number;
+	doi?: string;
+	abstractEn?: string;
+	abstractZh?: string;
+}
+
+export interface LiteratureRecord extends BaseLiteratureRecord {
+	managedPath?: string;
+	sourcePath?: string;
+	sha256?: string;
+	pageCount?: number;
+	lastPage?: number;
+	suggestedMetadata?: LiteratureSuggestedMetadata;
+}
+
+export interface LiteratureOutlineItem {
+	title: string;
+	page: number;
+	level: number;
+}
+
+export interface LiteratureSearchHit {
+	page: number;
+	snippet: string;
+	matchCount: number;
+}
+
+export interface LiteratureCitation {
+	page?: number;
+	label: string;
+	snippet?: string;
+}
+
+export interface LiteratureAskTurn {
+	role: "user" | "assistant";
+	text: string;
+}
+
+export interface LiteratureAskOptions {
+	passage?: string;
+	page?: number;
+	history?: readonly LiteratureAskTurn[];
+}
+
+export interface LiteratureUpdatePatch {
+	title?: string;
+	authors?: string;
+	journal?: string;
+	year?: number;
+	category?: string;
+	doi?: string;
+	abstractZh?: string;
+	abstractEn?: string;
+	verification?: "verified" | "pending" | "conflict";
+	lastPage?: number;
+}
+
+export interface LiteratureExcerptPayload {
+	title?: string;
+	quote?: string;
+	translation?: string;
+	qaSummary?: string;
+	page?: number;
+	tags?: readonly string[];
+}
+
+export type LiteratureRefinedBlockKind = "heading" | "paragraph" | "code" | "list" | "caption" | "figure";
+
+export interface LiteratureRefinedBlock {
+	kind: LiteratureRefinedBlockKind;
+	level?: number;
+	text?: string;
+	imageUrl?: string;
+	width?: number;
+	height?: number;
+}
+
+export interface LiteraturePreviewOptions {
+	quality?: "fast" | "standard" | "high";
+	dpi?: number;
+	maxEdgePx?: number;
+}
+
+export interface LiteraturePreviewResult {
+	html: string;
+	pages: number;
+	pageCount: number;
+	text?: string;
+	blocks?: LiteratureRefinedBlock[];
+}
+
+export interface LiteraturePageDimension {
+	readonly page: number;
+	readonly width: number;
+	readonly height: number;
+}
+
+export interface LiteraturePageMetricsResult {
+	readonly paperId: string;
+	readonly pageCount: number;
+	readonly pages: readonly LiteraturePageDimension[];
+}
+
+export interface LiteratureAnnotationRect {
+	readonly x: number;
+	readonly y: number;
+	readonly w: number;
+	readonly h: number;
+}
+
+export type LiteratureAnnotationKind = "highlight" | "area" | "note" | "underline" | "bookmark";
+export type LiteratureAnnotationColor = "yellow" | "green" | "blue" | "pink" | "purple";
+
+export interface LiteratureAnnotation {
+	readonly id: string;
+	readonly paperId: string;
+	readonly page: number;
+	readonly kind: LiteratureAnnotationKind;
+	readonly color: LiteratureAnnotationColor;
+	readonly rects?: readonly LiteratureAnnotationRect[];
+	readonly sortIndex: string;
+	readonly quote: string;
+	readonly comment?: string;
+	readonly note?: string;
+	readonly createdAt: number;
+	readonly updatedAt: number;
+}
+
+export interface CreateLiteratureAnnotationInput {
+	readonly id?: string;
+	readonly page: number;
+	readonly kind: LiteratureAnnotationKind;
+	readonly color: LiteratureAnnotationColor;
+	readonly rects?: readonly LiteratureAnnotationRect[];
+	readonly quote?: string;
+	readonly comment?: string;
+	readonly note?: string;
+}
+
+export interface UpdateLiteratureAnnotationPatch {
+	readonly page?: number;
+	readonly kind?: LiteratureAnnotationKind;
+	readonly color?: LiteratureAnnotationColor;
+	readonly rects?: readonly LiteratureAnnotationRect[];
+	readonly quote?: string;
+	readonly comment?: string;
+	readonly note?: string;
+}
+
+export interface LiteratureExportAnnotationsOptions {
+	readonly annotationIds?: readonly string[];
+	readonly includeAbstract?: boolean;
+	readonly title?: string;
+	readonly tags?: readonly string[];
+}
+
+export interface LiteratureSaveExcerptResult {
+	readonly path: string;
+	readonly title: string;
+}
+
+export interface LiteratureDeleteAnnotationResult {
+	readonly deleted: boolean;
+	readonly id: string;
+}
+
+export interface NshKnowledgeRpcMethods {
+	"literature.pageMetrics": (paperId: string) => Promise<LiteraturePageMetricsResult>;
+	"literature.annotations.list": (paperId: string) => Promise<LiteratureAnnotation[]>;
+	"literature.annotations.create": (
+		paperId: string,
+		input: CreateLiteratureAnnotationInput,
+	) => Promise<LiteratureAnnotation>;
+	"literature.annotations.update": (
+		paperId: string,
+		annotationId: string,
+		patch: UpdateLiteratureAnnotationPatch,
+	) => Promise<LiteratureAnnotation>;
+	"literature.annotations.delete": (
+		paperId: string,
+		annotationId: string,
+	) => Promise<LiteratureDeleteAnnotationResult>;
+	"literature.annotations.exportToVault": (
+		paperId: string,
+		options?: LiteratureExportAnnotationsOptions,
+	) => Promise<LiteratureSaveExcerptResult>;
+	"literature.listAnnotations": (paperId: string) => Promise<LiteratureAnnotation[]>;
+	"literature.saveAnnotation": (
+		paperId: string,
+		input: CreateLiteratureAnnotationInput | (UpdateLiteratureAnnotationPatch & { readonly id: string }),
+	) => Promise<LiteratureAnnotation>;
+	"literature.deleteAnnotation": (
+		paperId: string,
+		annotationId: string,
+	) => Promise<LiteratureDeleteAnnotationResult>;
+	"literature.saveExcerptToVault": (
+		paperId: string,
+		payload: LiteratureExcerptPayload,
+	) => Promise<LiteratureSaveExcerptResult>;
+}
+
+export interface KnowledgeRelationItem {
+	readonly path: string;
+	readonly title: string;
+	readonly tags: readonly string[];
+	readonly sharedTags?: readonly string[];
+}
+
+export interface KnowledgeRelations {
+	readonly path: string;
+	readonly backlinks: readonly KnowledgeRelationItem[];
+	readonly related: readonly KnowledgeRelationItem[];
+}
+
+export interface KnowledgeProposal {
+	id: string;
+	proposalHash: string;
+	title: string;
+	targetPath: string;
+	summary: string;
+	kind: "create" | "update";
+	sourceProjectCwd?: string;
+	sourceProjectName?: string;
+	sourceSessionTitle?: string;
+	modelReviewSummary?: string;
+	diffPreview?: string;
+	createdAt: string;
+	status: "pending" | "applied" | "rejected";
+}
+
+export interface KnowledgeProposalPreview {
+	id: string;
+	proposalHash: string;
+	title: string;
+	targetPath: string;
+	diffPreview: string;
+	proposedMarkdown: string;
+	currentMarkdown?: string;
+	modelReviewSummary?: string;
+	warnings?: string[];
+}
+
+export interface ResolveKnowledgeProposalOptions {
+	readonly proposalHash?: string;
+	readonly projectCwd?: string;
+}
+
+export interface KnowledgeProposalResolution {
+	id: string;
+	status: "applied" | "rejected";
+	targetPath?: string;
 }
 
 // --- host-types.ts ---
@@ -1460,6 +2060,7 @@ export type DroneEvent =
 
 export interface NshRpcV0403Methods
 	extends NshAuthRpcMethods,
+		NshKnowledgeRpcMethods,
 		NshLocalEmbedRpcMethods,
 		NshResearchLedgerRpcMethods,
 		NshSlidesRpcMethods,
@@ -1668,169 +2269,6 @@ export interface InstallCatalogConnectorResult {
 	readonly exposure: ConnectorCatalogExposure;
 	readonly entry: IntegrationToggleEntry;
 	readonly reload?: McpReloadReceipt;
-}
-
-// --- types-knowledge.ts ---
-export interface LiteratureSuggestedMetadata {
-	title?: string;
-	authors?: string;
-	journal?: string;
-	year?: number;
-	doi?: string;
-	abstractEn?: string;
-	abstractZh?: string;
-}
-
-export interface LiteratureRecord extends BaseLiteratureRecord {
-	managedPath?: string;
-	sourcePath?: string;
-	sha256?: string;
-	pageCount?: number;
-	lastPage?: number;
-	suggestedMetadata?: LiteratureSuggestedMetadata;
-}
-
-export interface LiteratureOutlineItem {
-	title: string;
-	page: number;
-	level: number;
-}
-
-export interface LiteratureSearchHit {
-	page: number;
-	snippet: string;
-	matchCount: number;
-}
-
-export interface LiteratureCitation {
-	page?: number;
-	label: string;
-	snippet?: string;
-}
-
-export interface LiteratureAskTurn {
-	role: "user" | "assistant";
-	text: string;
-}
-
-export interface LiteratureAskOptions {
-	passage?: string;
-	page?: number;
-	history?: readonly LiteratureAskTurn[];
-}
-
-export interface LiteratureUpdatePatch {
-	title?: string;
-	authors?: string;
-	journal?: string;
-	year?: number;
-	category?: string;
-	doi?: string;
-	abstractZh?: string;
-	abstractEn?: string;
-	verification?: "verified" | "pending" | "conflict";
-	lastPage?: number;
-}
-
-export interface LiteratureExcerptPayload {
-	title?: string;
-	quote?: string;
-	translation?: string;
-	qaSummary?: string;
-	page?: number;
-	tags?: readonly string[];
-}
-
-export type LiteratureRefinedBlockKind = "heading" | "paragraph" | "code" | "list" | "caption" | "figure";
-
-export interface LiteratureRefinedBlock {
-	kind: LiteratureRefinedBlockKind;
-	level?: number;
-	text?: string;
-	imageUrl?: string;
-	width?: number;
-	height?: number;
-}
-
-export interface LiteraturePreviewOptions {
-	quality?: "fast" | "standard" | "high";
-	dpi?: number;
-	maxEdgePx?: number;
-}
-
-export interface LiteraturePreviewResult {
-	html: string;
-	pages: number;
-	pageCount: number;
-	text?: string;
-	blocks?: LiteratureRefinedBlock[];
-}
-
-export type LiteratureAnnotationKind = "highlight" | "underline" | "note" | "bookmark";
-export type LiteratureAnnotationColor = "yellow" | "green" | "blue" | "pink";
-
-export interface LiteratureAnnotation {
-	readonly id: string;
-	readonly paperId: string;
-	readonly page: number;
-	readonly kind: LiteratureAnnotationKind;
-	readonly color: LiteratureAnnotationColor;
-	readonly quote: string;
-	readonly note?: string;
-	readonly createdAt: number;
-	readonly updatedAt: number;
-}
-
-export interface KnowledgeRelationItem {
-	readonly path: string;
-	readonly title: string;
-	readonly tags: readonly string[];
-	readonly sharedTags?: readonly string[];
-}
-
-export interface KnowledgeRelations {
-	readonly path: string;
-	readonly backlinks: readonly KnowledgeRelationItem[];
-	readonly related: readonly KnowledgeRelationItem[];
-}
-
-export interface KnowledgeProposal {
-	id: string;
-	proposalHash: string;
-	title: string;
-	targetPath: string;
-	summary: string;
-	kind: "create" | "update";
-	sourceProjectCwd?: string;
-	sourceProjectName?: string;
-	sourceSessionTitle?: string;
-	modelReviewSummary?: string;
-	diffPreview?: string;
-	createdAt: string;
-	status: "pending" | "applied" | "rejected";
-}
-
-export interface KnowledgeProposalPreview {
-	id: string;
-	proposalHash: string;
-	title: string;
-	targetPath: string;
-	diffPreview: string;
-	proposedMarkdown: string;
-	currentMarkdown?: string;
-	modelReviewSummary?: string;
-	warnings?: string[];
-}
-
-export interface ResolveKnowledgeProposalOptions {
-	readonly proposalHash?: string;
-	readonly projectCwd?: string;
-}
-
-export interface KnowledgeProposalResolution {
-	id: string;
-	status: "applied" | "rejected";
-	targetPath?: string;
 }
 
 // --- types-skills.ts ---
