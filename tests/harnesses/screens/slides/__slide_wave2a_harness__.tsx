@@ -190,7 +190,8 @@ export default function SlideWave2AHarness() {
 
       <If when={mode === "stage-self-patch"}>
         <View style={{ flexDirection: "row", gap: 8 }}>
-          <Text testID="w2a-bump-ext-rev" onPress={() => stagePreview.set({ ...stagePreview(), revision: stagePreview().revision + 1 })}>ext-rev</Text>
+          <Text testID="w2a-echo-ext-rev" onPress={() => stagePreview.set({ ...stagePreview(), revision: stagePreview().revision + 6 })}>echo-rev</Text>
+          <Text testID="w2a-bump-ext-rev" onPress={() => stagePreview.set({ ...stagePreview(), svgContent: `<svg><text id="el_t01">External ${stagePreview().revision + 1}</text></svg>`, revision: stagePreview().revision + 1 })}>ext-rev</Text>
         </View>
         <SlideCanvasStage
           client={client}

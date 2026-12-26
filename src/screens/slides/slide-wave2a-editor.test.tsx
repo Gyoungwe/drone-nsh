@@ -10,6 +10,7 @@ import {
   validateTableData,
 } from "./SlideNativeDataModal";
 import { isValidHexColor, pickSlideImagePath, SLIDE_INSERT_ITEMS } from "./SlideElementPropertyBar";
+import { staggerInsertBBox } from "./SlideCanvasStage";
 import { createMockFixtureDriver } from "../../../tests/mocks";
 
 const HARNESS = "../../../tests/harnesses/screens/slides/__slide_wave2a_harness__.tsx";
@@ -249,12 +250,12 @@ describe("Slide Studio Wave 2A PropertyBar, NativeDataModal, ThumbnailRail & Can
     expect(app.texts().join("\n")).toContain("open:reveal");
   });
 
-  test("P1-1: self-initiated patchElements preserves selectedElement across preview.revision bumps, while external revision clears it", async () => {
+  test("P1-1: self-initiated patchElements preserves selectedElement across optimistic and delayed fs.watch echo revisions, while external svgContent change clears it", async () => {
     const app = await open(HARNESS, { width: 1120, height: 760, host: { params: { mode: "stage-self-patch" } } });
     await app.waitFor("id:slide-prop-font-size");
     expect(app.texts().join("\n")).toContain("24px");
 
-    // Two consecutive A+ clicks each bump preview.revision inside onPatchElements -> selection & property bar stay intact
+    // Rapid A+ -> A+ -> color sequence keeps selectedElement and SlideElementPropertyBar alive
     await app.press("id:slide-prop-font-inc");
     await app.wait(40);
     expect(app.shows("id:slide-prop-font-size")).toBe(true);
@@ -265,9 +266,52 @@ describe("Slide Studio Wave 2A PropertyBar, NativeDataModal, ThumbnailRail & Can
     expect(app.shows("id:slide-prop-font-size")).toBe(true);
     expect(app.texts().join("\n")).toContain("28px");
 
-    // External revision bump (e.g. undo/redo/AI) clears selectedElement back to empty hint
+    await app.type("id:slide-prop-hex-input", "#2F6655");
+    await app.press("id:slide-prop-hex-apply");
+    await app.wait(40);
+    expect(app.shows("id:slide-prop-font-size")).toBe(true);
+
+    // Delayed fs.watch echo on SAME slide with DIFFERENT revision (N+7) but IDENTICAL svgContent MUST preserve selectedElement
+    await app.press("id:w2a-echo-ext-rev");
+    await app.wait(40);
+    expect(app.shows("id:slide-prop-font-size")).toBe(true);
+    expect(app.texts().join("\n")).toContain("28px");
+
+    // Genuine external svgContent change (e.g. undo/redo/AI) clears selectedElement back to empty hint
     await app.press("id:w2a-bump-ext-rev");
     await app.waitFor("id:slide-prop-empty-hint");
     expect(app.shows("id:slide-prop-font-size")).toBe(false);
+  });
+
+  test("UX polish: sequential inserts stagger deterministically by +36/+36 (mod 4) clamped inside 1280x720 viewBox", async () => {
+    const base = { x: 140, y: 160, w: 680, h: 360 };
+    expect(staggerInsertBBox(base, 0)).toEqual({ x: 140, y: 160, w: 680, h: 360 });
+    expect(staggerInsertBBox(base, 1)).toEqual({ x: 176, y: 196, w: 680, h: 360 });
+    expect(staggerInsertBBox(base, 2)).toEqual({ x: 212, y: 232, w: 680, h: 360 });
+    expect(staggerInsertBBox(base, 3)).toEqual({ x: 248, y: 268, w: 680, h: 360 });
+    expect(staggerInsertBBox(base, 4)).toEqual({ x: 140, y: 160, w: 680, h: 360 });
+    // Clamped inside 1280x720 viewBox
+    expect(staggerInsertBBox({ x: 1000, y: 500, w: 320, h: 240 }, 3)).toEqual({ x: 960, y: 480, w: 320, h: 240 });
+
+    // Verify sequential inserts through SlideCanvasStage emit staggered bboxes
+    const app = await open(HARNESS, { width: 1120, height: 760, host: { params: { mode: "stage-self-patch" } } });
+    await app.waitFor("id:slide-prop-insert-toggle");
+    await app.press("id:slide-prop-insert-toggle");
+    await app.waitFor("id:slide-insert-table");
+    await app.press("id:slide-insert-table");
+    await app.waitFor("id:slide-native-data-modal");
+    await app.press("保存");
+    await app.wait(40);
+
+    await app.press("id:slide-prop-insert-toggle");
+    await app.waitFor("id:slide-insert-chart");
+    await app.press("id:slide-insert-chart");
+    await app.waitFor("id:slide-native-data-modal");
+    await app.press("保存");
+    await app.wait(40);
+
+    const logText = app.texts().join("\n");
+    expect(logText).toContain('"bbox":{"x":140,"y":160,"w":680,"h":360}');
+    expect(logText).toContain('"bbox":{"x":176,"y":196,"w":680,"h":360}');
   });
 });

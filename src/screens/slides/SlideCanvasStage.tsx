@@ -74,6 +74,12 @@ export function fitSlideCanvasSize(stage: Size2D, aspectRatio: string | number =
   return { width: Math.round(width), height: Math.round(height) };
 }
 
+/** Applies a deterministic +36/+36 (mod 4) stagger offset clamped inside the 1280x720 slide viewBox. */
+export function staggerInsertBBox(base: { readonly x: number; readonly y: number; readonly w: number; readonly h: number }, insertIndex: number, viewW = 1280, viewH = 720) {
+  const step = (Math.max(0, insertIndex) % 4) * 36;
+  return { x: Math.max(0, Math.min(viewW - base.w, base.x + step)), y: Math.max(0, Math.min(viewH - base.h, base.y + step)), w: base.w, h: base.h };
+}
+
 /**
  * State C center stage: single-row toolbar, mutually exclusive Preview / Direct Edit (E) /
  * Annotate (C) modes, single `<LazyArtifactWebView>` with host-injected direct editor,
@@ -93,8 +99,8 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
 
   const bridgeToken = createSlideEditorBridgeToken();
   let webViewHandle: LazyArtifactWebViewHandle | null = null;
-  let patchSeq = 0, inSelfPatch = 0;
-  let lastSelfPatchedRev: number | null = null;
+  let patchSeq = 0, inSelfPatch = 0, insertCount = 0;
+  let lastSelfPatchedRev: number | null = null, lastSelfPatchedSvg: string | null = null;
   let lastDeckId = props.snapshot.deck.id, lastSlideIndex = props.currentIndex, lastPreviewRev = props.preview?.revision;
 
   const isEditMode = () => (props.editMode !== undefined ? props.editMode : localEditMode());
@@ -151,16 +157,17 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
   };
 
   effect(() => {
-    const deckId = props.snapshot.deck.id, idx = props.currentIndex, rev = props.preview?.revision;
+    const deckId = props.snapshot.deck.id, idx = props.currentIndex, rev = props.preview?.revision, svg = props.preview?.svgContent;
     const slideChanged = deckId !== lastDeckId || idx !== lastSlideIndex;
     const revChanged = rev !== lastPreviewRev;
     lastDeckId = deckId; lastSlideIndex = idx; lastPreviewRev = rev;
+    if (slideChanged) { insertCount = 0; lastSelfPatchedSvg = null; }
     if (!slideChanged && !revChanged) return;
-    if (!slideChanged && (inSelfPatch > 0 || (rev !== undefined && rev === lastSelfPatchedRev))) {
+    if (!slideChanged && (inSelfPatch > 0 || (rev !== undefined && rev === lastSelfPatchedRev) || (lastSelfPatchedSvg !== null && svg === lastSelfPatchedSvg))) {
       queueMicrotask(() => { localSvgOverride.set(null); });
       return;
     }
-    patchSeq += 1; lastSelfPatchedRev = null;
+    patchSeq += 1; lastSelfPatchedRev = null; lastSelfPatchedSvg = null;
     queueMicrotask(() => { localSvgOverride.set(null); selectedElement.set(null); editError.set(null); patchBusy.set(false); props.onInlineTextEditingChange?.(false); });
   });
 
@@ -172,11 +179,7 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
 
   effect(() => {
     if (!props.active) return;
-    const bindings: Record<string, () => void> = {
-      c: toggleAnnotateMode,
-      up: () => props.onStepSlide(-1),
-      down: () => props.onStepSlide(1),
-    };
+    const bindings: Record<string, () => void> = { c: toggleAnnotateMode, up: () => props.onStepSlide(-1), down: () => props.onStepSlide(1) };
     if (!props.onEditModeChange) bindings.e = () => setEditMode(!isEditMode());
     return keymap.bind(bindings, { when: "notEditing" });
   });
@@ -195,7 +198,7 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
           });
       if (!isSameSlide()) return;
       if (props.preview?.revision !== baseRev && props.preview?.revision !== undefined) lastSelfPatchedRev = props.preview.revision;
-      if (res?.svgContent) localSvgOverride.set(res.svgContent);
+      if (res?.svgContent) { lastSelfPatchedSvg = res.svgContent; localSvgOverride.set(res.svgContent); }
       if (res) props.onSlideMutated?.(res.svgContent);
       if (keepSelectionId && webViewHandle) {
         queueMicrotask(() => { if (isSameSlide()) webViewHandle?.injectJavaScript(buildSlideDirectEditorRestoreJs(keepSelectionId)); });
@@ -255,11 +258,11 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
         const picked = await pickSlideImagePath(props.client);
         if (picked.cancelled) return;
         if (picked.invalidExt || !picked.path) { editError.set(st("edit.insert.imageInvalidExt")); return; }
-        await runPatchOps([{ op: "insert", kind: "image", bbox: { x: 180, y: 160, w: 360, h: 240 }, props: { href: picked.path } }], "Insert image");
+        await runPatchOps([{ op: "insert", kind: "image", bbox: staggerInsertBBox({ x: 180, y: 160, w: 360, h: 240 }, insertCount++), props: { href: picked.path } }], "Insert image");
       })();
       return;
     }
-    const bbox = kind === "text" ? { x: 120, y: 120, w: 420, h: 64 } : { x: 180, y: 180, w: 280, h: 160 };
+    const bbox = staggerInsertBBox(kind === "text" ? { x: 120, y: 120, w: 420, h: 64 } : { x: 180, y: 180, w: 280, h: 160 }, insertCount++);
     const propsMap = kind === "text" ? { text: "New Text", fontSize: 28 } : { fill: palette().primary, rx: 8 };
     void runPatchOps([{ op: "insert", kind, bbox, props: propsMap }], `Insert ${kind}`);
   };
@@ -270,7 +273,7 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
     if (payload.elementId && sel && sel.elementId === payload.elementId) selectedElement.set({ ...sel, nativeJson: payload.nativeJson });
     const op: SlideElementOp = payload.elementId
       ? { op: "update_native_payload", elementId: payload.elementId, kind: payload.kind, nativeJson: payload.nativeJson }
-      : { op: "insert", kind: payload.kind, bbox: { x: 140, y: 160, w: 680, h: 360 }, nativeJson: payload.nativeJson };
+      : { op: "insert", kind: payload.kind, bbox: staggerInsertBBox({ x: 140, y: 160, w: 680, h: 360 }, insertCount++), nativeJson: payload.nativeJson };
     void runPatchOps([op], payload.elementId ? `Update native ${payload.kind}` : `Insert native ${payload.kind}`, payload.elementId);
   };
 
