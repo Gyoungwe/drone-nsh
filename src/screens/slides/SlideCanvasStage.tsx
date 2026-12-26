@@ -1,4 +1,4 @@
-import { effect, keymap, signal, Text, View } from "nsh";
+import { effect, keymap, signal, View } from "nsh";
 import { ArtifactFloatingCommentCard } from "../../app/ArtifactFloatingCommentCard";
 import { ArtifactImagePinOverlay } from "../../app/ArtifactImagePinOverlay";
 import { ArtifactImagePreview } from "../../app/ArtifactImagePreview";
@@ -9,13 +9,13 @@ import type {
   SlideMutationResult, SlideNativePayloadKind, SlidePagePreviewResult,
 } from "../../client/protocol.generated";
 import { language } from "../../i18n";
-import { EmptyState, InlineBanner, V2Button } from "../../primitives";
-import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import { EmptyState, InlineBanner } from "../../primitives";
+import { palette, RADIUS, SPACE } from "../../theme";
 import { LazyArtifactWebView, type LazyArtifactWebViewHandle } from "../literature/LazyArtifactWebView";
 import { buildSandboxedHtmlPreview } from "../literature/reader-continuous-pdf";
-import { SlideElementPropertyBar } from "./SlideElementPropertyBar";
+import { pickSlideImagePath, SlideElementPropertyBar } from "./SlideElementPropertyBar";
 import { SlideNativeDataModal } from "./SlideNativeDataModal";
-import { SlideStageToolbar } from "./SlideStageToolbar";
+import { SlideNoticeBanner, SlideStageToolbar } from "./SlideStageToolbar";
 import {
   buildSlideDirectEditorRestoreJs, buildSlideDirectEditorScript, createSlideEditorBridgeToken,
   parseSlideDirectEditorMessage, type SlideSelectedElementPayload,
@@ -50,6 +50,7 @@ export interface SlideCanvasStageProps {
   readonly onStepSlide: (delta: -1 | 1) => void;
   readonly onExportPptx: () => void;
   readonly onOpenPptx: (revealOnly?: boolean) => void;
+  readonly initialSelected?: SlideSelectedElementPayload | null;
   readonly testID?: string;
 }
 
@@ -84,7 +85,7 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
   const annotateMode = signal(false);
   const stageSize = signal<Size2D>({ width: 720, height: 480 });
   const canvasSize = signal<Size2D>({ width: 640, height: 360 });
-  const selectedElement = signal<SlideSelectedElementPayload | null>(null);
+  const selectedElement = signal<SlideSelectedElementPayload | null>(props.initialSelected ?? null);
   const patchBusy = signal(false);
   const editError = signal<string | null>(null);
   const localSvgOverride = signal<string | null>(null);
@@ -92,7 +93,9 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
 
   const bridgeToken = createSlideEditorBridgeToken();
   let webViewHandle: LazyArtifactWebViewHandle | null = null;
-  let patchSeq = 0;
+  let patchSeq = 0, inSelfPatch = 0;
+  let lastSelfPatchedRev: number | null = null;
+  let lastDeckId = props.snapshot.deck.id, lastSlideIndex = props.currentIndex, lastPreviewRev = props.preview?.revision;
 
   const isEditMode = () => (props.editMode !== undefined ? props.editMode : localEditMode());
   const setEditMode = (next: boolean) => {
@@ -148,10 +151,16 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
   };
 
   effect(() => {
-    void props.snapshot.deck.id;
-    void props.currentIndex;
-    void props.preview?.revision;
-    patchSeq += 1;
+    const deckId = props.snapshot.deck.id, idx = props.currentIndex, rev = props.preview?.revision;
+    const slideChanged = deckId !== lastDeckId || idx !== lastSlideIndex;
+    const revChanged = rev !== lastPreviewRev;
+    lastDeckId = deckId; lastSlideIndex = idx; lastPreviewRev = rev;
+    if (!slideChanged && !revChanged) return;
+    if (!slideChanged && (inSelfPatch > 0 || (rev !== undefined && rev === lastSelfPatchedRev))) {
+      queueMicrotask(() => { localSvgOverride.set(null); });
+      return;
+    }
+    patchSeq += 1; lastSelfPatchedRev = null;
     queueMicrotask(() => { localSvgOverride.set(null); selectedElement.set(null); editError.set(null); patchBusy.set(false); props.onInlineTextEditingChange?.(false); });
   });
 
@@ -174,11 +183,9 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
 
   const runPatchOps = async (ops: readonly SlideElementOp[], summary: string, keepSelectionId?: string | null) => {
     if (patchBusy()) return;
-    const seq = ++patchSeq;
-    const targetDeckId = props.snapshot.deck.id;
-    const targetIndex = props.currentIndex;
+    const seq = ++patchSeq, targetDeckId = props.snapshot.deck.id, targetIndex = props.currentIndex, baseRev = props.preview?.revision;
     const isSameSlide = () => seq === patchSeq && props.snapshot.deck.id === targetDeckId && props.currentIndex === targetIndex;
-    patchBusy.set(true); editError.set(null);
+    patchBusy.set(true); editError.set(null); inSelfPatch += 1;
     try {
       const res = props.onPatchElements
         ? await props.onPatchElements({ slideIndex: targetIndex, ops, summary })
@@ -187,6 +194,7 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
             expectedHeadRev: props.snapshot.headRevId, summary, actor: "user", source: "canvas_edit",
           });
       if (!isSameSlide()) return;
+      if (props.preview?.revision !== baseRev && props.preview?.revision !== undefined) lastSelfPatchedRev = props.preview.revision;
       if (res?.svgContent) localSvgOverride.set(res.svgContent);
       if (res) props.onSlideMutated?.(res.svgContent);
       if (keepSelectionId && webViewHandle) {
@@ -199,7 +207,7 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
       else if (code === "USER_EDIT_PROTECTED") { editError.set(st("edit.error.protected")); props.onSlideMutated?.(); }
       else if (code === "SLIDE_LOCKED_BY_USER") editError.set(st("edit.error.locked"));
       else editError.set(sanitizeSlideError(err));
-    } finally { if (seq === patchSeq) patchBusy.set(false); }
+    } finally { inSelfPatch = Math.max(0, inSelfPatch - 1); if (seq === patchSeq) patchBusy.set(false); }
   };
 
   const syncDirectEditorToWebView = (handle: LazyArtifactWebViewHandle | null) => {
@@ -217,6 +225,12 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
     if (parsed.type === "slide_open_native_data") {
       nativeModal.set({ open: true, kind: parsed.kind, elementId: parsed.elementId, initialJson: parsed.nativeJson });
       return;
+    }
+    const sel = selectedElement();
+    if (sel && sel.elementId === parsed.elementId) {
+      selectedElement.set(parsed.op === "update_text"
+        ? { ...sel, text: parsed.text }
+        : { ...sel, bbox: { x: sel.bbox.x + parsed.dx, y: sel.bbox.y + parsed.dy, w: parsed.width, h: parsed.height } });
     }
     const op: SlideElementOp = parsed.op === "update_text"
       ? { op: "update_text", elementId: parsed.elementId, text: parsed.text }
@@ -236,13 +250,24 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
       nativeModal.set({ open: true, kind, elementId: null, initialJson: undefined });
       return;
     }
+    if (kind === "image") {
+      void (async () => {
+        const picked = await pickSlideImagePath(props.client);
+        if (picked.cancelled) return;
+        if (picked.invalidExt || !picked.path) { editError.set(st("edit.insert.imageInvalidExt")); return; }
+        await runPatchOps([{ op: "insert", kind: "image", bbox: { x: 180, y: 160, w: 360, h: 240 }, props: { href: picked.path } }], "Insert image");
+      })();
+      return;
+    }
     const bbox = kind === "text" ? { x: 120, y: 120, w: 420, h: 64 } : { x: 180, y: 180, w: 280, h: 160 };
-    const propsMap = kind === "text" ? { text: "New Text", fontSize: 28 } : kind === "shape" ? { fill: palette().primary, rx: 8 } : {};
+    const propsMap = kind === "text" ? { text: "New Text", fontSize: 28 } : { fill: palette().primary, rx: 8 };
     void runPatchOps([{ op: "insert", kind, bbox, props: propsMap }], `Insert ${kind}`);
   };
 
   const handleSubmitNativeData = (payload: { readonly elementId: string | null; readonly kind: SlideNativePayloadKind; readonly nativeJson: Readonly<Record<string, unknown>> }) => {
     nativeModal.set({ ...nativeModal(), open: false });
+    const sel = selectedElement();
+    if (payload.elementId && sel && sel.elementId === payload.elementId) selectedElement.set({ ...sel, nativeJson: payload.nativeJson });
     const op: SlideElementOp = payload.elementId
       ? { op: "update_native_payload", elementId: payload.elementId, kind: payload.kind, nativeJson: payload.nativeJson }
       : { op: "insert", kind: payload.kind, bbox: { x: 140, y: 160, w: 680, h: 360 }, nativeJson: payload.nativeJson };
@@ -275,34 +300,7 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
       </If>
 
       <If when={Boolean(props.historyNotice)}>
-        <View style={{ paddingHorizontal: SPACE.md, paddingTop: SPACE.sm }}>
-          <InlineBanner
-            testID="slide-history-notice-banner"
-            tone={props.historyNotice?.tone ?? "info"}
-            title={props.historyNotice?.title}
-            actions={
-              <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
-                <If when={Boolean(props.historyNotice?.canOpenPptx)}>
-                  <V2Button testID="slide-notice-open-pptx-btn" variant="primary" size="xs" icon="external-link" onPress={() => props.onOpenPptx(false)}>
-                    {st("stage.openPptx")}
-                  </V2Button>
-                </If>
-                <If when={Boolean(props.onDismissNotice)}>
-                  <V2Button testID="slide-notice-dismiss-btn" variant="ghost" size="xs" onPress={props.onDismissNotice}>{st("export.dismiss")}</V2Button>
-                </If>
-              </View>
-            }
-          >
-            <View style={{ gap: SPACE.xxs }}>
-              <If when={Boolean(props.historyNotice?.detail)}>
-                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().ink }}>{props.historyNotice?.detail ?? ""}</Text>
-              </If>
-              <Each of={props.historyNotice?.warnings ?? []} key="index">
-                {(warn) => <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().warn }}>{warn()}</Text>}
-              </Each>
-            </View>
-          </InlineBanner>
-        </View>
+        <SlideNoticeBanner notice={props.historyNotice!} onOpenPptx={props.onOpenPptx} onDismiss={props.onDismissNotice} />
       </If>
 
       <If when={Boolean(editError())}>

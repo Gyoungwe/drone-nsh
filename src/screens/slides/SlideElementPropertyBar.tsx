@@ -1,5 +1,7 @@
+import { SystemOs } from "drone-host-nshm";
 import { effect, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
+import type { DroneClient } from "../../client";
 import type { SlideElementStyle, SlideInsertKind, SlideNativePayloadKind } from "../../client/protocol.generated";
 import { language } from "../../i18n";
 import { fieldStyle, inputFocusStyle, MetaTag, PressableRow, UiIcon, V2Button } from "../../primitives";
@@ -27,9 +29,31 @@ export const SLIDE_INSERT_ITEMS: readonly { readonly kind: SlideInsertKind; read
 ];
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+const IMAGE_EXT_RE = /\.(?:png|jpe?g|webp|svg)$/i;
 
 export function isValidHexColor(raw: string): boolean {
   return HEX_COLOR_RE.test(raw.trim());
+}
+
+/** Picks an image file via native OS picker (or workspace fallback) for `+ 插入元素 -> 图片`. */
+export async function pickSlideImagePath(client: DroneClient): Promise<{ path?: string; cancelled?: boolean; invalidExt?: boolean }> {
+  if (client.driverKind === "rust-pipe" && typeof SystemOs?.pickAttachmentPaths === "function") {
+    try {
+      const parsed = JSON.parse(await SystemOs.pickAttachmentPaths());
+      const paths = Array.isArray(parsed)
+        ? parsed.filter((p): p is string => typeof p === "string" && p.trim().length > 0)
+        : [];
+      if (paths.length === 0) return { cancelled: true };
+      const img = paths.find((p) => IMAGE_EXT_RE.test(p));
+      return img ? { path: img } : { invalidExt: true };
+    } catch { /* fall through to workspace.pickAttachment */ }
+  }
+  if (typeof client.workspace.pickAttachment === "function") {
+    const picked = await client.workspace.pickAttachment();
+    if (!picked?.path) return { cancelled: true };
+    return IMAGE_EXT_RE.test(picked.path) ? { path: picked.path } : { invalidExt: true };
+  }
+  return { cancelled: true };
 }
 
 /**

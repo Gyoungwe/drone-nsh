@@ -166,4 +166,21 @@ describe("slide-direct-editor-script bridge security, parsing & tier badges", ()
     expect(script2).toContain('"lang":"en"');
     expect(script2).toContain('"selectedId":"el_t01"');
   });
+
+  test("P2-3: scales resize handles to 10x10 CSS px and scales inline text editor font-size via getScreenCTM().a", () => {
+    const script = buildSlideDirectEditorScript({
+      active: true,
+      token: "se_scale_tok",
+      accentColor: "#2F6655",
+      surfaceColor: "#FAF8F3",
+      inkColor: "#1F1E1A",
+      borderColor: "#C9C4B6",
+      lang: "zh",
+    });
+    expect(script).toContain("function svgScale(svg)");
+    expect(script).toContain("Math.round(10/scale)");
+    expect(script).toContain("(1.5/scale).toFixed(2)");
+    expect(script).toContain("Math.max(10,Math.round((parseFloat(cs.fontSize)||16)*scale*10)/10)");
+    expect(script).not.toContain('hr.setAttribute("width","8")');
+  });
 });

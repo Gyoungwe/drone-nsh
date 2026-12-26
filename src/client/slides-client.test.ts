@@ -1,5 +1,5 @@
 import { describe, expect, test } from "nsh/test";
-import { createSlidesRpcApi, extractSlideErrorCode, type SlideRpcError } from "./slides-client";
+import { createSlidesRpcApi, extractSlideErrorCode, sanitizeSlideError, type SlideRpcError } from "./slides-client";
 
 describe("slides-client Wave 2A 11 new RPCs & structured error codes", () => {
   test("wires all 11 new slides.* RPCs with validated arguments", async () => {
@@ -63,5 +63,22 @@ describe("slides-client Wave 2A 11 new RPCs & structured error codes", () => {
 
     expect(extractSlideErrorCode(new Error("USER_EDIT_PROTECTED: touched by user"))).toBe("USER_EDIT_PROTECTED");
     expect(extractSlideErrorCode(new Error("SLIDE_LOCKED_BY_USER: locked"))).toBe("SLIDE_LOCKED_BY_USER");
+  });
+
+  test("P2-1: sanitizeSlideError prioritizes Error:/SvgNativeConversionError lines over leading Warning: lines", () => {
+    const multiLine = new Error(
+      "Warning: font Noto Sans SC not found, falling back\n" +
+      "Warning: minor layout overlap\n" +
+      "SvgNativeConversionError: Native PPTX chart payload contains unsupported field(s): chartType",
+    );
+    const cleaned = sanitizeSlideError(multiLine);
+    expect(cleaned).toContain("SvgNativeConversionError");
+    expect(cleaned).toContain("chartType");
+    expect(cleaned).not.toContain("Warning:");
+
+    const withErrorPrefix = sanitizeSlideError(
+      "Warning: deprecated option\nError: Invalid table schema in venv",
+    );
+    expect(withErrorPrefix).toBe("Error: Invalid table schema in");
   });
 });

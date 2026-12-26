@@ -80,14 +80,14 @@ const ZH_SLIDE_STRINGS = {
   "stage.back": "全部演示",
   "stage.view.svg": "矢量 SVG",
   "stage.view.png": "审阅 PNG",
-  "stage.annotate": "按 C 批注",
+  "stage.annotate": "批注 (C)",
   "stage.annotateActive": "批注中 (C)",
   "stage.annotateMode.element": "点选元素",
   "stage.annotateMode.region": "框选区域",
   "stage.edit": "编辑 (E)",
   "stage.editActive": "直编中 (E)",
-  "stage.export": "导出原生 PPTX",
-  "stage.reexport": "重新导出 PPTX",
+  "stage.export": "导出 PPTX",
+  "stage.reexport": "重新导出",
   "stage.openPptx": "打开 .pptx",
   "stage.revealPptx": "在文件管理器显示",
   "stage.undo": "撤销 (Cmd+Z)",
@@ -128,6 +128,7 @@ const ZH_SLIDE_STRINGS = {
   "edit.insert.table": "原生表格",
   "edit.insert.chart": "原生图表",
   "edit.insert.formula": "原生公式",
+  "edit.insert.imageInvalidExt": "请选择 PNG、JPG、WEBP 或 SVG 图片文件",
   "edit.error.conflict": "页面已被其他修改更新，已自动刷新最新版本，请重新操作",
   "edit.error.locked": "该页已锁定，请先在左侧缩略图栏解锁后再编辑",
   "edit.error.protected": "该元素包含近期手动修改，已自动刷新至最新修订，请确认后再操作",
@@ -139,7 +140,7 @@ const ZH_SLIDE_STRINGS = {
   "native.table.removeCol": "删列",
   "native.table.errEmpty": "请至少保留一行非空表格数据",
   "native.chart.title": "编辑原生 2D 图表",
-  "native.chart.typeLabel": "图表类型（22 种原生 2D）",
+  "native.chart.typeLabel": "图表类型（原生 2D）",
   "native.chart.titleLabel": "图表标题",
   "native.chart.category": "类别",
   "native.chart.addSeries": "+ 系列",
@@ -183,6 +184,7 @@ const ZH_SLIDE_STRINGS = {
   "export.done": "已导出 {name}",
   "export.nativeStats": "原生对象：{tables} 表格 · {charts} 图表 · {formulas} 公式",
   "export.runtimeMissing": "尚未安装演示排版引擎，请先在引擎设置中完成安装后再导出原生 PPTX。",
+  "export.warningsShow": "查看 {count} 条提示", "export.warningsHide": "收起提示",
   "export.dismiss": "知道了",
   "entry.generateSlides": "生成演示",
 } as const;
@@ -269,14 +271,14 @@ const EN_SLIDE_STRINGS: Record<SlideStringKey, string> = {
   "stage.back": "All Decks",
   "stage.view.svg": "Vector SVG",
   "stage.view.png": "Review PNG",
-  "stage.annotate": "Press C to Annotate",
+  "stage.annotate": "Annotate (C)",
   "stage.annotateActive": "Annotating (C)",
   "stage.annotateMode.element": "Pick Element",
   "stage.annotateMode.region": "Drag Region",
   "stage.edit": "Edit (E)",
   "stage.editActive": "Editing (E)",
-  "stage.export": "Export Native PPTX",
-  "stage.reexport": "Re-export PPTX",
+  "stage.export": "Export PPTX",
+  "stage.reexport": "Re-export",
   "stage.openPptx": "Open .pptx",
   "stage.revealPptx": "Reveal in Folder",
   "stage.undo": "Undo (Cmd+Z)",
@@ -317,6 +319,7 @@ const EN_SLIDE_STRINGS: Record<SlideStringKey, string> = {
   "edit.insert.table": "Native Table",
   "edit.insert.chart": "Native Chart",
   "edit.insert.formula": "Native Formula",
+  "edit.insert.imageInvalidExt": "Please select a PNG, JPG, WEBP, or SVG image file",
   "edit.error.conflict": "Slide changed in another revision; refreshed to latest version.",
   "edit.error.locked": "This slide is locked. Unlock it in the thumbnail rail before editing.",
   "edit.error.protected": "Element has recent manual edits; refreshed to latest revision. Review and retry.",
@@ -328,7 +331,7 @@ const EN_SLIDE_STRINGS: Record<SlideStringKey, string> = {
   "native.table.removeCol": "Remove column",
   "native.table.errEmpty": "Table must contain at least one non-empty data row",
   "native.chart.title": "Edit Native 2D Chart",
-  "native.chart.typeLabel": "Chart Type (22 Native 2D)",
+  "native.chart.typeLabel": "Chart Type (Native 2D)",
   "native.chart.titleLabel": "Chart Title",
   "native.chart.category": "Category",
   "native.chart.addSeries": "+ Series",
@@ -372,18 +375,16 @@ const EN_SLIDE_STRINGS: Record<SlideStringKey, string> = {
   "export.done": "Exported {name}",
   "export.nativeStats": "Native objects: {tables} tables · {charts} charts · {formulas} formulas",
   "export.runtimeMissing": "Slide engine is not installed. Install it in Engine Settings before exporting native PPTX.",
+  "export.warningsShow": "View {count} notes", "export.warningsHide": "Hide notes",
   "export.dismiss": "Dismiss",
   "entry.generateSlides": "Create Slides",
 };
 
 export function st(key: SlideStringKey, vars?: Readonly<Record<string, string | number>>): string {
-  const template = language() === "zh" ? ZH_SLIDE_STRINGS[key] : EN_SLIDE_STRINGS[key];
-  if (!vars) return template;
-  return template.replace(/\{(\w+)\}/g, (_m, k) => String(vars[k] ?? ""));
+  const tpl = language() === "zh" ? ZH_SLIDE_STRINGS[key] : EN_SLIDE_STRINGS[key];
+  return vars ? tpl.replace(/\{(\w+)\}/g, (_m, k) => String(vars[k] ?? "")) : tpl;
 }
-
 const CLEAN_ZH_ONLY_RE = /^[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef0-9\s，。！？、：；（）《》“”‘’·—…\-]+$/;
-
 /** Maps raw backend/transport errors into user-facing localized copy without leaking English stack traces or internal codes. */
 export function formatSlideInstallError(rawError: string | null | undefined): string {
   const text = (rawError ?? "").trim();

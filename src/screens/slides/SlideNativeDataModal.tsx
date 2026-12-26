@@ -5,15 +5,68 @@ import { Checkbox, EditorialModal, fieldStyle, inputFocusStyle, Select, StatusCh
 import { CONTROL_HEIGHT, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { st } from "./slide-strings";
 
-/** All 22 native 2D PowerPoint chart types supported by ppt-master (strictly zero 3D charts). */
+/** Supported 2D category-series PowerPoint chart presets compatible with ppt-master v8.2.0 chart_data.py (zero 3D). */
 export const NATIVE_2D_CHART_TYPES = [
-  "column", "clustered_column", "stacked_column", "bar", "stacked_bar",
-  "line", "area", "pie", "doughnut", "of_pie",
-  "radar", "scatter", "bubble", "combo", "stock",
-  "box_whisker", "funnel", "histogram", "pareto", "sunburst", "treemap", "waterfall",
+  "clustered_column", "stacked_column", "bar", "stacked_bar",
+  "line", "area", "stacked_area",
+  "pie", "doughnut", "of_pie", "radar",
+  "funnel", "pareto", "waterfall", "sunburst", "treemap",
 ] as const;
 
 export type Native2DChartType = (typeof NATIVE_2D_CHART_TYPES)[number];
+
+const CHART_PRESET_MAP: Record<Native2DChartType, { readonly type: string; readonly grouping?: string }> = {
+  clustered_column: { type: "column", grouping: "clustered" },
+  stacked_column: { type: "column", grouping: "stacked" },
+  bar: { type: "bar", grouping: "clustered" },
+  stacked_bar: { type: "bar", grouping: "stacked" },
+  line: { type: "line" },
+  area: { type: "area" },
+  stacked_area: { type: "area", grouping: "stacked" },
+  pie: { type: "pie" },
+  doughnut: { type: "doughnut" },
+  of_pie: { type: "of_pie" },
+  radar: { type: "radar" },
+  funnel: { type: "funnel" },
+  pareto: { type: "pareto" },
+  waterfall: { type: "waterfall" },
+  sunburst: { type: "sunburst" },
+  treemap: { type: "treemap" },
+};
+
+export function buildTableNativeJson(
+  all: readonly (readonly string[])[],
+  hasHeader: boolean,
+): Readonly<Record<string, unknown>> {
+  if (hasHeader) {
+    return {
+      schema: "ppt-master.semantic-table.v2",
+      columns: all.length > 0 ? [...all[0]!] : [],
+      rows: all.slice(1).map((r) => [...r]),
+    };
+  }
+  return {
+    schema: "ppt-master.semantic-table.v2",
+    header_rows: 0,
+    rows: all.map((r) => [...r]),
+  };
+}
+
+export function buildChartNativeJson(
+  preset: Native2DChartType,
+  title: string,
+  categories: readonly string[],
+  series: readonly { readonly name: string; readonly values: readonly string[] }[],
+): Readonly<Record<string, unknown>> {
+  const spec = CHART_PRESET_MAP[preset] ?? CHART_PRESET_MAP.clustered_column;
+  return {
+    type: spec.type,
+    ...(spec.grouping ? { grouping: spec.grouping } : {}),
+    title: title.trim(),
+    categories: categories.map((c) => c.trim()),
+    series: series.map((s) => ({ name: s.name.trim(), values: s.values.map((v) => Number(v.trim())) })),
+  };
+}
 
 export interface SlideNativeDataModalProps {
   readonly open: boolean;
@@ -70,18 +123,46 @@ export function validateFormulaLatex(source: string): { readonly ok: boolean; re
   return depth === 0 ? { ok: true } : { ok: false, errorKey: "native.formula.errBraces" };
 }
 
-function parseTableInitial(json?: Readonly<Record<string, unknown>>): { rows: string[][]; hasHeader: boolean } {
-  const hasHeader = json?.hasHeader !== false;
-  const rawHeaders = Array.isArray(json?.headers) ? json.headers.map(String) : null;
+export function parseTableInitial(json?: Readonly<Record<string, unknown>>): { rows: string[][]; hasHeader: boolean } {
+  const headerDisabled = json?.header_rows === 0 || json?.hasHeader === false;
+  const rawColumns = Array.isArray(json?.columns) ? json.columns.map(String) : null;
+  const rawLegacyHeaders = Array.isArray(json?.headers) ? json.headers.map(String) : null;
   const rawRows = Array.isArray(json?.rows) ? json.rows.map((r) => (Array.isArray(r) ? r.map(String) : [String(r ?? "")])) : null;
-  if (rawHeaders && rawRows) return { rows: [rawHeaders, ...rawRows], hasHeader };
-  if (rawRows && rawRows.length > 0) return { rows: rawRows, hasHeader };
+  if (!headerDisabled && rawColumns && rawColumns.length > 0) return { rows: [rawColumns, ...(rawRows ?? [])], hasHeader: true };
+  if (headerDisabled && rawRows && rawRows.length > 0) return { rows: rawRows, hasHeader: false };
+  if (!headerDisabled && rawLegacyHeaders && rawLegacyHeaders.length > 0 && rawRows) return { rows: [rawLegacyHeaders, ...rawRows], hasHeader: true };
+  if (rawRows && rawRows.length > 0) return { rows: rawRows, hasHeader: !headerDisabled };
   return { rows: [["Group", "Mean", "SD"], ["Control", "1.00", "0.12"], ["Treated", "2.45", "0.18"]], hasHeader: true };
 }
 
-function parseChartInitial(json?: Readonly<Record<string, unknown>>) {
-  const rawType = typeof json?.chartType === "string" ? json.chartType : typeof json?.type === "string" ? json.type : "column";
-  const chartType: Native2DChartType = (NATIVE_2D_CHART_TYPES as readonly string[]).includes(rawType) ? (rawType as Native2DChartType) : "column";
+function resolveChartTypePreset(rawType: string, rawGrouping?: string): Native2DChartType {
+  const t = rawType.trim().toLowerCase();
+  const g = rawGrouping?.trim().toLowerCase();
+  if (t === "column" || t === "col" || t === "clustered_column") return g === "stacked" ? "stacked_column" : "clustered_column";
+  if (t === "stacked_column") return "stacked_column";
+  if (t === "bar") return g === "stacked" ? "stacked_bar" : "bar";
+  if (t === "stacked_bar") return "stacked_bar";
+  if (t === "area") return g === "stacked" ? "stacked_area" : "area";
+  if (t === "stacked_area") return "stacked_area";
+  return (NATIVE_2D_CHART_TYPES as readonly string[]).includes(t) ? (t as Native2DChartType) : "clustered_column";
+}
+
+export function parseChartInitial(json?: Readonly<Record<string, unknown>>) {
+  const rawType = typeof json?.type === "string"
+    ? json.type
+    : typeof json?.chart_type === "string"
+      ? json.chart_type
+      : typeof json?.chartType === "string"
+        ? json.chartType
+        : "column";
+  const rawGrouping = typeof json?.grouping === "string"
+    ? json.grouping
+    : typeof json?.chart_grouping === "string"
+      ? json.chart_grouping
+      : json?.stacked === true
+        ? "stacked"
+        : undefined;
+  const chartType = resolveChartTypePreset(rawType, rawGrouping);
   const title = typeof json?.title === "string" ? json.title : "Expression Comparison";
   const categories = Array.isArray(json?.categories) && json.categories.length > 0 ? json.categories.map(String) : ["Ctrl", "KO-1", "KO-2"];
   const rawSeries = Array.isArray(json?.series) ? json.series : [];
@@ -97,12 +178,12 @@ function parseChartInitial(json?: Readonly<Record<string, unknown>>) {
 
 /**
  * Native data editor modal built on `EditorialModal` for Tier 1 PowerPoint objects:
- * semantic tables (`ppt-master.semantic-table.v2`), 22 native 2D charts, and OMML formulas.
+ * semantic tables (`ppt-master.semantic-table.v2`), native 2D category-series charts, and OMML formulas.
  */
 export function SlideNativeDataModal(props: SlideNativeDataModalProps) {
   const tableRows = signal<string[][]>(parseTableInitial().rows);
   const tableHasHeader = signal(true);
-  const chartType = signal<Native2DChartType>("column");
+  const chartType = signal<Native2DChartType>("clustered_column");
   const chartTitle = signal("");
   const chartCategories = signal<string[]>(["Ctrl", "KO-1", "KO-2"]);
   const chartSeries = signal<{ name: string; values: string[] }[]>([{ name: "TPM", values: ["12.4", "28.6", "34.1"] }]);
@@ -137,21 +218,11 @@ export function SlideNativeDataModal(props: SlideNativeDataModalProps) {
   const handleSubmit = () => {
     if (!canSubmit()) return;
     if (props.kind === "table") {
-      const all = tableRows(), hasHeader = tableHasHeader();
-      props.onSubmit({
-        elementId: props.elementId, kind: "table",
-        nativeJson: { schema: "ppt-master.semantic-table.v2", hasHeader, headers: hasHeader && all.length > 0 ? all[0]! : [], rows: hasHeader ? all.slice(1) : all },
-      });
+      props.onSubmit({ elementId: props.elementId, kind: "table", nativeJson: buildTableNativeJson(tableRows(), tableHasHeader()) });
       return;
     }
     if (props.kind === "chart") {
-      props.onSubmit({
-        elementId: props.elementId, kind: "chart",
-        nativeJson: {
-          chartType: chartType(), title: chartTitle().trim(), categories: chartCategories().map((c) => c.trim()),
-          series: chartSeries().map((s) => ({ name: s.name.trim(), values: s.values.map((v) => Number(v.trim())) })),
-        },
-      });
+      props.onSubmit({ elementId: props.elementId, kind: "chart", nativeJson: buildChartNativeJson(chartType(), chartTitle(), chartCategories(), chartSeries()) });
       return;
     }
     props.onSubmit({ elementId: props.elementId, kind: "formula", nativeJson: { latex: formulaLatex().trim(), format: "latex" } });

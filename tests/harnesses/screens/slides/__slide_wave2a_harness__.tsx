@@ -4,6 +4,7 @@ import { setLanguage } from "../../../../src/i18n";
 import { SlideCanvasStage } from "../../../../src/screens/slides/SlideCanvasStage";
 import { SlideElementPropertyBar } from "../../../../src/screens/slides/SlideElementPropertyBar";
 import { SlideNativeDataModal } from "../../../../src/screens/slides/SlideNativeDataModal";
+import { SlideNoticeBanner } from "../../../../src/screens/slides/SlideStageToolbar";
 import { SlideThumbnailRail } from "../../../../src/screens/slides/SlideThumbnailRail";
 import type { SlideSelectedElementPayload } from "../../../../src/screens/slides/slide-direct-editor-script";
 import { applyDroneTheme } from "../../../../src/theme";
@@ -49,11 +50,12 @@ const PREVIEW: SlidePagePreviewResult = {
 export default function SlideWave2AHarness() {
   applyDroneTheme();
   setLanguage("zh");
-  const mode = ((host.params as { mode?: string } | undefined)?.mode ?? "stage") as "propbar" | "modal" | "rail" | "rail-compact" | "stage" | "stage-race";
+  const mode = ((host.params as { mode?: string } | undefined)?.mode ?? "stage") as "propbar" | "modal" | "rail" | "rail-compact" | "stage" | "stage-race" | "stage-self-patch" | "notice";
   const log = signal<string[]>([]);
   const pushLog = (entry: string) => log.set([...log(), entry]);
   const controlledEdit = signal(false);
   const stageSlideIdx = signal(1);
+  const stagePreview = signal<SlidePagePreviewResult>(PREVIEW);
   let resolveSlowPatch: (() => void) | null = null;
 
   const selected = signal<SlideSelectedElementPayload>({
@@ -183,6 +185,52 @@ export default function SlideWave2AHarness() {
           onStepSlide={() => undefined}
           onExportPptx={() => undefined}
           onOpenPptx={() => undefined}
+        />
+      </If>
+
+      <If when={mode === "stage-self-patch"}>
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          <Text testID="w2a-bump-ext-rev" onPress={() => stagePreview.set({ ...stagePreview(), revision: stagePreview().revision + 1 })}>ext-rev</Text>
+        </View>
+        <SlideCanvasStage
+          client={client}
+          snapshot={SNAPSHOT}
+          preview={stagePreview()}
+          currentIndex={1}
+          active={true}
+          exporting={false}
+          editMode={true}
+          initialSelected={selected()}
+          onPatchElements={async (input) => {
+            const nextSvg = `<svg><text id="el_t01">Patched ${stagePreview().revision + 1}</text></svg>`;
+            stagePreview.set({ ...stagePreview(), svgContent: nextSvg, revision: stagePreview().revision + 1 });
+            pushLog(`patched:${JSON.stringify(input.ops)}`);
+            return {
+              deckId: "deck-w2a",
+              headRevId: `r000${stagePreview().revision}`,
+              slideIndex: 1,
+              svgContent: nextSvg,
+              revision: { revId: `r000${stagePreview().revision}`, parentRevId: "r0001", actor: "user", source: "canvas_edit", summary: input.summary ?? "edit", touchedSlides: ["slide_01"], createdAt: 1 },
+            };
+          }}
+          onBack={() => undefined}
+          onStepSlide={() => undefined}
+          onExportPptx={() => undefined}
+          onOpenPptx={() => undefined}
+        />
+      </If>
+
+      <If when={mode === "notice"}>
+        <SlideNoticeBanner
+          notice={{
+            tone: "warn",
+            title: "已导出 deck.pptx",
+            detail: "原生对象：1 表格 · 1 图表 · 1 公式",
+            warnings: ["Warning: fallback font Arial", "Warning: clipped subtitle"],
+            canOpenPptx: true,
+          }}
+          onOpenPptx={(reveal) => pushLog(`open:${reveal ? "reveal" : "file"}`)}
+          onDismiss={() => pushLog("dismiss")}
         />
       </If>
     </View>

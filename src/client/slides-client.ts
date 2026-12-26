@@ -124,9 +124,14 @@ export function extractSlideErrorCode(error: unknown): SlideStructuredErrorCode 
 /** Remove internal transport/runtime jargon before showing errors or progress text in Slide Studio UI. */
 export function sanitizeSlideError(error: unknown, fallback = "操作未能完成，请稍后重试"): string {
   const raw = error instanceof Error ? error.message : typeof error === "string" ? error : "";
-  const firstLine = raw.split(/\r?\n/, 1)[0]?.trim() ?? "";
-  if (!firstLine) return fallback;
-  const cleaned = firstLine
+  const lines = raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  if (lines.length === 0) return fallback;
+  const chosen =
+    lines.find((line) => /^(?:Error|SvgNativeConversionError|RuntimeError|ValueError)\s*:/i.test(line))
+    ?? lines.find((line) => /\bSvgNativeConversionError\b/i.test(line))
+    ?? lines.find((line) => !/^Warning\s*:/i.test(line))
+    ?? lines[0]!;
+  const cleaned = chosen
     .replace(/\b(?:nsh|nshm|stdio|rpc|sqlite|flask|venv|uv|ast|pi-fastbrain|node)\b/gi, "")
     .replace(/\s{2,}/g, " ")
     .trim();

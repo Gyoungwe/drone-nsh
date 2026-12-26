@@ -215,6 +215,7 @@ var SKIP={defs:1,clippath:1,lineargradient:1,radialgradient:1,filter:1,style:1,m
 var HPOS=[["nw",0,0],["n",0.5,0],["ne",1,0],["e",1,0.5],["se",1,1],["s",0.5,1],["sw",0,1],["w",0,0.5]];
 function post(m){try{m.token=st.cfg.token;if(window.nsh&&window.nsh.postMessage)window.nsh.postMessage(JSON.stringify(m));}catch(_){}}
 function getSvg(){return document.querySelector("svg");}
+function svgScale(svg){try{var ctm=svg.getScreenCTM();if(ctm&&isFinite(ctm.a)&&ctm.a>0)return Math.max(0.05,ctm.a);}catch(_){}return 1;}
 function toSvgPt(svg,cx,cy){
   try{var ctm=svg.getScreenCTM();if(ctm){var p=svg.createSVGPoint();p.x=cx;p.y=cy;var q=p.matrixTransform(ctm.inverse());return{x:q.x,y:q.y};}}catch(_){}
   var r=svg.getBoundingClientRect(),vb=(svg.getAttribute("viewBox")||"0 0 1280 720").split(/[\\s,]+/).map(Number);
@@ -274,10 +275,11 @@ function drawOv(el){
   bg.setAttribute("x",String(b.x));bg.setAttribute("y",String(by));bg.setAttribute("width",String(bw));bg.setAttribute("height",String(bh));bg.setAttribute("rx","4");bg.setAttribute("fill",st.cfg.accent);bg.setAttribute("pointer-events","none");g.appendChild(bg);
   var tx=document.createElementNS(NS,"text");
   tx.setAttribute("x",String(b.x+8));tx.setAttribute("y",String(by+14));tx.setAttribute("fill",st.cfg.surface);tx.setAttribute("font-size","11");tx.setAttribute("font-family","system-ui,sans-serif");tx.setAttribute("pointer-events","none");tx.textContent=lbl;g.appendChild(tx);
+  var scale=svgScale(svg),hs=Math.round(10/scale),hh=hs/2,hsw=(1.5/scale).toFixed(2),hrx=(2/scale).toFixed(2);
   for(var i=0;i<HPOS.length;i++){
     var hp=HPOS[i],hr=document.createElementNS(NS,"rect");
-    hr.setAttribute("data-se-handle",hp[0]);hr.setAttribute("x",String(b.x+b.w*hp[1]-4));hr.setAttribute("y",String(b.y+b.h*hp[2]-4));
-    hr.setAttribute("width","8");hr.setAttribute("height","8");hr.setAttribute("rx","2");hr.setAttribute("fill",st.cfg.surface);hr.setAttribute("stroke",st.cfg.accent);hr.setAttribute("stroke-width","1.5");hr.style.cursor="pointer";g.appendChild(hr);
+    hr.setAttribute("data-se-handle",hp[0]);hr.setAttribute("x",String(b.x+b.w*hp[1]-hh));hr.setAttribute("y",String(b.y+b.h*hp[2]-hh));
+    hr.setAttribute("width",String(hs));hr.setAttribute("height",String(hs));hr.setAttribute("rx",hrx);hr.setAttribute("fill",st.cfg.surface);hr.setAttribute("stroke",st.cfg.accent);hr.setAttribute("stroke-width",hsw);hr.style.cursor="pointer";g.appendChild(hr);
   }
   svg.appendChild(g);
 }
@@ -290,9 +292,11 @@ function selectEl(el,silent){
 }
 function openInlineText(el){
   var old=document.getElementById("__drone_se_inline_edit__");if(old&&old.parentNode)old.parentNode.removeChild(old);
+  var svg=getSvg(),scale=svg?svgScale(svg):1;
   var rect=el.getBoundingClientRect(),cs=window.getComputedStyle(el),ed=document.createElement("div");
+  var fsPx=Math.max(10,Math.round((parseFloat(cs.fontSize)||16)*scale*10)/10);
   ed.id="__drone_se_inline_edit__";ed.setAttribute("contenteditable","plaintext-only");ed.textContent=el.textContent||"";
-  ed.style.cssText="position:fixed;left:"+rect.left+"px;top:"+rect.top+"px;min-width:"+Math.max(60,rect.width+16)+"px;min-height:"+Math.max(24,rect.height+6)+"px;font-size:"+(cs.fontSize||"16px")+";color:"+(cs.fill||st.cfg.ink)+";background:"+st.cfg.surface+";border:2px solid "+st.cfg.accent+";border-radius:4px;padding:2px 4px;outline:none;z-index:2147483646;white-space:pre-wrap;";
+  ed.style.cssText="position:fixed;left:"+rect.left+"px;top:"+rect.top+"px;min-width:"+Math.max(60,rect.width+16)+"px;min-height:"+Math.max(20,rect.height+4)+"px;font-size:"+fsPx+"px;line-height:1.2;color:"+(cs.fill||st.cfg.ink)+";background:"+st.cfg.surface+";border:2px solid "+st.cfg.accent+";border-radius:4px;padding:1px 3px;box-sizing:border-box;outline:none;z-index:2147483646;white-space:pre-wrap;";
   var done=false;
   post({type:"slide_inline_editing",editing:true});
   function finish(commit){if(done)return;done=true;var val=ed.textContent||"";if(ed.parentNode)ed.parentNode.removeChild(ed);post({type:"slide_inline_editing",editing:false});if(commit&&val!==(el.textContent||"")){el.textContent=val;post({type:"slide_edit_commit",op:"update_text",elementId:el.id,text:val});}}

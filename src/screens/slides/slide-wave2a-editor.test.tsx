@@ -1,14 +1,78 @@
 import { describe, expect, open, test } from "nsh/test";
-import { NATIVE_2D_CHART_TYPES, validateChartData, validateFormulaLatex, validateTableData } from "./SlideNativeDataModal";
-import { isValidHexColor, SLIDE_INSERT_ITEMS } from "./SlideElementPropertyBar";
+import {
+  buildChartNativeJson,
+  buildTableNativeJson,
+  NATIVE_2D_CHART_TYPES,
+  parseChartInitial,
+  parseTableInitial,
+  validateChartData,
+  validateFormulaLatex,
+  validateTableData,
+} from "./SlideNativeDataModal";
+import { isValidHexColor, pickSlideImagePath, SLIDE_INSERT_ITEMS } from "./SlideElementPropertyBar";
+import { createMockFixtureDriver } from "../../../tests/mocks";
 
 const HARNESS = "../../../tests/harnesses/screens/slides/__slide_wave2a_harness__.tsx";
 
 describe("Slide Studio Wave 2A PropertyBar, NativeDataModal, ThumbnailRail & CanvasStage", () => {
-  test("NATIVE_2D_CHART_TYPES has 22 native 2D charts (zero 3D) and formula validation enforces safety", () => {
-    expect(NATIVE_2D_CHART_TYPES.length).toBe(22);
+  test("P0-1 & P0-2: chart/table nativeJson contracts align strictly with ppt-master v8.2.0 and round-trip cleanly", () => {
+    // Only valid 2D category-series chart presets (zero 3D, zero specialized incompatible schemas)
+    expect(NATIVE_2D_CHART_TYPES.length).toBeGreaterThanOrEqual(10);
     expect(NATIVE_2D_CHART_TYPES.some((t) => t.toLowerCase().includes("3d"))).toBe(false);
+    for (const bad of ["stock", "bubble", "scatter", "box_whisker", "histogram", "combo"]) {
+      expect((NATIVE_2D_CHART_TYPES as readonly string[]).includes(bad)).toBe(false);
+    }
     expect(SLIDE_INSERT_ITEMS.map((i) => i.kind)).toEqual(["text", "shape", "image", "table", "chart", "formula"]);
+
+    // P0-1: chart payload uses type + grouping (never chartType) and round-trips through parseChartInitial
+    const clustered = buildChartNativeJson("clustered_column", "Expr", ["Ctrl", "KO"], [{ name: "TPM", values: ["1.5", "3.2"] }]);
+    expect(clustered).toEqual({
+      type: "column",
+      grouping: "clustered",
+      title: "Expr",
+      categories: ["Ctrl", "KO"],
+      series: [{ name: "TPM", values: [1.5, 3.2] }],
+    });
+    expect("chartType" in clustered).toBe(false);
+    expect(parseChartInitial(clustered).chartType).toBe("clustered_column");
+
+    const stackedCol = buildChartNativeJson("stacked_column", "Stack", ["A"], [{ name: "S", values: ["4"] }]);
+    expect(stackedCol.type).toBe("column");
+    expect(stackedCol.grouping).toBe("stacked");
+    expect(parseChartInitial(stackedCol).chartType).toBe("stacked_column");
+
+    const stackedBar = buildChartNativeJson("stacked_bar", "Bar", ["A"], [{ name: "S", values: ["4"] }]);
+    expect(stackedBar.type).toBe("bar");
+    expect(stackedBar.grouping).toBe("stacked");
+    expect(parseChartInitial(stackedBar).chartType).toBe("stacked_bar");
+
+    const pieChart = buildChartNativeJson("pie", "Pie", ["A", "B"], [{ name: "Share", values: ["40", "60"] }]);
+    expect(pieChart.type).toBe("pie");
+    expect("grouping" in pieChart).toBe(false);
+    expect(parseChartInitial(pieChart).chartType).toBe("pie");
+    // Legacy chartType graceful fallback
+    expect(parseChartInitial({ chartType: "stacked_bar", categories: ["A"], series: [{ name: "S", values: [1] }] }).chartType).toBe("stacked_bar");
+
+    // P0-2: table payload uses columns / header_rows: 0 (never hasHeader / headers) and preserves header on round-trip
+    const withHeader = buildTableNativeJson([["Gene", "TPM"], ["TP53", "12.4"]], true);
+    expect(withHeader).toEqual({
+      schema: "ppt-master.semantic-table.v2",
+      columns: ["Gene", "TPM"],
+      rows: [["TP53", "12.4"]],
+    });
+    expect("hasHeader" in withHeader).toBe(false);
+    expect("headers" in withHeader).toBe(false);
+    expect(parseTableInitial(withHeader)).toEqual({ rows: [["Gene", "TPM"], ["TP53", "12.4"]], hasHeader: true });
+
+    const noHeader = buildTableNativeJson([["TP53", "12.4"], ["BRCA1", "8.9"]], false);
+    expect(noHeader).toEqual({
+      schema: "ppt-master.semantic-table.v2",
+      header_rows: 0,
+      rows: [["TP53", "12.4"], ["BRCA1", "8.9"]],
+    });
+    expect("hasHeader" in noHeader).toBe(false);
+    expect("headers" in noHeader).toBe(false);
+    expect(parseTableInitial(noHeader)).toEqual({ rows: [["TP53", "12.4"], ["BRCA1", "8.9"]], hasHeader: false });
 
     expect(isValidHexColor("#2F6655")).toBe(true);
     expect(isValidHexColor("#fff")).toBe(false);
@@ -29,6 +93,18 @@ describe("Slide Studio Wave 2A PropertyBar, NativeDataModal, ThumbnailRail & Can
     expect(validateChartData(["A"], [{ name: "S1", values: ["NaN"] }]).errorKey).toBe("native.chart.errInvalid");
     expect(validateChartData(["A"], [{ name: "S1", values: ["Infinity"] }]).errorKey).toBe("native.chart.errInvalid");
     expect(validateChartData(["A"], [{ name: "S1", values: ["-Infinity"] }]).errorKey).toBe("native.chart.errInvalid");
+  });
+
+  test("P2-2: pickSlideImagePath resolves valid image extensions and cancels cleanly", async () => {
+    const client = createMockFixtureDriver();
+    client.workspace.pickAttachment = async () => null;
+    expect(await pickSlideImagePath(client)).toEqual({ cancelled: true });
+
+    client.workspace.pickAttachment = async () => ({ id: "1", name: "fig.png", path: "/tmp/fig.png", kind: "image" });
+    expect(await pickSlideImagePath(client)).toEqual({ path: "/tmp/fig.png" });
+
+    client.workspace.pickAttachment = async () => ({ id: "2", name: "notes.txt", path: "/tmp/notes.txt", kind: "file" });
+    expect(await pickSlideImagePath(client)).toEqual({ invalidExt: true });
   });
 
   test("SlideElementPropertyBar updates style, applies HEX color, deletes, and inserts elements", async () => {
@@ -61,13 +137,21 @@ describe("Slide Studio Wave 2A PropertyBar, NativeDataModal, ThumbnailRail & Can
     await app.press("id:slide-table-add-row");
     await app.press("保存");
     await app.wait(30);
-    expect(app.texts().join("\n")).toContain("ppt-master.semantic-table.v2");
+    const tableLog = app.texts().join("\n");
+    expect(tableLog).toContain("ppt-master.semantic-table.v2");
+    expect(tableLog).toContain('"columns":');
+    expect(tableLog).not.toContain('"hasHeader"');
+    expect(tableLog).not.toContain('"headers"');
 
     await app.press("id:w2a-switch-chart");
     await app.waitFor("id:slide-chart-title-input");
     await app.press("保存");
     await app.wait(30);
-    expect(app.texts().join("\n")).toContain("submit:chart:");
+    const chartLog = app.texts().join("\n");
+    expect(chartLog).toContain("submit:chart:");
+    expect(chartLog).toContain('"type":"column"');
+    expect(chartLog).toContain('"grouping":"clustered"');
+    expect(chartLog).not.toContain('"chartType"');
 
     await app.press("id:w2a-switch-formula");
     await app.waitFor("id:slide-formula-input");
@@ -145,5 +229,45 @@ describe("Slide Studio Wave 2A PropertyBar, NativeDataModal, ThumbnailRail & Can
     await raceApp.press("id:w2a-resolve-patch");
     await raceApp.wait(30);
     expect(raceApp.texts().join("\n")).not.toContain("STALE_SLIDE_1");
+  });
+
+  test("P2-1: SlideNoticeBanner collapses export warnings by default and expands on toggle", async () => {
+    const app = await open(HARNESS, { width: 1080, height: 640, host: { params: { mode: "notice" } } });
+    await app.waitFor("id:slide-history-notice-banner");
+    await app.waitFor("id:slide-notice-warnings-toggle");
+    await app.waitFor("id:slide-notice-open-pptx-btn");
+    await app.waitFor("id:slide-notice-reveal-pptx-btn");
+
+    // Collapsed by default so the 16:9 canvas is never crushed
+    expect(app.shows("id:slide-notice-warnings-list")).toBe(false);
+    await app.press("id:slide-notice-warnings-toggle");
+    await app.waitFor("id:slide-notice-warnings-list");
+    expect(app.texts().join("\n")).toContain("Warning: fallback font Arial");
+
+    await app.press("id:slide-notice-reveal-pptx-btn");
+    await app.wait(20);
+    expect(app.texts().join("\n")).toContain("open:reveal");
+  });
+
+  test("P1-1: self-initiated patchElements preserves selectedElement across preview.revision bumps, while external revision clears it", async () => {
+    const app = await open(HARNESS, { width: 1120, height: 760, host: { params: { mode: "stage-self-patch" } } });
+    await app.waitFor("id:slide-prop-font-size");
+    expect(app.texts().join("\n")).toContain("24px");
+
+    // Two consecutive A+ clicks each bump preview.revision inside onPatchElements -> selection & property bar stay intact
+    await app.press("id:slide-prop-font-inc");
+    await app.wait(40);
+    expect(app.shows("id:slide-prop-font-size")).toBe(true);
+    expect(app.texts().join("\n")).toContain("26px");
+
+    await app.press("id:slide-prop-font-inc");
+    await app.wait(40);
+    expect(app.shows("id:slide-prop-font-size")).toBe(true);
+    expect(app.texts().join("\n")).toContain("28px");
+
+    // External revision bump (e.g. undo/redo/AI) clears selectedElement back to empty hint
+    await app.press("id:w2a-bump-ext-rev");
+    await app.waitFor("id:slide-prop-empty-hint");
+    expect(app.shows("id:slide-prop-font-size")).toBe(false);
   });
 });
