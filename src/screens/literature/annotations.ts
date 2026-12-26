@@ -121,6 +121,7 @@ export async function savePaperAnnotation(
         page: input.page,
         kind: input.kind,
         color: input.color,
+        sortIndex: `${String(input.page).padStart(5, "0")}|${String(now).padStart(13, "0")}`,
         quote: input.quote,
         ...(input.note !== undefined ? { note: input.note } : {}),
         createdAt: now,

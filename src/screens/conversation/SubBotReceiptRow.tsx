@@ -1,9 +1,9 @@
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { matchesProjectScope, normalizeScopePath } from "../../app/job-project-scope";
-import type { SubBotReceiptArtifact, SubagentHandoffSnapshot } from "../../client";
+import type { ScientificVerdict, SubBotReceiptArtifact, SubagentHandoffSnapshot } from "../../client";
 import { language } from "../../i18n";
-import { ActionChip, MetaTag, StatusChip, V2Button } from "../../primitives";
+import { ActionChip, MetaTag, StatusChip, V2Button, type StatusTone } from "../../primitives";
 import { formatClock, formatDurationCompact } from "../../text";
 import { assistantInsect, type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { BotAvatar } from "../home/BotSelect";
@@ -86,6 +86,13 @@ function artifactBaseName(rawPath: string): string {
 
 function avatarInsect(botId?: string): InsectId {
   return botId ? assistantInsect(botId) : "dragonfly";
+}
+
+function scientificVerdictBadge(v: ScientificVerdict | undefined, zh: boolean): { tone: StatusTone; label: string } | null {
+  if (v === "signal_detected") return { tone: "ok", label: zh ? "统计信号" : "Signal detected" };
+  if (v === "no_signal_detected") return { tone: "idle", label: zh ? "无显著信号" : "No significant signal" };
+  if (v === "not_tested") return { tone: "warn", label: zh ? "未做零检验" : "Not null-tested" };
+  return null;
 }
 
 /**
@@ -210,6 +217,9 @@ export function SubBotReceiptRow(props: SubBotReceiptRowProps) {
         </View>
 
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>
+          <If when={Boolean(scientificVerdictBadge(receipt()?.scientificVerdict, zh())) && !props.expanded}>
+            <StatusChip tone={scientificVerdictBadge(receipt()?.scientificVerdict, zh())!.tone} testID={`subbot-receipt-verdict-${props.messageId}`}>{scientificVerdictBadge(receipt()?.scientificVerdict, zh())!.label}</StatusChip>
+          </If>
           <If when={Boolean(metaSummary()) && !props.expanded}>
             <Text
               testID={`receipt-${props.messageId}`}
@@ -256,9 +266,10 @@ export function SubBotReceiptRow(props: SubBotReceiptRowProps) {
           >
             <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
               <If when={Boolean(metaSummary())}>
-                <StatusChip tone={outcomeTone()} testID={`subbot-receipt-status-${props.messageId}`}>
-                  {metaSummary()}
-                </StatusChip>
+                <StatusChip tone={outcomeTone()} testID={`subbot-receipt-status-${props.messageId}`}>{metaSummary()}</StatusChip>
+              </If>
+              <If when={Boolean(scientificVerdictBadge(receipt()?.scientificVerdict, zh()))}>
+                <StatusChip tone={scientificVerdictBadge(receipt()?.scientificVerdict, zh())!.tone} testID={`subbot-receipt-verdict-${props.messageId}`}>{scientificVerdictBadge(receipt()?.scientificVerdict, zh())!.label}</StatusChip>
               </If>
               <If when={Boolean(verificationLabel())}>
                 <MetaTag testID={`subbot-receipt-verify-${props.messageId}`}>

@@ -37,7 +37,7 @@ test("stripAnsiCodes and quote builders format clean troubleshooting & paper pro
       year: 2023,
       pdfPath: "/Users/lab/papers/budden2023.pdf",
       excerpt: "SCFA regulates alveolar macrophages.",
-      annotations: [{ id: "a1", paperId: SAMPLE_PAPER.id, kind: "highlight", page: 4, color: "yellow", quote: "SCFA axis", note: "Key mechanism", createdAt: 1, updatedAt: 1 }],
+      annotations: [{ id: "a1", paperId: SAMPLE_PAPER.id, kind: "highlight", page: 4, color: "yellow", sortIndex: "00004|000001", quote: "SCFA axis", note: "Key mechanism", createdAt: 1, updatedAt: 1 }],
     },
     true,
   );

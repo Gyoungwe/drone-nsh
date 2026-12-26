@@ -43,7 +43,7 @@ jobs:
 
       # Blocking. Drone owns the NSH protocol; src/client/protocol.generated.ts must equal
       # what Drone's generator produces at a pinned commit.
-      # PINNED SHA: Gyoungwe/Drone main (d88c306e, includes Item #638 S1+S2, #627, #634).
+      # PINNED SHA: Gyoungwe/Drone main (ea156a2c, includes #723/#725/#726/#727).
       # Contract change order: merge the Drone change first, then in this repo run
       #   node <drone>/scripts/sync-nsh-protocol.mjs --target .
       # and bump this SHA in the same PR.
@@ -51,7 +51,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: Gyoungwe/Drone
-          ref: d88c306e6852a4cc7b31f98828619bc615fe7a9a
+          ref: ea156a2c3d6a9b7ede7ba0424ad6edd0a45fe72b
           path: .drone-contract
           sparse-checkout: |
             scripts/sync-nsh-protocol.mjs

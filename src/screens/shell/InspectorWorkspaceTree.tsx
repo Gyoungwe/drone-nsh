@@ -1,4 +1,4 @@
-import { effect, signal, Text, View } from "nsh";
+import { effect, signal, Text, View, type JSX } from "nsh";
 import { copyArtifactPathWithToast } from "../../app/artifact-path-resolver";
 import type { WorkspaceEntry } from "../../client/types";
 import { language } from "../../i18n";
@@ -356,4 +356,16 @@ export function createInspectorFileTree(opts: {
     renderHiddenToggle,
     renderRows,
   };
+}
+
+export function FileSection(props: { first?: boolean; testID: string; title: string; trailing: JSX.Element; children?: JSX.Element }) {
+  return (
+    <View testID={props.testID} style={{ borderTopWidth: props.first ? 0 : 1, borderTopColor: palette().border, paddingTop: props.first ? 2 : 10, gap: 6 }}>
+      <View testID={`${props.testID}-header`} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <Text style={{ flex: 1, minWidth: 0, fontSize: 11, letterSpacing: 1, color: palette().inkMuted, fontWeight: "600", numberOfLines: 1, textOverflow: "ellipsis" }}>{props.title}</Text>
+        {props.trailing}
+      </View>
+      {props.children}
+    </View>
+  );
 }

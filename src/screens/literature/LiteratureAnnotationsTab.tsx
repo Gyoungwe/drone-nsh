@@ -41,6 +41,8 @@ function kindLabel(kind: LiteratureAnnotation["kind"]): string {
       return lt("lit.annKindNote");
     case "bookmark":
       return lt("lit.annKindBookmark");
+    case "area":
+      return language() === "zh" ? "区域" : "Area";
   }
 }
 

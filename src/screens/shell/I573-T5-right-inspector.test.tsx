@@ -151,7 +151,7 @@ describe("Item #573-T5 Right Inspector 5-Tab Integration", () => {
     expect(recentSession[1]!.scope).toBe("global");
   });
 
-  test("shellStr provides concise 2-character Chinese and English labels for all 5 tabs", () => {
+  test("shellStr provides concise 2-character Chinese and English labels for all 6 tabs", () => {
     setLanguage("zh");
     try {
       expect([
@@ -160,19 +160,21 @@ describe("Item #573-T5 Right Inspector 5-Tab Integration", () => {
         shellStr("inspector.tabLinks"),
         shellStr("inspector.tabFiles"),
         shellStr("inspector.tabCompute"),
-      ]).toEqual(["总览", "蜂群", "关联", "文件", "算力"]);
+        shellStr("inspector.tabLedger"),
+      ]).toEqual(["总览", "蜂群", "关联", "文件", "算力", "账本"]);
       expect(shellStr("inspector.swarmExpandSplit")).toBe("分屏展开");
       expect(shellStr("inspector.hiddenFilesShort")).toBe("隐藏");
 
       setLanguage("en");
       expect(shellStr("inspector.tabSwarm")).toBe("Swarm");
+      expect(shellStr("inspector.tabLedger")).toBe("Ledger");
       expect(shellStr("inspector.swarmExpandSplit")).toBe("Split View");
     } finally {
       setLanguage("zh");
     }
   });
 
-  test("5-tab switcher fits on a single row, Swarm tab shows split button, and Links tab accepts edited memory proposal with instant recent-memory echo", async () => {
+  test("6-tab switcher fits on a single row, Swarm tab shows split button, and Links tab accepts edited memory proposal with instant recent-memory echo", async () => {
     const app = await open(SHELL_HARNESS, {
       width: 960,
       height: 760,
@@ -182,13 +184,14 @@ describe("Item #573-T5 Right Inspector 5-Tab Integration", () => {
       },
     });
 
-    // 1. All 5 tabs render on a single horizontal row without overlap
+    // 1. All 6 tabs render on a single horizontal row without overlap
     const tabIds = [
       "id:inspector-tab-overview",
       "id:inspector-tab-swarm",
       "id:inspector-tab-links",
       "id:inspector-tab-files",
       "id:inspector-tab-compute",
+      "id:inspector-tab-ledger",
     ];
     const layouts = tabIds.map((id) => {
       expect(app.shows(id)).toBe(true);

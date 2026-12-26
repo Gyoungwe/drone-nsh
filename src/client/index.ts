@@ -64,6 +64,13 @@ export {
   subscribeSlideRuntimeProgress,
   type DroneSlidesClient,
 } from "./slides-client";
+export {
+  createResearchLedgerRpcApi,
+  isResearchLedgerEmpty,
+  isResearchLedgerUpdatedEvent,
+  normalizeResearchLedgerDir,
+  type ResearchLedgerRpcApi,
+} from "./research-ledger-client";
 export type * from "./types";
 export type * from "./types-wave-c3";
 export { isMethodMissingError } from "./resource-truth-utils";

@@ -1848,6 +1848,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           page: input.page,
           kind: input.kind,
           color: input.color,
+          sortIndex: `${String(input.page).padStart(5, "0")}|${String(now).padStart(13, "0")}`,
           quote: input.quote,
           ...(input.note !== undefined ? { note: input.note } : {}),
           createdAt: now,
@@ -3722,6 +3723,23 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           stderr: "",
           exitCode: 0,
           status: readUpdateStatus(),
+        };
+      },
+    },
+
+    researchLedger: {
+      async get() {
+        return null;
+      },
+      async exportBundle(params) {
+        const dir = params.projectDir.replace(/\/+$/, "");
+        return {
+          zipPath: `${dir}/exports/discovery-bundle-mock.zip`,
+          sha256: "0".repeat(64),
+          bytes: 4096,
+          fileCount: 4,
+          skippedFiles: [],
+          redactedCount: 0,
         };
       },
     },

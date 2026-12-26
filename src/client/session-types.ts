@@ -105,6 +105,7 @@ export type {
   MobileAccessMode,
   PermissionDecision,
   SlashCommandInfo,
+  ScientificVerdict,
   SubBotReceipt,
   SubBotReceiptArtifact,
   ContextBreakdownItem,

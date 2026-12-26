@@ -8,15 +8,16 @@ import { PAGE } from "../../theme/page";
 import { InspectorComputeTab, type ComputeJobTroubleshootPayload } from "./InspectorComputeTab";
 import { countInspectorLinks, InspectorLinksTab, linkTargetToPreview, type InspectorLinkedNote, type InspectorLinkedPaper, type InspectorLinkTarget } from "./InspectorLinksTab";
 import { InspectorLoadedContextCard } from "./InspectorLoadedContextCard";
+import { createInspectorResearchLedgerTracker, InspectorResearchLedgerTab } from "./InspectorResearchLedgerTab";
 import type { RecentAcceptedMemoryItem, RecentAcceptedScope } from "./memory-proposal-scope";
 import { InspectorProposalsPanel } from "./InspectorProposalsPanel";
 import { createInspectorSwarmTracker, InspectorSwarmTab } from "./InspectorSwarmTab";
 import { filterVisibleInspectorTodos, InspectorContextCard, InspectorLegacyMemoryCard, InspectorTaskCard, resolveVisibleStageSummary } from "./InspectorTaskAndContext";
-import { createInspectorFileTree } from "./InspectorWorkspaceTree";
+import { createInspectorFileTree, FileSection } from "./InspectorWorkspaceTree";
 import { shellStr } from "./strings";
 
 export type InspectorMode = "conversation" | "projects" | "knowledge" | "custom";
-export type InspectorTabId = "overview" | "swarm" | "links" | "files" | "compute";
+export type InspectorTabId = "overview" | "swarm" | "links" | "files" | "compute" | "ledger";
 
 export interface ArtifactPreviewInfo {
   id: string;
@@ -101,7 +102,7 @@ export interface RightInspectorPaneProps {
 }
 
 /**
- * Unified 5-tab Right Inspector Workbench ("总览 / 蜂群 / 关联 / 文件 / 算力") with low-glare
+ * Unified 6-tab Right Inspector Workbench ("总览 / 蜂群 / 关联 / 文件 / 算力 / 账本") with low-glare
  * Warm Alabaster / Soft Light Glass surfaces and full-pane ArtifactPreviewSlot overlay.
  */
 export function RightInspectorPane(props: RightInspectorPaneProps) {
@@ -161,6 +162,10 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
   const swarm = createInspectorSwarmTracker({
     getClient: () => props.client, getProjectDir: () => effectiveProjectCwd() || undefined,
     getSessionId: () => props.sessionId ?? undefined, getActive: () => isConversationMode() && !activePreview(),
+  });
+  const ledger = createInspectorResearchLedgerTracker({
+    getClient: () => props.client, getProjectDir: () => effectiveProjectCwd() || undefined,
+    getActive: () => isConversationMode() && !activePreview(),
   });
 
   const handleClosePreview = () => {
@@ -273,10 +278,10 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
         />
       </If>
 
-      {/* Priority 5: Conversation Unified 5-Tab Workbench (总览 / 蜂群 / 关联 / 文件 / 算力) */}
+      {/* Priority 5: Conversation Unified 6-Tab Workbench (总览 / 蜂群 / 关联 / 文件 / 算力 / 账本) */}
       <If when={!activePreview() && isConversationMode()}>
         <View testID="inspector-conversation-panel" style={{ flex: 1, minHeight: 0 }}>
-          <View style={{ paddingHorizontal: 10, paddingTop: 10, paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: palette().border }}>
+          <View style={{ paddingHorizontal: 8, paddingTop: 10, paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: palette().border }}>
             <SlidingTabBar<InspectorTabId>
               testID="inspector-tabs"
               ariaLabel={zh() ? "右栏工作台页签" : "Inspector workbench tabs"}
@@ -290,6 +295,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                 { id: "links", label: shellStr("inspector.tabLinks"), count: linkCount() > 0 ? linkCount() : undefined, testID: "inspector-tab-links" },
                 { id: "files", label: shellStr("inspector.tabFiles"), testID: "inspector-tab-files" },
                 { id: "compute", label: shellStr("inspector.tabCompute"), count: activeJobsCount() > 0 ? activeJobsCount() : undefined, testID: "inspector-tab-compute" },
+                { id: "ledger", label: shellStr("inspector.tabLedger"), count: ledger.badgeCount(), testID: "inspector-tab-ledger" },
               ]}
             />
           </View>
@@ -375,25 +381,15 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                   onOpenGlobalCompute={props.onOpenGlobalCompute} onSendJobToAssistant={props.onSendJobToAssistant} onRefresh={props.onRefreshCompute}
                 />
               </If>
+
+              <If when={currentTab() === "ledger"}>
+                <InspectorResearchLedgerTab client={props.client} projectDir={effectiveProjectCwd()} snapshot={ledger.snapshot()} />
+              </If>
             </InsetScrollArea>
           </If>
           </SlidingTabPanel>
         </View>
       </If>
-    </View>
-  );
-}
-
-function FileSection(props: { first?: boolean; testID: string; title: string; trailing: JSX.Element; children?: JSX.Element }) {
-  return (
-    <View testID={props.testID} style={{ borderTopWidth: props.first ? 0 : 1, borderTopColor: palette().border, paddingTop: props.first ? 2 : 10, gap: 6 }}>
-      <View testID={`${props.testID}-header`} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <Text style={{ flex: 1, minWidth: 0, fontSize: 11, letterSpacing: 1, color: palette().inkMuted, fontWeight: "600", numberOfLines: 1, textOverflow: "ellipsis" }}>
-          {props.title}
-        </Text>
-        {props.trailing}
-      </View>
-      {props.children}
     </View>
   );
 }
