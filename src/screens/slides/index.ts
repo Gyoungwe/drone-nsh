@@ -4,6 +4,8 @@ export { SlideDeckGallery, type SlideDeckGalleryProps, type SlideGalleryFilter }
 export { SlideNewDeckModal, type SlideNewDeckModalProps } from "./SlideNewDeckModal";
 export { SlideThumbnailRail, type SlideThumbnailRailProps } from "./SlideThumbnailRail";
 export { SlideCanvasStage, type SlideCanvasStageProps } from "./SlideCanvasStage";
+export { SlideElementPropertyBar, type SlideElementPropertyBarProps } from "./SlideElementPropertyBar";
+export { SlideNativeDataModal, type SlideNativeDataModalProps } from "./SlideNativeDataModal";
 export { SlideNotesDrawer, type SlideNotesDrawerProps } from "./SlideNotesDrawer";
 export { createSlideDeckState, type SlideDeckStateController } from "./use-slide-deck-state";
 export { st, type SlideStringKey } from "./slide-strings";

@@ -57,12 +57,17 @@ export {
 } from "./local-embed-client";
 export {
   createSlidesRpcApi,
+  extractSlideErrorCode,
   isSlideDeckUpdatedEvent,
   isSlideRuntimeProgressEvent,
   sanitizeSlideError,
   subscribeSlideDeckUpdated,
   subscribeSlideRuntimeProgress,
   type DroneSlidesClient,
+  type SlideHistoryListResult,
+  type SlideLockResult,
+  type SlideRpcError,
+  type SlideStructuredErrorCode,
 } from "./slides-client";
 export {
   createResearchLedgerRpcApi,

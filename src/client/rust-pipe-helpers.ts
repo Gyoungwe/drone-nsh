@@ -216,7 +216,7 @@ export function resolveInvokeTimeoutMs(method: string, configured?: number): num
   if (/^rsi\.runAuditNow$/.test(method)) return 210_000;
   if (/^updates\.upgradeHomebrew$/.test(method)) return 320_000;
   if (/^settings\.authorizeProvider$/.test(method)) return 360_000;
-  if (/^workspace\.pick|^knowledge\.pickVaultFolder$|^settings\.pickExtensionFolder$|^settings\.importLocalLayaDir$|^settings\.installLocalLaya$|^settings\.updateLocalLaya$|^settings\.installSkill$|^settings\.updateSkillRepo$|^settings\.syncWebdavNow$|^settings\.authorizeConnector$|^settings\.exportFastBrainCorpus$|reselectWorkspace|^sessions\.create$|^literature\.importPaths$|^literature\.generateSummary$|^slides\.createDeck$|^slides\.importTemplate$/.test(method)) {
+  if (/^workspace\.pick|^knowledge\.pickVaultFolder$|^settings\.pickExtensionFolder$|^settings\.importLocalLayaDir$|^settings\.installLocalLaya$|^settings\.updateLocalLaya$|^settings\.installSkill$|^settings\.updateSkillRepo$|^settings\.syncWebdavNow$|^settings\.authorizeConnector$|^settings\.exportFastBrainCorpus$|reselectWorkspace|^sessions\.create$|^literature\.importPaths$|^literature\.generateSummary$|^slides\.createDeck$|^slides\.importTemplate$|^slides\.exportPptx$/.test(method)) {
     return 125000;
   }
   return 30000;

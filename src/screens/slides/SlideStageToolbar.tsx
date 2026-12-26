@@ -1,6 +1,6 @@
 import { Text, View } from "nsh";
 import { MetaTag, UiIcon, V2Button } from "../../primitives";
-import { palette, TYPOGRAPHY } from "../../theme";
+import { palette, SPACE, TYPOGRAPHY } from "../../theme";
 import { st } from "./slide-strings";
 
 export interface SlideStageToolbarProps {
@@ -10,15 +10,24 @@ export interface SlideStageToolbarProps {
   readonly hasReviewPng: boolean;
   readonly hasPptx: boolean;
   readonly viewMode: "svg" | "png";
+  readonly editMode?: boolean;
   readonly annotateMode: boolean;
   readonly svgAnnotateSubmode: "element" | "region";
   readonly exporting: boolean;
   readonly onBack: () => void;
   readonly onViewModeChange: (mode: "svg" | "png") => void;
+  readonly onToggleEdit?: () => void;
   readonly onToggleAnnotate: () => void;
   readonly onSvgAnnotateSubmodeChange: (mode: "element" | "region") => void;
   readonly onExportPptx: () => void;
   readonly onOpenPptx: (revealOnly?: boolean) => void;
+  /** Reserved Wave 2B history & undo/redo hooks (optional in Wave 2A). */
+  readonly canUndo?: boolean;
+  readonly canRedo?: boolean;
+  readonly headRevId?: string;
+  readonly onUndo?: () => void;
+  readonly onRedo?: () => void;
+  readonly onToggleHistory?: () => void;
 }
 
 export function SlideStageToolbar(props: SlideStageToolbarProps) {
@@ -26,19 +35,19 @@ export function SlideStageToolbar(props: SlideStageToolbarProps) {
     <View
       testID="slide-stage-toolbar"
       style={{
-        minHeight: 46,
-        paddingHorizontal: 14,
-        paddingVertical: 6,
+        minHeight: 44,
+        paddingHorizontal: SPACE.md,
+        paddingVertical: SPACE.smOptical,
         borderBottomWidth: 1,
         borderBottomColor: palette().border,
         flexDirection: "row",
         flexWrap: "wrap",
         alignItems: "center",
         justifyContent: "space-between",
-        gap: 8,
+        gap: SPACE.sm,
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1, minWidth: 0 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flexShrink: 1, minWidth: 0 }}>
         <V2Button testID="slide-stage-back" variant="ghost" size="xs" icon="chevron-left" onPress={props.onBack}>
           {st("stage.back")}
         </V2Button>
@@ -53,8 +62,8 @@ export function SlideStageToolbar(props: SlideStageToolbarProps) {
         </MetaTag>
       </View>
 
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-        <If when={props.hasReviewPng}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.smOptical }}>
+        <If when={props.hasReviewPng && !props.editMode}>
           <V2Button
             testID="slide-view-svg-btn"
             variant={props.viewMode === "svg" ? "secondary" : "ghost"}
@@ -70,6 +79,18 @@ export function SlideStageToolbar(props: SlideStageToolbarProps) {
             onPress={() => props.onViewModeChange("png")}
           >
             {st("stage.view.png")}
+          </V2Button>
+        </If>
+
+        <If when={Boolean(props.onToggleEdit)}>
+          <V2Button
+            testID="slide-edit-toggle-btn"
+            variant={props.editMode ? "primary" : "secondary"}
+            size="xs"
+            icon="pencil"
+            onPress={props.onToggleEdit}
+          >
+            {props.editMode ? st("stage.editActive") : st("stage.edit")}
           </V2Button>
         </If>
 

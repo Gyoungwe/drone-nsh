@@ -1,6 +1,6 @@
 import { Image, Scroll, Text, View } from "nsh";
 import type { SlidePageSummary } from "../../client/protocol.generated";
-import { PressableRow } from "../../primitives";
+import { PressableRow, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { st } from "./slide-strings";
 
@@ -9,7 +9,15 @@ export interface SlideThumbnailRailProps {
   readonly currentIndex: number;
   readonly thumbnails: Readonly<Record<number, string | null>>;
   readonly compact?: boolean;
+  readonly editMode?: boolean;
+  readonly busy?: boolean;
+  readonly lockedSlideIds?: Readonly<Record<string, boolean>>;
   readonly onSelectSlide: (index: number) => void;
+  readonly onMoveSlide?: (index: number, direction: "up" | "down") => void;
+  readonly onDuplicateSlide?: (index: number) => void;
+  readonly onDeleteSlide?: (index: number) => void;
+  readonly onToggleLockSlide?: (index: number, nextLocked: boolean) => void;
+  readonly onInsertBlankSlide?: () => void;
   readonly testID?: string;
 }
 
@@ -19,143 +27,244 @@ function padIndex(index: number): string {
 
 /**
  * State C left thumbnail rail (204px) or narrow-viewport horizontal filmstrip (<1080px).
- * Strictly ZERO `<WebView>` instances: renders PNG thumbnails when available, or
- * Warm Alabaster 16:9 paper mini info cards with mono index + title + stage dot.
+ * Strictly ZERO `<WebView>` instances: renders PNG thumbnails or paper mini cards,
+ * plus Direct Edit page management actions and AI-overwrite lock badges.
  */
 export function SlideThumbnailRail(props: SlideThumbnailRailProps) {
   const isCompact = () => Boolean(props.compact);
+  const isLocked = (slideId: string) => Boolean(props.lockedSlideIds?.[slideId]);
 
   const renderCard = (slide: () => SlidePageSummary) => {
     const selected = () => props.currentIndex === slide().index;
     const thumbUrl = () => props.thumbnails[slide().index] ?? null;
     const statusColor = () => (slide().stage === "final" ? palette().ok : palette().warn);
+    const locked = () => isLocked(slide().id);
+    const pos = () => props.slides.findIndex((s) => s.index === slide().index);
+    const canMoveUp = () => pos() > 0;
+    const canMoveDown = () => pos() >= 0 && pos() < props.slides.length - 1;
 
     return (
-      <PressableRow
-        testID={`slide-thumb-${slide().index}`}
-        selected={selected()}
-        accessibilityLabel={`${padIndex(slide().index)} ${slide().title}`}
-        onPress={() => props.onSelectSlide(slide().index)}
-        style={{
-          position: "relative",
-          padding: 6,
-          paddingLeft: isCompact() ? 6 : 10,
-          borderRadius: RADIUS.control,
-          backgroundColor: selected() ? palette().surfaceHover : "transparent",
-          width: isCompact() ? 148 : "100%",
-          flexShrink: 0,
-        }}
-      >
-        <If when={selected()}>
-          <View
-            testID={`slide-thumb-indicator-${slide().index}`}
-            style={
-              isCompact()
-                ? {
-                    position: "absolute",
-                    left: 8,
-                    right: 8,
-                    bottom: 0,
-                    height: 3,
-                    borderRadius: RADIUS.pill,
-                    backgroundColor: palette().primary,
-                  }
-                : {
-                    position: "absolute",
-                    left: 0,
-                    top: 8,
-                    bottom: 8,
-                    width: 3,
-                    borderRadius: RADIUS.pill,
-                    backgroundColor: palette().primary,
-                  }
-            }
-          />
-        </If>
-
-        <View style={{ width: "100%", gap: SPACE.xs }}>
-          <View
-            style={{
-              width: "100%",
-              height: isCompact() ? 56 : 96,
-              borderRadius: RADIUS.tag,
-              backgroundColor: palette().canvas,
-              borderWidth: 1,
-              borderColor: selected() ? palette().primary : palette().border,
-              overflow: "hidden",
-              padding: thumbUrl() ? 0 : 8,
-              justifyContent: "space-between",
-            }}
-          >
-            <If
-              when={Boolean(thumbUrl())}
-              else={
-                <View style={{ flex: 1, justifyContent: "space-between" }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                    <Text
-                      style={{
-                        fontSize: TYPOGRAPHY.fontSize.lg,
-                        fontFamily: "monospace",
-                        fontWeight: "600",
-                        color: selected() ? palette().primary : palette().inkSubtle,
-                      }}
-                    >
-                      {padIndex(slide().index)}
-                    </Text>
-                    <View
-                      style={{
-                        width: 6,
-                        height: 6,
-                        borderRadius: RADIUS.pill,
-                        backgroundColor: statusColor(),
-                      }}
-                    />
-                  </View>
-                  <Text
-                    style={{
-                      fontSize: TYPOGRAPHY.fontSize.xs,
-                      color: palette().ink,
-                      fontWeight: selected() ? "600" : "400",
-                      numberOfLines: 2,
-                    }}
-                  >
-                    {slide().title}
-                  </Text>
-                </View>
+      <View style={{ width: isCompact() ? 148 : "100%", flexShrink: 0, gap: SPACE.xxs }}>
+        <PressableRow
+          testID={`slide-thumb-${slide().index}`}
+          selected={selected()}
+          accessibilityLabel={`${padIndex(slide().index)} ${slide().title}`}
+          onPress={() => props.onSelectSlide(slide().index)}
+          style={{
+            position: "relative",
+            padding: SPACE.smOptical,
+            paddingLeft: isCompact() ? SPACE.smOptical : SPACE.mdOptical,
+            borderRadius: RADIUS.control,
+            backgroundColor: selected() ? palette().surfaceHover : "transparent",
+            width: "100%",
+          }}
+        >
+          <If when={selected()}>
+            <View
+              testID={`slide-thumb-indicator-${slide().index}`}
+              style={
+                isCompact()
+                  ? {
+                      position: "absolute",
+                      left: SPACE.sm,
+                      right: SPACE.sm,
+                      bottom: SPACE.none,
+                      height: SPACE.xs,
+                      borderRadius: RADIUS.pill,
+                      backgroundColor: palette().primary,
+                    }
+                  : {
+                      position: "absolute",
+                      left: SPACE.none,
+                      top: SPACE.sm,
+                      bottom: SPACE.sm,
+                      width: SPACE.xs,
+                      borderRadius: RADIUS.pill,
+                      backgroundColor: palette().primary,
+                    }
               }
-            >
-              <Image
-                testID={`slide-thumb-img-${slide().index}`}
-                src={thumbUrl() ?? ""}
-                style={{ width: "100%", height: "100%", objectFit: "contain" }}
-              />
-            </If>
-          </View>
+            />
+          </If>
 
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6, paddingHorizontal: 2 }}>
-            <Text
-              style={{
-                flex: 1,
-                fontSize: TYPOGRAPHY.fontSize.xs,
-                color: selected() ? palette().ink : palette().inkMuted,
-                fontWeight: selected() ? "600" : "400",
-                numberOfLines: 1,
-              }}
-            >
-              {`${padIndex(slide().index)} ${slide().title}`}
-            </Text>
+          <View style={{ width: "100%", gap: SPACE.xs }}>
             <View
               style={{
-                width: 5,
-                height: 5,
-                borderRadius: RADIUS.pill,
-                backgroundColor: statusColor(),
-                flexShrink: 0,
+                width: "100%",
+                height: isCompact() ? 56 : 96,
+                borderRadius: RADIUS.tag,
+                backgroundColor: palette().canvas,
+                borderWidth: 1,
+                borderColor: selected() ? palette().primary : palette().border,
+                overflow: "hidden",
+                padding: thumbUrl() ? SPACE.none : SPACE.sm,
+                justifyContent: "space-between",
+                position: "relative",
               }}
-            />
+            >
+              <If
+                when={Boolean(thumbUrl())}
+                else={
+                  <View style={{ flex: 1, justifyContent: "space-between" }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                      <Text
+                        style={{
+                          fontSize: TYPOGRAPHY.fontSize.lg,
+                          fontFamily: "monospace",
+                          fontWeight: "600",
+                          color: selected() ? palette().primary : palette().inkSubtle,
+                          fontVariant: [...TYPOGRAPHY.tabularNums],
+                        }}
+                      >
+                        {padIndex(slide().index)}
+                      </Text>
+                      <View
+                        style={{
+                          width: SPACE.smOptical,
+                          height: SPACE.smOptical,
+                          borderRadius: RADIUS.pill,
+                          backgroundColor: statusColor(),
+                        }}
+                      />
+                    </View>
+                    <Text
+                      style={{
+                        fontSize: TYPOGRAPHY.fontSize.xs,
+                        color: palette().ink,
+                        fontWeight: selected() ? "600" : "400",
+                        numberOfLines: 2,
+                      }}
+                    >
+                      {slide().title}
+                    </Text>
+                  </View>
+                }
+              >
+                <Image
+                  testID={`slide-thumb-img-${slide().index}`}
+                  src={thumbUrl() ?? ""}
+                  style={{ width: "100%", height: "100%", objectFit: "contain" }}
+                />
+              </If>
+
+              <If when={locked()}>
+                <View
+                  testID={`slide-thumb-lock-badge-${slide().index}`}
+                  style={{
+                    position: "absolute",
+                    top: SPACE.xs,
+                    right: SPACE.xs,
+                    paddingHorizontal: SPACE.xs,
+                    paddingVertical: SPACE.xxs,
+                    borderRadius: RADIUS.tag,
+                    backgroundColor: palette().popover,
+                    borderWidth: 1,
+                    borderColor: palette().borderStrong,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: SPACE.xxs,
+                  }}
+                >
+                  <UiIcon name="lock" size={11} color={palette().primary} />
+                </View>
+              </If>
+            </View>
+
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.smOptical, paddingHorizontal: SPACE.xxs }}>
+              <Text
+                style={{
+                  flex: 1,
+                  fontSize: TYPOGRAPHY.fontSize.xs,
+                  color: selected() ? palette().ink : palette().inkMuted,
+                  fontWeight: selected() ? "600" : "400",
+                  numberOfLines: 1,
+                  fontVariant: [...TYPOGRAPHY.tabularNums],
+                }}
+              >
+                {`${padIndex(slide().index)} ${slide().title}`}
+              </Text>
+              <View
+                style={{
+                  width: SPACE.smOptical,
+                  height: SPACE.smOptical,
+                  borderRadius: RADIUS.pill,
+                  backgroundColor: statusColor(),
+                  flexShrink: 0,
+                }}
+              />
+            </View>
           </View>
-        </View>
-      </PressableRow>
+        </PressableRow>
+
+        <If when={Boolean(props.editMode) && !isCompact()}>
+          <View
+            testID={`slide-thumb-actions-${slide().index}`}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              paddingHorizontal: SPACE.sm,
+              paddingBottom: SPACE.xs,
+              gap: SPACE.xxs,
+            }}
+          >
+            <V2Button
+              testID={`slide-move-up-${slide().index}`}
+              variant="ghost"
+              size="xs"
+              iconOnly
+              disabled={props.busy || !canMoveUp()}
+              accessibilityLabel={st("rail.moveUp")}
+              onPress={() => props.onMoveSlide?.(slide().index, "up")}
+            >
+              <UiIcon name="chevron-up" size={12} color={palette().inkMuted} />
+            </V2Button>
+            <V2Button
+              testID={`slide-move-down-${slide().index}`}
+              variant="ghost"
+              size="xs"
+              iconOnly
+              disabled={props.busy || !canMoveDown()}
+              accessibilityLabel={st("rail.moveDown")}
+              onPress={() => props.onMoveSlide?.(slide().index, "down")}
+            >
+              <UiIcon name="chevron-down" size={12} color={palette().inkMuted} />
+            </V2Button>
+            <V2Button
+              testID={`slide-duplicate-${slide().index}`}
+              variant="ghost"
+              size="xs"
+              iconOnly
+              disabled={props.busy}
+              accessibilityLabel={st("rail.duplicate")}
+              onPress={() => props.onDuplicateSlide?.(slide().index)}
+            >
+              <UiIcon name="copy" size={12} color={palette().inkMuted} />
+            </V2Button>
+            <V2Button
+              testID={`slide-lock-toggle-${slide().index}`}
+              variant={locked() ? "secondary" : "ghost"}
+              size="xs"
+              iconOnly
+              disabled={props.busy}
+              accessibilityLabel={locked() ? st("rail.unlock") : st("rail.lock")}
+              onPress={() => props.onToggleLockSlide?.(slide().index, !locked())}
+            >
+              <UiIcon name="lock" size={12} color={locked() ? palette().primary : palette().inkMuted} />
+            </V2Button>
+            <V2Button
+              testID={`slide-delete-${slide().index}`}
+              variant="ghost"
+              size="xs"
+              iconOnly
+              disabled={props.busy || props.slides.length <= 1}
+              accessibilityLabel={st("rail.delete")}
+              onPress={() => props.onDeleteSlide?.(slide().index)}
+            >
+              <UiIcon name="trash-2" size={12} color={palette().destructive} />
+            </V2Button>
+          </View>
+        </If>
+      </View>
     );
   };
 
@@ -188,8 +297,8 @@ export function SlideThumbnailRail(props: SlideThumbnailRailProps) {
         style={{ flex: 1 }}
         contentStyle={
           isCompact()
-            ? { flexDirection: "row", alignItems: "center", paddingHorizontal: 10, gap: 8 }
-            : { paddingHorizontal: 8, paddingVertical: 10, gap: 6 }
+            ? { flexDirection: "row", alignItems: "center", paddingHorizontal: SPACE.mdOptical, gap: SPACE.sm }
+            : { paddingHorizontal: SPACE.sm, paddingVertical: SPACE.mdOptical, gap: SPACE.smOptical }
         }
       >
         <Each of={props.slides} key={(s) => `${s.index}:${s.id}`}>
@@ -200,16 +309,28 @@ export function SlideThumbnailRail(props: SlideThumbnailRailProps) {
       <If when={!isCompact()}>
         <View
           style={{
-            paddingHorizontal: 12,
-            paddingVertical: 8,
+            paddingHorizontal: SPACE.md,
+            paddingVertical: SPACE.sm,
             borderTopWidth: 1,
             borderTopColor: palette().border,
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
+            gap: SPACE.smOptical,
           }}
         >
-          <Text testID="slide-rail-count" style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
+          <If when={Boolean(props.onInsertBlankSlide)}>
+            <V2Button
+              testID="slide-rail-insert-blank"
+              variant="secondary"
+              size="xs"
+              disabled={props.busy}
+              onPress={props.onInsertBlankSlide}
+            >
+              {st("rail.insertBlank")}
+            </V2Button>
+          </If>
+          <Text
+            testID="slide-rail-count"
+            style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}
+          >
             {st("stage.slideCount", { count: props.slides.length })}
           </Text>
         </View>

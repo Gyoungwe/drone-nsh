@@ -69,9 +69,92 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
   const newDeckModalOpen = signal(false);
   const modalDraft = signal<PendingSlideDraft | null>(null);
   const chatWidth = signal(DEFAULT_CHAT_WIDTH);
+  const editMode = signal(false);
+  const railBusy = signal(false);
+  const lockedSlideIds = signal<Readonly<Record<string, boolean>>>({});
 
   let resizeStartX: number | null = null;
   let resizeStartWidth = DEFAULT_CHAT_WIDTH;
+
+  effect(() => {
+    const deckId = state.activeDeckId();
+    const rev = state.snapshot()?.revision;
+    if (!deckId || rev === undefined) {
+      queueMicrotask(() => lockedSlideIds.set({}));
+      return;
+    }
+    const listHist = props.client.slides?.listHistory;
+    if (!listHist) return;
+    void listHist({ deckId, limit: 1 }).then((res) => {
+      const locks: Record<string, boolean> = {};
+      for (const [id, guard] of Object.entries(res.userEditGuards ?? {})) {
+        if (guard?.lockedByUser) locks[id] = true;
+      }
+      lockedSlideIds.set(locks);
+    }).catch(() => undefined);
+  });
+
+  const handleMoveSlide = async (index: number, direction: "up" | "down") => {
+    const snap = state.snapshot();
+    const api = props.client.slides;
+    if (!snap || !api || railBusy()) return;
+    const ids = snap.slides.map((s) => s.id);
+    const pos = snap.slides.findIndex((s) => s.index === index);
+    const targetPos = direction === "up" ? pos - 1 : pos + 1;
+    if (pos < 0 || targetPos < 0 || targetPos >= ids.length) return;
+    const nextOrder = [...ids];
+    const [moved] = nextOrder.splice(pos, 1);
+    nextOrder.splice(targetPos, 0, moved!);
+    railBusy.set(true);
+    try {
+      await api.manageSlides({ deckId: snap.deck.id, action: { op: "reorder", order: nextOrder }, expectedHeadRev: snap.headRevId, actor: "user" });
+      await state.openDeck(snap.deck.id);
+    } finally { railBusy.set(false); }
+  };
+
+  const handleDuplicateSlide = async (index: number) => {
+    const snap = state.snapshot();
+    const api = props.client.slides;
+    if (!snap || !api || railBusy()) return;
+    railBusy.set(true);
+    try {
+      await api.manageSlides({ deckId: snap.deck.id, action: { op: "duplicate", slideIndex: index }, expectedHeadRev: snap.headRevId, actor: "user" });
+      await state.openDeck(snap.deck.id);
+    } finally { railBusy.set(false); }
+  };
+
+  const handleDeleteSlide = async (index: number) => {
+    const snap = state.snapshot();
+    const api = props.client.slides;
+    if (!snap || !api || railBusy() || snap.slides.length <= 1) return;
+    railBusy.set(true);
+    try {
+      await api.manageSlides({ deckId: snap.deck.id, action: { op: "delete", slideIndex: index }, expectedHeadRev: snap.headRevId, actor: "user" });
+      await state.openDeck(snap.deck.id);
+    } finally { railBusy.set(false); }
+  };
+
+  const handleToggleLockSlide = async (index: number, locked: boolean) => {
+    const snap = state.snapshot();
+    const api = props.client.slides;
+    if (!snap || !api || railBusy()) return;
+    railBusy.set(true);
+    try {
+      const res = await api.setSlideLock({ deckId: snap.deck.id, slideIndex: index, locked });
+      lockedSlideIds.set({ ...lockedSlideIds(), [res.slideId]: res.locked });
+    } finally { railBusy.set(false); }
+  };
+
+  const handleInsertBlankSlide = async () => {
+    const snap = state.snapshot();
+    const api = props.client.slides;
+    if (!snap || !api || railBusy()) return;
+    railBusy.set(true);
+    try {
+      await api.manageSlides({ deckId: snap.deck.id, action: { op: "insert_blank", insertAfter: state.currentIndex() }, expectedHeadRev: snap.headRevId, actor: "user" });
+      await state.openDeck(snap.deck.id);
+    } finally { railBusy.set(false); }
+  };
 
   effect(() => {
     if (!props.onOpenSlidesRoute) return;
@@ -183,7 +266,15 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
             currentIndex={state.currentIndex()}
             thumbnails={state.thumbnails()}
             compact={!isLarge()}
+            editMode={editMode()}
+            busy={railBusy()}
+            lockedSlideIds={lockedSlideIds()}
             onSelectSlide={state.selectSlide}
+            onMoveSlide={(idx, dir) => void handleMoveSlide(idx, dir)}
+            onDuplicateSlide={(idx) => void handleDuplicateSlide(idx)}
+            onDeleteSlide={(idx) => void handleDeleteSlide(idx)}
+            onToggleLockSlide={(idx, locked) => void handleToggleLockSlide(idx, locked)}
+            onInsertBlankSlide={() => void handleInsertBlankSlide()}
           />
 
           <View
@@ -203,7 +294,9 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
                 currentIndex={state.currentIndex()}
                 active={props.active}
                 exporting={state.exporting()}
-                onBack={state.closeDeck}
+                editMode={editMode()}
+                onEditModeChange={(next) => editMode.set(next)}
+                onBack={() => { editMode.set(false); state.closeDeck(); }}
                 onStepSlide={state.stepSlide}
                 onExportPptx={() => void state.exportPptx()}
                 onOpenPptx={(revealOnly) => void state.openPptx(Boolean(revealOnly))}
