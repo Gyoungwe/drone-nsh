@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { analyzeSourceFile } from "./check-structure.mjs";
+import { evaluateDesignRatchets } from "./check-design-ratchets.mjs";
 
 test("comments and strings cannot bypass <Input> fieldStyle guard or create false positives", () => {
   const bypassed = `
@@ -141,4 +142,121 @@ test("[a11y-guard] flags icon-only buttons, empty labels, and icon-prop-only but
     }
   `;
   assert.deepEqual(analyzeSourceFile("src/screens/demo/Good.tsx", validCases).violations, []);
+});
+
+test("[spacing-ratchet] catches forbidden non-4px spacing literals while ignoring comments, strings, and 4px/optical values", () => {
+  const bad = `
+    export const s = {
+      padding: 14,
+      paddingHorizontal: 7,
+      gap: 5,
+      marginTop: 3,
+      paddingBottom: 6, // allowed optical
+      marginLeft: 12,   // allowed 4px
+    };
+  `;
+  const badRes = analyzeSourceFile("src/screens/demo/BadSpacing.tsx", bad);
+  assert.equal(badRes.forbiddenSpacingCount, 4);
+
+  const clean = `
+    // padding: 14, gap: 5, marginTop: 3
+    export const doc = "padding: 7 gap: 11";
+    export const ok = {
+      padding: 16,
+      paddingHorizontal: 10,
+      gap: 6,
+      rowGap: 8,
+      marginTop: 2,
+      marginBottom: 0,
+    };
+  `;
+  const cleanRes = analyzeSourceFile("src/screens/demo/GoodSpacing.tsx", clean);
+  assert.equal(cleanRes.forbiddenSpacingCount, 0);
+
+  const ratchetViolations = evaluateDesignRatchets(
+    {
+      forbiddenSpacingFiles: {
+        "src/screens/demo/NewBad.tsx": 1,
+        "src/screens/demo/Legacy.tsx": 3,
+      },
+    },
+    {
+      forbiddenSpacingFiles: {
+        "src/screens/demo/Legacy.tsx": 2,
+      },
+    },
+  );
+  assert.equal(ratchetViolations.length, 2);
+  assert.ok(ratchetViolations[0].includes("[spacing-ratchet]"));
+  assert.ok(ratchetViolations[1].includes("grew from 2 -> 3"));
+});
+
+test("[focus-ratchet] catches <Input> missing focusVisibleStyle/focusStyle and allows compliant or primitive <Input>", () => {
+  const bad = `
+    import { fieldStyle } from "../../primitives";
+    export function Form() {
+      return (
+        <>
+          <Input value="a" style={fieldStyle()} focusVisibleStyle={inputFocusStyle()} />
+          <Input value="b" style={fieldStyle()} />
+        </>
+      );
+    }
+  `;
+  const badRes = analyzeSourceFile("src/screens/demo/BadFocus.tsx", bad);
+  assert.equal(badRes.inputMissingFocusCount, 1);
+
+  const good = `
+    import { fieldStyle } from "../../primitives";
+    export function Form() {
+      return (
+        <>
+          <Input value="a" style={fieldStyle()} focusVisibleStyle={inputFocusStyle()} />
+          <Input value="b" style={fieldStyle()} focusStyle={{ borderColor: "#2F6655" }} />
+        </>
+      );
+    }
+  `;
+  const goodRes = analyzeSourceFile("src/screens/demo/GoodFocus.tsx", good);
+  assert.equal(goodRes.inputMissingFocusCount, 0);
+
+  const primitiveRes = analyzeSourceFile("src/primitives/WrappedInput.tsx", bad);
+  assert.equal(primitiveRes.inputMissingFocusCount, 0);
+
+  const violations = evaluateDesignRatchets(
+    { inputMissingFocusFiles: { "src/screens/demo/NewForm.tsx": 1 } },
+    { inputMissingFocusFiles: {} },
+  );
+  assert.equal(violations.length, 1);
+  assert.ok(violations[0].includes("[focus-ratchet]"));
+});
+
+test("[breakpoint-ratchet] catches raw windowSize().width thresholds in src/screens/ while allowing breakpoints.ts helpers", () => {
+  const bad = `
+    export function Screen() {
+      const compact = windowSize().width < 720;
+      const wide = windowSize().width >= 1080;
+      return compact || wide;
+    }
+  `;
+  const badRes = analyzeSourceFile("src/screens/demo/RawBp.tsx", bad);
+  assert.equal(badRes.rawBreakpointCount, 2);
+
+  const good = `
+    import { isCompactWindow, isExpandedOrLarger } from "../../theme/breakpoints";
+    // windowSize().width < 720
+    export function Screen() {
+      const w = windowSize().width;
+      return isCompactWindow(w) || isExpandedOrLarger(w);
+    }
+  `;
+  const goodRes = analyzeSourceFile("src/screens/demo/GoodBp.tsx", good);
+  assert.equal(goodRes.rawBreakpointCount, 0);
+
+  const violations = evaluateDesignRatchets(
+    { rawBreakpointFiles: { "src/screens/demo/RawBp.tsx": 2 } },
+    { rawBreakpointFiles: {} },
+  );
+  assert.equal(violations.length, 1);
+  assert.ok(violations[0].includes("[breakpoint-ratchet]"));
 });
