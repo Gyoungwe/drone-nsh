@@ -1,75 +1,102 @@
 import { describe, expect, open, test } from "nsh/test";
-import { INITIAL_LITERATURE } from "../../../tests/mocks/mock-fixtures";
 import {
   computeViewportRenderWindow,
-  fetchContinuousWindowPages,
+  ContinuousPageScheduler,
   parseWebViewMessage,
   PdfPageCache,
   repairPdfSelectionSpacing,
   resolveAdaptiveRailLayout,
-  sharedPdfPageCache,
 } from "./reader-pdf-perf";
-import { stitchContinuousPdfHtml } from "./reader-continuous-pdf";
-import { buildStructuredRefinedBlocks } from "./refined-blocks";
 import { cleanLiteratureAbstract, cleanLiteratureTitle } from "./text-clean";
 
-describe("Item #513 Literature Reader performance, typography, wrapping & adaptive layout", () => {
-  test("1. Continuous PDF viewport windowing (currentPage ± 2), page cache reuse, and selection spacing repair", async () => {
-    // Strict ±2 active DOM window
+async function waitUntil(predicate: () => boolean, timeoutMs = 2000, intervalMs = 10): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() >= deadline) {
+      throw new Error(`waitUntil timed out after ${timeoutMs}ms`);
+    }
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+}
+
+describe("Item #513 / #646 Literature Reader performance, scheduler, text cleaning & adaptive layout", () => {
+  test("1. ContinuousPageScheduler enforces concurrency <= 2, distance priority, generation cancellation & LRU cache", async () => {
     expect(computeViewportRenderWindow(10, 30)).toEqual({ start: 8, end: 12 });
     expect(computeViewportRenderWindow(1, 30)).toEqual({ start: 1, end: 3 });
     expect(computeViewportRenderWindow(30, 30)).toEqual({ start: 28, end: 30 });
 
-    const pages = Array.from({ length: 10 }, (_, idx) => ({
-      page: idx + 1,
-      html: `<!doctype html><html><head><meta charset="utf-8"></head><body><p>Page ${idx + 1} content</p></body></html>`,
-    }));
-    const stitched = stitchContinuousPdfHtml(pages, pages[0]!.html, 5, [], 10);
-
-    // Pages 3..7 (5 ± 2) start hydrated; distant pages (1, 2, 8, 9, 10) start dehydrated as placeholders
-    expect(stitched).toContain('<section id="page-5" data-page="5">');
-    expect(stitched).toMatch(/id="page-5"[^>]*>[\s\S]*?data-hydrated="1"/);
-    expect(stitched).toMatch(/id="page-1"[^>]*>[\s\S]*?data-hydrated="0"[\s\S]*?drone-page-placeholder/);
-    expect(stitched).toMatch(/id="page-10"[^>]*>[\s\S]*?data-hydrated="0"[\s\S]*?drone-page-placeholder/);
-    expect(stitched).toContain("template class=\"drone-page-tpl\"");
-    expect(stitched).toContain("requestAnimationFrame");
-    expect(stitched).toContain('type:"page"');
-
-    // Page cache avoids redundant IPC calls
     const cache = new PdfPageCache();
-    cache.set("p1", 2, { html: "<p>cached</p>", pages: 10 });
-    expect(cache.get("p1", 2)?.html).toBe("<p>cached</p>");
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const fetchedOrder: number[] = [];
+    const mountedPages: number[] = [];
 
-    sharedPdfPageCache.clearPaper("cache-test-paper");
-    let rpcCalls = 0;
-    const fetchPage = async (_id: string, p: number) => {
-      rpcCalls += 1;
-      return { html: `<p>page ${p}</p>`, pages: 10 };
-    };
-    await fetchContinuousWindowPages({
-      paperId: "cache-test-paper",
-      startPage: 1,
-      endPage: 4,
-      totalPages: 10,
-      activePage: 1,
-      activeHtml: "<p>page 1</p>",
-      fetchPage,
-      isStale: () => false,
+    const scheduler = new ContinuousPageScheduler({
+      paperId: "sched-paper",
+      totalPages: 20,
+      cache,
+      maxConcurrency: 2,
+      radius: 2,
+      fetchPage: async (_id, page) => {
+        fetchedOrder.push(page);
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((r) => setTimeout(r, 8));
+        inFlight -= 1;
+        return { html: `<body><span>Page ${page}</span></body>`, pages: 20 };
+      },
+      onPageReady: (page) => {
+        mountedPages.push(page);
+      },
     });
-    expect(rpcCalls).toBe(3); // pages 2, 3, 4 fetched; page 1 already active
-    await fetchContinuousWindowPages({
-      paperId: "cache-test-paper",
-      startPage: 1,
-      endPage: 4,
-      totalPages: 10,
-      activePage: 2,
-      activeHtml: "<p>page 2</p>",
-      fetchPage,
-      isStale: () => false,
-    });
-    expect(rpcCalls).toBe(3); // 0 new RPC calls: all served from cache
 
-    // Selection spacing repair & WebView structured message parsing
+    scheduler.focusPage(5); // window 3..7, priority 5, 4, 6, 3, 7
+    await waitUntil(() => mountedPages.length >= 5, 2000);
+    expect(maxInFlight).toBeLessThanOrEqual(2);
+    expect(fetchedOrder[0]).toBe(5);
+    expect([...mountedPages].sort((a, b) => a - b)).toEqual([3, 4, 5, 6, 7]);
+
+    // Re-focusing page 5 triggers 0 new RPC calls (all served from cache/mounted)
+    const callsBefore = fetchedOrder.length;
+    scheduler.focusPage(5);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fetchedOrder.length).toBe(callsBefore);
+
+    // Large jump (> 3 pages) increments generation and fetches new window around page 15
+    scheduler.focusPage(15);
+    await waitUntil(() => mountedPages.includes(15), 2000);
+    expect(mountedPages).toContain(15);
+    scheduler.dispose();
+
+    // P1-1 regression: 2 slow in-flight requests hang while focusPage(20) jumps >3 pages;
+    // releasing old slots MUST pump the new generation queue without deadlocking!
+    const resolvers: Array<() => void> = [];
+    const jumpMounted: number[] = [];
+    const jumpScheduler = new ContinuousPageScheduler({
+      paperId: "jump-deadlock-paper",
+      totalPages: 30,
+      cache: new PdfPageCache(),
+      maxConcurrency: 2,
+      radius: 2,
+      fetchPage: async (_id, page) => {
+        if (page <= 3) {
+          await new Promise<void>((resolve) => { resolvers.push(resolve); });
+        }
+        return { html: `<body><span>Page ${page}</span></body>`, pages: 30 };
+      },
+      onPageReady: (page) => { jumpMounted.push(page); },
+    });
+    jumpScheduler.focusPage(1); // saturates concurrency = 2 with pages 1 and 2
+    expect(resolvers.length).toBe(2);
+    jumpScheduler.focusPage(20); // >3 page jump while activeCount === 2
+    // Resolve both old-generation requests -> must drain and hydrate page 20!
+    resolvers.splice(0).forEach((fn) => fn());
+    await waitUntil(() => jumpMounted.includes(20), 2000);
+    expect(jumpMounted).toContain(20);
+    expect(jumpMounted).not.toContain(1);
+    jumpScheduler.dispose();
+
+    // Selection spacing repair & legacy WebView message parsing
     expect(repairPdfSelectionSpacing("thediagnostics.The evolu-\ntion ofBayesian")).toBe(
       "the diagnostics. The evolution of Bayesian",
     );
@@ -83,70 +110,7 @@ describe("Item #513 Literature Reader performance, typography, wrapping & adapti
     });
   });
 
-  test("2 & 3. RefinedTextView structured blocks + smart fallback segmentation + inline figure extraction", () => {
-    const paper = INITIAL_LITERATURE[0]!;
-    const tinyPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
-
-    // Backend structured blocks preserved verbatim with all kinds
-    const structured = buildStructuredRefinedBlocks({
-      paper,
-      page: 2,
-      blocks: [
-        { kind: "heading", level: 1, text: "2. Methods" },
-        { kind: "paragraph", text: "We ran Bayesian MCMC sampling across 10M generations." },
-        { kind: "code", text: "> beast -threads 8 alignment.xml" },
-        { kind: "list", items: ["Burn-in 25%", "ESS > 200"] },
-        { kind: "figure", src: tinyPng, label: "Figure 1", caption: "Posterior convergence trace." },
-      ],
-    });
-    expect(structured.map((b) => b.kind)).toEqual(["heading", "paragraph", "code", "list", "figure"]);
-    expect(structured[4]!.src).toBe(tinyPng);
-
-    // Backend contract compatibility (`imageUrl` + `text`) and strict image URI allowlist
-    const backendContract = buildStructuredRefinedBlocks({
-      paper,
-      page: 4,
-      blocks: [
-        { kind: "heading", level: 4, text: "3. Results" },
-        { kind: "figure", imageUrl: tinyPng, text: "Fig. 2. Backend figure via imageUrl." },
-        { kind: "figure", imageUrl: "javascript:alert(1)", text: "XSS figure" },
-        { kind: "figure", src: "file:///etc/passwd", caption: "Local file figure" },
-        { kind: "figure", src: "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=", caption: "SVG figure" },
-      ],
-    });
-    expect(backendContract.map((b) => b.kind)).toEqual(["heading", "figure"]);
-    expect(backendContract[0]!.level).toBe(3);
-    expect(backendContract[1]!.src).toBe(tinyPng);
-    expect(backendContract[1]!.caption).toBe("Fig. 2. Backend figure via imageUrl.");
-
-    // Fallback plain text + HTML image smartly segments without flattening into a single brick
-    const fallbackText = [
-      "1. Introduction",
-      "Mitogenome evolution varies substantially across insect orders.",
-      "> mcmctree control.ctl",
-      "• First key finding",
-      "• Second key finding",
-      "Figure 1. Phylogenetic tree showing elevated Ka/Ks ratios.",
-    ].join("\n");
-    const fallbackHtml = `<html><body><img src="${tinyPng}" /><p>${fallbackText}</p></body></html>`;
-    const fallback = buildStructuredRefinedBlocks({
-      paper,
-      page: 3,
-      text: fallbackText,
-      html: fallbackHtml,
-    });
-    expect(fallback.map((b) => b.kind)).toEqual([
-      "heading",
-      "paragraph",
-      "code",
-      "list",
-      "caption",
-      "figure",
-    ]);
-    expect(fallback.find((b) => b.kind === "figure")?.src).toBe(tinyPng);
-  });
-
-  test("5. Cleans Figure 4 real title HTML tags and vertical-wrapped abstract fragments", () => {
+  test("2. Cleans Figure 4 real title HTML tags and vertical-wrapped abstract fragments", () => {
     const dirtyTitle = "<i>fmd</i> / <i>fmd2/DHX16</i> regulates pre-mRNA splicing &amp; <sup>1</sup>H dynamics";
     expect(cleanLiteratureTitle(dirtyTitle)).toBe(
       "fmd / fmd2/DHX16 regulates pre-mRNA splicing & 1H dynamics",
@@ -173,13 +137,11 @@ describe("Item #513 Literature Reader performance, typography, wrapping & adapti
     expect(cleaned).not.toContain("<i>");
     expect(cleaned).toContain("cytochrome c oxidase");
     expect(cleaned).toContain("Ka/Ks");
-    // Genuine paragraph break preserved, zero stray single-word vertical lines
     const paras = cleaned.split("\n\n");
     expect(paras.length).toBe(2);
     expect(paras[0]).not.toContain("\n");
     expect(paras[1]).toBe("These findings confirm relaxed purifying selection.");
 
-    // Preserve scientific inequalities and strip lone UTF-16 surrogates
     expect(cleanLiteratureTitle("Selection when x <alpha and beta> 0 and k <i and j> n")).toBe(
       "Selection when x <alpha and beta> 0 and k <i and j> n",
     );
@@ -188,14 +150,12 @@ describe("Item #513 Literature Reader performance, typography, wrapping & adapti
     );
   });
 
-  test("4 & 6. Adaptive rail auto-collapses on narrow container (<860px) and page flips keep status badge steady", async () => {
-    // Pure layout clamping math
+  test("3. Adaptive rail auto-collapses on narrow container (<860px) and page flips keep status steady", async () => {
     expect(resolveAdaptiveRailLayout(780, 390).isWide).toBe(false);
     const medium = resolveAdaptiveRailLayout(900, 520);
     expect(medium.isWide).toBe(true);
     expect(900 - medium.clampedRailWidth).toBeGreaterThanOrEqual(420);
 
-    // Narrow viewport (760px < 860px): rail auto-collapses by default so PDF gets full width
     const narrowApp = await open("../../../tests/harnesses/screens/literature/__v2_harness__.tsx", {
       width: 760,
       height: 820,
@@ -209,7 +169,6 @@ describe("Item #513 Literature Reader performance, typography, wrapping & adapti
     await narrowApp.waitFor("id:lazy-artifact-webview");
     expect(narrowApp.count("id:lit-reader-tools-column")).toBe(0);
 
-    // User can toggle rail open on demand in narrow mode, and translate tab renders glossary terms without overflow
     await narrowApp.press("id:lit-reader-toggle-rail");
     await narrowApp.waitFor("id:lit-reader-tools-column");
     await narrowApp.press("id:lit-translate-sample-en");
@@ -217,7 +176,6 @@ describe("Item #513 Literature Reader performance, typography, wrapping & adapti
     await narrowApp.waitFor("id:lit-translate-result");
     await narrowApp.waitFor("id:lit-translate-result-text");
 
-    // Flip page -> header status remains "原排版已就绪" without jumping back to loading
     await narrowApp.waitUntil(() => narrowApp.texts().includes("原排版已就绪"));
     await narrowApp.press("id:pdf-next");
     await narrowApp.waitUntil(() => narrowApp.value("id:pdf-page-input") === "2");

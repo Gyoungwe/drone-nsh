@@ -1,41 +1,41 @@
 import { INSECT_COLORS, RADIUS, type SemanticPalette } from "./tokens";
 
-/** 4-color editorial highlighter tokens for literature PDF & refined text annotations. */
+/** 5-color Warm Alabaster academic highlighter tokens for literature PDF annotations (mix-blend-mode: multiply). */
 export const LITERATURE_ANNOTATION_STYLES = {
   yellow: {
-    dot: "#D97706",
-    fill: "rgba(253, 224, 71, 0.42)",
-    softBg: "rgba(254, 240, 138, 0.28)",
-    underline: "#B45309",
-    border: "#D97706",
+    dot: "#C98A1A",
+    fill: "rgba(250, 222, 118, 0.58)",
+    softBg: "rgba(250, 222, 118, 0.22)",
+    underline: "#B47422",
+    border: "#C98A1A",
   },
   green: {
-    dot: "#059669",
-    fill: "rgba(134, 239, 172, 0.40)",
-    softBg: "rgba(187, 247, 208, 0.26)",
-    underline: "#047857",
-    border: "#059669",
+    dot: "#2F7A5B",
+    fill: "rgba(156, 226, 184, 0.52)",
+    softBg: "rgba(156, 226, 184, 0.22)",
+    underline: "#2F6655",
+    border: "#2F7A5B",
   },
   blue: {
-    dot: "#0284C7",
-    fill: "rgba(147, 197, 253, 0.40)",
-    softBg: "rgba(191, 219, 254, 0.26)",
-    underline: "#0369A1",
-    border: "#0284C7",
+    dot: "#2B7BB9",
+    fill: "rgba(164, 208, 248, 0.52)",
+    softBg: "rgba(164, 208, 248, 0.22)",
+    underline: "#1E669E",
+    border: "#2B7BB9",
   },
   pink: {
-    dot: "#BE185D",
-    fill: "rgba(249, 168, 212, 0.40)",
-    softBg: "rgba(251, 207, 232, 0.26)",
-    underline: "#9D174D",
-    border: "#BE185D",
+    dot: "#B8436A",
+    fill: "rgba(246, 178, 204, 0.52)",
+    softBg: "rgba(246, 178, 204, 0.22)",
+    underline: "#9D3256",
+    border: "#B8436A",
   },
   purple: {
-    dot: "#7C3AED",
-    fill: "rgba(196, 181, 253, 0.40)",
-    softBg: "rgba(221, 214, 254, 0.26)",
-    underline: "#6D28D9",
-    border: "#7C3AED",
+    dot: "#7D5BA6",
+    fill: "rgba(208, 186, 240, 0.52)",
+    softBg: "rgba(208, 186, 240, 0.22)",
+    underline: "#64448C",
+    border: "#7D5BA6",
   },
 } as const;
 

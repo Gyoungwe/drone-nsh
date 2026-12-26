@@ -9,30 +9,16 @@ import type {
 export type * from "./session-types";
 export type * from "./types-v0403";
 export type {
-  ChatInlineImage,
-  DeliveredArtifact,
-  DiscoveredExtensionEntry,
-  ExtensionSourceKind,
-  LoadedResourceFile,
-  McpStatusSnapshot,
-  MemoryGroomAction,
-  MemoryGroomApplyInput,
-  MemoryGroomApplyResult,
-  MemoryGroomDiffItem,
-  MemoryGroomPreviewInput,
-  MemoryGroomPreviewResult,
-  MemoryGroomSuggestion,
-  MemoryItem,
-  MemoryProposal,
-  MemoryProposalBasis,
-  MemoryProposalType,
-  ResolveProposalOptions,
-  SessionLoadedResources,
-  WorkspaceCopyImageResult,
-  WorkspaceImageThumbnail,
-  WorkspacePathInput,
-  WorkspaceReadImageThumbnailInput,
-  WorkspaceRevealResult,
+  ChatInlineImage, CreateLiteratureAnnotationInput, DeliveredArtifact,
+  DiscoveredExtensionEntry, ExtensionSourceKind, LiteratureAnnotationRect,
+  LiteratureDeleteAnnotationResult, LiteratureExportAnnotationsOptions,
+  LiteraturePageDimension, LiteraturePageMetricsResult, LoadedResourceFile,
+  McpStatusSnapshot, MemoryGroomAction, MemoryGroomApplyInput, MemoryGroomApplyResult,
+  MemoryGroomDiffItem, MemoryGroomPreviewInput, MemoryGroomPreviewResult,
+  MemoryGroomSuggestion, MemoryItem, MemoryProposal, MemoryProposalBasis,
+  MemoryProposalType, ResolveProposalOptions, SessionLoadedResources,
+  UpdateLiteratureAnnotationPatch, WorkspaceCopyImageResult, WorkspaceImageThumbnail,
+  WorkspacePathInput, WorkspaceReadImageThumbnailInput, WorkspaceRevealResult,
 } from "./protocol.generated";
 export type * from "./types-wave-c3";
 export type * from "./rust-pipe-rsi";
@@ -310,7 +296,9 @@ export interface SaveLiteratureAnnotationInput {
   readonly page: number;
   readonly kind: LiteratureAnnotationKind;
   readonly color: LiteratureAnnotationColor;
+  readonly rects?: readonly import("./protocol.generated").LiteratureAnnotationRect[];
   readonly quote: string;
+  readonly comment?: string;
   readonly note?: string;
 }
 

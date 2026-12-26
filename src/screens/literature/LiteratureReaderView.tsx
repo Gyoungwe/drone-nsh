@@ -2,14 +2,14 @@ import { Scroll, Text, View } from "nsh";
 import type { DroneClient, LiteratureRecord } from "../../client";
 import { literatureDragSourceProps } from "../../lib/literature-drag";
 import { Segmented, Select, StatusChip, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { hasValidPaperYear } from "./bibtex";
 import { toLiteratureDragPayload } from "./drag-payload";
 import { LiteratureAnnotationsTab } from "./LiteratureAnnotationsTab";
 import type { AskDronePaperContext, LiteratureNotice } from "./LiteratureDetailPane";
 import { PaperAskCard, type PaperAskCardProps, type PaperQaTurn } from "./PaperAskCard";
 import {
-  computeContinuousWindow,
+  buildContinuousReaderShellHtml,
   stitchContinuousPdfHtml,
   type ContinuousPdfPage,
 } from "./reader-continuous-pdf";
@@ -24,7 +24,7 @@ import { useLiteratureReader } from "./use-literature-reader";
 export type TranslationDirection = "zh" | "en";
 export type ReaderRightTab = "translate" | "ask" | "outline" | "annotations";
 export {
-  computeContinuousWindow,
+  buildContinuousReaderShellHtml,
   PaperAskCard,
   stitchContinuousPdfHtml,
   type ContinuousPdfPage,
@@ -40,6 +40,7 @@ export interface LiteratureReaderViewProps {
   initialTab?: ReaderRightTab;
   pdfPage?: ReaderPdfPageData | null;
   onPage?: (number: number) => void;
+  onPersistLastPage?: (paperId: string, page: number) => void;
   previewLoading?: boolean;
   previewError?: string | null;
   onRetryPreview?: () => void;
@@ -54,24 +55,21 @@ export interface LiteratureReaderViewProps {
 }
 
 /**
- * Immersive PDF Reader Stage (Zotero + Readwise Reader class):
- * - Single clean back button + compact paper switcher Select + collapsible/resizable right rail.
- * - PDF Toolbar: Zoom presets, page jump input, Single / Continuous scroll mode, ⌘F full-text search.
- * - Right Rail 4 Tabs: Translation, Ask Dragonfly, Outline & Metadata, Annotations.
+ * Unified Mount-Once Continuous PDF Reader Stage (Zotero 7 × macOS Preview):
+ * - Single-row reader header + collapsible/resizable 4-Tab Right Rail.
+ * - Mount-Once continuous PDF shell with zero-reload Zotero annotations.
  */
 export function LiteratureReaderView(props: LiteratureReaderViewProps) {
   const r = useLiteratureReader(props);
 
+  const handleClose = () => {
+    r.flushLastPage();
+    props.onClose();
+  };
+
   return (
-    <View
-      testID={props.testID ?? "literature-reader-view"}
-      style={{
-        flex: 1,
-        gap: 10,
-        minHeight: 0,
-      }}
-    >
-      {/* Clean Single-Row Reader Header (merged Back button + Paper Switcher Select + Rail Toggle) */}
+    <View testID={props.testID ?? "literature-reader-view"} style={{ flex: 1, gap: SPACE.mdOptical, minHeight: 0 }}>
+      {/* Clean Single-Row Reader Header */}
       <View
         testID="lit-reader-header"
         style={{
@@ -79,29 +77,24 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
           flexWrap: "wrap",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: 10,
-          paddingHorizontal: 14,
-          paddingVertical: 9,
+          gap: SPACE.mdOptical,
+          paddingHorizontal: SPACE.md,
+          paddingVertical: SPACE.sm,
           borderRadius: RADIUS.panel,
           borderWidth: 1,
           borderColor: palette().border,
           backgroundColor: palette().surface,
         }}
       >
-        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 10, minWidth: 220 }}>
-          <V2Button
-            variant="secondary"
-            size="sm"
-            testID="lit-reader-back-btn"
-            onPress={props.onClose}
-          >
+        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: SPACE.mdOptical, minWidth: 220 }}>
+          <V2Button variant="secondary" size="sm" testID="lit-reader-back-btn" onPress={handleClose}>
             {lt("lit.readerBack")}
           </V2Button>
 
           <View
             testID="lit-reader-drag-handle"
             {...literatureDragSourceProps(() => toLiteratureDragPayload(props.paper))}
-            style={{ flex: 1, gap: 2, minWidth: 0 }}
+            style={{ flex: 1, gap: SPACE.xxs, minWidth: 0 }}
           >
             <Text
               testID="lit-reader-title"
@@ -127,14 +120,12 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
                 props.paper.journal?.trim(),
                 hasValidPaperYear(props.paper.year) ? String(props.paper.year) : "",
                 props.paper.doi?.trim() ? `DOI: ${props.paper.doi.trim()}` : "",
-              ]
-                .filter(Boolean)
-                .join(" · ") || "—"}
+              ].filter(Boolean).join(" · ") || "—"}
             </Text>
           </View>
         </View>
 
-        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.sm }}>
           <If when={props.records.length > 1}>
             <Select
               testID="lit-reader-paper-select"
@@ -145,6 +136,7 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
               onChange={(nextId) => {
                 const target = props.records.find((rec) => rec.id === nextId);
                 if (target && target.id !== props.paper.id) {
+                  r.flushLastPage();
                   props.onSelectPaper(target);
                 }
               }}
@@ -153,10 +145,7 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
           </If>
 
           <View testID="lit-reader-status-slot" style={{ minWidth: 112, alignItems: "flex-end" }}>
-            <StatusChip
-              tone={r.headerStatus()}
-              testID="lit-reader-status"
-            >
+            <StatusChip tone={r.headerStatus()} testID="lit-reader-status">
               {r.headerStatus() === "err"
                 ? lt("lit.previewError")
                 : r.headerStatus() === "working"
@@ -176,103 +165,74 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
         </View>
       </View>
 
-      {/* Main Split Stage: PDF Column + Draggable Resizer + 4-Tab Right Rail */}
+      {/* Main Split Stage: Continuous PDF Column + Draggable Resizer + 4-Tab Right Rail */}
       <View
         style={{
           flex: 1,
           flexDirection: r.isWide() ? "row" : "column",
-          gap: r.isWide() ? 0 : 12,
+          gap: r.isWide() ? SPACE.none : SPACE.md,
           minHeight: 0,
         }}
       >
         <ReaderPdfStage
           paper={props.paper}
-          pdfPage={props.pdfPage}
-          effectivePdfHtml={r.effectivePdfHtml()}
+          shellHtml={r.shellHtml()}
           previewLoading={props.previewLoading}
           previewError={props.previewError}
           onRetryPreview={props.onRetryPreview}
-          onClose={props.onClose}
+          onClose={handleClose}
           currentPage={r.currentPage()}
           totalPages={r.totalPages()}
           zoom={r.zoom()}
-          scrollMode={r.scrollMode()}
-          viewMode={r.viewMode()}
-          refinedFontSize={r.refinedFontSize()}
-          continuousWindow={r.continuousWindow()}
+          annotationTool={r.annotationTool()}
           searchOpen={r.searchOpen()}
           searchQuery={r.searchQuery()}
           searching={r.searching()}
           searchHits={r.searchHits()}
           activeHitIndex={r.activeHitIndex()}
-          selectionText={r.selectionText()}
-          annotations={r.annotations()}
           activeAnnColor={r.activeAnnColor()}
-          noteComposerOpen={r.noteComposerOpen()}
-          noteDraft={r.noteDraft()}
+          pendingDraft={r.pendingDraft()}
+          editingAnnotation={r.editingAnnotation()}
+          editingAnchor={r.editingAnchor()}
           onJumpToPage={r.handleJumpToPage}
           onZoomChange={(z) => r.zoom.set(z)}
-          onScrollModeChange={(m) => {
-            r.continuousExpand.set({ extraBefore: 0, extraAfter: 0 });
-            r.scrollMode.set(m);
-          }}
-          onViewModeChange={(m) => r.viewMode.set(m)}
-          onRefinedFontSizeChange={(sz) => r.refinedFontSize.set(sz)}
+          onAnnotationToolChange={(t) => r.annotationTool.set(t)}
           onToggleSearch={() => {
             const next = !r.searchOpen();
             r.searchOpen.set(next);
             if (!next) {
               r.searchQuery.set("");
               r.searchHits.set([]);
+              r.handleClearSearchHighlight();
             }
           }}
           onSearchQueryChange={(q) => r.searchQuery.set(q)}
           onSearchSubmit={r.handleInPaperSearch}
           onStepHit={r.handleStepHit}
-          onCreateAnnotation={r.handleCreateAnnotation}
-          onToggleNoteComposer={() => r.noteComposerOpen.set(!r.noteComposerOpen())}
-          onNoteDraftChange={(v) => r.noteDraft.set(v)}
-          onClearSelection={() => {
-            r.selectionText.set("");
-            r.noteComposerOpen.set(false);
-            r.noteDraft.set("");
+          onWebViewReady={r.handleWebViewReady}
+          onBridgeMessage={r.handleBridgeMessage}
+          onCreateDraftWithColor={r.handleCreateDraftWithColor}
+          onAskAiFromBar={r.handleAskAiFromBar}
+          onUpdateAnnotationColor={r.handleUpdateAnnotationColor}
+          onUpdateAnnotationComment={r.handleUpdateAnnotationComment}
+          onDeleteAnnotation={r.handleDeleteAnnotation}
+          onDismissFloatingBar={() => {
+            r.pendingDraft.set(null);
+            r.editingAnnotationId.set(null);
+            r.editingAnchor.set(null);
           }}
-          onLoadPrevWindow={() => {
-            const cur = r.continuousExpand();
-            r.continuousExpand.set({ ...cur, extraBefore: cur.extraBefore + 4 });
-          }}
-          onLoadNextWindow={() => {
-            const cur = r.continuousExpand();
-            r.continuousExpand.set({ ...cur, extraAfter: cur.extraAfter + 4 });
-          }}
-          onSelectionFromPdf={r.handleSelectionFromPdf}
-          onSelectionFromRefined={r.handleSelectionFromRefined}
-          onVisiblePageChange={r.handleVisiblePageChange}
         />
 
-        {/* Draggable Vertical Rail Resizer (Wide Desktop) */}
         <If when={r.isWide() && r.railOpen()}>
           <View
             testID="lit-reader-rail-resize"
             {...r.pan.panHandlers}
-            style={{
-              width: 14,
-              justifyContent: "center",
-              alignItems: "center",
-            }}
+            style={{ width: SPACE.md, justifyContent: "center", alignItems: "center" }}
           >
-            <View
-              style={{
-                width: 3,
-                height: 44,
-                borderRadius: RADIUS.pill,
-                backgroundColor: palette().borderStrong,
-              }}
-            />
+            <View style={{ width: SPACE.xxs, height: 44, borderRadius: RADIUS.pill, backgroundColor: palette().borderStrong }} />
           </View>
         </If>
 
-        {/* Right: 4-Tab Tools Rail */}
         <If when={r.railOpen()}>
           <View
             testID="lit-reader-tools-column"
@@ -285,8 +245,8 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
               borderWidth: 1,
               borderColor: palette().border,
               backgroundColor: palette().surface,
-              padding: 14,
-              gap: 12,
+              padding: SPACE.md,
+              gap: SPACE.md,
             }}
           >
             <Segmented<ReaderRightTab>
@@ -307,7 +267,7 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
               ]}
             />
 
-            <Scroll style={{ flex: 1, minWidth: 0 }} contentStyle={{ gap: 12, paddingBottom: 12, width: "100%", minWidth: 0 }}>
+            <Scroll style={{ flex: 1, minWidth: 0 }} contentStyle={{ gap: SPACE.md, paddingBottom: SPACE.md, width: "100%", minWidth: 0 }}>
               <If when={r.rightTab() === "translate"}>
                 <ReaderTranslateTab
                   paper={props.paper}
@@ -371,9 +331,7 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
                       `**Q:** ${turn.question}`,
                       `**A:** ${turn.answer}`,
                       cites ? `**Citations:** ${cites}` : "",
-                    ]
-                      .filter(Boolean)
-                      .join("\n\n");
+                    ].filter(Boolean).join("\n\n");
                     r.handleSaveToVault({
                       title: props.paper.title,
                       page: r.currentPage(),
@@ -406,9 +364,9 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
                   savingVault={r.savingVault()}
                   vaultBanner={r.vaultBanner()}
                   onJumpToPage={r.handleJumpToPage}
-                  onUpdateNote={r.handleUpdateAnnotationNote}
+                  onUpdateNote={r.handleUpdateAnnotationComment}
                   onDelete={r.handleDeleteAnnotation}
-                  onAddBookmark={() => r.handleCreateAnnotation("bookmark", r.activeAnnColor())}
+                  onAddBookmark={r.handleAddBookmark}
                   onExportToVault={r.handleExportAnnotationsToVault}
                   onAskDroneAboutPaper={props.onAskDroneAboutPaper}
                   onOpenInKnowledge={props.onOpenInKnowledge}

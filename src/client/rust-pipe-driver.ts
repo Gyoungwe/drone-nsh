@@ -1,5 +1,5 @@
 import { DEFAULT_HELLO_TIMEOUT_MS, PROTOCOL_VERSION, type HostToClientFrame } from "./protocol.generated";
-import { batchListener, renderPdfPages, resolveInvokeTimeoutMs, sendFrame as send, spawnHost } from "./rust-pipe-helpers";
+import { batchListener, renderPdfPagesAsync, resolveInvokeTimeoutMs, sendFrame as send, spawnHost } from "./rust-pipe-helpers";
 import { createHarnessConfigRpcApi } from "./harness-config-client";
 import { createResearchLedgerRpcApi } from "./research-ledger-client";
 import { createResearchPlanRpcApi } from "./research-plan-client";
@@ -117,14 +117,24 @@ export class RustPipeDriver implements DroneClient {
       else request.reject(this.pipeError(frame.error || "Pipe invoke failed", frame.code));
     } else if (frame.type === "host_call") {
       if (frame.method === "os.renderPdfPages" && this.#pipe) {
-        let data;
-        try {
-          data = renderPdfPages(frame.args);
-        } catch {
-          return send(this.#pipe, { type: "host_call_result", id: frame.id, ok: false,
-            code: "PDF_RENDER_FAILED", error: "PDF rendering failed" });
-        }
-        return send(this.#pipe, { type: "host_call_result", id: frame.id, ok: true, data });
+        const pipe = this.#pipe;
+        const callId = frame.id;
+        void renderPdfPagesAsync(frame.args).then(
+          data => {
+            if (this.#pipe !== pipe) return;
+            try {
+              send(pipe, { type: "host_call_result", id: callId, ok: true, data });
+            } catch { /* Pipe closed or write rejected after disconnect. */ }
+          },
+          () => {
+            if (this.#pipe !== pipe) return;
+            try {
+              send(pipe, { type: "host_call_result", id: callId, ok: false,
+                code: "PDF_RENDER_FAILED", error: "PDF rendering failed" });
+            } catch { /* Pipe closed or write rejected after disconnect. */ }
+          },
+        );
+        return;
       }
       if (this.#pipe) send(this.#pipe, {
         type: "host_call_result", id: frame.id, ok: false,
@@ -241,6 +251,7 @@ export class RustPipeDriver implements DroneClient {
     inspect: (...args) => this.invoke("literature.inspect", args),
     previewUrl: (...args) => this.invoke("literature.previewUrl", args),
     previewPage: (...args) => this.invoke("literature.previewUrl", args),
+    pageMetrics: (paperId) => this.invoke("literature.pageMetrics", [paperId]),
     importPaths: (...args) => this.invoke("literature.importPaths", args),
     importRecord: (...args) => this.invoke("literature.importRecord", args),
     translateSelection: (...args) => this.invoke("literature.translateSelection", args),
@@ -252,6 +263,13 @@ export class RustPipeDriver implements DroneClient {
     reverify: (...args) => this.invoke("literature.reverify", args),
     generateSummary: (...args) => this.invoke("literature.generateSummary", args),
     saveExcerptToVault: (...args) => this.invoke("literature.saveExcerptToVault", args),
+    annotations: {
+      list: (paperId) => this.invoke("literature.annotations.list", [paperId]),
+      create: (paperId, input) => this.invoke("literature.annotations.create", [paperId, input]),
+      update: (paperId, annotationId, patch) => this.invoke("literature.annotations.update", [paperId, annotationId, patch]),
+      delete: (paperId, annotationId) => this.invoke("literature.annotations.delete", [paperId, annotationId]),
+      exportToVault: (paperId, options) => this.invoke("literature.annotations.exportToVault", options !== undefined ? [paperId, options] : [paperId]),
+    },
     listAnnotations: (...args) => this.invoke("literature.listAnnotations", args),
     saveAnnotation: (...args) => this.invoke("literature.saveAnnotation", args),
     deleteAnnotation: (...args) => this.invoke("literature.deleteAnnotation", args),

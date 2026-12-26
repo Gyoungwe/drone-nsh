@@ -1,11 +1,9 @@
-import { actionError } from "../../i18n/feedback";
 import { cleanup, effect, Image, Scroll, signal, Text, untracked, View, WebView, type WebViewRef } from "nsh";
-import type { LiteratureAnnotation } from "../../client";
+import { actionError } from "../../i18n/feedback";
 import { HorizonStreamBar } from "../../motion";
 import { InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { workbenchWindowRegistry } from "../shell/workbench-window-registry";
-import { buildAnnotationsScript } from "./annotations";
 import { buildSinglePageSelectionScript, parseWebViewMessage } from "./reader-pdf-perf";
 import { lt } from "./strings";
 import {
@@ -17,6 +15,10 @@ import {
 
 export type ArtifactPreviewKind = "pdf" | "html" | "mermaid";
 
+export interface LazyArtifactWebViewHandle {
+  readonly injectJavaScript: (js: string) => void;
+}
+
 export interface LazyArtifactWebViewProps {
   /** Strictly controls `<WebView>` lifecycle: `false` mounts 0 WebView nodes. */
   open: boolean;
@@ -25,46 +27,29 @@ export interface LazyArtifactWebViewProps {
   zoom?: string;
   /** Optional search highlight term injected into the rendered HTML. */
   highlightQuery?: string;
-  /** Optional saved annotations rendered onto PDF text spans via safe DOM APIs. */
-  annotations?: readonly LiteratureAnnotation[];
-  /** Current page number (used to scope annotations in single-page mode). */
-  currentPage?: number;
   onPassage?: (text: string) => void;
   /** Called when continuous-mode viewport scroll detects a new visible page. */
   onVisiblePageChange?: (page: number) => void;
-  /** Artifact title shown in the preview header bar. */
+  /** Generic bridge JS injected on ready/update (reusable by Literature Reader & Slide Studio). */
+  extraBridgeJs?: string;
+  onBridgeMessage?: (msg: unknown) => void;
+  onReady?: (handle: LazyArtifactWebViewHandle) => void;
   title?: string;
-  /** Preview artifact kind for semantic badge labeling. */
   kind?: ArtifactPreviewKind;
-  /** External loading state while resolving preview URL. */
   loading?: boolean;
-  /** External error message if URL resolution failed. */
   error?: string | null;
-  /** Optional retry callback displayed in the error banner. */
   onRetry?: () => void;
-  /** Optional trigger callback; when provided and `open === false`, renders a lightweight placeholder bar. */
   onOpen?: () => void;
-  /** Destroys and unmounts the `<WebView>` immediately. */
   onClose: () => void;
-  /** Custom label for the placeholder open button. */
   openButtonLabel?: string;
-  /** Hide the internal toolbar when hosted inside a parent reader header. */
   hideHeader?: boolean;
-  /** Stretch WebView to fill available vertical space (immersive reader mode). */
   fillHeight?: boolean;
-  /** Optional explicit height when `fillHeight` is false (defaults to 300). */
   height?: number;
-  /** Optional explicit override for the WebView drag-event shield (defaults to `workbenchWindowRegistry.isDockDragging()`). */
   dragShieldActive?: boolean;
-  /** Opt-in element picker & context-menu bridge for controlled local HTML/SVG previews. */
   enableElementPicker?: boolean;
-  /** When true (and `enableElementPicker` is true), hover-highlights DOM/SVG elements and intercepts click to pick. */
   elementPickerActive?: boolean;
-  /** Called when the user clicks an element in HTML/SVG element-picker mode. */
   onElementPicked?: (element: PickedWebElement) => void;
-  /** Called when the user right-clicks inside a controlled HTML/SVG WebView. */
   onWebContextMenu?: (pos: WebViewContextMenuPayload) => void;
-  /** Test ID applied directly to the mounted `<WebView>` element. */
   testID?: string;
 }
 
@@ -73,19 +58,12 @@ export function isLocalPdf(kind: string, path: string) {
 }
 
 /**
- * Generates an XSS-safe inline script that highlights `query` across text nodes using DOM APIs only
- * (never `innerHTML`, escapes `<`, `>`, U+2028, U+2029 so `</script>` / HTML-comment breakout is
- * impossible, escapes all RegExp metacharacters including `{}` to prevent ReDoS / quantifier errors,
- * and cleanly unwraps prior highlights before re-applying so repeated runs never nest `<mark>`).
+ * Generates an XSS-safe inline script that highlights `query` across text nodes using DOM APIs only.
  */
 export function buildHighlightScript(rawQuery: string): string {
   const query = rawQuery.trim();
   if (!query) return "";
-  const safeJson = JSON.stringify(query)
-    .replace(/</g, "\\u003c")
-    .replace(/>/g, "\\u003e")
-    .replace(/\u2028/g, "\\u2028")
-    .replace(/\u2029/g, "\\u2029");
+  const safeJson = JSON.stringify(query).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
   return `<script>(function(){var q=${safeJson};if(!q||!document.body)return;var old=document.querySelectorAll('mark[data-drone-hl="1"]');for(var i=0;i<old.length;i++){var om=old[i],op=om.parentNode;if(op){op.replaceChild(document.createTextNode(om.textContent||""),om);op.normalize();}}var re=new RegExp(q.replace(/[.*+?^\${}()|[\\]\\\\]/g,"\\\\$&"),"gi");var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);var nodes=[];while(w.nextNode())nodes.push(w.currentNode);nodes.forEach(function(n){var p=n.parentElement;if(!p||(p.closest&&p.closest("script,style,noscript,textarea,title,mark"))||p.tagName==="SCRIPT"||p.tagName==="STYLE"||p.tagName==="NOSCRIPT"||p.tagName==="TEXTAREA"||p.tagName==="TITLE"||p.tagName==="MARK")return;var txt=n.nodeValue||"";re.lastIndex=0;if(!re.test(txt))return;re.lastIndex=0;var frag=document.createDocumentFragment();var last=0;var m;while((m=re.exec(txt))!==null){if(m[0].length===0){re.lastIndex++;continue;}if(m.index>last)frag.appendChild(document.createTextNode(txt.slice(last,m.index)));var mark=document.createElement("mark");mark.setAttribute("data-drone-hl","1");mark.style.cssText="background:#FDE68A;color:#111;padding:0 2px;border-radius:2px";mark.textContent=m[0];frag.appendChild(mark);last=m.index+m[0].length;}if(last<txt.length)frag.appendChild(document.createTextNode(txt.slice(last)));n.parentNode.replaceChild(frag,n);});var first=document.querySelector('mark[data-drone-hl="1"]');if(first&&first.scrollIntoView)first.scrollIntoView({block:"center"});})();</script>`;
 }
 
@@ -96,9 +74,8 @@ function insertBeforeLastTag(html: string, closingTag: string, snippet: string):
 }
 
 /**
- * Safely injects validated zoom CSS and XSS-hardened highlight script into preview HTML.
- * Uses index-based slicing (never `String.prototype.replace` with a string replacement) so
- * `$&`, `` $` ``, `$'`, and `$$` in search queries or script bodies can never expand into HTML.
+ * Safely injects validated zoom CSS and XSS-hardened search highlight script into preview HTML.
+ * Annotations are no longer re-stitched into HTML; they hot-update via `injectJavaScript`.
  */
 export function decoratePreviewHtml(
   raw: string | undefined,
@@ -106,46 +83,55 @@ export function decoratePreviewHtml(
     kind?: ArtifactPreviewKind;
     zoom?: string;
     highlightQuery?: string;
-    annotations?: readonly LiteratureAnnotation[];
-    currentPage?: number;
+    disableSelectionBridge?: boolean;
   },
 ): string | undefined {
   if (!raw) return undefined;
   const allowScripts = options.kind !== "html";
+  const isContinuousShell = raw.includes("data-drone-continuous") || raw.includes("drone-page-tpl");
   let zoomStyle = "";
-  if (options.zoom === "fit") {
-    zoomStyle = `.page{box-sizing:border-box !important;max-width:none !important;width:calc(100% - 24px) !important;padding:32px 36px 44px !important;}`;
-  } else if (options.zoom && options.zoom !== "1" && /^(?:\d+(?:\.\d+)?|\.\d+)$/.test(options.zoom)) {
-    const parsed = Number(options.zoom);
-    if (Number.isFinite(parsed) && parsed >= 0.25 && parsed <= 5) {
-      zoomStyle = `body{zoom:${parsed};}`;
+  if (!isContinuousShell) {
+    if (options.zoom === "fit") {
+      zoomStyle = `.page{box-sizing:border-box !important;max-width:none !important;width:calc(100% - 24px) !important;padding:32px 36px 44px !important;}`;
+    } else if (options.zoom && options.zoom !== "1" && /^(?:\d+(?:\.\d+)?|\.\d+)$/.test(options.zoom)) {
+      const parsed = Number(options.zoom);
+      if (Number.isFinite(parsed) && parsed >= 0.25 && parsed <= 5) {
+        zoomStyle = `body{zoom:${parsed};}`;
+      }
     }
   }
   const highlightScript =
-    allowScripts && options.highlightQuery?.trim()
+    allowScripts && !isContinuousShell && options.highlightQuery?.trim()
       ? buildHighlightScript(options.highlightQuery)
       : "";
-  const annotationsScript =
-    allowScripts && options.annotations && options.annotations.length > 0
-      ? buildAnnotationsScript(options.annotations, options.currentPage)
-      : "";
   const selectionBridge =
-    allowScripts && !raw.includes("drone-page-tpl") ? buildSinglePageSelectionScript() : "";
-  if (!zoomStyle && !highlightScript && !annotationsScript && !selectionBridge) return raw;
+    allowScripts && !isContinuousShell && !options.disableSelectionBridge
+      ? buildSinglePageSelectionScript()
+      : "";
+  if (!zoomStyle && !highlightScript && !selectionBridge) return raw;
   let html = raw;
-  if (zoomStyle) {
-    html = insertBeforeLastTag(html, "</head>", `<style>${zoomStyle}</style>`);
-  }
-  if (annotationsScript) {
-    html = insertBeforeLastTag(html, "</body>", annotationsScript);
-  }
-  if (highlightScript) {
-    html = insertBeforeLastTag(html, "</body>", highlightScript);
-  }
-  if (selectionBridge) {
-    html = insertBeforeLastTag(html, "</body>", selectionBridge);
-  }
+  if (zoomStyle) html = insertBeforeLastTag(html, "</head>", `<style>${zoomStyle}</style>`);
+  if (highlightScript) html = insertBeforeLastTag(html, "</body>", highlightScript);
+  if (selectionBridge) html = insertBeforeLastTag(html, "</body>", selectionBridge);
   return html;
+}
+
+function tryParseBridgePayload(raw: string): unknown {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    try { return JSON.parse(trimmed); } catch { return raw; }
+  }
+  return raw;
+}
+
+export function createWebViewReadyController(notify: () => void) {
+  let fallbackFired = false;
+  let realLoadFired = false;
+  return {
+    reset: () => { fallbackFired = false; realLoadFired = false; },
+    notifyFallback: () => { if (!fallbackFired && !realLoadFired) { fallbackFired = true; notify(); } },
+    notifyRealLoad: () => { if (!realLoadFired) { realLoadFired = true; notify(); } },
+  };
 }
 
 export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
@@ -155,7 +141,15 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
   let prevOpen: boolean | undefined;
   let prevPdfHtml: string | undefined;
   let readyTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastInjectedExtraBridgeJs: string | undefined;
   const pickerToken = `pk_${Math.random().toString(36).slice(2)}_${Date.now().toString(36)}`;
+
+  const handle: LazyArtifactWebViewHandle = {
+    injectJavaScript: (js: string) => {
+      if (js) webViewRef?.injectJavaScript(js);
+    },
+  };
+  const readyCtrl = createWebViewReadyController(() => props.onReady?.(handle));
 
   const clearReadyTimer = () => {
     if (readyTimer !== undefined) { clearTimeout(readyTimer); readyTimer = undefined; }
@@ -169,10 +163,14 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
     });
   };
 
-  const syncPicker = () => {
+  const syncBridgesAndReady = (source: "fallback" | "load") => {
     if (props.kind === "html" && props.enableElementPicker) {
       webViewRef?.injectJavaScript(buildPickerJs(untracked(() => Boolean(props.elementPickerActive))));
     }
+    const extra = untracked(() => props.extraBridgeJs);
+    if (extra && extra !== lastInjectedExtraBridgeJs) { lastInjectedExtraBridgeJs = extra; webViewRef?.injectJavaScript(extra); }
+    if (source === "fallback") readyCtrl.notifyFallback();
+    else readyCtrl.notifyRealLoad();
   };
 
   const scheduleInlineReady = (expectedHtml: string | undefined) => {
@@ -182,7 +180,7 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
       readyTimer = undefined;
       if (loadState() === "loading" && prevOpen && prevPdfHtml === expectedHtml) {
         loadState.set("ready");
-        syncPicker();
+        syncBridgesAndReady("fallback");
       }
     }, 120);
   };
@@ -192,8 +190,8 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
     const html = props.pdfHtml;
     if (open === prevOpen && html === prevPdfHtml) return;
     const isInitial = prevOpen === undefined;
-    prevOpen = open;
-    prevPdfHtml = html;
+    prevOpen = open; prevPdfHtml = html;
+    readyCtrl.reset(); lastInjectedExtraBridgeJs = undefined;
     if (!isInitial) {
       queueMicrotask(() => {
         if (prevOpen === open && prevPdfHtml === html) { loadState.set("loading"); webError.set(null); }
@@ -212,10 +210,16 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
     webViewRef?.injectJavaScript(buildPickerJs(active));
   });
 
+  effect(() => {
+    const extra = props.extraBridgeJs;
+    if (!extra || extra === lastInjectedExtraBridgeJs || !canMountWebView() || loadState() !== "ready") return;
+    lastInjectedExtraBridgeJs = extra;
+    webViewRef?.injectJavaScript(extra);
+  });
+
   const kindLabel = (): string =>
     props.kind === "html" ? lt("lit.previewKindHtml") : props.kind === "mermaid" ? lt("lit.previewKindMermaid") : lt("lit.previewKindPdf");
 
-  // Keep mounted WebView alive across page flips when pdfHtml is already present (zero flicker/unmount)
   const canMountWebView = () =>
     props.open && (props.kind === "pdf" || props.kind === "html" || props.kind === "mermaid") && !!props.pdfHtml && !props.error;
   const pageImage = () => props.pdfHtml?.match(/<img src="(data:image\/jpeg;base64,[A-Za-z0-9+/=]+)"/)?.[1];
@@ -223,24 +227,28 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
     props.dragShieldActive !== undefined ? props.dragShieldActive : workbenchWindowRegistry.isDockDragging();
   const decoratedHtml = (): string | undefined =>
     decoratePreviewHtml(props.pdfHtml, {
-      kind: props.kind, zoom: props.zoom, highlightQuery: props.highlightQuery,
-      annotations: props.annotations, currentPage: props.currentPage,
+      kind: props.kind,
+      zoom: props.zoom,
+      highlightQuery: props.highlightQuery,
+      disableSelectionBridge: Boolean(props.extraBridgeJs || props.onBridgeMessage),
     });
-  const initialPickerJs = (): string | undefined =>
-    props.kind === "html" && props.enableElementPicker
-      ? buildPickerJs(untracked(() => Boolean(props.elementPickerActive)))
-      : undefined;
+  const initialInjectedJs = (): string | undefined => {
+    const parts: string[] = [];
+    if (props.kind === "html" && props.enableElementPicker) parts.push(buildPickerJs(untracked(() => Boolean(props.elementPickerActive))));
+    const extra = untracked(() => props.extraBridgeJs);
+    if (extra) { lastInjectedExtraBridgeJs = extra; parts.push(extra); }
+    return parts.length > 0 ? parts.join("\n") : undefined;
+  };
 
   return (
     <View testID="lazy-artifact-host" style={props.fillHeight ? { flex: 1, minHeight: 0 } : undefined}>
-      {/* Closed state: ZERO WebView nodes */}
       <If when={!props.open && Boolean(props.onOpen)}>
         <View
           testID="lazy-webview-placeholder"
           style={{
             borderRadius: RADIUS.overlay, borderWidth: 1, borderColor: palette().border,
-            backgroundColor: palette().surfaceSubtle, paddingHorizontal: 12, paddingVertical: 10,
-            flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10,
+            backgroundColor: palette().surfaceSubtle, paddingHorizontal: SPACE.md, paddingVertical: SPACE.mdOptical,
+            flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.mdOptical,
           }}
         >
           <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>
@@ -252,32 +260,30 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
         </View>
       </If>
 
-      {/* Open state: on-demand WebView mount with instant teardown on close */}
       <If when={props.open}>
         <View
           testID="lazy-webview-frame"
           style={{
             flex: props.fillHeight ? 1 : undefined, minHeight: props.fillHeight ? 0 : undefined,
             borderRadius: RADIUS.panel, borderWidth: 1, borderColor: palette().borderStrong,
-            backgroundColor: palette().surface, overflow: "hidden", gap: 0,
+            backgroundColor: palette().surface, overflow: "hidden", gap: SPACE.none,
           }}
         >
-          {/* Viewer Toolbar (hidden when parent reader owns header) */}
           <If when={!props.hideHeader}>
             <View
               style={{
-                flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8,
-                paddingHorizontal: 12, paddingVertical: 8, borderBottomWidth: 1,
+                flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm,
+                paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm, borderBottomWidth: 1,
                 borderBottomColor: palette().border, backgroundColor: palette().surfaceSubtle,
               }}
             >
-              <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: SPACE.sm }}>
                 <MetaTag tone="accent">{kindLabel()}</MetaTag>
                 <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
                   {props.title ?? ""}
                 </Text>
               </View>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm }}>
                 <StatusChip
                   tone={props.error || webError() ? "err" : props.loading || loadState() === "loading" ? "working" : "ok"}
                   testID="lazy-webview-status"
@@ -291,29 +297,18 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
             </View>
           </If>
 
-          {/* 2px subtle HorizonStreamBar while resolving or loading */}
           <If when={Boolean(props.loading) || (canMountWebView() && loadState() === "loading")}>
             <HorizonStreamBar active={true} progress={0.45} height={2} />
           </If>
 
-          {/* URL resolution error */}
           <If when={Boolean(props.error || webError())}>
-            <View style={{ padding: 12 }}>
+            <View style={{ padding: SPACE.md }}>
               <InlineBanner
                 tone="err"
                 title={lt("lit.previewError")}
                 actions={
                   props.onRetry ? (
-                    <V2Button
-                      variant="secondary"
-                      size="xs"
-                      testID="lazy-webview-retry"
-                      onPress={() => {
-                        loadState.set("loading");
-                        webError.set(null);
-                        props.onRetry?.();
-                      }}
-                    >
+                    <V2Button variant="secondary" size="xs" testID="lazy-webview-retry" onPress={() => { loadState.set("loading"); webError.set(null); props.onRetry?.(); }}>
                       {lt("lit.previewRetry")}
                     </V2Button>
                   ) : undefined
@@ -330,39 +325,34 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
             </Scroll>
           </If>
           <If when={canMountWebView() && loadState() !== "error"}>
-            <View
-              style={
-                props.fillHeight
-                  ? { flex: 1, minHeight: 360, position: "relative" }
-                  : { height: props.height ?? 300, position: "relative" }
-              }
-            >
+            <View style={props.fillHeight ? { flex: 1, minHeight: 360, position: "relative" } : { height: props.height ?? 300, position: "relative" }}>
               <WebView
                 ref={(r) => { webViewRef = r; }}
                 testID={props.testID ?? "lazy-artifact-webview"}
                 html={decoratedHtml()}
-                injectedJavaScript={initialPickerJs()}
-                onMessage={event => {
+                injectedJavaScript={initialInjectedJs()}
+                onMessage={(event) => {
                   if (!props.pdfHtml || typeof event.data !== "string") return;
                   if (loadState() === "loading") { clearReadyTimer(); loadState.set("ready"); }
-                  if (props.kind === "html") {
-                    if (!props.enableElementPicker) return;
+                  if (props.kind === "html" && props.enableElementPicker) {
                     const pickerMsg = parseWebElementPickerMessage(event.data, pickerToken);
-                    if (!pickerMsg) return;
-                    if (pickerMsg.type === "web_element") {
-                      if (props.elementPickerActive) props.onElementPicked?.(pickerMsg.element);
-                    } else {
-                      props.onWebContextMenu?.(pickerMsg.position);
+                    if (pickerMsg) {
+                      if (pickerMsg.type === "web_element") {
+                        if (props.elementPickerActive) props.onElementPicked?.(pickerMsg.element);
+                      } else {
+                        props.onWebContextMenu?.(pickerMsg.position);
+                      }
+                      return;
                     }
+                  }
+                  if (props.onBridgeMessage) {
+                    props.onBridgeMessage(tryParseBridgePayload(event.data));
                     return;
                   }
                   const parsed = parseWebViewMessage(event.data);
                   if (!parsed) return;
-                  if (parsed.type === "page") {
-                    props.onVisiblePageChange?.(parsed.page);
-                  } else {
-                    props.onPassage?.(parsed.text);
-                  }
+                  if (parsed.type === "page") props.onVisiblePageChange?.(parsed.page);
+                  else props.onPassage?.(parsed.text);
                 }}
                 incognito={true}
                 zoomable={true}
@@ -374,7 +364,7 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
                 onLoad={() => {
                   clearReadyTimer();
                   loadState.set("ready");
-                  syncPicker();
+                  syncBridgesAndReady("load");
                 }}
                 onError={(e) => {
                   clearReadyTimer();

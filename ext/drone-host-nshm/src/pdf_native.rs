@@ -1,6 +1,18 @@
 use nsh_core::prelude::*;
 use serde::Serialize;
+use std::collections::VecDeque;
+use std::future::Future;
 use std::path::{Component, Path};
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, LazyLock, Mutex};
+use std::task::{Context, Poll, Waker};
+use std::thread;
+use std::time::Duration;
+
+const MAX_CONCURRENT_RENDERS: usize = 3;
+const MAX_QUEUED_RENDERS: usize = 32;
+const WORKER_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -379,6 +391,300 @@ mod macos_cg {
 #[path = "pdf_native_windows.rs"]
 mod win_pdf;
 
+struct RenderSlotState {
+    result: Option<Result<String, String>>,
+    waker: Option<Waker>,
+}
+
+struct RenderSlot {
+    state: Mutex<RenderSlotState>,
+    cancelled: AtomicBool,
+}
+
+impl RenderSlot {
+    fn new() -> Self {
+        Self {
+            state: Mutex::new(RenderSlotState {
+                result: None,
+                waker: None,
+            }),
+            cancelled: AtomicBool::new(false),
+        }
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
+
+    fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+        let waker = {
+            let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            guard.waker.take()
+        };
+        drop(waker);
+    }
+
+    fn complete(&self, result: Result<String, String>) {
+        let waker = {
+            let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            guard.result = Some(result);
+            guard.waker.take()
+        };
+        if let Some(w) = waker {
+            w.wake();
+        }
+    }
+
+    fn poll(&self, cx: &mut Context<'_>) -> Poll<Result<String, String>> {
+        let old_waker: Option<Waker>;
+        let outcome = {
+            let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(res) = guard.result.take() {
+                old_waker = guard.waker.take();
+                Poll::Ready(res)
+            } else {
+                old_waker = guard.waker.replace(cx.waker().clone());
+                Poll::Pending
+            }
+        };
+        drop(old_waker);
+        outcome
+    }
+}
+
+struct PdfRenderFuture {
+    slot: Arc<RenderSlot>,
+    done: bool,
+}
+
+impl Future for PdfRenderFuture {
+    type Output = Result<String, String>;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        match self.slot.poll(cx) {
+            Poll::Ready(res) => {
+                self.done = true;
+                Poll::Ready(res)
+            }
+            Poll::Pending => Poll::Pending,
+        }
+    }
+}
+
+impl Drop for PdfRenderFuture {
+    fn drop(&mut self) {
+        if !self.done {
+            self.slot.cancel();
+        }
+    }
+}
+
+type RenderTask = Box<dyn FnOnce() -> Result<String, String> + Send + 'static>;
+
+struct RenderJob {
+    slot: Arc<RenderSlot>,
+    task: RenderTask,
+}
+
+struct PoolState {
+    queue: VecDeque<RenderJob>,
+    active_workers: usize,
+    idle_workers: usize,
+}
+
+struct PdfRenderPool {
+    max_workers: usize,
+    max_queued: usize,
+    idle_timeout: Duration,
+    state: Mutex<PoolState>,
+    available: Condvar,
+}
+
+impl PdfRenderPool {
+    fn new(max_workers: usize, max_queued: usize, idle_timeout: Duration) -> Arc<Self> {
+        Arc::new(Self {
+            max_workers: max_workers.max(1),
+            max_queued: max_queued.max(1),
+            idle_timeout,
+            state: Mutex::new(PoolState {
+                queue: VecDeque::new(),
+                active_workers: 0,
+                idle_workers: 0,
+            }),
+            available: Condvar::new(),
+        })
+    }
+
+    fn submit(self: &Arc<Self>, task: RenderTask) -> PdfRenderFuture {
+        let slot = Arc::new(RenderSlot::new());
+        let (rejected, need_spawn) = {
+            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            if state.queue.len() >= self.max_queued {
+                state.queue.retain(|job| !job.slot.is_cancelled());
+            }
+            if state.queue.len() >= self.max_queued {
+                (true, false)
+            } else {
+                state.queue.push_back(RenderJob {
+                    slot: Arc::clone(&slot),
+                    task,
+                });
+                let spawn =
+                    state.queue.len() > state.idle_workers && state.active_workers < self.max_workers;
+                if spawn {
+                    state.active_workers += 1;
+                }
+                (false, spawn)
+            }
+        };
+
+        if rejected {
+            slot.complete(Err("PDF rendering busy".into()));
+            return PdfRenderFuture { slot, done: false };
+        }
+
+        if need_spawn {
+            let pool = Arc::clone(self);
+            if thread::Builder::new()
+                .name("drone-pdf-worker".into())
+                .spawn(move || pool.worker_loop())
+                .is_err()
+            {
+                let failed_slots: Vec<Arc<RenderSlot>> = {
+                    let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                    state.active_workers = state.active_workers.saturating_sub(1);
+                    if state.active_workers == 0 {
+                        state
+                            .queue
+                            .drain(..)
+                            .filter(|job| !job.slot.is_cancelled())
+                            .map(|job| job.slot)
+                            .collect()
+                    } else {
+                        Vec::new()
+                    }
+                };
+                for failed in failed_slots {
+                    failed.complete(Err("PDF rendering failed".into()));
+                }
+                return PdfRenderFuture { slot, done: false };
+            }
+        }
+
+        self.available.notify_one();
+        PdfRenderFuture { slot, done: false }
+    }
+
+    fn worker_loop(&self) {
+        loop {
+            let job = {
+                let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                loop {
+                    if let Some(job) = state.queue.pop_front() {
+                        break Some(job);
+                    }
+                    state.idle_workers += 1;
+                    let (next_state, timeout) = self
+                        .available
+                        .wait_timeout(state, self.idle_timeout)
+                        .unwrap_or_else(|e| e.into_inner());
+                    state = next_state;
+                    state.idle_workers = state.idle_workers.saturating_sub(1);
+                    if let Some(job) = state.queue.pop_front() {
+                        break Some(job);
+                    }
+                    if timeout.timed_out() {
+                        state.active_workers = state.active_workers.saturating_sub(1);
+                        break None;
+                    }
+                }
+            };
+
+            let Some(job) = job else {
+                return;
+            };
+
+            if job.slot.is_cancelled() {
+                continue;
+            }
+            let result = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(job.task)) {
+                Ok(res) => res,
+                Err(_) => Err("PDF rendering failed".into()),
+            };
+            job.slot.complete(result);
+        }
+    }
+}
+
+static PDF_RENDER_POOL: LazyLock<Arc<PdfRenderPool>> = LazyLock::new(|| {
+    PdfRenderPool::new(
+        MAX_CONCURRENT_RENDERS,
+        MAX_QUEUED_RENDERS,
+        WORKER_IDLE_TIMEOUT,
+    )
+});
+
+fn render_staged_page_sync(
+    pdf: String,
+    page: u32,
+    max_edge: u32,
+    dpi: f64,
+    output_dir: String,
+) -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        validate_path(&pdf, "pdf")?;
+        validate_path(&output_dir, "outputDir")?;
+        let response = win_pdf::render_staged(&pdf, page, max_edge, dpi, &output_dir)
+            .map_err(|_| "PDF rendering failed")?;
+        serde_json::to_string(&response).map_err(|e| e.to_string())
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = (pdf, page, max_edge, dpi, output_dir);
+        Err("Native PDF rendering requires macOS or Windows".into())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::fs::MetadataExt;
+        validate_path(&pdf, "pdf")?;
+        validate_path(&output_dir, "outputDir")?;
+        let invalid = "Invalid PDF staging request";
+        let dir = Path::new(&output_dir);
+        let temp = std::env::temp_dir().canonicalize().map_err(|_| invalid)?;
+        let meta = dir.symlink_metadata().map_err(|_| invalid)?;
+        if !Path::new(&pdf).is_absolute()
+            || !dir.is_absolute()
+            || !meta.is_dir()
+            || meta.mode() & 0o077 != 0
+            || meta.uid() != unsafe { libc::geteuid() }
+            || dir.canonicalize().map_err(|_| invalid)?.parent() != Some(&temp)
+            || !dir
+                .file_name()
+                .and_then(|v| v.to_str())
+                .is_some_and(|v| v.starts_with("drone-pdf-"))
+            || !(512..=2048).contains(&max_edge)
+            || !(72.0..=220.0).contains(&dpi)
+        {
+            return Err(invalid.into());
+        }
+        let target = dir.join(format!("page-{page}.png"));
+        if target.try_exists().map_err(|_| invalid)? {
+            return Err(invalid.into());
+        }
+        let response = macos_cg::render_pdf_page(
+            &pdf,
+            page,
+            max_edge,
+            target.to_str().ok_or(invalid)?,
+            Some(dpi),
+        )
+        .map_err(|_| "PDF rendering failed")?;
+        serde_json::to_string(&response).map_err(|e| e.to_string())
+    }
+}
+
 /// Native PDF page-to-PNG rasterizer.
 #[module]
 pub struct PdfNative;
@@ -393,57 +699,24 @@ impl PdfNative {
         dpi: f64,
         output_dir: String,
     ) -> Result<String, String> {
-        #[cfg(windows)]
-        {
-            validate_path(&pdf, "pdf")?;
-            validate_path(&output_dir, "outputDir")?;
-            let response = win_pdf::render_staged(&pdf, page, max_edge, dpi, &output_dir)
-                .map_err(|_| "PDF rendering failed")?;
-            serde_json::to_string(&response).map_err(|e| e.to_string())
-        }
-        #[cfg(not(any(target_os = "macos", windows)))]
-        {
-            let _ = (pdf, page, max_edge, dpi, output_dir);
-            Err("Native PDF rendering requires macOS or Windows".into())
-        }
-        #[cfg(target_os = "macos")]
-        {
-            use std::os::unix::fs::MetadataExt;
-            validate_path(&pdf, "pdf")?;
-            validate_path(&output_dir, "outputDir")?;
-            let invalid = "Invalid PDF staging request";
-            let dir = Path::new(&output_dir);
-            let temp = std::env::temp_dir().canonicalize().map_err(|_| invalid)?;
-            let meta = dir.symlink_metadata().map_err(|_| invalid)?;
-            if !Path::new(&pdf).is_absolute()
-                || !dir.is_absolute()
-                || !meta.is_dir()
-                || meta.mode() & 0o077 != 0
-                || meta.uid() != unsafe { libc::geteuid() }
-                || dir.canonicalize().map_err(|_| invalid)?.parent() != Some(&temp)
-                || !dir
-                    .file_name()
-                    .and_then(|v| v.to_str())
-                    .is_some_and(|v| v.starts_with("drone-pdf-"))
-                || !(512..=2048).contains(&max_edge)
-                || !(72.0..=220.0).contains(&dpi)
-            {
-                return Err(invalid.into());
-            }
-            let target = dir.join(format!("page-{page}.png"));
-            if target.try_exists().map_err(|_| invalid)? {
-                return Err(invalid.into());
-            }
-            let response = macos_cg::render_pdf_page(
-                &pdf,
-                page,
-                max_edge,
-                target.to_str().ok_or(invalid)?,
-                Some(dpi),
-            )
-            .map_err(|_| "PDF rendering failed")?;
-            serde_json::to_string(&response).map_err(|e| e.to_string())
-        }
+        render_staged_page_sync(pdf, page, max_edge, dpi, output_dir)
+    }
+
+    /// Non-blocking background-thread variant of `render_staged_page`.
+    /// Runs PDF reading, native rasterization, PNG encoding, and atomic staging off the JS thread
+    /// using a bounded worker pool (`<= 3` concurrent renders).
+    pub async fn render_staged_page_async(
+        pdf: String,
+        page: u32,
+        max_edge: u32,
+        dpi: f64,
+        output_dir: String,
+    ) -> Result<String, String> {
+        PDF_RENDER_POOL
+            .submit(Box::new(move || {
+                render_staged_page_sync(pdf, page, max_edge, dpi, output_dir)
+            }))
+            .await
     }
 
     /// Rasterizes a 1-based PDF page (`pageIndex >= 1`) onto a white background PNG scaled to `maxWidthPx`.
@@ -644,5 +917,301 @@ mod tests {
         let _ = std::fs::remove_file(&png_path);
         let _ = std::fs::remove_file(&pdf_path);
         let _ = std::fs::remove_dir(&dir);
+    }
+
+    struct ThreadWaker(thread::Thread);
+
+    impl std::task::Wake for ThreadWaker {
+        fn wake(self: Arc<Self>) {
+            self.0.unpark();
+        }
+
+        fn wake_by_ref(self: &Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+
+    fn block_on<F: Future>(fut: F) -> F::Output {
+        let waker = Waker::from(Arc::new(ThreadWaker(thread::current())));
+        let mut cx = Context::from_waker(&waker);
+        let mut fut = std::pin::pin!(fut);
+        loop {
+            match fut.as_mut().poll(&mut cx) {
+                Poll::Ready(out) => return out,
+                Poll::Pending => thread::park(),
+            }
+        }
+    }
+
+    #[test]
+    fn async_pool_does_not_block_caller_and_enforces_concurrency_limit() {
+        use std::sync::atomic::AtomicUsize;
+
+        let pool = PdfRenderPool::new(2, MAX_QUEUED_RENDERS, Duration::from_millis(200));
+        let caller_tid = thread::current().id();
+        let active = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let (release_tx, release_rx) = (
+            Arc::new((Mutex::new(false), Condvar::new())),
+            Arc::new(AtomicUsize::new(0)),
+        );
+
+        let mut futures = Vec::new();
+        for idx in 0..6 {
+            let active = Arc::clone(&active);
+            let peak = Arc::clone(&peak);
+            let gate = Arc::clone(&release_tx);
+            let started = Arc::clone(&release_rx);
+            futures.push(pool.submit(Box::new(move || {
+                assert_ne!(thread::current().id(), caller_tid);
+                let cur = active.fetch_add(1, Ordering::AcqRel) + 1;
+                peak.fetch_max(cur, Ordering::AcqRel);
+                started.fetch_add(1, Ordering::AcqRel);
+                let (lock, cvar) = &*gate;
+                let mut open = lock.lock().unwrap();
+                while !*open {
+                    open = cvar.wait(open).unwrap();
+                }
+                drop(open);
+                thread::sleep(Duration::from_millis(10));
+                active.fetch_sub(1, Ordering::AcqRel);
+                Ok(format!("job-{idx}"))
+            })));
+        }
+
+        // First poll must return Pending immediately without blocking the caller thread.
+        let waker = Waker::from(Arc::new(ThreadWaker(thread::current())));
+        let mut cx = Context::from_waker(&waker);
+        let mut pinned: Vec<_> = futures.into_iter().map(Box::pin).collect();
+        let t0 = std::time::Instant::now();
+        for fut in &mut pinned {
+            assert!(matches!(fut.as_mut().poll(&mut cx), Poll::Pending));
+        }
+        assert!(
+            t0.elapsed() < Duration::from_millis(200),
+            "polling pending futures must not block caller"
+        );
+
+        // Wait briefly for workers to pick up jobs, verify at most 2 are active.
+        let wait_start = std::time::Instant::now();
+        while release_rx.load(Ordering::Acquire) < 2 && wait_start.elapsed() < Duration::from_secs(2)
+        {
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(active.load(Ordering::Acquire), 2);
+        assert_eq!(peak.load(Ordering::Acquire), 2);
+
+        // Release all jobs and collect results.
+        {
+            let (lock, cvar) = &*release_tx;
+            let mut open = lock.lock().unwrap();
+            *open = true;
+            cvar.notify_all();
+        }
+
+        let results: Vec<String> = pinned
+            .into_iter()
+            .map(|fut| block_on(fut).expect("job succeeds"))
+            .collect();
+        assert_eq!(
+            results,
+            vec!["job-0", "job-1", "job-2", "job-3", "job-4", "job-5"]
+        );
+        assert!(peak.load(Ordering::Acquire) <= 2);
+    }
+
+    #[test]
+    fn async_pool_rejects_when_queue_is_full_and_reclaims_cancelled_slots() {
+        let pool = PdfRenderPool::new(1, 2, Duration::from_millis(200));
+        let started = Arc::new((Mutex::new(false), Condvar::new()));
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+
+        let started_w = Arc::clone(&started);
+        let gate_w = Arc::clone(&gate);
+        let first = pool.submit(Box::new(move || {
+            {
+                let (lock, cvar) = &*started_w;
+                *lock.lock().unwrap() = true;
+                cvar.notify_all();
+            }
+            let (lock, cvar) = &*gate_w;
+            let mut open = lock.lock().unwrap();
+            while !*open {
+                open = cvar.wait(open).unwrap();
+            }
+            Ok("first".into())
+        }));
+
+        // Wait until Worker 1 has popped `first` and is actively running it.
+        {
+            let (lock, cvar) = &*started;
+            let mut is_started = lock.lock().unwrap();
+            while !*is_started {
+                is_started = cvar.wait(is_started).unwrap();
+            }
+        }
+
+        // Fill the 2 bounded queue slots.
+        let queued1 = pool.submit(Box::new(|| Ok("q1".into())));
+        let queued2 = pool.submit(Box::new(|| Ok("q2".into())));
+
+        // 3rd queued job must be rejected immediately with backpressure error.
+        let overflow = block_on(pool.submit(Box::new(|| Ok("overflow".into()))));
+        assert_eq!(overflow.unwrap_err(), "PDF rendering busy");
+
+        // Dropping a queued future cancels it; submit must reclaim its slot.
+        drop(queued2);
+        let replacement = pool.submit(Box::new(|| Ok("replacement".into())));
+
+        // Release Worker 1 and verify remaining jobs succeed.
+        {
+            let (lock, cvar) = &*gate;
+            *lock.lock().unwrap() = true;
+            cvar.notify_all();
+        }
+        assert_eq!(block_on(first).unwrap(), "first");
+        assert_eq!(block_on(queued1).unwrap(), "q1");
+        assert_eq!(block_on(replacement).unwrap(), "replacement");
+    }
+
+    #[test]
+    fn async_pool_scales_up_on_burst_while_idle_worker_is_waking() {
+        let pool = PdfRenderPool::new(2, 8, Duration::from_secs(5));
+
+        // Warm up 1 worker and wait until it is idle (active_workers == 1, idle_workers == 1).
+        assert_eq!(block_on(pool.submit(Box::new(|| Ok("warmup".into())))).unwrap(), "warmup");
+        let wait_start = std::time::Instant::now();
+        loop {
+            let (active, idle) = {
+                let s = pool.state.lock().unwrap();
+                (s.active_workers, s.idle_workers)
+            };
+            if active == 1 && idle == 1 {
+                break;
+            }
+            assert!(
+                wait_start.elapsed() < Duration::from_secs(2),
+                "worker did not become idle"
+            );
+            thread::sleep(Duration::from_millis(2));
+        }
+
+        // Submit two jobs back-to-back that synchronize on a 2-party barrier.
+        // Without the burst spawn fix (`queue.len() > idle_workers`), only 1 worker would run
+        // and the first job would wait forever at the barrier.
+        let arrived = Arc::new((Mutex::new(0usize), Condvar::new()));
+        let make_barrier_job = |label: &'static str| {
+            let arrived = Arc::clone(&arrived);
+            Box::new(move || {
+                let (lock, cvar) = &*arrived;
+                let mut count = lock.lock().unwrap();
+                *count += 1;
+                if *count >= 2 {
+                    cvar.notify_all();
+                } else {
+                    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+                    while *count < 2 {
+                        let rem = deadline.saturating_duration_since(std::time::Instant::now());
+                        if rem.is_zero() {
+                            return Err("burst did not spawn second worker".into());
+                        }
+                        let (next, _) = cvar.wait_timeout(count, rem).unwrap();
+                        count = next;
+                    }
+                }
+                Ok(label.into())
+            }) as RenderTask
+        };
+
+        let f1 = pool.submit(make_barrier_job("burst-1"));
+        let f2 = pool.submit(make_barrier_job("burst-2"));
+        assert_eq!(block_on(f1).unwrap(), "burst-1");
+        assert_eq!(block_on(f2).unwrap(), "burst-2");
+    }
+
+    #[test]
+    fn async_render_rejects_traversal_and_missing_file() {
+        let err1 = block_on(PdfNative::render_staged_page_async(
+            "../secret.pdf".into(),
+            1,
+            512,
+            144.0,
+            "/tmp/drone-pdf-invalid".into(),
+        ))
+        .expect_err("traversal must fail");
+        assert!(err1.contains(".."));
+
+        let err2 = block_on(PdfNative::render_staged_page_async(
+            "/tmp/does-not-exist-async-99999.pdf".into(),
+            1,
+            512,
+            144.0,
+            "/tmp/does-not-exist-stage-99999".into(),
+        ))
+        .expect_err("missing file/stage must fail");
+        assert!(!err2.is_empty());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn async_render_staged_page_renders_valid_png_and_rejects_invalid_page() {
+        use std::os::unix::fs::DirBuilderExt;
+
+        let suffix = format!(
+            "{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let stage = std::env::temp_dir().join(format!("drone-pdf-async-{suffix}"));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&stage)
+            .unwrap();
+        let pdf_path = stage.join("sample.pdf");
+        std::fs::write(&pdf_path, build_minimal_pdf()).unwrap();
+
+        let rendered_str = block_on(PdfNative::render_staged_page_async(
+            pdf_path.display().to_string(),
+            1,
+            512,
+            216.0,
+            stage.display().to_string(),
+        ))
+        .expect("async staged render should succeed");
+        let staged: serde_json::Value =
+            serde_json::from_str(&rendered_str).expect("valid JSON response");
+        assert_eq!(staged["ok"], true);
+        assert_eq!(staged["pageCount"], 1);
+        assert_eq!(staged["width"], 512);
+        assert_eq!(staged["height"], 256);
+        let out_path = staged["path"].as_str().unwrap();
+        let png_bytes = std::fs::read(out_path).expect("read rendered PNG");
+        assert_eq!(&png_bytes[..8], b"\x89PNG\r\n\x1a\n");
+        assert_eq!(png_bytes.len() as u64, staged["bytes"].as_u64().unwrap());
+
+        // Out-of-range page must reject cleanly.
+        let oob = block_on(PdfNative::render_staged_page_async(
+            pdf_path.display().to_string(),
+            9,
+            512,
+            144.0,
+            stage.display().to_string(),
+        ));
+        assert!(oob.is_err());
+
+        // Missing file inside valid stage must reject cleanly.
+        let missing = block_on(PdfNative::render_staged_page_async(
+            stage.join("missing.pdf").display().to_string(),
+            1,
+            512,
+            144.0,
+            stage.display().to_string(),
+        ));
+        assert!(missing.is_err());
+
+        std::fs::remove_dir_all(&stage).unwrap();
     }
 }

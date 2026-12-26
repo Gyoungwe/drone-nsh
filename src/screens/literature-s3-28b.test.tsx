@@ -96,7 +96,7 @@ describe("S3-28b LiteratureScreen comprehensive redesign", () => {
     const hostPage2 =
       '<!doctype html><meta charset="utf-8"><style>body{position:relative}span{position:absolute}</style><img src="data:image/jpeg;base64,BBB"><span data-width="0.5">P2</span><script>function align(){}</script>';
     const stitched = stitchContinuousPdfHtml([hostPage1, hostPage2], hostPage1);
-    expect(stitched).toContain('section[data-page]{position:relative;');
+    expect(stitched).toContain('.drone-page-frame{position:relative;}');
     expect(stitched).toContain('<section id="page-1" data-page="1">');
     expect(stitched).toContain('<section id="page-2" data-page="2">');
     expect(stitched).not.toContain('<section id="page-1" data-page="1"><!doctype');
@@ -396,8 +396,8 @@ describe("S3-28b LiteratureScreen comprehensive redesign", () => {
     await app.waitFor("id:pdf-search-hits");
     expect(app.texts().join("\n")).toContain("1 / 3");
 
-    // Toggle continuous scroll mode (keeps strictly 1 WebView)
-    await app.press("id:pdf-scroll-mode-segmented >> 连续");
+    // Unified continuous scroll mode (no single/continuous toggle, strictly 1 WebView)
+    expect(app.count("id:pdf-scroll-mode-segmented")).toBe(0);
     expect(app.count("id:lazy-artifact-webview")).toBe(1);
 
     // Return to library -> persists lastPage & destroys WebView

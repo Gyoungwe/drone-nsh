@@ -1,6 +1,13 @@
 import { describe, expect, test } from "nsh/test";
 import { RustPipeDriver } from "./rust-pipe-driver";
-import { createHostPipeTransport, resolveInvokeTimeoutMs, type NativeHostPipe } from "./rust-pipe-helpers";
+import {
+  createHostPipeTransport,
+  renderPdfPagesAsync,
+  resolveInvokeTimeoutMs,
+  setPdfNativeForTest,
+  type NativeHostPipe,
+  type PdfNativeRenderer,
+} from "./rust-pipe-helpers";
 import type { PipeTransport } from "./types";
 
 interface Deferred<T> {
@@ -267,6 +274,230 @@ describe("createHostPipeTransport (async HostPipe)", () => {
       expect(caught?.code).toBe("INVALID_ARGS");
     } finally {
       driver.disconnect();
+    }
+  });
+});
+
+describe("renderPdfPagesAsync & RustPipeDriver async os.renderPdfPages", () => {
+  const validArgs = [{
+    format: "png",
+    path: "/tmp/sample.pdf",
+    outputDir: "/tmp/drone-pdf-test",
+    dpi: 180,
+    maxEdgePx: 1800,
+    pages: [1, 2],
+  }];
+
+  test("uses renderStagedPageAsync when available and propagates rejection errors", async () => {
+    const asyncCalls: number[] = [];
+    let syncCalls = 0;
+    const mockNative: PdfNativeRenderer = {
+      renderStagedPage() {
+        syncCalls += 1;
+        throw new Error("sync should not be called");
+      },
+      async renderStagedPageAsync(_pdf, page, maxEdge, _dpi, outputDir) {
+        asyncCalls.push(page);
+        return JSON.stringify({
+          ok: true,
+          pageCount: 5,
+          bytes: 1024 * page,
+          width: maxEdge,
+          height: 1200,
+          path: `${outputDir}/page-${page}.png`,
+        });
+      },
+    };
+
+    const result = await renderPdfPagesAsync(validArgs, mockNative);
+    expect(syncCalls).toBe(0);
+    expect(asyncCalls).toEqual([1, 2]);
+    expect(result.totalPages).toBe(5);
+    expect(result.pages).toEqual([
+      { page: 1, mimeType: "image/png", path: "/tmp/drone-pdf-test/page-1.png", width: 1800, height: 1200, bytes: 1024 },
+      { page: 2, mimeType: "image/png", path: "/tmp/drone-pdf-test/page-2.png", width: 1800, height: 1200, bytes: 2048 },
+    ]);
+
+    const failingNative: PdfNativeRenderer = {
+      renderStagedPage() { return ""; },
+      async renderStagedPageAsync() { throw new Error("PDF rendering failed"); },
+    };
+    let errMsg = "";
+    try {
+      await renderPdfPagesAsync(validArgs, failingNative);
+    } catch (err) {
+      errMsg = err instanceof Error ? err.message : String(err);
+    }
+    expect(errMsg).toBe("PDF rendering failed");
+  });
+
+  test("falls back gracefully to sync renderStagedPage when renderStagedPageAsync is absent", async () => {
+    const syncCalls: number[] = [];
+    const legacyNative: PdfNativeRenderer = {
+      renderStagedPage(_pdf, page, maxEdge, _dpi, outputDir) {
+        syncCalls.push(page);
+        return JSON.stringify({
+          ok: true,
+          pageCount: 3,
+          bytes: 2048,
+          width: maxEdge,
+          height: 1000,
+          path: `${outputDir}/page-${page}.png`,
+        });
+      },
+    };
+
+    const result = await renderPdfPagesAsync(validArgs, legacyNative);
+    expect(syncCalls).toEqual([1, 2]);
+    expect(result.totalPages).toBe(3);
+    expect(result.pages.length).toBe(2);
+  });
+
+  test("rejects invalid arguments and enforces 4 MiB per-page and 12 MiB total byte limits", async () => {
+    const dummyNative: PdfNativeRenderer = {
+      renderStagedPage: () => "",
+      renderStagedPageAsync: async () => "",
+    };
+
+    const invalidCases: unknown[][] = [
+      [],
+      [{ ...validArgs[0], format: "jpeg" }],
+      [{ ...validArgs[0], pages: [] }],
+      [{ ...validArgs[0], pages: [1, 2, 3, 4, 5] }],
+      [{ ...validArgs[0], pages: [0] }],
+      [{ ...validArgs[0], pages: [10001] }],
+      [{ ...validArgs[0], pages: [1.5] }],
+      [{ ...validArgs[0], maxEdgePx: 1800.5 }],
+      [{ ...validArgs[0], dpi: Number.NaN }],
+    ];
+    for (const bad of invalidCases) {
+      let failed = false;
+      try {
+        await renderPdfPagesAsync(bad, dummyNative);
+      } catch (err) {
+        failed = (err as Error).message === "Invalid PDF request";
+      }
+      expect(failed).toBe(true);
+    }
+
+    // > 4 MiB single page
+    const overSingleNative: PdfNativeRenderer = {
+      renderStagedPage: () => "",
+      renderStagedPageAsync: async () => JSON.stringify({
+        ok: true, pageCount: 1, bytes: 4 * 1024 * 1024 + 1, width: 1000, height: 1000, path: "/tmp/p1.png",
+      }),
+    };
+    let singleErr = "";
+    try {
+      await renderPdfPagesAsync([{ ...validArgs[0], pages: [1] }], overSingleNative);
+    } catch (err) {
+      singleErr = (err as Error).message;
+    }
+    expect(singleErr).toBe("PDF output too large");
+
+    // 4 pages × 3.5 MiB = 14 MiB > 12 MiB total
+    const overTotalNative: PdfNativeRenderer = {
+      renderStagedPage: () => "",
+      renderStagedPageAsync: async (_pdf, page) => JSON.stringify({
+        ok: true, pageCount: 4, bytes: 3_600_000, width: 1000, height: 1000, path: `/tmp/p${page}.png`,
+      }),
+    };
+    let totalErr = "";
+    try {
+      await renderPdfPagesAsync([{ ...validArgs[0], pages: [1, 2, 3, 4] }], overTotalNative);
+    } catch (err) {
+      totalErr = (err as Error).message;
+    }
+    expect(totalErr).toBe("PDF output too large");
+  });
+
+  test("RustPipeDriver sends async host_call_result and silently drops stale results when pipe closes mid-flight", async () => {
+    let pushLine: ((line: string) => void) | undefined;
+    const sentFrames: Array<Record<string, unknown>> = [];
+    let closed = false;
+    const pipeFactory = (): PipeTransport => ({
+      listen(onLine) {
+        pushLine = onLine;
+      },
+      write(raw) {
+        if (closed) throw new Error("Pipe already closed");
+        const frame = JSON.parse(raw) as Record<string, unknown>;
+        sentFrames.push(frame);
+        if (frame.type === "hello") {
+          queueMicrotask(() => pushLine?.(JSON.stringify({ type: "welcome", protocolVersion: 1, currentSeq: 0, hostPid: 88 })));
+        }
+      },
+      close() {
+        closed = true;
+      },
+    });
+
+    const firstRender = deferred<string>();
+    const staleRender = deferred<string>();
+    const failRender = deferred<string>();
+    const queue = [firstRender, failRender, staleRender];
+
+    setPdfNativeForTest({
+      renderStagedPage: () => { throw new Error("unexpected sync"); },
+      renderStagedPageAsync: () => queue.shift()!.promise,
+    });
+
+    const driver = new RustPipeDriver({ kind: "rust-pipe", pipeFactory });
+    try {
+      await driver.connect();
+
+      // 1. Successful async host_call
+      pushLine?.(JSON.stringify({
+        type: "host_call",
+        id: "hc-ok",
+        method: "os.renderPdfPages",
+        args: [{ ...validArgs[0], pages: [1] }],
+      }));
+      // 2. Failing async host_call
+      pushLine?.(JSON.stringify({
+        type: "host_call",
+        id: "hc-fail",
+        method: "os.renderPdfPages",
+        args: [{ ...validArgs[0], pages: [2] }],
+      }));
+
+      firstRender.resolve(JSON.stringify({
+        ok: true, pageCount: 4, bytes: 4096, width: 1200, height: 1600, path: "/tmp/drone-pdf-test/page-1.png",
+      }));
+      failRender.reject(new Error("boom"));
+      await flushMicrotasks();
+
+      const okFrame = sentFrames.find((f) => f.type === "host_call_result" && f.id === "hc-ok");
+      expect(okFrame?.ok).toBe(true);
+      expect((okFrame?.data as { totalPages?: number })?.totalPages).toBe(4);
+
+      const errFrame = sentFrames.find((f) => f.type === "host_call_result" && f.id === "hc-fail");
+      expect(errFrame).toEqual({
+        type: "host_call_result",
+        id: "hc-fail",
+        ok: false,
+        code: "PDF_RENDER_FAILED",
+        error: "PDF rendering failed",
+      });
+
+      // 3. Pipe closes while render is still in flight: stale result must be dropped silently
+      pushLine?.(JSON.stringify({
+        type: "host_call",
+        id: "hc-stale",
+        method: "os.renderPdfPages",
+        args: [{ ...validArgs[0], pages: [3] }],
+      }));
+      const countBeforeDisconnect = sentFrames.length;
+      driver.disconnect();
+      staleRender.resolve(JSON.stringify({
+        ok: true, pageCount: 4, bytes: 2048, width: 1200, height: 1600, path: "/tmp/drone-pdf-test/page-3.png",
+      }));
+      await flushMicrotasks();
+
+      expect(sentFrames.length).toBe(countBeforeDisconnect);
+    } finally {
+      driver.disconnect();
+      setPdfNativeForTest();
     }
   });
 });

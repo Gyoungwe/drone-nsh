@@ -12,6 +12,7 @@ export {
   LazyArtifactWebView,
   isLocalPdf,
   type ArtifactPreviewKind,
+  type LazyArtifactWebViewHandle,
   type LazyArtifactWebViewProps,
 } from "./LazyArtifactWebView";
 export {
@@ -30,7 +31,6 @@ export {
 export {
   LiteratureReaderToolbar,
   type LiteratureReaderToolbarProps,
-  type PdfScrollMode,
   type PdfZoomPreset,
 } from "./LiteratureReaderToolbar";
 export {

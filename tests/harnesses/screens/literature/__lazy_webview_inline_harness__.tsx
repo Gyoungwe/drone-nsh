@@ -12,6 +12,8 @@ function LazyWebViewInlineHarness() {
   const open = signal(true);
   const pickerActive = signal(false);
   const unrelatedTick = signal(0);
+  const readyCount = signal(0);
+  const bridgeVersion = signal(1);
   const html = () => {
     void unrelatedTick();
     return SAMPLE_SVG_HTML;
@@ -26,6 +28,10 @@ function LazyWebViewInlineHarness() {
         <Button testID="harness-toggle-picker" onPress={() => pickerActive.set(!pickerActive())}>
           <Text>picker:{pickerActive() ? "on" : "off"}</Text>
         </Button>
+        <Button testID="harness-bump-bridge" onPress={() => bridgeVersion.set(bridgeVersion() + 1)}>
+          <Text>bridge:{bridgeVersion()}</Text>
+        </Button>
+        <Text testID="harness-ready-count">ready:{readyCount()}</Text>
       </View>
       <LazyArtifactWebView
         testID="inline-svg-webview"
@@ -33,6 +39,8 @@ function LazyWebViewInlineHarness() {
         kind="html"
         title="Slide 01"
         pdfHtml={html()}
+        extraBridgeJs={`window.__bridgeV=${bridgeVersion()};`}
+        onReady={() => readyCount.set(readyCount() + 1)}
         height={320}
         enableElementPicker={true}
         elementPickerActive={pickerActive()}

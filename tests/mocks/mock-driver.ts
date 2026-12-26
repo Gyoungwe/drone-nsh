@@ -1815,10 +1815,102 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         };
       },
 
+      async pageMetrics(paperId) {
+        const rec = literatureRecords.find((item) => item.id === paperId);
+        const pageCount = Math.max(1, rec?.pageCount ?? 12);
+        return {
+          paperId,
+          pageCount,
+          pages: Array.from({ length: pageCount }, (_, i) => ({
+            page: i + 1,
+            width: 612,
+            height: 792,
+          })),
+        };
+      },
+
+      annotations: {
+        async list(paperId) {
+          const list = literatureAnnotations.get(paperId) ?? [];
+          return [...list]
+            .sort((a, b) => (a.sortIndex || "").localeCompare(b.sortIndex || "") || a.page - b.page || a.createdAt - b.createdAt)
+            .map((item) => ({ ...item }));
+        },
+        async create(paperId, input) {
+          const existing = literatureAnnotations.get(paperId) ?? [];
+          const now = Date.now();
+          const firstRect = input.rects?.[0];
+          const sortIndex = `${String(Math.max(1, Math.floor(input.page))).padStart(5, "0")}|${String(Math.round((firstRect?.y ?? 0) * 10000)).padStart(5, "0")}|${String(Math.round((firstRect?.x ?? 0) * 10000)).padStart(5, "0")}`;
+          const comment = input.comment ?? input.note;
+          const created: LiteratureAnnotation = {
+            id: input.id || `ann-${now}-${existing.length + 1}`,
+            paperId,
+            page: input.page,
+            kind: input.kind,
+            color: input.color,
+            ...(input.rects ? { rects: input.rects } : {}),
+            sortIndex,
+            quote: input.quote ?? "",
+            ...(comment !== undefined ? { comment, note: comment } : {}),
+            createdAt: now,
+            updatedAt: now,
+          };
+          literatureAnnotations.set(paperId, [...existing, created]);
+          return { ...created };
+        },
+        async update(paperId, annotationId, patch) {
+          const existing = literatureAnnotations.get(paperId) ?? [];
+          const idx = existing.findIndex((item) => item.id === annotationId);
+          if (idx < 0) throw new Error(`Annotation not found: ${annotationId}`);
+          const prev = existing[idx]!;
+          const nextPage = patch.page ?? prev.page;
+          const nextRects = patch.rects !== undefined ? patch.rects : prev.rects;
+          const firstRect = nextRects?.[0];
+          const sortIndex = `${String(Math.max(1, Math.floor(nextPage))).padStart(5, "0")}|${String(Math.round((firstRect?.y ?? 0) * 10000)).padStart(5, "0")}|${String(Math.round((firstRect?.x ?? 0) * 10000)).padStart(5, "0")}`;
+          const nextComment = patch.comment !== undefined ? patch.comment : patch.note !== undefined ? patch.note : (prev.comment ?? prev.note);
+          const updated: LiteratureAnnotation = {
+            ...prev,
+            page: nextPage,
+            kind: patch.kind ?? prev.kind,
+            color: patch.color ?? prev.color,
+            ...(nextRects !== undefined ? { rects: nextRects } : {}),
+            sortIndex,
+            quote: patch.quote ?? prev.quote,
+            ...(nextComment !== undefined ? { comment: nextComment, note: nextComment } : {}),
+            updatedAt: Date.now(),
+          };
+          const next = [...existing];
+          next[idx] = updated;
+          literatureAnnotations.set(paperId, next);
+          return { ...updated };
+        },
+        async delete(paperId, annotationId) {
+          const existing = literatureAnnotations.get(paperId) ?? [];
+          const next = existing.filter((item) => item.id !== annotationId);
+          literatureAnnotations.set(paperId, next);
+          return { deleted: next.length < existing.length, id: annotationId };
+        },
+        async exportToVault(paperId, options) {
+          const rec = literatureRecords.find((item) => item.id === paperId);
+          const activeVault = vaults.find((v) => v.active);
+          if (!activeVault) throw new Error("No Knowledge Vault bound");
+          const all = literatureAnnotations.get(paperId) ?? [];
+          const chosen = options?.annotationIds?.length
+            ? all.filter((a) => options.annotationIds!.includes(a.id))
+            : all;
+          const slug = paperId.replace(/[^a-zA-Z0-9_-]/g, "-");
+          const relPath = `literature/${slug}-annotations.md`;
+          const title = `${rec?.title ?? paperId} · Annotations`;
+          const body = chosen.map((a) => `### p.${a.page} · ${a.kind} (${a.color})\n> ${a.quote}\n${a.comment ?? a.note ?? ""}`).join("\n\n");
+          docs.set(relPath, { path: relPath, title, content: body, updatedAt: Date.now(), tags: ["literature", "annotations"] });
+          return { path: relPath, title, vaultName: activeVault.name };
+        },
+      },
+
       async listAnnotations(paperId) {
         const list = literatureAnnotations.get(paperId) ?? [];
         return [...list]
-          .sort((a, b) => a.page - b.page || a.createdAt - b.createdAt)
+          .sort((a, b) => (a.sortIndex || "").localeCompare(b.sortIndex || "") || a.page - b.page || a.createdAt - b.createdAt)
           .map((item) => ({ ...item }));
       },
 
@@ -1826,6 +1918,9 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         const existing = literatureAnnotations.get(paperId) ?? [];
         const now = Date.now();
         const existingIdx = input.id ? existing.findIndex((item) => item.id === input.id) : -1;
+        const firstRect = input.rects?.[0];
+        const sortIndex = `${String(Math.max(1, Math.floor(input.page))).padStart(5, "0")}|${String(Math.round((firstRect?.y ?? 0) * 10000)).padStart(5, "0")}|${String(Math.round((firstRect?.x ?? 0) * 10000)).padStart(5, "0")}`;
+        const comment = input.comment ?? input.note;
         if (existingIdx >= 0) {
           const prev = existing[existingIdx]!;
           const updated: LiteratureAnnotation = {
@@ -1833,8 +1928,10 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
             page: input.page,
             kind: input.kind,
             color: input.color,
+            ...(input.rects !== undefined ? { rects: input.rects } : {}),
+            sortIndex,
             quote: input.quote,
-            ...(input.note !== undefined ? { note: input.note } : {}),
+            ...(comment !== undefined ? { comment, note: comment } : {}),
             updatedAt: now,
           };
           const next = [...existing];
@@ -1848,9 +1945,10 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           page: input.page,
           kind: input.kind,
           color: input.color,
-          sortIndex: `${String(input.page).padStart(5, "0")}|${String(now).padStart(13, "0")}`,
+          ...(input.rects ? { rects: input.rects } : {}),
+          sortIndex,
           quote: input.quote,
-          ...(input.note !== undefined ? { note: input.note } : {}),
+          ...(comment !== undefined ? { comment, note: comment } : {}),
           createdAt: now,
           updatedAt: now,
         };

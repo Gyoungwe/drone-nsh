@@ -1,12 +1,22 @@
 import { signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
-import type { DroneClient, LiteratureAnnotation, LiteratureRecord } from "../../client";
+import type {
+  DroneClient,
+  LiteratureAnnotation,
+  LiteratureAnnotationColor,
+  LiteratureRecord,
+} from "../../client";
 import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
 import { InlineBanner, MetaTag, PressableRow, UiIcon, V2Button } from "../../primitives";
 import { fieldStyle, inputFocusStyle } from "../../primitives/fields";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
-import { ANNOTATION_COLOR_STYLE, formatAnnotationsMarkdown } from "./annotations";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import {
+  ANNOTATION_COLORS,
+  ANNOTATION_COLOR_STYLE,
+  exportPaperAnnotationsToVault,
+  sortAnnotations,
+} from "./annotations";
 import {
   buildAskDronePaperContext,
   type AskDronePaperContext,
@@ -21,7 +31,7 @@ export interface LiteratureAnnotationsTabProps {
   client?: DroneClient;
   savingVault?: boolean;
   vaultBanner?: { tone: "ok" | "warn"; text: string; path?: string } | null;
-  onJumpToPage: (page: number) => void;
+  onJumpToPage: (page: number, pulseAnnotationId?: string) => void;
   onUpdateNote: (annotation: LiteratureAnnotation, nextNote: string) => void;
   onDelete: (annotationId: string) => void;
   onAddBookmark: () => void;
@@ -33,21 +43,18 @@ export interface LiteratureAnnotationsTabProps {
 
 function kindLabel(kind: LiteratureAnnotation["kind"]): string {
   switch (kind) {
-    case "highlight":
-      return lt("lit.annKindHighlight");
-    case "underline":
-      return lt("lit.annKindUnderline");
-    case "note":
-      return lt("lit.annKindNote");
-    case "bookmark":
-      return lt("lit.annKindBookmark");
-    case "area":
-      return language() === "zh" ? "区域" : "Area";
+    case "highlight": return lt("lit.annKindHighlight");
+    case "area": return lt("lit.annKindArea");
+    case "underline": return lt("lit.annKindUnderline");
+    case "note": return lt("lit.annKindNote");
+    case "bookmark": return lt("lit.annKindBookmark");
   }
 }
 
 export function LiteratureAnnotationsTab(props: LiteratureAnnotationsTabProps) {
   const zh = () => language() === "zh";
+  const colorFilter = signal<LiteratureAnnotationColor | "all">("all");
+  const searchQuery = signal<string>("");
   const editingId = signal<string | null>(null);
   const editDraft = signal<string>("");
   const selectedIds = signal<ReadonlySet<string>>(new Set());
@@ -57,9 +64,24 @@ export function LiteratureAnnotationsTab(props: LiteratureAnnotationsTabProps) {
   const isSavingVault = () => Boolean(props.savingVault) || localSavingVault();
   const activeVaultBanner = () => props.vaultBanner ?? localVaultBanner();
 
+  const sortedAll = () => sortAnnotations(props.annotations);
+  const countByColor = (c: LiteratureAnnotationColor) =>
+    props.annotations.filter((a) => a.color === c).length;
+
+  const filteredAnnotations = () => {
+    const cf = colorFilter();
+    const q = searchQuery().trim().toLowerCase();
+    return sortedAll().filter((a) => {
+      if (cf !== "all" && a.color !== cf) return false;
+      if (!q) return true;
+      const comment = (a.comment ?? a.note ?? "").toLowerCase();
+      return a.quote.toLowerCase().includes(q) || comment.includes(q);
+    });
+  };
+
   const startEdit = (ann: LiteratureAnnotation) => {
     editingId.set(ann.id);
-    editDraft.set(ann.note ?? "");
+    editDraft.set(ann.comment ?? ann.note ?? "");
   };
 
   const commitEdit = (ann: LiteratureAnnotation) => {
@@ -77,9 +99,9 @@ export function LiteratureAnnotationsTab(props: LiteratureAnnotationsTabProps) {
 
   const targetAnnotations = (): readonly LiteratureAnnotation[] => {
     const picked = selectedIds();
-    if (picked.size === 0) return props.annotations;
-    const filtered = props.annotations.filter((a) => picked.has(a.id));
-    return filtered.length > 0 ? filtered : props.annotations;
+    if (picked.size === 0) return sortedAll();
+    const filtered = sortedAll().filter((a) => picked.has(a.id));
+    return filtered.length > 0 ? filtered : sortedAll();
   };
 
   const handleAskWithAnnotations = (mode: "current" | "new") => {
@@ -87,12 +109,9 @@ export function LiteratureAnnotationsTab(props: LiteratureAnnotationsTabProps) {
     if (!paper || !props.onAskDroneAboutPaper) return;
     const chosen = targetAnnotations();
     const excerpt = chosen
-      .map((a) => `[p.${a.page}] ${a.quote}${a.note ? ` (${a.note})` : ""}`)
+      .map((a) => `[p.${a.page}] ${a.quote}${a.comment ?? a.note ? ` (${a.comment ?? a.note})` : ""}`)
       .join("\n");
-    props.onAskDroneAboutPaper(
-      paper,
-      buildAskDronePaperContext(paper, mode, chosen, excerpt || undefined),
-    );
+    props.onAskDroneAboutPaper(paper, buildAskDronePaperContext(paper, mode, chosen, excerpt || undefined));
   };
 
   const handleExportToVault = () => {
@@ -100,26 +119,20 @@ export function LiteratureAnnotationsTab(props: LiteratureAnnotationsTabProps) {
     if (chosen.length === 0) return;
     const paper = props.paper;
     const client = props.client;
-    if (paper && client?.literature.saveExcerptToVault) {
+    if (paper && client) {
       localSavingVault.set(true);
       localVaultBanner.set(null);
       void (async () => {
         try {
-          const res = await client.literature.saveExcerptToVault!(paper.id, {
-            title: `${paper.title} · Notes`,
-            page: props.currentPage,
-            qaSummary: formatAnnotationsMarkdown(paper, chosen),
-            tags: ["literature", "drone-note/1", "annotations", ...(paper.category ? [paper.category] : [])],
-          });
+          const pickedIds = selectedIds().size > 0 ? chosen.map((a) => a.id) : undefined;
+          const res = await exportPaperAnnotationsToVault(client, paper, chosen, pickedIds ? { annotationIds: pickedIds } : undefined);
           const msg = lt("lit.savedToVaultBanner", { path: res.path });
           localVaultBanner.set({ tone: "ok", text: msg, path: res.path });
           props.onNotify?.({ tone: "ok", message: msg, notePath: res.path });
         } catch (err) {
           const code = (err as { code?: unknown } | null)?.code;
           const raw = err instanceof Error ? err.message : String(err ?? "");
-          const noVault =
-            code === "VAULT_NOT_BOUND" ||
-            /no vault|vault not bound|bind a knowledge vault|NOT_FOUND/i.test(raw);
+          const noVault = code === "VAULT_NOT_BOUND" || /no vault|vault not bound|bind a knowledge vault|NOT_FOUND/i.test(raw);
           const msg = noVault
             ? lt("lit.saveToVaultNoVault")
             : actionError(err, "沉淀知识笔记失败，请稍后重试。", "Failed to save to Knowledge Vault.");
@@ -135,23 +148,10 @@ export function LiteratureAnnotationsTab(props: LiteratureAnnotationsTabProps) {
   };
 
   return (
-    <View testID="lit-annotations-tab" style={{ gap: 10 }}>
-      {/* Top Action Row: Bookmark current page + One-click Save to Knowledge Note */}
-      <View
-        style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 6,
-        }}
-      >
-        <V2Button
-          testID="lit-annotations-bookmark-btn"
-          variant="ghost"
-          size="xs"
-          onPress={props.onAddBookmark}
-        >
+    <View testID="lit-annotations-tab" style={{ gap: SPACE.mdOptical }}>
+      {/* Top Action Row */}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: SPACE.smOptical }}>
+        <V2Button testID="lit-annotations-bookmark-btn" variant="ghost" size="xs" onPress={props.onAddBookmark}>
           {lt("lit.annBarBookmark")}
         </V2Button>
         <V2Button
@@ -161,30 +161,73 @@ export function LiteratureAnnotationsTab(props: LiteratureAnnotationsTabProps) {
           disabled={isSavingVault() || props.annotations.length === 0}
           onPress={handleExportToVault}
         >
-          {isSavingVault() ? lt("lit.savingToVault") : zh() ? "一键沉淀为知识笔记" : "Save to Knowledge Note"}
+          {isSavingVault() ? lt("lit.savingToVault") : lt("lit.annExportToVault")}
         </V2Button>
       </View>
 
-      {/* Dual Ask Drone Session Bridge (uses selected annotations or all annotations) */}
+      {/* 5-Color Filter Bar + Keyword Search */}
+      <If when={props.annotations.length > 0}>
+        <View style={{ gap: SPACE.smOptical }}>
+          <View testID="lit-annotations-color-filter" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.xs }}>
+            <V2Button
+              testID="lit-ann-filter-all"
+              variant={colorFilter() === "all" ? "secondary" : "ghost"}
+              size="xs"
+              onPress={() => colorFilter.set("all")}
+            >
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().ink }}>
+                {`${lt("lit.annFilterAll")} ${props.annotations.length}`}
+              </Text>
+            </V2Button>
+            <Each of={ANNOTATION_COLORS} key={(c) => c}>
+              {(color) => {
+                const count = () => countByColor(color());
+                const active = () => colorFilter() === color();
+                return (
+                  <Button
+                    testID={`lit-ann-filter-${color()}`}
+                    accessibilityLabel={`Filter ${color()}`}
+                    onPress={() => colorFilter.set(active() ? "all" : color())}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: SPACE.xs,
+                      paddingHorizontal: SPACE.smOptical,
+                      paddingVertical: SPACE.xs,
+                      borderRadius: RADIUS.pill,
+                      borderWidth: 1,
+                      borderColor: active() ? palette().ink : palette().border,
+                      backgroundColor: active() ? ANNOTATION_COLOR_STYLE[color()].softBg : palette().canvas,
+                    }}
+                  >
+                    <View style={{ width: 8, height: 8, borderRadius: RADIUS.pill, backgroundColor: ANNOTATION_COLOR_STYLE[color()].dot }} />
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().inkMuted }}>
+                      {String(count())}
+                    </Text>
+                  </Button>
+                );
+              }}
+            </Each>
+          </View>
+
+          <Input
+            focusVisibleStyle={inputFocusStyle()}
+            testID="lit-annotations-search-input"
+            value={searchQuery()}
+            placeholder={lt("lit.annSearchPlaceholder")}
+            onChange={(e) => searchQuery.set(e.value)}
+            style={{ ...fieldStyle({ density: "compact" }) }}
+          />
+        </View>
+      </If>
+
+      {/* Dual Ask Drone Session Bridge */}
       <If when={Boolean(props.paper && props.onAskDroneAboutPaper)}>
-        <View
-          testID="lit-annotations-ask-bridge"
-          style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}
-        >
-          <V2Button
-            testID="lit-ann-ask-current-btn"
-            variant="ghost"
-            size="xs"
-            onPress={() => handleAskWithAnnotations("current")}
-          >
+        <View testID="lit-annotations-ask-bridge" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.smOptical }}>
+          <V2Button testID="lit-ann-ask-current-btn" variant="ghost" size="xs" onPress={() => handleAskWithAnnotations("current")}>
             {zh() ? "引用到当前会话" : "Reference in Current Chat"}
           </V2Button>
-          <V2Button
-            testID="lit-ann-ask-new-btn"
-            variant="ghost"
-            size="xs"
-            onPress={() => handleAskWithAnnotations("new")}
-          >
+          <V2Button testID="lit-ann-ask-new-btn" variant="ghost" size="xs" onPress={() => handleAskWithAnnotations("new")}>
             {zh() ? "新建文献研究会话" : "New Research Session"}
           </V2Button>
         </View>
@@ -197,12 +240,7 @@ export function LiteratureAnnotationsTab(props: LiteratureAnnotationsTabProps) {
           title={lt("lit.annExportToVault")}
           actions={
             activeVaultBanner()?.tone === "ok" && activeVaultBanner()?.path ? (
-              <V2Button
-                testID="lit-annotations-open-vault-btn"
-                variant="secondary"
-                size="xs"
-                onPress={() => props.onOpenInKnowledge?.(activeVaultBanner()!.path!)}
-              >
+              <V2Button testID="lit-annotations-open-vault-btn" variant="secondary" size="xs" onPress={() => props.onOpenInKnowledge?.(activeVaultBanner()!.path!)}>
                 {zh() ? "在知识库打开" : "Open in Knowledge"}
               </V2Button>
             ) : undefined
@@ -212,28 +250,21 @@ export function LiteratureAnnotationsTab(props: LiteratureAnnotationsTabProps) {
         </InlineBanner>
       </If>
 
-      <If when={props.annotations.length === 0}>
-        <Text
-          testID="lit-annotations-empty"
-          style={{
-            fontSize: TYPOGRAPHY.fontSize.xs,
-            color: palette().inkSubtle,
-            lineHeight: 18,
-          }}
-        >
-          {lt("lit.annEmptyHint")}
+      <If when={filteredAnnotations().length === 0}>
+        <Text testID="lit-annotations-empty" style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, lineHeight: 18 }}>
+          {props.annotations.length === 0 ? lt("lit.annEmptyHint") : lt("lit.readerSearchNoHits")}
         </Text>
       </If>
 
-      <If when={props.annotations.length > 0}>
-        <View testID="lit-annotations-list" style={{ gap: 8 }}>
-          <Each of={props.annotations} key={(a) => a.id}>
+      <If when={filteredAnnotations().length > 0}>
+        <View testID="lit-annotations-list" style={{ gap: SPACE.sm }}>
+          <Each of={filteredAnnotations()} key={(a) => a.id}>
             {(ann) => {
-              const colorStyle = () =>
-                ANNOTATION_COLOR_STYLE[ann().color] ?? ANNOTATION_COLOR_STYLE.yellow;
+              const colorStyle = () => ANNOTATION_COLOR_STYLE[ann().color] ?? ANNOTATION_COLOR_STYLE.yellow;
               const isEditing = () => editingId() === ann().id;
               const isCurrentPage = () => ann().page === props.currentPage;
               const isSelected = () => selectedIds().has(ann().id);
+              const noteBody = () => (ann().comment ?? ann().note ?? "").trim();
 
               return (
                 <View
@@ -241,116 +272,79 @@ export function LiteratureAnnotationsTab(props: LiteratureAnnotationsTabProps) {
                   style={{
                     borderRadius: RADIUS.overlay,
                     borderWidth: 1,
-                    borderColor: isSelected()
-                      ? palette().primary
-                      : isCurrentPage()
-                        ? palette().borderStrong
-                        : palette().border,
+                    borderColor: isSelected() ? palette().primary : isCurrentPage() ? palette().borderStrong : palette().border,
                     borderLeftWidth: 3,
                     borderLeftColor: colorStyle().border,
                     backgroundColor: palette().canvas,
-                    padding: 10,
-                    gap: 6,
+                    padding: SPACE.mdOptical,
+                    gap: SPACE.smOptical,
                   }}
                 >
-                  {/* Header: Select + Kind + Page Jump Badge + Actions */}
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 6,
-                    }}
-                  >
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.smOptical }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
                       <If when={Boolean(props.paper && props.onAskDroneAboutPaper)}>
-                        <V2Button testID={`lit-ann-select-${ann().id}`} variant={isSelected() ? "primary" : "ghost"} size="xs" iconOnly accessibilityLabel={isSelected() ? (language() === "zh" ? "取消选中标注" : "Deselect annotation") : (language() === "zh" ? "选中标注" : "Select annotation")} onPress={() => toggleSelect(ann().id)}>
+                        <V2Button
+                          testID={`lit-ann-select-${ann().id}`}
+                          variant={isSelected() ? "primary" : "ghost"}
+                          size="xs"
+                          iconOnly
+                          accessibilityLabel={isSelected() ? (zh() ? "取消选中标注" : "Deselect annotation") : (zh() ? "选中标注" : "Select annotation")}
+                          onPress={() => toggleSelect(ann().id)}
+                        >
                           <UiIcon name={isSelected() ? "check" : "circle"} size={12} color={isSelected() ? palette().primaryForeground : palette().inkMuted} strokeWidth={1.9} />
                         </V2Button>
                       </If>
-                      <PressableRow testID={`lit-ann-jump-${ann().id}`} onPress={() => props.onJumpToPage(ann().page)} style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 4, paddingVertical: 2 }}>
-                        <View
-                          style={{
-                            width: 8,
-                            height: 8,
-                            borderRadius: RADIUS.pill,
-                            backgroundColor: colorStyle().dot,
-                          }}
-                        />
+                      <PressableRow
+                        testID={`lit-ann-jump-${ann().id}`}
+                        onPress={() => props.onJumpToPage(ann().page, ann().id)}
+                        style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, paddingHorizontal: SPACE.xs, paddingVertical: SPACE.xxs }}
+                      >
+                        <View style={{ width: 8, height: 8, borderRadius: RADIUS.pill, backgroundColor: colorStyle().dot }} />
                         <MetaTag>{kindLabel(ann().kind)}</MetaTag>
-                        <Text
-                          style={{
-                            fontSize: 11,
-                            fontWeight: "600",
-                            fontVariant: [...TYPOGRAPHY.tabularNums],
-                            color: palette().info,
-                          }}
-                        >
+                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().info }}>
                           {`p.${ann().page}`}
                         </Text>
                       </PressableRow>
                     </View>
 
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                      <V2Button
-                        testID={`lit-ann-edit-${ann().id}`}
-                        variant="ghost"
-                        size="xs"
-                        onPress={() => startEdit(ann())}
-                      >
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
+                      <V2Button testID={`lit-ann-edit-${ann().id}`} variant="ghost" size="xs" onPress={() => startEdit(ann())}>
                         {lt("lit.annEditNote")}
                       </V2Button>
-                      <V2Button
-                        testID={`lit-ann-delete-${ann().id}`}
-                        variant="ghost"
-                        size="xs"
-                        onPress={() => props.onDelete(ann().id)}
-                      >
+                      <V2Button testID={`lit-ann-delete-${ann().id}`} variant="ghost" size="xs" onPress={() => props.onDelete(ann().id)}>
                         {lt("lit.annDelete")}
                       </V2Button>
                     </View>
                   </View>
 
-                  {/* Clickable Quote */}
                   <If when={ann().quote.trim().length > 0}>
-                    <Button
-                      onPress={() => props.onJumpToPage(ann().page)}
-                      style={{ alignItems: "flex-start" }}
-                    >
-                      <Text
-                        style={{
-                          fontSize: TYPOGRAPHY.fontSize.xs,
-                          color: palette().ink,
-                          lineHeight: 18,
-                          numberOfLines: 3,
-                          textOverflow: "ellipsis",
-                        }}
-                      >
+                    <Button onPress={() => props.onJumpToPage(ann().page, ann().id)} style={{ alignItems: "flex-start" }}>
+                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink, lineHeight: 18, numberOfLines: 3, textOverflow: "ellipsis" }}>
                         {ann().quote}
                       </Text>
                     </Button>
                   </If>
 
-                  {/* Note body or inline editor */}
-                  <If when={!isEditing() && Boolean(ann().note?.trim())}>
+                  <If when={!isEditing() && noteBody().length > 0}>
                     <Text
                       testID={`lit-ann-note-text-${ann().id}`}
                       style={{
                         fontSize: TYPOGRAPHY.fontSize.xs,
                         color: palette().inkMuted,
-                        lineHeight: 17,
-                        paddingTop: 4,
+                        lineHeight: 18,
+                        paddingTop: SPACE.xs,
                         borderTopWidth: 1,
                         borderTopColor: palette().border,
                       }}
                     >
-                      {ann().note ?? ""}
+                      {noteBody()}
                     </Text>
                   </If>
 
                   <If when={isEditing()}>
-                    <View style={{ gap: 6, paddingTop: 4 }}>
-                      <Input focusVisibleStyle={inputFocusStyle()}
+                    <View style={{ gap: SPACE.smOptical, paddingTop: SPACE.xs }}>
+                      <Input
+                        focusVisibleStyle={inputFocusStyle()}
                         testID={`lit-ann-edit-input-${ann().id}`}
                         value={editDraft()}
                         placeholder={lt("lit.annBarNotePlaceholder")}
@@ -358,16 +352,11 @@ export function LiteratureAnnotationsTab(props: LiteratureAnnotationsTabProps) {
                         onSubmit={() => commitEdit(ann())}
                         style={{ ...fieldStyle({ density: "compact" }) }}
                       />
-                      <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 6 }}>
+                      <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: SPACE.smOptical }}>
                         <V2Button variant="ghost" size="xs" onPress={() => editingId.set(null)}>
                           {lt("lit.annBarCancel")}
                         </V2Button>
-                        <V2Button
-                          testID={`lit-ann-edit-save-${ann().id}`}
-                          variant="primary"
-                          size="xs"
-                          onPress={() => commitEdit(ann())}
-                        >
+                        <V2Button testID={`lit-ann-edit-save-${ann().id}`} variant="primary" size="xs" onPress={() => commitEdit(ann())}>
                           {lt("lit.annBarSave")}
                         </V2Button>
                       </View>

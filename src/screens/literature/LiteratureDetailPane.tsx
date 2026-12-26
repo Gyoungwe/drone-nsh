@@ -114,9 +114,7 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
                     <View
                       role="button" testID="lit-meta-doi-copy" accessibilityLabel={lt("lit.btnCopyDoi")}
                       onPress={handleCopyDoi} style={{ borderRadius: RADIUS.tag }} hoverStyle={{ backgroundColor: palette().surfaceHover }}
-                    >
-                      <Text style={{ ...metaTextStyle(), color: palette().inkSubtle }}>{`DOI ${props.paper?.doi?.trim() ?? ""}`}</Text>
-                    </View>
+                    ><Text style={{ ...metaTextStyle(), color: palette().inkSubtle }}>{`DOI ${props.paper?.doi?.trim() ?? ""}`}</Text></View>
                     {metaSep()}
                   </If>
                   <If when={Boolean(props.paper?.category)}><Text testID="lit-detail-category" style={metaTextStyle()}>{props.paper?.category ?? ""}</Text>{metaSep()}</If>
@@ -283,21 +281,29 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
                   <Each of={effectiveAnnotations()} key={(a) => a.id}>
                     {(ann, idx) => {
                       const tone = () => ANNOTATION_COLOR_STYLE[ann().color] ?? ANNOTATION_COLOR_STYLE.yellow;
+                      const noteText = () => (ann().comment ?? ann().note ?? "").trim();
+                      const kindBadge = () =>
+                        ann().kind === "area" ? lt("lit.annKindArea")
+                          : ann().kind === "note" ? (zh() ? "图钉" : "Pin")
+                          : ann().kind === "bookmark" ? lt("lit.annKindBookmark")
+                          : ann().kind === "underline" ? lt("lit.annKindUnderline") : lt("lit.annKindHighlight");
                       return (
                         <View
                           testID={`lit-detail-ann-item-${ann().id}`}
-                          style={{
-                            flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between",
-                            gap: 12, paddingVertical: 12, borderTopWidth: idx() > 0 ? 1 : 0, borderTopColor: palette().border,
-                          }}
+                          style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 12, paddingVertical: 12, borderTopWidth: idx() > 0 ? 1 : 0, borderTopColor: palette().border }}
                         >
-                          <View style={{ flex: 1, minWidth: 0, borderLeftWidth: 3, borderLeftColor: tone().border, paddingLeft: 12, gap: 6 }}>
-                            <Text style={{ fontFamily: editorialSerifFont(), fontSize: metrics().bodySize, lineHeight: metrics().bodyLineHeight, color: palette().ink }}>
-                              {ann().quote}
+                          <View style={{ flex: 1, minWidth: 0, borderLeftWidth: 3, borderLeftColor: tone().border, paddingLeft: 12, gap: 4 }}>
+                            <Text testID={`lit-detail-ann-kind-${ann().id}`} style={{ fontFamily: editorialSansFont(), fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "500", color: palette().inkSubtle }}>
+                              {kindBadge()}
                             </Text>
-                            <If when={Boolean(ann().note?.trim())}>
+                            <If when={Boolean(ann().quote?.trim())}>
+                              <Text testID={`lit-detail-ann-quote-${ann().id}`} style={{ fontFamily: editorialSerifFont(), fontSize: metrics().bodySize, lineHeight: metrics().bodyLineHeight, color: palette().ink }}>
+                                {ann().quote.trim()}
+                              </Text>
+                            </If>
+                            <If when={Boolean(noteText())}>
                               <Text style={{ fontFamily: editorialSansFont(), fontSize: metrics().metaSize, lineHeight: metrics().metaLineHeight, color: palette().inkMuted }}>
-                                {ann().note?.trim() ?? ""}
+                                {noteText()}
                               </Text>
                             </If>
                           </View>
@@ -307,9 +313,7 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
                             style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: RADIUS.tag }}
                             hoverStyle={{ backgroundColor: palette().surfaceHover }}
                           >
-                            <Text style={{ fontFamily: editorialSansFont(), fontSize: TYPOGRAPHY.fontSize.xs, color: palette().info, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                              {`p.${ann().page}`}
-                            </Text>
+                            <Text style={{ fontFamily: editorialSansFont(), fontSize: TYPOGRAPHY.fontSize.xs, color: palette().info, fontVariant: [...TYPOGRAPHY.tabularNums] }}>{`p.${ann().page}`}</Text>
                           </View>
                         </View>
                       );
@@ -336,22 +340,13 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
                     {(note, idx) => (
                       <View
                         testID={`lit-detail-note-item-${idx()}`}
-                        style={{
-                          flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10,
-                          paddingVertical: 12, borderTopWidth: idx() > 0 ? 1 : 0, borderTopColor: palette().border,
-                        }}
+                        style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingVertical: 12, borderTopWidth: idx() > 0 ? 1 : 0, borderTopColor: palette().border }}
                       >
                         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                          <Text style={{ fontFamily: editorialSerifFont(), fontSize: metrics().sectionSize, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
-                            {note().title}
-                          </Text>
-                          <Text style={{ fontFamily: editorialSansFont(), fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
-                            {note().path}
-                          </Text>
+                          <Text style={{ fontFamily: editorialSerifFont(), fontSize: metrics().sectionSize, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>{note().title}</Text>
+                          <Text style={{ fontFamily: editorialSansFont(), fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>{note().path}</Text>
                         </View>
-                        <V2Button variant="ghost" size="xs" onPress={() => props.onOpenInKnowledge?.(note().path)}>
-                          {zh() ? "在知识库打开" : "Open"}
-                        </V2Button>
+                        <V2Button variant="ghost" size="xs" onPress={() => props.onOpenInKnowledge?.(note().path)}>{zh() ? "在知识库打开" : "Open"}</V2Button>
                       </View>
                     )}
                   </Each>
