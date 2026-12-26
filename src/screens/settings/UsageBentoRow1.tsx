@@ -4,7 +4,7 @@ import type { UsageDailyPoint, UsageStatsReport, UsageTokenTotals } from "../../
 import { language } from "../../i18n";
 import { DRONE_PLOT_MOTION } from "../../motion";
 import { Segmented, V2Button } from "../../primitives";
-import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { UsageMetric } from "./UsageMetric";
 import { cacheHitPct, formatElapsedDuration } from "./usage-format";
 import {
@@ -183,7 +183,7 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
     return { rows, weekKeys };
   });
 
-  const cardStyle = () => ({ ...surfaceProps("card"), borderRadius: RADIUS.panel, borderWidth: 1, padding: 14, gap: 10, minWidth: 0 });
+  const cardStyle = () => ({ ...surfaceProps("card"), borderRadius: RADIUS.panel, borderWidth: 1, padding: SPACE.lg, gap: SPACE.mdOptical, minWidth: 0 });
   const hoveredBar = () => (hoveredBarIdx() !== null ? last7Days()[hoveredBarIdx()!] ?? null : null);
   const hoveredCell = () => (hoveredCellIdx() !== null ? compactHeatmap().rows[hoveredCellIdx()!] ?? null : null);
 
@@ -199,8 +199,8 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
                   <View
                     testID={`usage-kpi-cell-${item().testID}`}
                     style={{
-                      flex: 1, minWidth: 0, paddingVertical: 10, gap: 3,
-                      paddingLeft: colIdx() === 0 ? 2 : 12, paddingRight: colIdx() === 0 ? 12 : 2,
+                      flex: 1, minWidth: 0, paddingVertical: SPACE.mdOptical, gap: SPACE.xs,
+                      paddingLeft: colIdx() === 0 ? SPACE.xxs : SPACE.md, paddingRight: colIdx() === 0 ? SPACE.md : SPACE.xxs,
                       borderRightWidth: colIdx() === 0 ? 1 : 0, borderRightColor: palette().border,
                     }}
                   >
@@ -221,23 +221,23 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
 
   const render7dBarCard = () => (
     <View testID="usage-bento-7d-bar-card" style={{ ...cardStyle(), flex: isWide() ? 1.15 : isMedium() ? 1 : undefined }}>
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
+        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>
           {isZh() ? "近 7 天用量与费用" : "Last 7 Days · Tokens & Cost"}
         </Text>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.mdOptical }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
             <View style={{ width: 8, height: 8, borderRadius: RADIUS.swatch, backgroundColor: palette().chartSeries[0] }} />
-            <Text style={{ fontSize: 10, color: palette().inkMuted }}>Token</Text>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted }}>Token</Text>
           </View>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
             <View style={{ width: 8, height: 8, borderRadius: RADIUS.swatch, backgroundColor: palette().chartSeries[1] }} />
-            <Text style={{ fontSize: 10, color: palette().inkMuted }}>{isZh() ? "费用" : "Cost"}</Text>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted }}>{isZh() ? "费用" : "Cost"}</Text>
           </View>
         </View>
       </View>
 
-      <View style={{ paddingLeft: 36, paddingRight: 38, paddingBottom: 20, paddingTop: 6 }}>
+      <View style={{ paddingLeft: 36, paddingRight: 40, paddingBottom: SPACE.xl, paddingTop: SPACE.smOptical }}>
         <Plot<DailyBarRow>
           testID="usage-7d-dual-bar-plot"
           data={last7Days()}
@@ -250,9 +250,9 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
           tooltipPlacement="top"
           tooltipOffset={6}
           tooltipContent={hoveredBar() ? (
-            <View style={{ ...surfaceProps("floatingSolid"), borderWidth: 1, borderRadius: RADIUS.tag, paddingHorizontal: 8, paddingVertical: 5, gap: 2 }}>
-              <Text style={{ fontSize: 10, fontWeight: "600", color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>{hoveredBar()!.date}</Text>
-              <Text style={{ fontSize: 10, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+            <View style={{ ...surfaceProps("floatingSolid"), borderWidth: 1, borderRadius: RADIUS.tag, paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, gap: SPACE.xxs }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>{hoveredBar()!.date}</Text>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                 {`${formatCompactTokens(hoveredBar()!.tokens)} · ${formatCurrency(hoveredBar()!.costUsd, props.currency)}`}
               </Text>
             </View>
@@ -262,12 +262,12 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
           <Grid style={{ stroke: palette().border, strokeWidth: 1 }} />
           <Bar<DailyBarRow> value="tokens" scale="y" cornerRadii={{ topLeft: 3, topRight: 3 }} inactiveOpacity={0.45} style={{ fill: palette().chartSeries[0] }} />
           <Bar<DailyBarRow> value="costDisplay" scale="y2" cornerRadii={{ topLeft: 3, topRight: 3 }} inactiveOpacity={0.45} style={{ fill: palette().chartSeries[1] }} />
-          <PlotAxis placement="left" scale="y" ticks={4} format={(v) => formatCompactTokens(v)} labelStyle={{ fontSize: 9, color: palette().inkSubtle, paddingRight: 4 }} />
-          <PlotAxis placement="right" scale="y2" ticks={4} format={(v) => formatAxisCost(v, props.currency)} labelStyle={{ fontSize: 9, color: palette().inkSubtle, paddingLeft: 4 }} />
-          <PlotAxis placement="bottom" format={(_, i) => last7Days()[i]?.shortLabel ?? ""} labelStyle={{ fontSize: 9, color: palette().inkSubtle, paddingTop: 4 }} />
+          <PlotAxis placement="left" scale="y" ticks={4} format={(v) => formatCompactTokens(v)} labelStyle={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, paddingRight: SPACE.xs }} />
+          <PlotAxis placement="right" scale="y2" ticks={4} format={(v) => formatAxisCost(v, props.currency)} labelStyle={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, paddingLeft: SPACE.xs }} />
+          <PlotAxis placement="bottom" format={(_, i) => last7Days()[i]?.shortLabel ?? ""} labelStyle={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, paddingTop: SPACE.xs }} />
         </Plot>
       </View>
-      <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
+      <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>
         {isZh() ? "仅含支持计价映射的模型" : "Includes only models with pricing mappings"}
       </Text>
     </View>
@@ -311,7 +311,7 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
           tooltipPlacement="top"
           tooltipOffset={6}
           tooltipContent={hoveredCell() ? (
-            <View style={{ ...surfaceProps("floatingSolid"), borderWidth: 1, borderRadius: RADIUS.tag, paddingHorizontal: 8, paddingVertical: 5, gap: 2 }}>
+            <View style={{ ...surfaceProps("floatingSolid"), borderWidth: 1, borderRadius: RADIUS.tag, paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, gap: SPACE.xxs }}>
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>{formatHeatmapDateLabel(hoveredCell()!.point.date, isZh())}</Text>
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                 {`${formatCompactTokens(hoveredCell()!.point.tokens)} · ${formatCurrency(hoveredCell()!.point.costUsd, props.currency)}`}
@@ -324,8 +324,8 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
         </Plot>
       </View>
 
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.smOptical }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>{isZh() ? "少" : "Less"}</Text>
           <Each of={palette().heatmapScale} key={(_, i) => `c-leg-${i}`}>
             {(c) => <View style={{ width: COMPACT_HEATMAP_CELL, height: COMPACT_HEATMAP_CELL, borderRadius: RADIUS.swatch, backgroundColor: c() }} />}

@@ -26,6 +26,8 @@ import { iaT } from "./strings-ia";
 
 export interface SystemPrefsCardProps {
   readonly onLanguageChange: (next: Language) => void;
+  /** Suppress duplicate card header when embedded directly below AppearanceSection's page header. */
+  readonly hideHeader?: boolean;
 }
 
 /**
@@ -74,8 +76,8 @@ export function SystemPrefsCard(props: SystemPrefsCardProps) {
     <View testID="settings-system-prefs">
       <SettingsSectionCard
         testID="settings-section-appearance"
-        title={iaT("appearanceTitle")}
-        subtitle={iaT("appearanceSubtitle")}
+        title={props.hideHeader ? undefined : iaT("appearanceTitle")}
+        subtitle={props.hideHeader ? undefined : iaT("appearanceSubtitle")}
       >
         {/* 1. Appearance Theme */}
         <View style={{ gap: 6 }}>

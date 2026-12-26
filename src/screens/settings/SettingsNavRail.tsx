@@ -1,4 +1,4 @@
-import { Text, View } from "nsh";
+import { Scroll, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { fieldStyle, inputFocusStyle, UnderlineTabs, V2Button } from "../../primitives";
 import { focusRingStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
@@ -154,18 +154,26 @@ export function SettingsCompactNav(props: {
   onSelectDomain: (id: SettingsDomainId) => void;
 }) {
   return (
-    <View style={{ gap: 12 }}>
-      <UnderlineTabs<SettingsDomainId>
-        testID="settings-compact-nav"
-        ariaLabel={settingsT("tabsAria")}
-        value={props.currentDomain}
-        onChange={props.onSelectDomain}
-        tabs={props.items.map((item) => ({
-          id: item.id,
-          label: item.shortLabel,
-          testID: `settings-nav-${item.id}`,
-        }))}
-      />
+    <View style={{ gap: SPACE.md }}>
+      <Scroll
+        testID="settings-compact-nav-scroll"
+        horizontal={true}
+        scrollbar={false}
+        style={{ width: "100%" }}
+        contentStyle={{ flexDirection: "row", alignItems: "center", paddingRight: SPACE.md }}
+      >
+        <UnderlineTabs<SettingsDomainId>
+          testID="settings-compact-nav"
+          ariaLabel={settingsT("tabsAria")}
+          value={props.currentDomain}
+          onChange={props.onSelectDomain}
+          tabs={props.items.map((item) => ({
+            id: item.id,
+            label: item.shortLabel,
+            testID: `settings-nav-${item.id}`,
+          }))}
+        />
+      </Scroll>
       <SettingsSearchField query={props.searchQuery} onChange={props.onSearchChange} />
     </View>
   );

@@ -1,6 +1,6 @@
 import { PanResponder, signal, View } from "nsh";
 import { InlineBanner } from "../../primitives";
-import { palette, RADIUS } from "../../theme";
+import { palette, RADIUS, SPACE } from "../../theme";
 import { PAGE, pageStyle } from "../../theme/page";
 import { isLocalPdf } from "./LazyArtifactWebView";
 import { LiteratureBookshelf } from "./LiteratureBookshelf";
@@ -121,6 +121,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
         <View style={{ flex: 1, gap: PAGE.gap, minHeight: 0 }}>
           <LiteratureHeaderBar
             visibleCount={s.visibleRecords().length}
+            stageWidth={s.effectiveStageWidth()}
             searchQuery={s.searchQuery()}
             onSearchChange={s.handleSearchChange}
             viewMode={s.viewMode()}
@@ -176,7 +177,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
           </If>
 
           <If when={s.viewMode() === "table"}>
-            <View style={{ flex: 1, flexDirection: s.isWide() ? "row" : "column", gap: s.isWide() ? 0 : 14, minHeight: 0 }}>
+            <View style={{ flex: 1, flexDirection: s.isWide() ? "row" : "column", gap: s.isWide() ? 0 : SPACE.md, minHeight: 0 }}>
               <If when={!focusMode() || !s.isWide()}>
                 <View
                   testID="lit-split-list-pane"

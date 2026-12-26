@@ -1,12 +1,12 @@
 import { Text, View, type JSX } from "nsh";
-import { palette, RADIUS } from "../../theme";
+import { palette, RADIUS, SPACE } from "../../theme";
 
 /**
  * The one card surface used by every settings section: one border, one radius,
  * one padding. Content inside a card never gets its own bordered box; use
  * `settingsInsetStyle()` (borderless soft fill) or `settingsDividerStyle()`.
  */
-export const SETTINGS_CARD = { padding: 20, gap: 14, stackGap: 14 } as const;
+export const SETTINGS_CARD = { padding: SPACE.xl, gap: SPACE.md, stackGap: SPACE.lg } as const;
 
 export function settingsCardStyle() {
   return {
@@ -36,7 +36,7 @@ export function settingsDividerStyle() {
 
 export interface SettingsSectionCardProps {
   readonly testID?: string;
-  readonly title: string;
+  readonly title?: string;
   readonly subtitle?: string;
   readonly trailing?: JSX.Element;
   readonly children?: JSX.Element;
@@ -45,15 +45,19 @@ export interface SettingsSectionCardProps {
 export function SettingsSectionCard(props: SettingsSectionCardProps) {
   return (
     <View testID={props.testID} style={settingsCardStyle()}>
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <Text style={{ fontSize: 14, fontWeight: "600", color: palette().ink }}>{props.title}</Text>
-          <If when={Boolean(props.subtitle)}>
-            <Text style={{ fontSize: 12, color: palette().inkMuted, lineHeight: 18 }}>{props.subtitle}</Text>
-          </If>
+      <If when={Boolean(props.title || props.subtitle || props.trailing)}>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.md }}>
+          <View style={{ flex: 1, minWidth: 0, gap: SPACE.xxs }}>
+            <If when={Boolean(props.title)}>
+              <Text style={{ fontSize: 14, fontWeight: "600", color: palette().ink }}>{props.title}</Text>
+            </If>
+            <If when={Boolean(props.subtitle)}>
+              <Text style={{ fontSize: 12, color: palette().inkMuted, lineHeight: 18 }}>{props.subtitle}</Text>
+            </If>
+          </View>
+          {props.trailing}
         </View>
-        {props.trailing}
-      </View>
+      </If>
       {props.children}
     </View>
   );

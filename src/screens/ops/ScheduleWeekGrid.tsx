@@ -1,9 +1,10 @@
-import { Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
 import type { ScheduleEntry } from "../../client";
 import type { CalendarEventItem, CalendarItem, ReminderItem } from "../../client/protocol.generated";
 import { language } from "../../i18n";
 import { pad2 } from "../../lib/format";
-import { assistantTheme, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { V2Button } from "../../primitives";
+import { assistantTheme, focusRingStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { formatLocalDateKey, getCnDayInfo } from "./cn-holidays";
 import {
   calendarEventMatchesDay,
@@ -14,11 +15,53 @@ import {
   reminderMatchesDay,
 } from "./ScheduleCalendar";
 
+/** Below this available width (pt), the 7-day week grid degrades to a 3-day sliding window. */
+export const SCHEDULE_WEEK_NARROW_MAX_WIDTH = 720;
+export const SCHEDULE_WEEK_NARROW_SPAN = 3;
+
+export interface WeekWindowSlice {
+  readonly isNarrow: boolean;
+  readonly visibleDays: readonly Date[];
+  readonly startIndex: number;
+  readonly maxStart: number;
+}
+
+/** Resolve visible days for ScheduleWeekGrid: 7 days on wide stages, 3-day sliding window below 720px. */
+export function resolveWeekVisibleDays(
+  days: readonly Date[],
+  availableWidth: number | undefined,
+  requestedStart: number | null,
+  todayKey: string,
+): WeekWindowSlice {
+  const isNarrow =
+    typeof availableWidth === "number" &&
+    Number.isFinite(availableWidth) &&
+    availableWidth < SCHEDULE_WEEK_NARROW_MAX_WIDTH &&
+    days.length > SCHEDULE_WEEK_NARROW_SPAN;
+  if (!isNarrow) {
+    return { isNarrow: false, visibleDays: days, startIndex: 0, maxStart: 0 };
+  }
+  const maxStart = Math.max(0, days.length - SCHEDULE_WEEK_NARROW_SPAN);
+  let start = requestedStart;
+  if (start === null) {
+    const todayIdx = days.findIndex((d) => formatLocalDateKey(d) === todayKey);
+    start = todayIdx >= 0 ? Math.max(0, Math.min(maxStart, todayIdx - 1)) : 0;
+  }
+  const startIndex = Math.max(0, Math.min(maxStart, start));
+  return {
+    isNarrow: true,
+    visibleDays: days.slice(startIndex, startIndex + SCHEDULE_WEEK_NARROW_SPAN),
+    startIndex,
+    maxStart,
+  };
+}
+
 export interface ScheduleWeekGridProps {
   days: readonly Date[];
   schedules: readonly ScheduleEntry[];
   calendarItems: readonly CalendarItem[];
   selectedScheduleId: string;
+  availableWidth?: number;
   now: Date;
   onOpenSchedule: (entry: ScheduleEntry) => void;
   onOpenCalendarItem: (item: CalendarItem) => void;
@@ -35,6 +78,9 @@ export function ScheduleWeekGrid(props: ScheduleWeekGridProps) {
   const todayKey = () => formatLocalDateKey(props.now);
   const nowHour = () => props.now.getHours();
   const nowMinute = () => props.now.getMinutes();
+  const narrowStart = signal<number | null>(null);
+  const windowSlice = () => resolveWeekVisibleDays(props.days, props.availableWidth, narrowStart(), todayKey());
+  const visibleDays = () => windowSlice().visibleDays;
 
   const events = () => props.calendarItems.filter((i): i is CalendarEventItem => i.kind === "event");
   const reminders = () => props.calendarItems.filter((i): i is ReminderItem => i.kind === "reminder");
@@ -57,19 +103,70 @@ export function ScheduleWeekGrid(props: ScheduleWeekGridProps) {
     });
 
   const hasAnyAllDay = () =>
-    props.days.some((d) => allDayEventsFor(d).length > 0 || remindersForDay(d).length > 0);
+    visibleDays().some((d) => allDayEventsFor(d).length > 0 || remindersForDay(d).length > 0);
+
+  const narrowWindowLabel = () => {
+    const days = visibleDays();
+    if (days.length === 0) return "";
+    const first = days[0]!;
+    const last = days[days.length - 1]!;
+    const names = zh() ? WEEKDAYS_ZH : WEEKDAYS_EN;
+    return `${names[first.getDay()]}–${names[last.getDay()]} (${first.getMonth() + 1}/${first.getDate()}–${last.getMonth() + 1}/${last.getDate()})`;
+  };
 
   return (
     <View
       testID="calendar-week"
       style={{ borderRadius: RADIUS.panel, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surface, overflow: "hidden" }}
     >
-      {/* 7-day header strip */}
+      <If when={windowSlice().isNarrow}>
+        <View
+          testID="week-narrow-window-bar"
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            paddingHorizontal: SPACE.sm,
+            paddingVertical: SPACE.smOptical,
+            borderBottomWidth: 1,
+            borderBottomColor: palette().border,
+            backgroundColor: palette().surfaceSubtle,
+            gap: SPACE.sm,
+          }}
+        >
+          <V2Button
+            testID="week-window-prev"
+            size="xs"
+            variant="ghost"
+            icon="chevron-left"
+            accessibilityLabel={zh() ? "前三天" : "Previous 3 days"}
+            disabled={windowSlice().startIndex <= 0}
+            onPress={() => narrowStart.set(Math.max(0, windowSlice().startIndex - 1))}
+          />
+          <Text
+            testID="week-narrow-window-label"
+            style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}
+          >
+            {narrowWindowLabel()}
+          </Text>
+          <V2Button
+            testID="week-window-next"
+            size="xs"
+            variant="ghost"
+            icon="chevron-right"
+            accessibilityLabel={zh() ? "后三天" : "Next 3 days"}
+            disabled={windowSlice().startIndex >= windowSlice().maxStart}
+            onPress={() => narrowStart.set(Math.min(windowSlice().maxStart, windowSlice().startIndex + 1))}
+          />
+        </View>
+      </If>
+
+      {/* Day header strip (7 days on wide, 3-day window below 720px) */}
       <View style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: palette().border, backgroundColor: palette().surfaceSubtle }}>
-        <View style={{ width: 48, paddingVertical: 8, alignItems: "center", justifyContent: "center" }}>
+        <View style={{ width: 48, paddingVertical: SPACE.sm, alignItems: "center", justifyContent: "center" }}>
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>{zh() ? "全天" : "All"}</Text>
         </View>
-        <Each of={props.days} key={(d) => formatLocalDateKey(d)}>
+        <Each of={visibleDays()} key={(d) => formatLocalDateKey(d)}>
           {(day) => {
             const dateKey = () => formatLocalDateKey(day());
             const isToday = () => dateKey() === todayKey();
@@ -82,16 +179,18 @@ export function ScheduleWeekGrid(props: ScheduleWeekGridProps) {
                 accessibilityLabel={`${dateKey()} ${info().secondaryLabel}`}
                 onPress={() => props.onSelectSlot(dateKey(), 9)}
                 hoverStyle={{ backgroundColor: palette().surfaceHover }}
-                style={{ flex: 1, minWidth: 0, borderLeftWidth: 1, borderLeftColor: palette().border, paddingVertical: 8, paddingHorizontal: 6, alignItems: "center", gap: 3 }}
+                activeStyle={{ backgroundColor: palette().surfaceSubtle }}
+                focusVisibleStyle={focusRingStyle({ offset: 0 })}
+                style={{ flex: 1, minWidth: 0, borderLeftWidth: 1, borderLeftColor: palette().border, paddingVertical: SPACE.sm, paddingHorizontal: SPACE.smOptical, alignItems: "center", gap: SPACE.xs }}
               >
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
                   <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "500", color: isToday() ? palette().accent : isWeekend() ? palette().inkSubtle : palette().inkMuted }}>
                     {zh() ? WEEKDAYS_ZH[day().getDay()] : WEEKDAYS_EN[day().getDay()]}
                   </Text>
                   <If when={info().badge !== null}>
                     <View
                       testID={`week-day-badge-${dateKey()}`}
-                      style={{ paddingHorizontal: 4, paddingVertical: 1, borderRadius: RADIUS.tag, backgroundColor: info().badge === "rest" ? palette().okSurface : palette().warnSurface }}
+                      style={{ paddingHorizontal: SPACE.xs, paddingVertical: SPACE.xxs, borderRadius: RADIUS.tag, backgroundColor: info().badge === "rest" ? palette().okSurface : palette().warnSurface }}
                     >
                       <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: info().badge === "rest" ? palette().ok : palette().warn }}>
                         {info().badge === "rest" ? "休" : "班"}
@@ -99,7 +198,7 @@ export function ScheduleWeekGrid(props: ScheduleWeekGridProps) {
                     </View>
                   </If>
                 </View>
-                <View style={{ width: 26, height: 26, borderRadius: RADIUS.pill, alignItems: "center", justifyContent: "center", backgroundColor: isToday() ? palette().accent : "transparent" }}>
+                <View style={{ width: 28, height: 28, borderRadius: RADIUS.pill, alignItems: "center", justifyContent: "center", backgroundColor: isToday() ? palette().accent : "transparent" }}>
                   <Text style={{ fontSize: TYPOGRAPHY.fontSize.md, fontWeight: isToday() ? "700" : "600", color: isToday() ? palette().primaryForeground : palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                     {day().getDate()}
                   </Text>
@@ -121,19 +220,23 @@ export function ScheduleWeekGrid(props: ScheduleWeekGridProps) {
       {/* All-day events & due reminders band */}
       <If when={hasAnyAllDay()}>
         <View testID="week-allday-strip" style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: palette().borderStrong, backgroundColor: palette().canvas }}>
-          <View style={{ width: 48, paddingVertical: 6, alignItems: "center", justifyContent: "center" }}>
+          <View style={{ width: 48, paddingVertical: SPACE.smOptical, alignItems: "center", justifyContent: "center" }}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>{zh() ? "事项" : "Day"}</Text>
           </View>
-          <Each of={props.days} key={(d) => `allday-${formatLocalDateKey(d)}`}>
+          <Each of={visibleDays()} key={(d) => `allday-${formatLocalDateKey(d)}`}>
             {(day) => (
-              <View style={{ flex: 1, minWidth: 0, borderLeftWidth: 1, borderLeftColor: palette().border, padding: 4, gap: 3 }}>
+              <View style={{ flex: 1, minWidth: 0, borderLeftWidth: 1, borderLeftColor: palette().border, padding: SPACE.xs, gap: SPACE.xs }}>
                 <Each of={allDayEventsFor(day())} key={(ev) => ev.id}>
                   {(ev) => (
                     <View
                       role="button"
                       testID={`calendar-item-event-${ev().id}`}
+                      accessibilityLabel={ev().title}
                       onPress={() => props.onOpenCalendarItem(ev())}
-                      style={{ paddingHorizontal: 6, paddingVertical: 3, borderRadius: RADIUS.tag, backgroundColor: palette().infoSurface, borderLeftWidth: 2, borderLeftColor: palette().info }}
+                      hoverStyle={{ backgroundColor: palette().surfaceHover }}
+                      activeStyle={{ opacity: 0.85 }}
+                      focusVisibleStyle={focusRingStyle({ offset: 0 })}
+                      style={{ paddingHorizontal: SPACE.smOptical, paddingVertical: SPACE.xxs, borderRadius: RADIUS.tag, backgroundColor: palette().infoSurface, borderLeftWidth: 2, borderLeftColor: palette().info }}
                     >
                       <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>{ev().title}</Text>
                     </View>
@@ -144,8 +247,12 @@ export function ScheduleWeekGrid(props: ScheduleWeekGridProps) {
                     <View
                       role="button"
                       testID={`calendar-item-reminder-${rem().id}`}
+                      accessibilityLabel={rem().title}
                       onPress={() => props.onOpenCalendarItem(rem())}
-                      style={{ paddingHorizontal: 6, paddingVertical: 3, borderRadius: RADIUS.tag, backgroundColor: rem().completed ? palette().surfaceSubtle : palette().warnSurface, opacity: rem().completed ? 0.6 : 1 }}
+                      hoverStyle={{ backgroundColor: palette().surfaceHover }}
+                      activeStyle={{ opacity: 0.85 }}
+                      focusVisibleStyle={focusRingStyle({ offset: 0 })}
+                      style={{ paddingHorizontal: SPACE.smOptical, paddingVertical: SPACE.xxs, borderRadius: RADIUS.tag, backgroundColor: rem().completed ? palette().surfaceSubtle : palette().warnSurface, opacity: rem().completed ? 0.6 : 1 }}
                     >
                       <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
                         {`${rem().completed ? "✓" : "○"} ${rem().title}`}
@@ -163,12 +270,12 @@ export function ScheduleWeekGrid(props: ScheduleWeekGridProps) {
       <Each of={WEEK_HOURS} key={(h) => String(h)}>
         {(hour) => (
           <View style={{ flexDirection: "row", borderTopWidth: hour() === WEEK_HOURS[0] ? 0 : 1, borderTopColor: palette().border, minHeight: 36 }}>
-            <View style={{ width: 48, paddingTop: 4, paddingRight: 6, alignItems: "flex-end", backgroundColor: palette().surfaceSubtle }}>
+            <View style={{ width: 48, paddingTop: SPACE.xs, paddingRight: SPACE.smOptical, alignItems: "flex-end", backgroundColor: palette().surfaceSubtle }}>
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                 {`${pad2(hour())}:00`}
               </Text>
             </View>
-            <Each of={props.days} key={(d) => `${formatLocalDateKey(d)}-${hour()}`}>
+            <Each of={visibleDays()} key={(d) => `${formatLocalDateKey(d)}-${hour()}`}>
               {(day) => {
                 const dateKey = () => formatLocalDateKey(day());
                 const showNowLine = () => dateKey() === todayKey() && nowHour() === hour();
@@ -179,13 +286,15 @@ export function ScheduleWeekGrid(props: ScheduleWeekGridProps) {
                     accessibilityLabel={`${dateKey()} ${pad2(hour())}:00`}
                     onPress={() => props.onSelectSlot(dateKey(), hour())}
                     hoverStyle={{ backgroundColor: palette().surfaceSubtle }}
+                    activeStyle={{ backgroundColor: palette().surfaceHover }}
+                    focusVisibleStyle={focusRingStyle({ offset: 0 })}
                     style={{
                       flex: 1,
                       minWidth: 0,
                       borderLeftWidth: 1,
                       borderLeftColor: palette().border,
-                      padding: 3,
-                      gap: 3,
+                      padding: SPACE.xs,
+                      gap: SPACE.xs,
                       backgroundColor: +dayAt(day(), 0) === +dayAt(props.now, 0) ? palette().paperTint : palette().surface,
                     }}
                   >
@@ -201,8 +310,12 @@ export function ScheduleWeekGrid(props: ScheduleWeekGridProps) {
                         <View
                           role="button"
                           testID={`calendar-item-event-${ev().id}`}
+                          accessibilityLabel={ev().title}
                           onPress={() => props.onOpenCalendarItem(ev())}
-                          style={{ paddingHorizontal: 5, paddingVertical: 3, borderRadius: RADIUS.tag, backgroundColor: palette().infoSurface, borderLeftWidth: 2, borderLeftColor: palette().info, gap: 1 }}
+                          hoverStyle={{ backgroundColor: palette().surfaceHover }}
+                          activeStyle={{ opacity: 0.85 }}
+                          focusVisibleStyle={focusRingStyle({ offset: 0 })}
+                          style={{ paddingHorizontal: SPACE.smOptical, paddingVertical: SPACE.xxs, borderRadius: RADIUS.tag, backgroundColor: palette().infoSurface, borderLeftWidth: 2, borderLeftColor: palette().info, gap: SPACE.xxs }}
                         >
                           <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().info, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                             {`${formatHourMinute(ev().startAt)}–${formatHourMinute(ev().endAt)}`}
@@ -223,17 +336,20 @@ export function ScheduleWeekGrid(props: ScheduleWeekGridProps) {
                             testID={`calendar-event-${entry().id}-${day().getDate()}`}
                             accessibilityLabel={entry().title}
                             onPress={() => props.onOpenSchedule(entry())}
+                            hoverStyle={{ backgroundColor: palette().surfaceHover }}
+                            activeStyle={{ opacity: 0.85 }}
+                            focusVisibleStyle={focusRingStyle({ offset: 0 })}
                             style={{
-                              paddingHorizontal: 5,
-                              paddingVertical: 3,
+                              paddingHorizontal: SPACE.smOptical,
+                              paddingVertical: SPACE.xxs,
                               borderRadius: RADIUS.tag,
                               backgroundColor: props.selectedScheduleId === entry().id ? palette().surfaceHover : palette().surfaceSubtle,
                               borderLeftWidth: 2,
                               borderLeftColor: insect().stroke,
-                              gap: 1,
+                              gap: SPACE.xxs,
                             }}
                           >
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
                               <View style={{ width: 6, height: 6, borderRadius: RADIUS.pill, backgroundColor: insect().fill, borderWidth: 1, borderColor: insect().stroke }} />
                               <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                                 {eventTime(entry(), day())}

@@ -349,6 +349,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
               <ComputeTab
                 hosts={hosts()}
                 jobs={jobs()}
+                stageWidth={props.stageWidth}
                 projectDir={props.projectDir}
                 sessions={props.sessions}
                 projects={props.projects}

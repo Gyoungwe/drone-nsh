@@ -78,7 +78,7 @@ export function AppearanceSection(props: AppearanceSectionProps) {
         title={iaT("appearanceTitle")}
         subtitle={iaT("appearanceSubtitle")}
       />
-      <SystemPrefsCard onLanguageChange={handleLanguage} />
+      <SystemPrefsCard hideHeader onLanguageChange={handleLanguage} />
 
       <SettingsSectionCard testID="settings-section-session" title={iaT("sessionTitle")}>
         <If when={prefError() !== null}>

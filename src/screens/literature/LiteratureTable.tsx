@@ -9,7 +9,7 @@ import type { LiteratureRecord } from "../../client";
 import { literatureDragSourceProps } from "../../lib/literature-drag";
 import { Checkbox, StatusChip, type StatusTone } from "../../primitives";
 import { LiteratureEmptyState } from "./LiteratureEmptyState";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { CARBON_DENSITY, focusRingStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { formatPaperYear } from "./bibtex";
 import { toLiteratureDragPayload } from "./drag-payload";
 import { lt } from "./strings";
@@ -217,8 +217,8 @@ export function LiteratureTable(props: LiteratureTableProps) {
         accessibilityLabel={lt("lit.tableLabel")}
         columns={columns()}
         data={displayedRecords()}
-        rowHeight={props.compact ? 54 : 46}
-        headerHeight={34}
+        rowHeight={CARBON_DENSITY.medium.row}
+        headerHeight={CARBON_DENSITY.medium.header}
         stripe={false}
         resizableColumns={true}
         movableColumns={false}
@@ -286,7 +286,14 @@ export function LiteratureTable(props: LiteratureTableProps) {
 
           if (cell.key === "verification") {
             return (
-              <View testID={`lit-status-${rec.id}`} {...dragProps} style={{ flex: 1, justifyContent: "center", paddingHorizontal: 6, backgroundColor: rowBg }}>
+              <View
+                testID={`lit-status-${rec.id}`}
+                {...dragProps}
+                hoverStyle={{ backgroundColor: isSelected ? palette().paperTint : palette().surfaceHover }}
+                activeStyle={{ backgroundColor: palette().surfaceSubtle }}
+                focusVisibleStyle={focusRingStyle({ offset: 0 })}
+                style={{ flex: 1, justifyContent: "center", paddingHorizontal: SPACE.sm, backgroundColor: rowBg }}
+              >
                 <StatusChip tone={verificationTone(rec.verification)}>
                   {verificationLabel(rec.verification)}
                 </StatusChip>
@@ -296,7 +303,14 @@ export function LiteratureTable(props: LiteratureTableProps) {
 
           if (cell.key === "year") {
             return (
-              <View testID={`lit-year-${rec.id}`} {...dragProps} style={{ flex: 1, justifyContent: "center", alignItems: "flex-end", paddingHorizontal: 6, backgroundColor: rowBg }}>
+              <View
+                testID={`lit-year-${rec.id}`}
+                {...dragProps}
+                hoverStyle={{ backgroundColor: isSelected ? palette().paperTint : palette().surfaceHover }}
+                activeStyle={{ backgroundColor: palette().surfaceSubtle }}
+                focusVisibleStyle={focusRingStyle({ offset: 0 })}
+                style={{ flex: 1, justifyContent: "center", alignItems: "flex-end", paddingHorizontal: SPACE.sm, backgroundColor: rowBg }}
+              >
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: isSelected ? "700" : "600", fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().ink }}>
                   {formatPaperYear(rec.year)}
                 </Text>
@@ -306,9 +320,16 @@ export function LiteratureTable(props: LiteratureTableProps) {
 
           if (cell.key === "title") {
             return (
-              <View testID={`lit-row-${rec.id}`} {...dragProps} style={{ flex: 1, flexDirection: "row", alignItems: "center", backgroundColor: rowBg }}>
-                <View style={{ width: 2, height: "100%", backgroundColor: isSelected ? palette().accent : "transparent" }} />
-                <View style={{ flex: 1, justifyContent: "center", paddingHorizontal: 8, gap: 2, minWidth: 0 }}>
+              <View
+                testID={`lit-row-${rec.id}`}
+                {...dragProps}
+                hoverStyle={{ backgroundColor: isSelected ? palette().paperTint : palette().surfaceHover }}
+                activeStyle={{ backgroundColor: palette().surfaceSubtle }}
+                focusVisibleStyle={focusRingStyle({ offset: 0 })}
+                style={{ flex: 1, flexDirection: "row", alignItems: "center", backgroundColor: rowBg }}
+              >
+                <View style={{ width: SPACE.xxs, height: "100%", backgroundColor: isSelected ? palette().accent : "transparent" }} />
+                <View style={{ flex: 1, justifyContent: "center", paddingHorizontal: SPACE.sm, gap: SPACE.xxs, minWidth: 0 }}>
                   <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: isSelected ? "600" : "500", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
                     {cleanLiteratureTitle(rec.title)}
                   </Text>
@@ -323,7 +344,13 @@ export function LiteratureTable(props: LiteratureTableProps) {
           }
 
           return (
-            <View {...dragProps} style={{ flex: 1, justifyContent: "center", paddingHorizontal: 8, backgroundColor: rowBg }}>
+            <View
+              {...dragProps}
+              hoverStyle={{ backgroundColor: isSelected ? palette().paperTint : palette().surfaceHover }}
+              activeStyle={{ backgroundColor: palette().surfaceSubtle }}
+              focusVisibleStyle={focusRingStyle({ offset: 0 })}
+              style={{ flex: 1, justifyContent: "center", paddingHorizontal: SPACE.sm, backgroundColor: rowBg }}
+            >
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: cell.key === "doi" ? palette().inkSubtle : palette().inkMuted, numberOfLines: 1, textOverflow: "ellipsis" }}>
                 {cell.text}
               </Text>

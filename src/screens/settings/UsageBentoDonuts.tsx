@@ -4,7 +4,7 @@ import type { UsageStatsReport } from "../../client";
 import { language } from "../../i18n";
 import { DRONE_PLOT_MOTION } from "../../motion";
 import { MetaTag } from "../../primitives";
-import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { formatElapsedDuration, safePos } from "./usage-format";
 import { formatCompactTokens } from "./UsageHeatmapCard";
 import { UsageMetric } from "./UsageMetric";
@@ -160,15 +160,15 @@ function DonutCard(props: {
         minWidth: 0,
         borderRadius: RADIUS.panel,
         borderWidth: 1,
-        padding: 14,
-        gap: 12,
+        padding: SPACE.lg,
+        gap: SPACE.md,
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>{props.title}</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm, flexWrap: "wrap" }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>{props.title}</Text>
           <If when={Boolean(props.modeHint)}>
-            <Text testID={props.modeTestID} style={{ fontSize: 10, color: palette().inkSubtle }}>
+            <Text testID={props.modeTestID} style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>
               {props.modeHint}
             </Text>
           </If>
@@ -223,13 +223,13 @@ function DonutCard(props: {
                 pending={props.pending}
                 align="center"
               />
-              <Text style={{ fontSize: 9, color: palette().inkSubtle }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>
                 {props.centerSecondary}
               </Text>
             </View>
           </View>
 
-          <View style={{ flex: 1, minWidth: 180, flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          <View style={{ flex: 1, minWidth: 180, flexDirection: "row", flexWrap: "wrap", gap: SPACE.sm }}>
             <Each of={props.slices} key={(s) => s.key}>
               {(s) => (
                 <View
@@ -240,14 +240,14 @@ function DonutCard(props: {
                     flexGrow: 1,
                     flexDirection: "row",
                     alignItems: "center",
-                    gap: 6,
+                    gap: SPACE.smOptical,
                   }}
                 >
                   <View style={{ width: 8, height: 8, borderRadius: RADIUS.pill, backgroundColor: s().color, flexShrink: 0 }} />
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text
                       style={{
-                        fontSize: 11,
+                        fontSize: TYPOGRAPHY.fontSize.dense,
                         color: palette().ink,
                         numberOfLines: 1,
                         textOverflow: "ellipsis",
@@ -257,7 +257,7 @@ function DonutCard(props: {
                     </Text>
                     <Text
                       style={{
-                        fontSize: 10,
+                        fontSize: TYPOGRAPHY.fontSize.dense,
                         color: palette().inkMuted,
                         fontVariant: [...TYPOGRAPHY.tabularNums],
                       }}

@@ -8,7 +8,7 @@ import type {
 } from "../../client";
 import { language } from "../../i18n";
 import { CountBadge, MetaTag, ProviderLogo } from "../../primitives";
-import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { focusRingStyle, palette, RADIUS, SPACE, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { settingsT } from "./strings";
 import { cacheHitPct, safePos } from "./usage-format";
 import { CNY_PER_USD, formatCompactTokens, formatCurrency, type CurrencyCode } from "./UsageHeatmapCard";
@@ -63,30 +63,30 @@ function RankColumnCard(props: {
   });
 
   return (
-    <View testID={props.testID} style={{ ...surfaceProps("card"), flex: 1, minWidth: 0, borderRadius: RADIUS.panel, borderWidth: 1, padding: 14, gap: 10 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-        <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink, numberOfLines: 1 }}>{props.title}</Text>
+    <View testID={props.testID} style={{ ...surfaceProps("card"), flex: 1, minWidth: 0, borderRadius: RADIUS.panel, borderWidth: 1, padding: SPACE.lg, gap: SPACE.mdOptical }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.smOptical }}>
+        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink, numberOfLines: 1 }}>{props.title}</Text>
         <CountBadge count={props.items.length} />
       </View>
 
       <If when={props.items.length === 0}>
-        <Text style={{ fontSize: 11, color: palette().inkSubtle, paddingVertical: 8 }}>{props.emptyText}</Text>
+        <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, paddingVertical: SPACE.sm }}>{props.emptyText}</Text>
       </If>
 
-      <View style={{ gap: 8 }}>
+      <View style={{ gap: SPACE.sm }}>
         <Each of={props.items} key={(it) => it.id}>
           {(it) => {
             const pct = () => barPct(it().weight, maxWeight());
             const rowBody = (
-              <View style={{ gap: 4 }}>
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                  <Text style={{ flex: 1, minWidth: 0, fontSize: 11, fontWeight: "500", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
+              <View style={{ gap: SPACE.xs }}>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
+                  <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "500", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
                     {it().name}
                   </Text>
                   <UsageMetric
                     value={it().weight}
                     formatted={it().valueText}
-                    fontSize={10}
+                    fontSize={TYPOGRAPHY.fontSize.dense}
                     color={palette().inkMuted}
                     pending={props.pending}
                     align="right"
@@ -98,7 +98,13 @@ function RankColumnCard(props: {
               </View>
             );
             return it().onPress ? (
-              <Button testID={`${props.testID}-item-${it().id}`} onPress={it().onPress} style={{ borderRadius: RADIUS.tag }}>
+              <Button
+                testID={`${props.testID}-item-${it().id}`}
+                onPress={it().onPress}
+                focusVisibleStyle={focusRingStyle()}
+                hoverStyle={{ backgroundColor: palette().surfaceHover }}
+                style={{ borderRadius: RADIUS.tag }}
+              >
                 {rowBody}
               </Button>
             ) : (
@@ -198,20 +204,20 @@ export function UsageBentoRankings(props: UsageBentoRankingsProps) {
         </If>
       </View>
 
-      <View testID="usage-bento-row4" style={{ alignItems: "stretch", gap: 12 }}>
+      <View testID="usage-bento-row4" style={{ alignItems: "stretch", gap: SPACE.md }}>
         <View
           testID="usage-models-list"
-          style={{ ...surfaceProps("card"), minWidth: 0, borderRadius: RADIUS.panel, borderWidth: 1, padding: 16, gap: 11 }}
+          style={{ ...surfaceProps("card"), minWidth: 0, borderRadius: RADIUS.panel, borderWidth: 1, padding: SPACE.lg, gap: SPACE.md }}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-            <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
               {isZh() ? "模型成本与缓存命中" : "Model Cost & Cache Hit"}
             </Text>
             <CountBadge count={models().length} />
           </View>
 
           <If when={models().length === 0}>
-            <Text testID="usage-models-empty" style={{ fontSize: 12, color: palette().inkSubtle }}>{settingsT("usageModelsEmpty")}</Text>
+            <Text testID="usage-models-empty" style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>{settingsT("usageModelsEmpty")}</Text>
           </If>
 
           <Each of={models()} key={(m) => m.key}>
@@ -219,9 +225,9 @@ export function UsageBentoRankings(props: UsageBentoRankingsProps) {
               const pct = () => barPct(m().totalTokens, maxModelTokens());
               const hit = () => cacheHitPct(m().totalTokens, m().cacheReadTokens);
               return (
-                <View testID={`usage-model-row-${m().key}`} style={{ gap: 5 }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-                    <View testID={`usage-model-left-${m().key}`} style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 7, minWidth: 0 }}>
+                <View testID={`usage-model-row-${m().key}`} style={{ gap: SPACE.smOptical }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.mdOptical }}>
+                    <View testID={`usage-model-left-${m().key}`} style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: SPACE.sm, minWidth: 0 }}>
                       <ProviderLogo providerId={m().key} name={m().key} size={16} />
                       <View style={{ flexShrink: 1, minWidth: 0, overflow: "hidden" }}>
                         <Text testID={`usage-model-name-${m().key}`} style={{ fontSize: 12, fontWeight: "600", fontFamily: "monospace", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
