@@ -70,20 +70,20 @@ export function ResearchLedgerExportReceipt(props: ResearchLedgerExportReceiptPr
         <View
           testID="research-ledger-export-receipt"
           style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: SPACE.sm,
+            flexDirection: "column",
+            gap: SPACE.xxs,
             paddingHorizontal: SPACE.sm,
             paddingVertical: SPACE.xs,
             borderRadius: RADIUS.tag,
             backgroundColor: palette().surfaceSubtle,
           }}
         >
-          <View style={{ flex: 1, minWidth: 0, gap: SPACE.xxs }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
             <Text
               testID="research-ledger-export-filename"
               style={{
+                flex: 1,
+                minWidth: 0,
                 fontSize: TYPOGRAPHY.fontSize.xs,
                 fontFamily: "monospace",
                 color: palette().ink,
@@ -93,30 +93,30 @@ export function ResearchLedgerExportReceipt(props: ResearchLedgerExportReceiptPr
             >
               {props.result ? bundleFileName(props.result.zipPath) : ""}
             </Text>
-            <Text
-              testID="research-ledger-export-summary"
-              style={{
-                fontSize: TYPOGRAPHY.fontSize.dense,
-                color: (props.result?.redactedCount ?? 0) > 0 ? palette().ok : palette().inkMuted,
-                fontVariant: [...TYPOGRAPHY.tabularNums],
-                numberOfLines: 1,
-                textOverflow: "ellipsis",
-              }}
+            <V2Button
+              testID="research-ledger-open-folder-btn"
+              variant="ghost"
+              size="xs"
+              accessibilityLabel={shellStr("inspector.ledger.openFolderA11y")}
+              onPress={() => { if (props.result) props.onOpenFolder(props.result.zipPath); }}
             >
-              {props.result
-                ? formatExportReceiptSummary(props.result.fileCount, props.result.redactedCount, zh())
-                : ""}
-            </Text>
+              {shellStr("inspector.ledger.openFolder")}
+            </V2Button>
           </View>
-          <V2Button
-            testID="research-ledger-open-folder-btn"
-            variant="ghost"
-            size="xs"
-            accessibilityLabel={shellStr("inspector.ledger.openFolderA11y")}
-            onPress={() => { if (props.result) props.onOpenFolder(props.result.zipPath); }}
+          <Text
+            testID="research-ledger-export-summary"
+            style={{
+              fontSize: TYPOGRAPHY.fontSize.dense,
+              color: (props.result?.redactedCount ?? 0) > 0 ? palette().ok : palette().inkMuted,
+              fontVariant: [...TYPOGRAPHY.tabularNums],
+              numberOfLines: 1,
+              textOverflow: "ellipsis",
+            }}
           >
-            {shellStr("inspector.ledger.openFolder")}
-          </V2Button>
+            {props.result
+              ? formatExportReceiptSummary(props.result.fileCount, props.result.redactedCount, zh())
+              : ""}
+          </Text>
         </View>
       </If>
 
