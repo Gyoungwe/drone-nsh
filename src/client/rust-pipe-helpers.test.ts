@@ -208,6 +208,11 @@ describe("createHostPipeTransport (async HostPipe)", () => {
     expect(resolveInvokeTimeoutMs("settings.authorizeProvider")).toBeGreaterThanOrEqual(360_000);
   });
 
+  test("resolveInvokeTimeoutMs allocates 480_000ms for settings.localEmbedInstall and settings.localEmbedUpdate", () => {
+    expect(resolveInvokeTimeoutMs("settings.localEmbedInstall")).toBe(480_000);
+    expect(resolveInvokeTimeoutMs("settings.localEmbedUpdate")).toBe(480_000);
+  });
+
   test("RustPipeDriver passes 3-arg authorizeProvider, respondAuthPrompt, cancelAuthorize and propagates host errors", async () => {
     let pushLine: ((line: string) => void) | undefined;
     const invokes: Array<{ method: string; args: unknown[] }> = [];
