@@ -5,7 +5,7 @@ import type { SlideRuntimeProgressEvent } from "../../client/protocol.generated"
 import { HorizonStreamBar } from "../../motion";
 import { InlineBanner, UiIcon, V2Button } from "../../primitives";
 import { editorialTitleStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
-import { st, type SlideStringKey } from "./slide-strings";
+import { formatSlideInstallError, st, type SlideStringKey } from "./slide-strings";
 
 export interface SlideOnboardingViewProps {
   readonly installing: boolean;
@@ -134,12 +134,7 @@ export function SlideOnboardingView(props: SlideOnboardingViewProps) {
             <InlineBanner
               testID="slide-onboarding-error"
               tone="err"
-              title={props.error ?? st("onboarding.phase.error")}
-              actions={
-                <V2Button testID="slide-onboarding-retry" variant="secondary" size="xs" onPress={props.onInstall}>
-                  {st("onboarding.retry")}
-                </V2Button>
-              }
+              title={formatSlideInstallError(props.error)}
             />
           </If>
 
@@ -153,7 +148,7 @@ export function SlideOnboardingView(props: SlideOnboardingViewProps) {
                   size="md"
                   onPress={props.onInstall}
                 >
-                  {st("onboarding.installCta")}
+                  {props.error ? st("onboarding.retryCta") : st("onboarding.installCta")}
                 </V2Button>
               </View>
             }
