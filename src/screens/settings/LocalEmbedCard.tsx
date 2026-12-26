@@ -68,7 +68,11 @@ export function LocalEmbedCard(props: LocalEmbedCardProps) {
         ),
       );
       failedAction.set("install");
-    } else if (nextState === "ready-idle" || nextState === "running") {
+    } else if (
+      nextState === "ready-idle" ||
+      nextState === "running" ||
+      (nextState === "installing" && !next.downloadError)
+    ) {
       errorText.set(null);
       failedAction.set(null);
     }

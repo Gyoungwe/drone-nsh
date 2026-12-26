@@ -252,7 +252,7 @@ describe("LocalEmbedCard UI state machine", () => {
     // Finish install -> running state with active unload button.
     await app.press("id:harness-finish-install");
     await app.waitFor("id:local-embed-unload-btn");
-    expect(app.texts().join("\n")).toContain("检索中");
+    expect(app.texts().join("\n")).toContain("已就绪（常驻）");
     assertZeroJargon(app.texts().join("\n"));
 
     // Release memory -> ready-idle; button becomes disabled when idle and unload stays at 1.
@@ -344,6 +344,25 @@ describe("LocalEmbedCard UI state machine", () => {
     expect(app.texts().join("\n")).not.toContain("100%");
     await app.press("id:harness-finish-update");
     await app.waitFor("id:local-embed-notice");
-    expect(app.texts().join("\n")).toContain("检索中");
+    expect(app.texts().join("\n")).toContain("已就绪（常驻）");
+  });
+
+  test("active local_embed_progress event clears stale error banner", async () => {
+    const app = await open(HARNESS, {
+      width: 820,
+      height: 760,
+      host: { params: { mode: "failure-retry", language: "zh" } },
+    });
+    await app.waitFor("id:local-embed-install-btn");
+    await app.press("id:local-embed-install-btn");
+    await app.waitFor("id:local-embed-error");
+    expect(app.shows("id:local-embed-error")).toBe(true);
+
+    // Receiving an active error-free installing progress event clears the stale error banner.
+    await app.press("id:harness-emit-42");
+    await app.waitFor("id:local-embed-progress-pct");
+    expect(app.shows("id:local-embed-error")).toBe(false);
+    expect(app.texts().join("\n")).toContain("42%");
+    expect(app.texts().join("\n")).toContain("下载中");
   });
 });

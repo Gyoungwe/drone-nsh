@@ -123,6 +123,7 @@ export function renderPdfPages(args: unknown[]) {
 export function resolveInvokeTimeoutMs(method: string, configured?: number): number {
   if (configured !== undefined) return configured;
   if (/^slides\.(?:installRuntime|upgradeRuntime)$/.test(method)) return 480_000;
+  if (/^settings\.localEmbed(?:Install|Update)$/.test(method)) return 480_000;
   if (/^updates\.applyHotUpdate$/.test(method)) return 200000;
   if (/^rsi\.runAuditNow$/.test(method)) return 210_000;
   if (/^updates\.upgradeHomebrew$/.test(method)) return 320_000;

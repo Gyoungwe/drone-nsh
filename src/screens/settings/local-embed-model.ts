@@ -35,7 +35,7 @@ const STRINGS = {
     badgeNotInstalled: "未下载",
     badgeInstalling: "下载中",
     badgeReadyIdle: "已就绪（待命省内存）",
-    badgeRunning: "检索中",
+    badgeRunning: "已就绪（常驻）",
     badgeError: "不可用",
     modelSelectLabel: "选择模型版本",
     installBtn: "一键下载并启用",
