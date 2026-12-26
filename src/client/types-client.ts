@@ -2,6 +2,8 @@ import type { DroneCommentsClient, MemoryProposalListFilter, RecentAcceptedMemor
 export type * from "./types-client-comments";
 import type { DroneSlidesClient } from "./slides-client";
 export type { DroneSlidesClient };
+import type { ResearchLedgerRpcApi } from "./research-ledger-client";
+export type { ResearchLedgerRpcApi };
 import type { DroneRsiClient, DroneScheduleTemplatesClient } from "./rust-pipe-rsi";
 import type { DroneUpdatesClient } from "./rust-pipe-updates";
 export type { DroneUpdatesClient };
@@ -339,6 +341,7 @@ export interface DroneClient {
   readonly comments?: DroneCommentsClient;
   readonly rsi?: DroneRsiClient;
   readonly slides?: DroneSlidesClient;
+  readonly researchLedger?: ResearchLedgerRpcApi;
 
   readonly events: {
     subscribe(onEvent: (event: DroneEvent) => void): () => void;

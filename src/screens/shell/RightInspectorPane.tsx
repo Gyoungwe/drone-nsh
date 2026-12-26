@@ -8,6 +8,7 @@ import { PAGE } from "../../theme/page";
 import { InspectorComputeTab, type ComputeJobTroubleshootPayload } from "./InspectorComputeTab";
 import { countInspectorLinks, InspectorLinksTab, linkTargetToPreview, type InspectorLinkedNote, type InspectorLinkedPaper, type InspectorLinkTarget } from "./InspectorLinksTab";
 import { InspectorLoadedContextCard } from "./InspectorLoadedContextCard";
+import { InspectorResearchLedgerCard } from "./InspectorResearchLedgerCard";
 import type { RecentAcceptedMemoryItem, RecentAcceptedScope } from "./memory-proposal-scope";
 import { InspectorProposalsPanel } from "./InspectorProposalsPanel";
 import { createInspectorSwarmTracker, InspectorSwarmTab } from "./InspectorSwarmTab";
@@ -313,6 +314,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                 </FileSection>
                 <InspectorContextCard contextUsage={props.contextUsage} onCompactContext={props.onCompactContext} compactingContext={props.compactingContext} />
                 <InspectorLoadedContextCard client={props.client} sessionId={props.sessionId} />
+                <InspectorResearchLedgerCard client={props.client} projectDir={effectiveProjectCwd()} />
                 <If when={(props.subagents?.length ?? 0) > 0}>
                   <CardFrame density="compact" testID="inspector-subagents-panel" title={zh() ? "子助手状态" : "Subagents"} trailing={<MetaTag>{String(props.subagents?.length ?? 0)}</MetaTag>}>
                     <View style={{ gap: 6 }}>
@@ -388,9 +390,7 @@ function FileSection(props: { first?: boolean; testID: string; title: string; tr
   return (
     <View testID={props.testID} style={{ borderTopWidth: props.first ? 0 : 1, borderTopColor: palette().border, paddingTop: props.first ? 2 : 10, gap: 6 }}>
       <View testID={`${props.testID}-header`} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <Text style={{ flex: 1, minWidth: 0, fontSize: 11, letterSpacing: 1, color: palette().inkMuted, fontWeight: "600", numberOfLines: 1, textOverflow: "ellipsis" }}>
-          {props.title}
-        </Text>
+        <Text style={{ flex: 1, minWidth: 0, fontSize: 11, letterSpacing: 1, color: palette().inkMuted, fontWeight: "600", numberOfLines: 1, textOverflow: "ellipsis" }}>{props.title}</Text>
         {props.trailing}
       </View>
       {props.children}

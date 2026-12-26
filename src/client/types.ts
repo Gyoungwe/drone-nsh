@@ -67,6 +67,11 @@ export type {
   FastBrainCorpusClearResult, FastBrainPatchInput,
   LocalEmbedRuntimeState, LocalEmbedStatusSnapshot, LocalEmbedUnloadResult,
   LocalEmbedProgressEvent, NshLocalEmbedRpcMethods,
+  ResearchLedgerAuditMeta, ResearchLedgerCitationMatchedSource, ResearchLedgerCitationValidationStatus,
+  ResearchLedgerExportBundleParams, ResearchLedgerExportBundleResult, ResearchLedgerExportSkippedFile,
+  ResearchLedgerFinding, ResearchLedgerFindingCitation, ResearchLedgerFindingVerdictClass,
+  ResearchLedgerGetParams, ResearchLedgerHypothesis, ResearchLedgerHypothesisStatus,
+  ResearchLedgerNullCheck, ResearchLedgerSnapshot, ResearchLedgerUpdatedEvent, ResearchLedgerVerdict,
 } from "./protocol.generated";
 
 import type {

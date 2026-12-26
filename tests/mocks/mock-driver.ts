@@ -3726,6 +3726,23 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
       },
     },
 
+    researchLedger: {
+      async get() {
+        return null;
+      },
+      async exportBundle(params) {
+        const dir = params.projectDir.replace(/\/+$/, "");
+        return {
+          zipPath: `${dir}/exports/discovery-bundle-mock.zip`,
+          sha256: "0".repeat(64),
+          bytes: 4096,
+          fileCount: 4,
+          skippedFiles: [],
+          redactedCount: 0,
+        };
+      },
+    },
+
     events: {
       subscribe(onEvent) {
         listeners.add(onEvent);
