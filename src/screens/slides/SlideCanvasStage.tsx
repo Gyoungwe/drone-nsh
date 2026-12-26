@@ -202,10 +202,15 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
     } finally { if (seq === patchSeq) patchBusy.set(false); }
   };
 
+  const syncDirectEditorToWebView = (handle: LazyArtifactWebViewHandle | null) => {
+    handle?.injectJavaScript(directEditorJs());
+  };
+
   const handleBridgeMessage = (msg: unknown) => {
-    if (!isEditMode()) return;
     const parsed = parseSlideDirectEditorMessage(msg, bridgeToken);
     if (!parsed) return;
+    if (parsed.type === "slide_editor_ready") { syncDirectEditorToWebView(webViewHandle); return; }
+    if (!isEditMode()) return;
     if (parsed.type === "slide_inline_editing") { props.onInlineTextEditingChange?.(parsed.editing); return; }
     if (parsed.type === "slide_deselect") { selectedElement.set(null); return; }
     if (parsed.type === "slide_select") { selectedElement.set(parsed); return; }
@@ -341,7 +346,7 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
                     onElementPicked={annotations.handleElementPicked}
                     extraBridgeJs={directEditorJs()}
                     onBridgeMessage={handleBridgeMessage}
-                    onReady={(h) => { webViewHandle = h; }}
+                    onReady={(h) => { webViewHandle = h; syncDirectEditorToWebView(h); }}
                     onClose={() => undefined}
                   />
                   <If when={!isEditMode() && annotateMode() && annotations.svgAnnotateSubmode() === "region"}>

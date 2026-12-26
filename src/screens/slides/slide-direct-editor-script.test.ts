@@ -24,9 +24,11 @@ describe("slide-direct-editor-script bridge security, parsing & tier badges", ()
     // Oversized pre-parsed object rejected (P3-3)
     expect(parseSlideDirectEditorMessage({ token, type: "slide_edit_commit", op: "update_text", elementId: "el_1", text: "x".repeat(70_000) }, token)).toBeNull();
 
-    // slide_inline_editing message parsing (P3-3)
+    // slide_inline_editing & slide_editor_ready message parsing
     expect(parseSlideDirectEditorMessage({ token, type: "slide_inline_editing", editing: true }, token)).toEqual({ type: "slide_inline_editing", editing: true });
     expect(parseSlideDirectEditorMessage({ token, type: "slide_inline_editing", editing: "yes" }, token)).toBeNull();
+    expect(parseSlideDirectEditorMessage({ token, type: "slide_editor_ready" }, token)).toEqual({ type: "slide_editor_ready" });
+    expect(parseSlideDirectEditorMessage({ token: "wrong", type: "slide_editor_ready" }, token)).toBeNull();
 
     // Invalid numbers / ops rejected
     expect(parseSlideDirectEditorMessage({ token, type: "slide_edit_commit", op: "transform", elementId: "el_1", dx: Number.NaN, dy: 0, width: 100, height: 50 }, token)).toBeNull();
@@ -100,11 +102,68 @@ describe("slide-direct-editor-script bridge security, parsing & tier badges", ()
     expect(script).toContain("plaintext-only");
     expect(script).toContain('if(h.indexOf("w")>=0)ox=drag.box.w-nw;if(h.indexOf("n")>=0)oy=drag.box.h-nh;');
     expect(script).toContain('post({type:"slide_inline_editing",editing:true})');
+    expect(script).toContain('post({type:"slide_editor_ready"})');
+    expect(script).toContain("m.token=st.cfg.token");
+    expect(script).toContain("var lg=st.cfg.lang");
     expect(script).not.toContain("innerHTML");
     expect(script).not.toContain("eval(");
 
     const restoreJs = buildSlideDirectEditorRestoreJs("el_t01");
     expect(restoreJs).toContain('"el_t01"');
     expect(buildSlideDirectEditorRestoreJs("bad<script>")).toContain("null");
+  });
+
+  test("double onReady / re-injection is idempotent: listeners and ready handshake guarded by st.bound, live st.cfg update", () => {
+    const token = "se_idem_tok";
+    const script1 = buildSlideDirectEditorScript({
+      active: false,
+      token,
+      accentColor: "#2F6655",
+      surfaceColor: "#FAF8F3",
+      inkColor: "#1F1E1A",
+      borderColor: "#C9C4B6",
+      lang: "zh",
+      selectedElementId: null,
+    });
+    const script2 = buildSlideDirectEditorScript({
+      active: true,
+      token,
+      accentColor: "#A65438",
+      surfaceColor: "#FBFAF7",
+      inkColor: "#1F1E1A",
+      borderColor: "#C9C4B6",
+      lang: "en",
+      selectedElementId: "el_t01",
+    });
+
+    // Top-level cfg update runs on every injection, before bound guard
+    const cfgIdx = script2.indexOf("var st=window.__droneSlideEditor||(window.__droneSlideEditor={});st.cfg=C;");
+    const boundIdx = script2.indexOf("if(!st.bound){");
+    const readyIdx = script2.indexOf('post({type:"slide_editor_ready"});');
+    const restoreSyncIdx = script2.indexOf("if(!C.active){clearOv();st.sel=null;}else if(C.selectedId){st.restore(C.selectedId);}");
+    expect(cfgIdx).toBeGreaterThan(0);
+    expect(boundIdx).toBeGreaterThan(cfgIdx);
+    expect(readyIdx).toBeGreaterThan(boundIdx);
+    expect(restoreSyncIdx).toBeGreaterThan(readyIdx);
+
+    // Every document listener sits strictly inside the !st.bound block (zero duplicate listeners on double onReady)
+    const beforeBound = script2.slice(0, boundIdx);
+    const insideBound = script2.slice(boundIdx, restoreSyncIdx);
+    expect(beforeBound).not.toContain("document.addEventListener");
+    expect(insideBound).toContain('document.addEventListener("pointerdown"');
+    expect(insideBound).toContain('document.addEventListener("pointermove"');
+    expect(insideBound).toContain('document.addEventListener("pointerup"');
+    expect(insideBound).toContain('document.addEventListener("dblclick"');
+
+    // No stale closures over initial C.token or C.lang inside listeners/helpers
+    expect(script2).not.toContain("m.token=C.token");
+    expect(script2).not.toContain('C.lang==="zh"');
+
+    // Second injection payload carries updated active/lang/selectedId
+    expect(script1).toContain('"active":false');
+    expect(script1).toContain('"lang":"zh"');
+    expect(script2).toContain('"active":true');
+    expect(script2).toContain('"lang":"en"');
+    expect(script2).toContain('"selectedId":"el_t01"');
   });
 });

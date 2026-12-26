@@ -30,6 +30,7 @@ export interface SlideSelectedElementPayload {
 }
 
 export type SlideDirectEditorMessage =
+  | { readonly type: "slide_editor_ready" }
   | ({ readonly type: "slide_select" } & SlideSelectedElementPayload)
   | { readonly type: "slide_deselect" }
   | { readonly type: "slide_inline_editing"; readonly editing: boolean }
@@ -140,6 +141,7 @@ export function parseSlideDirectEditorMessage(raw: unknown, expectedToken: strin
   const obj = data as Record<string, unknown>;
   if (typeof obj.token !== "string" || obj.token !== expectedToken) return null;
 
+  if (obj.type === "slide_editor_ready") return { type: "slide_editor_ready" };
   if (obj.type === "slide_deselect") return { type: "slide_deselect" };
   if (obj.type === "slide_inline_editing") {
     return typeof obj.editing === "boolean" ? { type: "slide_inline_editing", editing: obj.editing } : null;
@@ -208,9 +210,10 @@ export function buildSlideDirectEditorScript(options: SlideDirectEditorScriptOpt
   };
   return `(function(){
 var C=${safeJson(cfg)},NS="http://www.w3.org/2000/svg";
+var st=window.__droneSlideEditor||(window.__droneSlideEditor={});st.cfg=C;
 var SKIP={defs:1,clippath:1,lineargradient:1,radialgradient:1,filter:1,style:1,metadata:1,title:1,desc:1};
 var HPOS=[["nw",0,0],["n",0.5,0],["ne",1,0],["e",1,0.5],["se",1,1],["s",0.5,1],["sw",0,1],["w",0,0.5]];
-function post(m){try{m.token=C.token;if(window.nsh&&window.nsh.postMessage)window.nsh.postMessage(JSON.stringify(m));}catch(_){}}
+function post(m){try{m.token=st.cfg.token;if(window.nsh&&window.nsh.postMessage)window.nsh.postMessage(JSON.stringify(m));}catch(_){}}
 function getSvg(){return document.querySelector("svg");}
 function toSvgPt(svg,cx,cy){
   try{var ctm=svg.getScreenCTM();if(ctm){var p=svg.createSVGPoint();p.x=cx;p.y=cy;var q=p.matrixTransform(ctm.inverse());return{x:q.x,y:q.y};}}catch(_){}
@@ -230,9 +233,10 @@ function classify(el){
   return{kind:"group",tier:2};
 }
 function badgeText(k,tier){
-  if(tier===3)return C.lang==="zh"?"不支持 · 导出降级":"Unsupported · Degrades";
-  if(tier===2)return C.lang==="zh"?"路径 · 仅移缩":"Vector · Move & Scale";
-  var m=C.lang==="zh"?{text:"文本 · 原生可编辑",table:"表格 · 原生 Excel",chart:"图表 · 原生图表",formula:"公式 · 原生 OMML",shape:"形状 · 原生可编辑",image:"图片 · 原生可编辑",connector:"连线 · 原生可编辑",group:"编组 · 整体移缩",path:"路径 · 仅移缩"}:{text:"Text · Native",table:"Table · Native Excel",chart:"Chart · Native",formula:"Formula · Native OMML",shape:"Shape · Native",image:"Image · Native",connector:"Connector · Native",group:"Group · Move & Scale",path:"Vector · Move & Scale"};
+  var lg=st.cfg.lang;
+  if(tier===3)return lg==="zh"?"不支持 · 导出降级":"Unsupported · Degrades";
+  if(tier===2)return lg==="zh"?"路径 · 仅移缩":"Vector · Move & Scale";
+  var m=lg==="zh"?{text:"文本 · 原生可编辑",table:"表格 · 原生 Excel",chart:"图表 · 原生图表",formula:"公式 · 原生 OMML",shape:"形状 · 原生可编辑",image:"图片 · 原生可编辑",connector:"连线 · 原生可编辑",group:"编组 · 整体移缩",path:"路径 · 仅移缩"}:{text:"Text · Native",table:"Table · Native Excel",chart:"Chart · Native",formula:"Formula · Native OMML",shape:"Shape · Native",image:"Image · Native",connector:"Connector · Native",group:"Group · Move & Scale",path:"Vector · Move & Scale"};
   return m[k]||m.group;
 }
 function readNativeJson(el){var md=el.querySelector("metadata");if(!md||!md.textContent)return undefined;try{var v=JSON.parse(md.textContent);return v&&typeof v==="object"&&!Array.isArray(v)?v:undefined;}catch(_){return undefined;}}
@@ -253,7 +257,6 @@ function pickTarget(raw){
   }
   return null;
 }
-var st=window.__droneSlideEditor||(window.__droneSlideEditor={});st.cfg=C;
 function clearOv(){
   var a=document.getElementById("__drone_se_overlay__");if(a&&a.parentNode)a.parentNode.removeChild(a);
   var b=document.getElementById("__drone_se_inline_edit__");if(b&&b.parentNode)b.parentNode.removeChild(b);
@@ -333,6 +336,7 @@ if(!st.bound){
     if(info.nativeKind){ev.preventDefault();post({type:"slide_open_native_data",elementId:t.id,kind:info.nativeKind,nativeJson:readNativeJson(t)});}
     else if(info.kind==="text"){ev.preventDefault();openInlineText(t);}
   },true);
+  post({type:"slide_editor_ready"});
 }
 if(!C.active){clearOv();st.sel=null;}else if(C.selectedId){st.restore(C.selectedId);}
 })();`;
