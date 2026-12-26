@@ -581,6 +581,7 @@ test("Pipe enforces UTF-8 bounds and ignores exit callbacks from a previous chil
   staleExit();
   expect(pipe.closes).toBe(0);
   pipe.push({ type: "host_call", method: "os.renderPdfPages", id: "pdf", args: [{}] });
+  await new Promise(r => setTimeout(r, 0));
   expect(JSON.stringify(pipe.sent[1])).toContain("PDF_RENDER_FAILED");
   const oversized = pipeFailure(client.sessions.list());
   pipe.push({ type: "result", id: pipe.sent[2].id, ok: true, data: "研".repeat(2800000) });

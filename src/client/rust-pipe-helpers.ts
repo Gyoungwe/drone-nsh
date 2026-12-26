@@ -92,31 +92,119 @@ export function sendFrame(pipe: PipeTransport, frame: ClientToHostFrame) {
   pipe.write(line);
 }
 
-// os.renderPdfPages extends PdfPageRenderParams with a host-owned staging directory.
-// The backend validates the PDF source and reads and unlinks these PNGs locally.
-export function renderPdfPages(args: unknown[]) {
+export interface PdfNativeRenderer {
+  renderStagedPage(
+    pdf: string,
+    page: number,
+    maxEdge: number,
+    dpi: number,
+    outputDir: string,
+  ): string;
+  renderStagedPageAsync?(
+    pdf: string,
+    page: number,
+    maxEdge: number,
+    dpi: number,
+    outputDir: string,
+  ): Promise<string>;
+}
+
+let activePdfNative: PdfNativeRenderer = PdfNative;
+
+export function setPdfNativeForTest(native?: PdfNativeRenderer) {
+  activePdfNative = native ?? PdfNative;
+}
+
+interface ParsedPdfRenderRequest {
+  path: string;
+  outputDir: string;
+  dpi: number;
+  maxEdgePx: number;
+  pages: number[];
+}
+
+function parsePdfRenderRequest(args: unknown[]): ParsedPdfRenderRequest {
   const request = args[0] as Record<string, unknown> | undefined;
   if (args.length !== 1 || !request || request.format !== "png" ||
       typeof request.path !== "string" || typeof request.outputDir !== "string" ||
-      typeof request.dpi !== "number" || typeof request.maxEdgePx !== "number" ||
-      !Number.isInteger(request.maxEdgePx) || !Array.isArray(request.pages) ||
-      !request.pages.length || request.pages.length > 4 ||
+      typeof request.dpi !== "number" || !Number.isFinite(request.dpi) ||
+      typeof request.maxEdgePx !== "number" || !Number.isInteger(request.maxEdgePx) ||
+      !Array.isArray(request.pages) || !request.pages.length || request.pages.length > 4 ||
       request.pages.some(page => !Number.isInteger(page) || page < 1 || page > 10000)) {
     throw new Error("Invalid PDF request");
   }
-  const { path, outputDir, dpi, maxEdgePx } = request;
+  return {
+    path: request.path,
+    outputDir: request.outputDir,
+    dpi: request.dpi,
+    maxEdgePx: request.maxEdgePx,
+    pages: request.pages as number[],
+  };
+}
+
+function parseRenderedPage(page: number, raw: string, prevTotalBytes: number) {
+  const image = JSON.parse(raw) as {
+    pageCount: number;
+    bytes: number;
+    path: string;
+    width: number;
+    height: number;
+  };
+  const totalBytes = prevTotalBytes + image.bytes;
+  if (image.bytes > 4 * 1024 * 1024 || totalBytes > 12 * 1024 * 1024) {
+    throw new Error("PDF output too large");
+  }
+  return {
+    totalPages: image.pageCount,
+    totalBytes,
+    entry: {
+      page,
+      mimeType: "image/png" as const,
+      path: image.path,
+      width: image.width,
+      height: image.height,
+      bytes: image.bytes,
+    },
+  };
+}
+
+// os.renderPdfPages extends PdfPageRenderParams with a host-owned staging directory.
+// The backend validates the PDF source and reads and unlinks these PNGs locally.
+export function renderPdfPages(
+  args: unknown[],
+  nativePdf: PdfNativeRenderer = activePdfNative,
+) {
+  const { path, outputDir, dpi, maxEdgePx, pages: pageNums } = parsePdfRenderRequest(args);
   let totalPages = 0;
   let totalBytes = 0;
-  const pages = request.pages.map((page: number) => {
-    const image = JSON.parse(PdfNative.renderStagedPage(path, page, maxEdgePx, dpi, outputDir));
-    totalPages = image.pageCount;
-    totalBytes += image.bytes;
-    if (image.bytes > 4 * 1024 * 1024 || totalBytes > 12 * 1024 * 1024) {
-      throw new Error("PDF output too large");
-    }
-    return { page, mimeType: "image/png", path: image.path,
-      width: image.width, height: image.height, bytes: image.bytes };
+  const pages = pageNums.map((page) => {
+    const raw = nativePdf.renderStagedPage(path, page, maxEdgePx, dpi, outputDir);
+    const parsed = parseRenderedPage(page, raw, totalBytes);
+    totalPages = parsed.totalPages;
+    totalBytes = parsed.totalBytes;
+    return parsed.entry;
   });
+  return { totalPages, pages };
+}
+
+export async function renderPdfPagesAsync(
+  args: unknown[],
+  nativePdf: PdfNativeRenderer = activePdfNative,
+) {
+  const { path, outputDir, dpi, maxEdgePx, pages: pageNums } = parsePdfRenderRequest(args);
+  const useAsync = typeof nativePdf.renderStagedPageAsync === "function";
+  let totalPages = 0;
+  let totalBytes = 0;
+  const pages = [];
+  for (const page of pageNums) {
+    const raw = useAsync
+      ? await nativePdf.renderStagedPageAsync!(path, page, maxEdgePx, dpi, outputDir)
+      : nativePdf.renderStagedPage(path, page, maxEdgePx, dpi, outputDir);
+    const parsed = parseRenderedPage(page, raw, totalBytes);
+    totalPages = parsed.totalPages;
+    totalBytes = parsed.totalBytes;
+    pages.push(parsed.entry);
+  }
   return { totalPages, pages };
 }
 
