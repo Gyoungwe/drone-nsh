@@ -205,9 +205,9 @@ export default function ResearchLedgerHarness() {
           zipPath: `${params.projectDir}/exports/discovery-bundle-${slug}-20261226.zip`,
           sha256: "a".repeat(64),
           bytes: 8192,
-          fileCount: 5,
+          fileCount: mode === "export_no_redaction" ? 4 : 5,
           skippedFiles: [],
-          redactedCount: 3,
+          redactedCount: mode === "export_no_redaction" ? 0 : 3,
         };
       },
     },

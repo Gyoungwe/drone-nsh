@@ -22,10 +22,24 @@ function bundleFileName(zipPath: string): string {
   return parts[parts.length - 1] ?? zipPath;
 }
 
-function redactedLabel(count: number, zh: boolean): string {
-  return zh
-    ? `已自动脱敏 ${count} 处敏感信息`
-    : `${count} sensitive ${count === 1 ? "item" : "items"} redacted`;
+export function formatExportReceiptSummary(
+  fileCount: number,
+  redactedCount: number,
+  zh: boolean,
+): string {
+  const safeFiles = Math.max(0, Math.floor(fileCount));
+  const safeRedacted = Math.max(0, Math.floor(redactedCount));
+  if (zh) {
+    return safeRedacted > 0
+      ? `${safeFiles} 个文件 · 已自动脱敏 ${safeRedacted} 处敏感信息`
+      : `${safeFiles} 个文件`;
+  }
+  const filesPart = `${safeFiles} ${safeFiles === 1 ? "file" : "files"}`;
+  if (safeRedacted > 0) {
+    const redactedPart = `${safeRedacted} ${safeRedacted === 1 ? "secret" : "secrets"} redacted`;
+    return `${filesPart} · ${redactedPart}`;
+  }
+  return filesPart;
 }
 
 /** Compact header button for one-click auditable discovery bundle export. */
@@ -79,18 +93,20 @@ export function ResearchLedgerExportReceipt(props: ResearchLedgerExportReceiptPr
             >
               {props.result ? bundleFileName(props.result.zipPath) : ""}
             </Text>
-            <If when={(props.result?.redactedCount ?? 0) > 0}>
-              <Text
-                testID="research-ledger-export-redacted"
-                style={{
-                  fontSize: TYPOGRAPHY.fontSize.dense,
-                  color: palette().ok,
-                  fontVariant: [...TYPOGRAPHY.tabularNums],
-                }}
-              >
-                {redactedLabel(props.result?.redactedCount ?? 0, zh())}
-              </Text>
-            </If>
+            <Text
+              testID="research-ledger-export-summary"
+              style={{
+                fontSize: TYPOGRAPHY.fontSize.dense,
+                color: (props.result?.redactedCount ?? 0) > 0 ? palette().ok : palette().inkMuted,
+                fontVariant: [...TYPOGRAPHY.tabularNums],
+                numberOfLines: 1,
+                textOverflow: "ellipsis",
+              }}
+            >
+              {props.result
+                ? formatExportReceiptSummary(props.result.fileCount, props.result.redactedCount, zh())
+                : ""}
+            </Text>
           </View>
           <V2Button
             testID="research-ledger-open-folder-btn"

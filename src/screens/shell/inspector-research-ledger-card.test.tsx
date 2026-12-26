@@ -5,6 +5,7 @@ import {
   normalizeResearchLedgerDir,
 } from "../../client";
 import { summarizeFindingCitations } from "./InspectorResearchLedgerCard";
+import { formatExportReceiptSummary } from "./ResearchLedgerExportAction";
 
 const HARNESS = "../../../tests/harnesses/screens/shell/__research_ledger_harness__.tsx";
 
@@ -67,13 +68,32 @@ test("#642 W2: export bundle button triggers RPC, shows redacted receipt, and op
   await app.waitFor("id:research-ledger-export-receipt");
 
   const text = () => app.texts().join("\n");
+  expect(app.shows("id:research-ledger-export-summary")).toBe(true);
   expect(text()).toContain("exports:1");
   expect(text()).toContain("discovery-bundle-rna-seq-20261226.zip");
-  expect(text()).toContain("已自动脱敏 3 处敏感信息");
+  expect(text()).toContain("5 个文件 · 已自动脱敏 3 处敏感信息");
 
   await app.press("id:research-ledger-open-folder-btn");
   await new Promise((r) => setTimeout(r, 20));
   expect(text()).toContain("/Users/alice/projects/rna-seq/exports/discovery-bundle-rna-seq-20261226.zip");
+});
+
+test("#642 W2: export bundle receipt still shows fileCount when redactedCount is zero", async () => {
+  const app = await open(HARNESS, {
+    width: 380,
+    height: 920,
+    platform: "macos",
+    host: { params: { mode: "export_no_redaction" } },
+  });
+  await app.waitFor("id:research-ledger-export-btn");
+  await app.press("id:research-ledger-export-btn");
+  await app.waitFor("id:research-ledger-export-receipt");
+
+  const text = () => app.texts().join("\n");
+  expect(app.shows("id:research-ledger-export-summary")).toBe(true);
+  expect(text()).toContain("discovery-bundle-rna-seq-20261226.zip");
+  expect(text()).toContain("4 个文件");
+  expect(text()).not.toContain("已自动脱敏");
 });
 
 test("#642 W2: research_ledger_updated event refreshes snapshot live", async () => {
@@ -162,4 +182,11 @@ test("#642 W2: pure research ledger helpers handle empty checks, cross-platform 
   expect(summarizeFindingCitations({
     id: "F1", claim: "c", verdictClass: "supported", citations: [], createdAt: "",
   })).toBeNull();
+
+  expect(formatExportReceiptSummary(5, 3, true)).toBe("5 个文件 · 已自动脱敏 3 处敏感信息");
+  expect(formatExportReceiptSummary(4, 0, true)).toBe("4 个文件");
+  expect(formatExportReceiptSummary(5, 3, false)).toBe("5 files · 3 secrets redacted");
+  expect(formatExportReceiptSummary(1, 1, false)).toBe("1 file · 1 secret redacted");
+  expect(formatExportReceiptSummary(4, 0, false)).toBe("4 files");
+  expect(formatExportReceiptSummary(1, 0, false)).toBe("1 file");
 });
