@@ -1,4 +1,5 @@
 import { isSameProjectScope, matchesProjectScope, resolveJobProjectDir } from "../../src/app/job-project-scope";
+import { createMockSlidesApi } from "./mock-slides";
 import { buildBreakUiMockDataset, type BreakUiDatasetMode } from "./worst-case-fixtures";
 import {
   buildContextUsage,
@@ -3841,6 +3842,8 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         };
       },
     },
+
+    slides: createMockSlidesApi(),
 
     events: {
       subscribe(onEvent) {

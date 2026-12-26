@@ -1,4 +1,4 @@
-import { cleanup, effect, signal, View, type MouseEvent, type PressEvent } from "nsh";
+import { cleanup, effect, keymap, signal, untracked, View, type MouseEvent, type PressEvent } from "nsh";
 import {
   consumePendingSlideDraft,
   pendingSlideDraft,
@@ -11,11 +11,13 @@ import { palette } from "../../theme";
 import { ConversationScreen, type AttachmentChipItem } from "../conversation";
 import { SlideCanvasStage } from "./SlideCanvasStage";
 import { SlideDeckGallery } from "./SlideDeckGallery";
+import { SlideHistoryDrawer } from "./SlideHistoryDrawer";
 import { SlideNewDeckModal } from "./SlideNewDeckModal";
 import { SlideNotesDrawer } from "./SlideNotesDrawer";
 import { SlideOnboardingView } from "./SlideOnboardingView";
 import { SlideThumbnailRail } from "./SlideThumbnailRail";
 import { createSlideDeckState } from "./use-slide-deck-state";
+import { createSlideEditHistory } from "./use-slide-edit-history";
 
 export interface SlideStudioScreenProps {
   readonly client: DroneClient;
@@ -58,7 +60,7 @@ export function resolveSlideStudioLayout(stageWidth: number | undefined): SlideS
  * Top-level Slide Studio screen orchestrating:
  * - State A: SlideOnboardingView (engine not installed)
  * - State B: SlideDeckGallery + SlideNewDeckModal (deck list & creation)
- * - State C: Three-pane studio (ThumbnailRail + CanvasStage/NotesDrawer + ConversationScreen)
+ * - State C: Three-pane studio (ThumbnailRail + CanvasStage/NotesDrawer + ConversationScreen + SlideHistoryDrawer)
  */
 export function SlideStudioScreen(props: SlideStudioScreenProps) {
   const state = createSlideDeckState({
@@ -66,12 +68,48 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
     active: () => props.active,
   });
 
+  const history = createSlideEditHistory({
+    client: () => props.client,
+    active: () => props.active,
+    deckId: () => state.activeDeckId(),
+    snapshot: () => state.snapshot(),
+    currentIndex: () => state.currentIndex(),
+    onSnapshotUpdated: (snap) => state.snapshot.set(snap),
+    onPreviewUpdated: (prev) => state.preview.set(prev),
+    onSvgPatched: (svgContent, slideIndex) => {
+      const prev = untracked(() => state.preview());
+      if (prev && prev.index === slideIndex) {
+        state.preview.set({ ...prev, svgContent, revision: prev.revision + 1 });
+      }
+    },
+    onThumbnailUpdated: (idx, dataUrl) => {
+      state.thumbnails.set({ ...untracked(() => state.thumbnails()), [idx]: dataUrl });
+    },
+    onCurrentIndexAdjusted: (idx) => state.currentIndex.set(idx),
+  });
+
   const newDeckModalOpen = signal(false);
   const modalDraft = signal<PendingSlideDraft | null>(null);
   const chatWidth = signal(DEFAULT_CHAT_WIDTH);
+  const editMode = signal(false);
+  const historyOpen = signal(false);
+  const inlineTextEditing = signal(false);
 
   let resizeStartX: number | null = null;
   let resizeStartWidth = DEFAULT_CHAT_WIDTH;
+
+  effect(() => {
+    if (!props.active || !state.activeDeckId()) return;
+    const isShortcutBlocked = () => newDeckModalOpen() || historyOpen() || inlineTextEditing();
+    return keymap.bind(
+      {
+        "mod+z": () => { if (!isShortcutBlocked() && history.canUndo()) void history.undo(); },
+        "mod+shift+z": () => { if (!isShortcutBlocked() && history.canRedo()) void history.redo(); },
+        e: () => { if (!isShortcutBlocked()) editMode.set(!editMode()); },
+      },
+      { when: "notEditing" },
+    );
+  });
 
   effect(() => {
     if (!props.onOpenSlidesRoute) return;
@@ -100,7 +138,11 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
     const consumed = consumePendingSlideDraft(draft.seq);
     if (!consumed) return;
     modalDraft.set(consumed);
-    if (state.activeDeckId()) state.closeDeck();
+    if (state.activeDeckId()) {
+      editMode.set(false);
+      historyOpen.set(false);
+      state.closeDeck();
+    }
     newDeckModalOpen.set(true);
   });
 
@@ -156,10 +198,7 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
           error={state.error()}
           stageWidth={props.stageWidth}
           onOpenDeck={(id) => void state.openDeck(id)}
-          onOpenNewDeck={() => {
-            modalDraft.set(null);
-            newDeckModalOpen.set(true);
-          }}
+          onOpenNewDeck={() => { modalDraft.set(null); newDeckModalOpen.set(true); }}
           onRenameDeck={(id, title) => state.renameDeck(id, title)}
           onRevealDeck={(id) => void state.revealDeckFolder(id)}
           onArchiveDeck={(id) => state.archiveDeck(id)}
@@ -172,28 +211,27 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
       <If when={isInstalled() && Boolean(state.activeDeckId()) && activeSnap() !== null}>
         <View
           testID="slide-studio-workbench"
-          style={{
-            flex: 1,
-            minHeight: 0,
-            flexDirection: isLarge() ? "row" : "column",
-          }}
+          style={{ flex: 1, minHeight: 0, flexDirection: isLarge() ? "row" : "column" }}
         >
           <SlideThumbnailRail
             slides={activeSnap()!.slides}
             currentIndex={state.currentIndex()}
             thumbnails={state.thumbnails()}
             compact={!isLarge()}
+            editMode={editMode()}
+            busy={history.busy()}
+            lockedSlideIds={history.lockedSlideIds()}
             onSelectSlide={state.selectSlide}
+            onMoveSlide={(idx, dir) => void history.moveSlide(idx, dir)}
+            onDuplicateSlide={(idx) => void history.duplicateSlide(idx)}
+            onDeleteSlide={(idx) => void history.deleteSlide(idx)}
+            onToggleLockSlide={(idx, locked) => void history.setSlideLock(idx, locked)}
+            onInsertBlankSlide={() => void history.insertBlankSlide()}
           />
 
           <View
             testID={isExpanded() ? "slide-studio-expanded-split" : "slide-studio-main-split"}
-            style={{
-              flex: 1,
-              minWidth: 0,
-              minHeight: 0,
-              flexDirection: isCompact() ? "column" : "row",
-            }}
+            style={{ flex: 1, minWidth: 0, minHeight: 0, flexDirection: isCompact() ? "column" : "row" }}
           >
             <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
               <SlideCanvasStage
@@ -202,10 +240,24 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
                 preview={state.preview()}
                 currentIndex={state.currentIndex()}
                 active={props.active}
-                exporting={state.exporting()}
-                onBack={state.closeDeck}
+                exporting={history.exporting()}
+                editMode={editMode()}
+                onEditModeChange={(next) => editMode.set(next)}
+                onInlineTextEditingChange={(editing) => inlineTextEditing.set(editing)}
+                onPatchElements={(input) => history.patchElements(input)}
+                canUndo={history.canUndo()}
+                canRedo={history.canRedo()}
+                headRevId={history.headRevId() || activeSnap()!.headRevId}
+                historyOpen={historyOpen()}
+                historyBusy={history.busy()}
+                historyNotice={history.notice()}
+                onUndo={() => void history.undo()}
+                onRedo={() => void history.redo()}
+                onToggleHistory={() => historyOpen.set(!historyOpen())}
+                onDismissNotice={history.dismissNotice}
+                onBack={() => { editMode.set(false); historyOpen.set(false); state.closeDeck(); }}
                 onStepSlide={state.stepSlide}
-                onExportPptx={() => void state.exportPptx()}
+                onExportPptx={() => void history.exportPptx()}
                 onOpenPptx={(revealOnly) => void state.openPptx(Boolean(revealOnly))}
               />
 
@@ -227,11 +279,7 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
                 onPressDown={handleResizeDown}
                 onMouseMove={handleResizeMove}
                 onMouseUp={handleResizeUp}
-                style={{
-                  width: 4,
-                  flexShrink: 0,
-                  backgroundColor: palette().border,
-                }}
+                style={{ width: 4, flexShrink: 0, backgroundColor: palette().border }}
               />
             </If>
 
@@ -239,18 +287,8 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
               testID="slide-studio-chat-pane"
               style={
                 isCompact()
-                  ? {
-                      height: 280,
-                      minHeight: 220,
-                      maxHeight: 340,
-                      borderTopWidth: 1,
-                      borderTopColor: palette().border,
-                    }
-                  : {
-                      width: effectiveChatWidth(),
-                      flexShrink: 0,
-                      minHeight: 0,
-                    }
+                  ? { height: 280, minHeight: 220, maxHeight: 340, borderTopWidth: 1, borderTopColor: palette().border }
+                  : { width: effectiveChatWidth(), flexShrink: 0, minHeight: 0 }
               }
             >
               <ConversationScreen
@@ -271,6 +309,21 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
             </View>
           </View>
         </View>
+
+        <SlideHistoryDrawer
+          open={historyOpen()}
+          compact={isCompact()}
+          headRevId={history.headRevId() || activeSnap()!.headRevId || ""}
+          currentSlideIndex={state.currentIndex()}
+          revisions={history.revisions()}
+          diffs={history.diffs()}
+          diffLoadingRev={history.diffLoadingRev()}
+          busy={history.busy()}
+          onClose={() => historyOpen.set(false)}
+          onCheckpoint={(label) => history.checkpoint(label)}
+          onSelectRevision={(rev) => void history.loadDiffForRevision(rev)}
+          onRollback={(targetRev, scope) => void history.rollback(targetRev, scope, state.currentIndex())}
+        />
       </If>
 
       <SlideNewDeckModal
@@ -280,17 +333,11 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
         templates={state.templates()}
         pendingDraft={modalDraft()}
         creating={state.creatingDeck()}
-        onClose={() => {
-          newDeckModalOpen.set(false);
-          modalDraft.set(null);
-        }}
+        onClose={() => { newDeckModalOpen.set(false); modalDraft.set(null); }}
         onImportTemplate={() => state.importTemplate()}
         onCreate={async (input) => {
           const created = await state.createDeck(input);
-          if (created) {
-            newDeckModalOpen.set(false);
-            modalDraft.set(null);
-          }
+          if (created) { newDeckModalOpen.set(false); modalDraft.set(null); }
         }}
       />
     </View>
