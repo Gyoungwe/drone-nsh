@@ -1,6 +1,7 @@
 import { Storage } from "nsh";
 import type { ProjectSpace, SessionSummary } from "../../client/types";
 import { pathTail } from "../../text";
+import { isStandaloneSlideSession } from "./sidebar-session-filter";
 
 export type ProjectSortMode = "recent" | "name" | "count" | "manual";
 
@@ -198,11 +199,7 @@ export function groupSessionsByProject(
   sessions: readonly SessionSummary[],
   projects: readonly ProjectSpace[],
   prefs: Pick<SidebarProjectPrefs, "sort" | "aliases" | "hidden"> & Partial<Pick<SidebarProjectPrefs, "manualOrder">>,
-  options?: {
-    query?: string;
-    locale?: string;
-    dailyLabel?: string;
-  },
+  options?: { query?: string; locale?: string; dailyLabel?: string; excludeSessionIds?: ReadonlySet<string> | readonly string[] },
 ): GroupSessionsResult {
   const q = (options?.query ?? "").trim().toLowerCase();
   const locale = options?.locale ?? "zh-CN";
@@ -240,8 +237,9 @@ export function groupSessionsByProject(
   }
 
   // 2. Place non-archived, non-running sessions into daily or project buckets
+  const registeredCwds = new Set(bucketMap.keys());
   for (const session of sessions) {
-    if (session.archived || session.running) continue;
+    if (session.archived || session.running || isStandaloneSlideSession(session, registeredCwds, options?.excludeSessionIds)) continue;
     const norm = normalizeProjectCwd(session.cwd);
     if (isDailyCwd(norm)) {
       let dailyBucket = bucketMap.get(DAILY_GROUP_KEY);

@@ -1,5 +1,5 @@
 import { actionError } from "../../i18n/feedback";
-import { effect, Image, Scroll, signal, Text, untracked, View, WebView, type WebViewRef } from "nsh";
+import { cleanup, effect, Image, Scroll, signal, Text, untracked, View, WebView, type WebViewRef } from "nsh";
 import type { LiteratureAnnotation } from "../../client";
 import { HorizonStreamBar } from "../../motion";
 import { InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
@@ -152,32 +152,63 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
   const loadState = signal<"loading" | "ready" | "error">("loading");
   const webError = signal<string | null>(null);
   let webViewRef: WebViewRef | undefined;
+  let prevOpen: boolean | undefined;
+  let prevPdfHtml: string | undefined;
+  let readyTimer: ReturnType<typeof setTimeout> | undefined;
   const pickerToken = `pk_${Math.random().toString(36).slice(2)}_${Date.now().toString(36)}`;
 
-  effect(() => {
-    void props.open;
-    void props.pdfHtml;
-    loadState.set("loading");
-    webError.set(null);
-  });
+  const clearReadyTimer = () => {
+    if (readyTimer !== undefined) { clearTimeout(readyTimer); readyTimer = undefined; }
+  };
 
   const buildPickerJs = (active: boolean): string => {
     const p = palette();
     return buildWebElementPickerInjectedJs({
-      active,
-      accentColor: p.primary,
-      surfaceColor: p.popover,
-      inkColor: p.ink,
-      borderColor: p.borderStrong,
-      token: pickerToken,
+      active, accentColor: p.primary, surfaceColor: p.popover,
+      inkColor: p.ink, borderColor: p.borderStrong, token: pickerToken,
     });
   };
+
+  const syncPicker = () => {
+    if (props.kind === "html" && props.enableElementPicker) {
+      webViewRef?.injectJavaScript(buildPickerJs(untracked(() => Boolean(props.elementPickerActive))));
+    }
+  };
+
+  const scheduleInlineReady = (expectedHtml: string | undefined) => {
+    clearReadyTimer();
+    if (!expectedHtml) return;
+    readyTimer = setTimeout(() => {
+      readyTimer = undefined;
+      if (loadState() === "loading" && prevOpen && prevPdfHtml === expectedHtml) {
+        loadState.set("ready");
+        syncPicker();
+      }
+    }, 120);
+  };
+
+  effect(() => {
+    const open = props.open;
+    const html = props.pdfHtml;
+    if (open === prevOpen && html === prevPdfHtml) return;
+    const isInitial = prevOpen === undefined;
+    prevOpen = open;
+    prevPdfHtml = html;
+    if (!isInitial) {
+      queueMicrotask(() => {
+        if (prevOpen === open && prevPdfHtml === html) { loadState.set("loading"); webError.set(null); }
+      });
+    }
+    if (open && html) scheduleInlineReady(html);
+    else clearReadyTimer();
+    cleanup(clearReadyTimer);
+  });
 
   effect(() => {
     const active = Boolean(props.elementPickerActive);
     const enabled = props.kind === "html" && Boolean(props.enableElementPicker);
     void palette();
-    if (!enabled || !canMountWebView() || loadState() !== "ready") return;
+    if (!enabled || !canMountWebView()) return;
     webViewRef?.injectJavaScript(buildPickerJs(active));
   });
 
@@ -186,24 +217,15 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
 
   // Keep mounted WebView alive across page flips when pdfHtml is already present (zero flicker/unmount)
   const canMountWebView = () =>
-    props.open &&
-    (props.kind === "pdf" || props.kind === "html" || props.kind === "mermaid") &&
-    !!props.pdfHtml &&
-    !props.error;
+    props.open && (props.kind === "pdf" || props.kind === "html" || props.kind === "mermaid") && !!props.pdfHtml && !props.error;
   const pageImage = () => props.pdfHtml?.match(/<img src="(data:image\/jpeg;base64,[A-Za-z0-9+/=]+)"/)?.[1];
-
   const dragShieldActive = () =>
     props.dragShieldActive !== undefined ? props.dragShieldActive : workbenchWindowRegistry.isDockDragging();
-
   const decoratedHtml = (): string | undefined =>
     decoratePreviewHtml(props.pdfHtml, {
-      kind: props.kind,
-      zoom: props.zoom,
-      highlightQuery: props.highlightQuery,
-      annotations: props.annotations,
-      currentPage: props.currentPage,
+      kind: props.kind, zoom: props.zoom, highlightQuery: props.highlightQuery,
+      annotations: props.annotations, currentPage: props.currentPage,
     });
-
   const initialPickerJs = (): string | undefined =>
     props.kind === "html" && props.enableElementPicker
       ? buildPickerJs(untracked(() => Boolean(props.elementPickerActive)))
@@ -216,27 +238,15 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
         <View
           testID="lazy-webview-placeholder"
           style={{
-            borderRadius: RADIUS.overlay,
-            borderWidth: 1,
-            borderColor: palette().border,
-            backgroundColor: palette().surfaceSubtle,
-            paddingHorizontal: 12,
-            paddingVertical: 10,
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 10,
+            borderRadius: RADIUS.overlay, borderWidth: 1, borderColor: palette().border,
+            backgroundColor: palette().surfaceSubtle, paddingHorizontal: 12, paddingVertical: 10,
+            flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10,
           }}
         >
           <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>
             {lt("lit.previewIdleHint")}
           </Text>
-          <V2Button
-            variant="secondary"
-            size="xs"
-            testID="lazy-webview-open-placeholder"
-            onPress={props.onOpen}
-          >
+          <V2Button variant="secondary" size="xs" testID="lazy-webview-open-placeholder" onPress={props.onOpen}>
             {props.openButtonLabel ?? kindLabel()}
           </V2Button>
         </View>
@@ -247,14 +257,9 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
         <View
           testID="lazy-webview-frame"
           style={{
-            flex: props.fillHeight ? 1 : undefined,
-            minHeight: props.fillHeight ? 0 : undefined,
-            borderRadius: RADIUS.panel,
-            borderWidth: 1,
-            borderColor: palette().borderStrong,
-            backgroundColor: palette().surface,
-            overflow: "hidden",
-            gap: 0,
+            flex: props.fillHeight ? 1 : undefined, minHeight: props.fillHeight ? 0 : undefined,
+            borderRadius: RADIUS.panel, borderWidth: 1, borderColor: palette().borderStrong,
+            backgroundColor: palette().surface, overflow: "hidden", gap: 0,
           }}
         >
           {/* Viewer Toolbar (hidden when parent reader owns header) */}
@@ -339,6 +344,7 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
                 injectedJavaScript={initialPickerJs()}
                 onMessage={event => {
                   if (!props.pdfHtml || typeof event.data !== "string") return;
+                  if (loadState() === "loading") { clearReadyTimer(); loadState.set("ready"); }
                   if (props.kind === "html") {
                     if (!props.enableElementPicker) return;
                     const pickerMsg = parseWebElementPickerMessage(event.data, pickerToken);
@@ -363,14 +369,15 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
                 onLoadStart={() => {
                   loadState.set("loading");
                   webError.set(null);
+                  scheduleInlineReady(props.pdfHtml);
                 }}
                 onLoad={() => {
+                  clearReadyTimer();
                   loadState.set("ready");
-                  if (props.kind === "html" && props.enableElementPicker) {
-                    webViewRef?.injectJavaScript(buildPickerJs(Boolean(props.elementPickerActive)));
-                  }
+                  syncPicker();
                 }}
                 onError={(e) => {
+                  clearReadyTimer();
                   loadState.set("error");
                   if (!pageImage()) webError.set(actionError(e, "请检查原文是否可用，或稍后重试。", "Check that the paper is available or try again later."));
                 }}

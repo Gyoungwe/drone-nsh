@@ -1,5 +1,6 @@
 import { describe, expect, open, test } from "nsh/test";
 import { buildSandboxedHtmlPreview } from "../literature/reader-continuous-pdf";
+import { fitSlideCanvasSize } from "./SlideCanvasStage";
 import { selectThumbnailWindow } from "./use-slide-deck-state";
 
 const HARNESS = "../../../tests/harnesses/screens/slides/__slide_studio_harness__.tsx";
@@ -23,6 +24,16 @@ describe("Slide Studio S4 three-pane workbench, lifecycle, notes & annotation lo
     expect(win.some((s) => s.index === 1)).toBe(true);
     expect(win.some((s) => s.index === 35)).toBe(true);
     expect(win.some((s) => s.index === 40)).toBe(true);
+
+    // P2-1: exact 16:9 canvas fitting eliminates vertical letterbox whitespace across stage sizes
+    const tallStage = fitSlideCanvasSize({ width: 800, height: 700 }, "16:9");
+    expect(tallStage).toEqual({ width: 764, height: 430 });
+    const shortStage = fitSlideCanvasSize({ width: 800, height: 360 }, "16:9");
+    expect(shortStage).toEqual({ width: 576, height: 324 });
+    const narrowStage = fitSlideCanvasSize({ width: 460, height: 600 }, "16:9");
+    expect(narrowStage).toEqual({ width: 424, height: 239 });
+    const fourByThree = fitSlideCanvasSize({ width: 800, height: 700 }, "4:3");
+    expect(fourByThree).toEqual({ width: 764, height: 573 });
   });
 
   test("State C switches slides, preserves dirty notes on hot-refresh, flushes on switch, unmounts WebView & unwatches when hidden", async () => {
@@ -32,9 +43,11 @@ describe("Slide Studio S4 three-pane workbench, lifecycle, notes & annotation lo
       host: { params: { mode: "stage", language: "zh" } },
     });
     await app.waitFor("id:slide-deck-open-deck-proj");
+    await app.waitFor("id:slide-deck-cover-deck-proj");
     await app.press("id:slide-deck-open-deck-proj");
     await app.waitFor("id:slide-studio-workbench");
     await app.waitFor("id:slide-thumbnail-rail");
+    await app.waitFor("id:slide-thumb-img-1");
     await app.waitFor("id:slide-canvas-webview");
     await app.waitFor("id:slide-studio-conversation");
     await app.wait(40);

@@ -265,7 +265,10 @@ export default function SlideStudioHarness() {
       return makeRes(input.index);
     },
     readSlideThumbnail: async (input: { index: number }) => ({
-      dataUrl: null,
+      dataUrl:
+        params.mode === "stage" && input.index === 1
+          ? "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNjAwIDkwMCI+PHJlY3Qgd2lkdGg9IjE2MDAiIGhlaWdodD0iOTAwIiBmaWxsPSIjZmZmIi8+PC9zdmc+"
+          : null,
       fallbackTitle: input.index === 1 ? "封面" : "差异表达结果",
     }),
     saveSlideNote: async (input: { index: number; content: string }) => {
