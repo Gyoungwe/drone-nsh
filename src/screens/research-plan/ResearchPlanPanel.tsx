@@ -19,7 +19,7 @@ import {
   type StatusTone,
   type UnderlineTabItem,
 } from "../../primitives";
-import { editorialTitleStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { editorialTitleStyle, palette, RADIUS, TYPOGRAPHY, WINDOW_BREAKPOINTS } from "../../theme";
 import { SubagentChildView } from "../conversation/SubagentChildView";
 import { ResearchDependencyGraph } from "./ResearchDependencyGraph";
 import { ResearchPlanOverviewSection } from "./ResearchPlanOverviewSection";
@@ -88,7 +88,7 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
 
   const scopeMode = (): ProjectScopeMode => props.projectScopeMode ?? (props.compact ? "current-only" : "tree");
   const isTreeMode = () => scopeMode() === "tree";
-  const isNarrow = () => props.stageWidth !== undefined && props.stageWidth < 780;
+  const isNarrow = () => props.stageWidth !== undefined && props.stageWidth < WINDOW_BREAKPOINTS.expandedMin;
 
   const clearChildView = () => {
     activeChildHandoff.set(null);

@@ -295,7 +295,7 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
         />
       </View>
 
-      <View testID="usage-heatmap-compact-frame" style={{ width: "100%", flex: 1, justifyContent: "center", alignItems: "flex-end", paddingVertical: 12, overflow: "hidden" }}>
+      <View testID="usage-heatmap-compact-frame" style={{ width: "100%", flex: 1, justifyContent: "center", alignItems: isWide() ? "flex-end" : "flex-start", paddingVertical: 12, overflow: "hidden" }}>
         <Plot<CompactCellRow>
           testID="usage-heatmap-compact-plot"
           data={compactHeatmap().rows}

@@ -5,8 +5,13 @@ import path from "node:path";
 import test from "node:test";
 import {
   auditTextRedundancy,
+  buildResizeAppleScript,
+  extractAxTexts,
+  extractWindowFromListPayload,
+  generateContactSheet,
   parseArgs,
   resolveActualBounds,
+  resolveOrcaCli,
   resolveViewports,
   runCapture,
   validateWindowId,
@@ -98,8 +103,96 @@ test("runCapture --dry-run writes Contact-Sheet-compatible manifest.json without
     assert.equal(parsed.frames.length, 4);
     assert.equal(parsed.summary.totalFrames, 4);
     assert.equal(parsed.summary.passed, true);
+    assert.equal(typeof parsed.contactSheetPath, "string");
+    assert.equal(fs.existsSync(parsed.contactSheetPath), true);
     assert.equal(manifest.frames[0].sizeClass, "large");
     assert.equal(manifest.frames[2].sizeClass, "medium");
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("resolveOrcaCli honors ORCA_CLI_COMMAND and falls back to orca", () => {
+  assert.equal(resolveOrcaCli({}), "orca");
+  assert.equal(resolveOrcaCli({ ORCA_CLI_COMMAND: "  " }), "orca");
+  assert.equal(resolveOrcaCli({ ORCA_CLI_COMMAND: "/usr/local/bin/orca-cli" }), "/usr/local/bin/orca-cli");
+});
+
+test("extractWindowFromListPayload parses real orca computer list-windows result.windows", () => {
+  const payload = {
+    ok: true,
+    result: {
+      windows: [
+        { id: 42819, title: "Drone", width: 768, height: 1007, x: 0, y: 25 },
+      ],
+    },
+  };
+  const win = extractWindowFromListPayload(payload);
+  assert.ok(win);
+  assert.equal(validateWindowId(win.id), "42819");
+  const actual = resolveActualBounds(win, { id: "tablet", width: 768, height: 1024, sizeClass: "medium" });
+  assert.equal(actual.width, 768);
+  assert.equal(actual.height, 1007);
+  assert.equal(actual.clamped, true);
+  assert.equal(actual.sizeClass, "medium");
+});
+
+test("extractAxTexts parses real get-app-state result.snapshot.treeText and preserves JSON tree compatibility", () => {
+  const longText = "This is a duplicated long paragraph from the accessibility snapshot tree output.";
+  const appState = {
+    ok: true,
+    result: {
+      snapshot: {
+        treeText: [
+          '[1] AXWindow "Drone" (0,25 1440x900)',
+          `  [2] AXStaticText "${longText}" (10,50 400x20)`,
+          `  [3] AXStaticText "${longText}" (10,80 400x20)`,
+          '  [4] AXStaticText "Preview: summary-table.csv"',
+          '  [5] AXStaticText "Toolbar: summary-table.csv"',
+          '  [6] AXStaticText "Footer: summary-table.csv"',
+        ].join("\n"),
+      },
+    },
+  };
+  const texts = extractAxTexts(appState);
+  const audit = auditTextRedundancy(texts);
+  assert.equal(audit.passed, false);
+  assert.equal(audit.duplicateLongParagraphs.length, 1);
+  assert.equal(audit.repeatedFilenames.length, 1);
+  assert.equal(audit.repeatedFilenames[0].filename, "summary-table.csv");
+  assert.equal(audit.repeatedFilenames[0].count, 3);
+
+  const jsonTree = {
+    title: "Drone",
+    children: [{ label: "Unique short label" }],
+  };
+  assert.deepEqual(extractAxTexts(jsonTree), ["Drone", "Unique short label"]);
+});
+
+test("buildResizeAppleScript uses argv without shell interpolation and generateContactSheet falls back to HTML", () => {
+  const script = buildResizeAppleScript();
+  assert.match(script, /on run argv/);
+  assert.match(script, /System Events/);
+  assert.match(script, /set size of window 1 to \{targetW, targetH\}/);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "drone-contact-sheet-"));
+  try {
+    const outPath = generateContactSheet(
+      tmpDir,
+      [
+        {
+          id: "desktop",
+          label: "desktop (1440x900 · large)",
+          screenshot: path.join(tmpDir, "desktop-1440x900.png"),
+          redundancy: { passed: true },
+        },
+      ],
+      { disablePillow: true },
+    );
+    assert.equal(outPath, path.join(tmpDir, "contact-sheet.html"));
+    const html = fs.readFileSync(outPath, "utf8");
+    assert.match(html, /desktop-1440x900\.png/);
+    assert.match(html, /desktop \(1440x900 · large\)/);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

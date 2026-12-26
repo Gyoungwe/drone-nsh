@@ -12,25 +12,19 @@ import {
   getPaletteForPreset,
   type DroneThemePreset,
 } from "../../theme";
-import type { ShellRoute } from "./SidebarPane";
+import { NAV_ROUTES, type ShellRoute } from "./nav-routes";
 
 export const RAIL_BUTTON_SIZE = 34;
 export const RAIL_BUTTON_GAP = 4;
 export const RAIL_INDICATOR_HEIGHT = 18;
 
-export const RAIL_ROUTE_IDS = [
-  "home",
-  "projects",
-  "knowledge",
-  "literature",
-  "squadron",
-] as const;
+export const RAIL_ROUTE_IDS = NAV_ROUTES.map((r) => r.id) as readonly (typeof NAV_ROUTES)[number]["id"][];
 
 export type RailRouteId = (typeof RAIL_ROUTE_IDS)[number];
 
 /**
  * Pure vertical Y offset for the 52px `SidebarIconRail` active bar indicator.
- * Returns `null` when the active route is not represented in the 5-item rail.
+ * Derived directly from `NAV_ROUTES` so all rail items stay aligned with zero drift.
  */
 export function computeRailIndicatorY(route: ShellRoute): number | null {
   const index = (RAIL_ROUTE_IDS as readonly string[]).indexOf(route);

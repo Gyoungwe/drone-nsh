@@ -166,10 +166,12 @@ export function SlideThumbnailRail(props: SlideThumbnailRailProps) {
         isCompact()
           ? {
               width: "100%",
+              height: 104,
+              flexShrink: 0,
               backgroundColor: palette().surface,
               borderBottomWidth: 1,
               borderBottomColor: palette().border,
-              paddingVertical: 6,
+              paddingVertical: SPACE.xs,
             }
           : {
               width: 204,

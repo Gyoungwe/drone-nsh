@@ -21,6 +21,8 @@ export interface SidebarIconRailProps {
   readonly onOpenSettings?: () => void;
   /** Reserve the window title bar band at the top (traffic lights sit over it). */
   readonly titleBarSpacer?: boolean;
+  /** True when mounted beneath `WorkbenchMediumShell`'s full-width top drag strip (suppresses duplicate top spacer). */
+  readonly inMediumShell?: boolean;
   readonly testID?: string;
 }
 
@@ -48,7 +50,7 @@ export function SidebarIconRail(props: SidebarIconRailProps) {
         gap: 8,
       }}
     >
-      <If when={Boolean(props.titleBarSpacer)}>
+      <If when={Boolean(props.titleBarSpacer) && !props.inMediumShell}>
         <TitleBar testID="sidebar-rail-titlebar" desktop={{ windowDrag: true }} style={{ width: "100%", minHeight: 22, marginTop: -10 }} />
       </If>
       {/* Top primary actions: New Research (+) & Quick Search (⌘K) */}

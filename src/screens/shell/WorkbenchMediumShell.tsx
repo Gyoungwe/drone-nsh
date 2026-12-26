@@ -1,4 +1,5 @@
 import { Text, View, type JSX } from "nsh";
+import { TitleBar } from "nsh/base";
 import type { SessionSummary } from "../../client/types";
 import { HorizonStreamBar } from "../../motion";
 import { EditorialSheet, StatusChip, UiIcon, V2Button } from "../../primitives";
@@ -43,12 +44,17 @@ export interface WorkbenchMediumShellProps {
 export function WorkbenchMediumShell(props: WorkbenchMediumShellProps) {
   return (
     <View testID="workbench-medium-shell" style={{ flex: 1, minHeight: 0, minWidth: 0 }}>
-      <View style={{ ...workbenchBodyStyle(), flexDirection: "row" }}>
+      <TitleBar
+        testID="workbench-medium-titlebar"
+        desktop={{ windowDrag: true }}
+        style={{ width: "100%", height: CONTROL_HEIGHT.sm, flexShrink: 0 }}
+      />
+      <View style={{ ...workbenchBodyStyle(), paddingTop: 0, flexDirection: "row" }}>
         <View testID="workbench-medium-rail" style={{ ...workbenchPanelCardStyle(), width: ICON_RAIL_WIDTH, flexShrink: 0 }}>
           <SidebarIconRail
             route={props.route} onRouteChange={props.onRouteChange} onNewSession={props.onNewSession}
             onOpenCommandPalette={props.onOpenCommandPalette} sessions={props.sessions} onSelectSession={props.onSelectSession}
-            onExpandSidebar={props.onToggleSidebar} titleBarSpacer={true} onOpenSettings={() => props.onRouteChange("settings")}
+            onExpandSidebar={props.onToggleSidebar} titleBarSpacer={false} inMediumShell={true} onOpenSettings={() => props.onRouteChange("settings")}
           />
         </View>
 

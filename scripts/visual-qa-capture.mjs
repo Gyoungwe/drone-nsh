@@ -37,35 +37,17 @@ export function classifySizeClass(width) {
 }
 
 export function resolveViewports(spec) {
-  const raw = (spec || DEFAULT_VIEWPORT_KEYS.join(","))
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-  if (raw.length === 0) {
-    throw new Error("At least one viewport must be specified.");
-  }
+  const raw = (spec || DEFAULT_VIEWPORT_KEYS.join(",")).split(",").map((s) => s.trim()).filter(Boolean);
+  if (raw.length === 0) throw new Error("At least one viewport must be specified.");
   return raw.map((token) => {
     const key = token.toLowerCase();
-    if (VIEWPORT_PRESETS[key]) {
-      return { ...VIEWPORT_PRESETS[key] };
-    }
+    if (VIEWPORT_PRESETS[key]) return { ...VIEWPORT_PRESETS[key] };
     const dim = /^(\d+)x(\d+)$/i.exec(token);
-    if (!dim) {
-      throw new Error(
-        `Unknown viewport "${token}". Use desktop, laptop, tablet, mobile, or WxH (e.g. 1440x900).`,
-      );
-    }
+    if (!dim) throw new Error(`Unknown viewport "${token}". Use desktop, laptop, tablet, mobile, or WxH (e.g. 1440x900).`);
     const width = Number.parseInt(dim[1], 10);
     const height = Number.parseInt(dim[2], 10);
-    if (width < 200 || height < 200) {
-      throw new Error(`Viewport "${token}" is below minimum 200x200 dimensions.`);
-    }
-    return {
-      id: `${width}x${height}`,
-      width,
-      height,
-      sizeClass: classifySizeClass(width),
-    };
+    if (width < 200 || height < 200) throw new Error(`Viewport "${token}" is below minimum 200x200 dimensions.`);
+    return { id: `${width}x${height}`, width, height, sizeClass: classifySizeClass(width) };
   });
 }
 
@@ -140,6 +122,64 @@ function collectAxTexts(node, out = []) {
   return out;
 }
 
+export function extractTextsFromTreeText(treeText) {
+  if (typeof treeText !== "string" || treeText.trim().length === 0) return [];
+  const out = [];
+  for (const rawLine of treeText.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const quoted = [...line.matchAll(/"((?:[^"\\]|\\.)*)"/g)]
+      .map((m) => m[1].replace(/\\"/g, '"').trim())
+      .filter(Boolean);
+    if (quoted.length > 0) {
+      out.push(...quoted);
+      continue;
+    }
+    const stripped = line
+      .replace(/^(?:\[[^\]]+\]|@e\d+)\s*/i, "")
+      .replace(/^(?:AX[A-Za-z]+|[a-z_]+)\s*[:=-]?\s*/i, "")
+      .replace(/\s*(?:@\s*)?\([^)]*\)\s*$/, "")
+      .trim();
+    if (stripped) out.push(stripped);
+  }
+  return out;
+}
+
+export function extractAxTexts(payload) {
+  if (typeof payload === "string") return extractTextsFromTreeText(payload);
+  const treeText = payload?.result?.snapshot?.treeText ?? payload?.snapshot?.treeText ?? payload?.treeText;
+  if (typeof treeText === "string") return extractTextsFromTreeText(treeText);
+  return collectAxTexts(payload?.result?.tree ?? payload?.tree ?? payload);
+}
+
+export function resolveOrcaCli(env = process.env) {
+  const cmd = String(env?.ORCA_CLI_COMMAND ?? "").trim();
+  return cmd || "orca";
+}
+
+export function extractWindowFromListPayload(data) {
+  const list = Array.isArray(data) ? data : data?.result?.windows ?? data?.windows ?? [];
+  return list.find((w) => w && (w.id !== undefined || w.windowId !== undefined || w.cgWindowId !== undefined)) ?? null;
+}
+
+export function buildResizeAppleScript() {
+  return [
+    "on run argv",
+    "  set appName to item 1 of argv",
+    "  set targetW to (item 2 of argv) as integer",
+    "  set targetH to (item 3 of argv) as integer",
+    '  tell application "System Events"',
+    "    tell process appName",
+    "      if (count of windows) > 0 then",
+    "        set position of window 1 to {0, 25}",
+    "        set size of window 1 to {targetW, targetH}",
+    "      end if",
+    "    end tell",
+    "  end tell",
+    "end run",
+  ].join("\n");
+}
+
 function runJson(cmd, args) {
   const raw = execFileSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   return JSON.parse(raw);
@@ -175,9 +215,8 @@ function sleepSync(ms) {
 }
 
 function findAppWindow(appName) {
-  const data = runJson("orca", ["computer", "windows", "--app", appName, "--json"]);
-  const list = Array.isArray(data) ? data : data.windows ?? [];
-  return list.find((w) => w && (w.windowId || w.id || w.cgWindowId)) ?? null;
+  const data = runJson(resolveOrcaCli(), ["computer", "list-windows", "--app", appName, "--json"]);
+  return extractWindowFromListPayload(data);
 }
 
 function findAppWindowId(appName) {
@@ -185,15 +224,19 @@ function findAppWindowId(appName) {
   if (!win) {
     throw new Error(`No visible window found for app "${appName}".`);
   }
-  return validateWindowId(win.windowId ?? win.id ?? win.cgWindowId);
+  return validateWindowId(win.id ?? win.windowId ?? win.cgWindowId);
+}
+
+function resizeAppWindow(appName, width, height) {
+  execFileSync(
+    "osascript",
+    ["-e", buildResizeAppleScript(), "--", appName, String(width), String(height)],
+    { stdio: "ignore" },
+  );
 }
 
 function captureLiveFrame(appName, wid, vp, runDir, settleMs = DEFAULT_SETTLE_MS) {
-  execFileSync(
-    "orca",
-    ["computer", "window-bounds", "--app", appName, "--width", String(vp.width), "--height", String(vp.height)],
-    { stdio: "ignore" },
-  );
+  resizeAppWindow(appName, vp.width, vp.height);
   sleepSync(settleMs);
   let actual = resolveActualBounds(null, vp);
   try {
@@ -203,7 +246,7 @@ function captureLiveFrame(appName, wid, vp, runDir, settleMs = DEFAULT_SETTLE_MS
   }
   const screenshotPath = path.join(runDir, `${vp.id}-${actual.width}x${actual.height}.png`);
   execFileSync("screencapture", ["-l", wid, "-o", "-x", screenshotPath], { stdio: "ignore" });
-  const axTree = runJson("orca", ["computer", "tree", "--app", appName, "--json"]);
+  const axState = runJson(resolveOrcaCli(), ["computer", "get-app-state", "--app", appName, "--no-screenshot", "--json"]);
   return {
     id: vp.id,
     label: `${vp.id} (${actual.width}x${actual.height} · ${actual.sizeClass})`,
@@ -215,11 +258,61 @@ function captureLiveFrame(appName, wid, vp, runDir, settleMs = DEFAULT_SETTLE_MS
     clamped: actual.clamped,
     sizeClass: actual.sizeClass,
     screenshot: screenshotPath,
-    redundancy: auditTextRedundancy(collectAxTexts(axTree)),
+    redundancy: auditTextRedundancy(extractAxTexts(axState)),
   };
 }
 
-export function buildManifest(opts, frames) {
+const PILLOW_STITCH_PY = [
+  "import json, math, sys",
+  "from PIL import Image, ImageDraw",
+  "out_path, items = sys.argv[1], json.loads(sys.argv[2])",
+  "imgs = [(it['label'], Image.open(it['path']).convert('RGB')) for it in items]",
+  "cols = 2 if len(imgs) > 1 else 1",
+  "rows = math.ceil(len(imgs) / cols)",
+  "pad, hdr = 24, 36",
+  "cell_w = max(im.width for _, im in imgs)",
+  "cell_h = max(im.height for _, im in imgs)",
+  "canvas = Image.new('RGB', (cols * cell_w + (cols + 1) * pad, rows * (cell_h + hdr) + (rows + 1) * pad), (234, 231, 223))",
+  "draw = ImageDraw.Draw(canvas)",
+  "for idx, (label, im) in enumerate(imgs):",
+  "  r, c = divmod(idx, cols)",
+  "  x = pad + c * (cell_w + pad)",
+  "  y = pad + r * (cell_h + hdr + pad)",
+  "  draw.text((x, y + 8), label, fill=(31, 30, 26))",
+  "  canvas.paste(im, (x, y + hdr))",
+  "canvas.save(out_path)",
+].join("\n");
+
+function escapeHtml(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+export function generateContactSheet(runDir, frames, options = {}) {
+  const pngPath = path.join(runDir, "contact-sheet.png");
+  const htmlPath = path.join(runDir, "contact-sheet.html");
+  const existing = frames.filter((f) => f.screenshot && fs.existsSync(f.screenshot));
+  if (!options.disablePillow && existing.length > 0) {
+    try {
+      const payload = JSON.stringify(existing.map((f) => ({ path: f.screenshot, label: f.label })));
+      execFileSync(options.pythonCmd || "python3", ["-c", PILLOW_STITCH_PY, pngPath, payload], { stdio: "ignore" });
+      if (fs.existsSync(pngPath)) return pngPath;
+    } catch {
+      // Fallback to HTML contact sheet when python3/Pillow is unavailable.
+    }
+  }
+  const cards = frames
+    .map((f) => {
+      const rel = path.basename(f.screenshot || "");
+      const status = f.redundancy?.passed === false ? "FAIL" : "PASS";
+      return `<figure><figcaption>${escapeHtml(f.label)} · ${status}</figcaption><img src="${escapeHtml(rel)}" alt="${escapeHtml(f.label)}" /></figure>`;
+    })
+    .join("\n");
+  const html = `<!doctype html><meta charset="utf-8"><title>Drone Visual QA Contact Sheet</title><style>body{font:13px system-ui;background:#eae7df;color:#1f1e1a;margin:20px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:16px}figure{margin:0;background:#faf8f3;border:1px solid #ddd9ce;border-radius:12px;padding:10px}figcaption{font-weight:600;margin-bottom:8px}img{max-width:100%;height:auto;display:block;border-radius:6px}</style><main>${cards}</main>\n`;
+  fs.writeFileSync(htmlPath, html, "utf8");
+  return htmlPath;
+}
+
+export function buildManifest(opts, frames, contactSheetPath = null) {
   const failedRedundancy = frames.filter((f) => f.redundancy && !f.redundancy.passed).length;
   return {
     schemaVersion: 1,
@@ -227,6 +320,7 @@ export function buildManifest(opts, frames) {
     generatedAt: new Date().toISOString(),
     dryRun: Boolean(opts.dryRun),
     runDir: opts.runDir,
+    contactSheetPath,
     viewports: opts.viewports,
     frames,
     summary: {
@@ -255,10 +349,11 @@ export function runCapture(opts) {
     const wid = findAppWindowId(opts.app);
     frames = opts.viewports.map((vp) => captureLiveFrame(opts.app, wid, vp, opts.runDir));
   }
-  const manifest = buildManifest(opts, frames);
+  const contactSheetPath = generateContactSheet(opts.runDir, frames);
+  const manifest = buildManifest(opts, frames, contactSheetPath);
   const manifestPath = path.join(opts.runDir, "manifest.json");
   fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n", "utf8");
-  return { manifest, manifestPath };
+  return { manifest, manifestPath, contactSheetPath };
 }
 
 const isMain =
