@@ -8,7 +8,7 @@ import type {
   ResearchLedgerVerdict,
 } from "../../client";
 import {
-  Fold,
+  CardFrame,
   MetaTag,
   PressableRow,
   StatusChip,
@@ -23,10 +23,8 @@ import { shellStr } from "./strings";
 export const LEDGER_PREVIEW_LIMIT = 4;
 
 export interface VerdictVisual {
-  readonly icon: UiIconName;
-  readonly accent: string;
-  readonly bg: string;
-  readonly title: string;
+  readonly tone: StatusTone;
+  readonly label: string;
   readonly meta: string;
 }
 
@@ -43,7 +41,6 @@ function latestNullCheck(checks: readonly ResearchLedgerNullCheck[]): ResearchLe
 }
 
 export function resolveVerdictVisual(snapshot: ResearchLedgerSnapshot, zh: boolean): VerdictVisual {
-  const p = palette();
   const verdict: ResearchLedgerVerdict = snapshot.currentVerdict;
   if (verdict === "signal_detected") {
     const nc = latestNullCheck(snapshot.nullChecks);
@@ -52,23 +49,19 @@ export function resolveVerdictVisual(snapshot: ResearchLedgerSnapshot, zh: boole
         ? `${nc.permutations} 次置换 · ${nc.independentUnit}`
         : `${nc.permutations} permutations · ${nc.independentUnit}`
       : (snapshot.verdictRationale ?? "");
-    return { icon: "check-circle", accent: p.ok, bg: p.okSurface, title: shellStr("inspector.ledger.verdictSignal"), meta };
+    return { tone: "ok", label: shellStr("inspector.ledger.verdictSignal"), meta };
   }
   if (verdict === "no_signal_detected") {
     return {
-      icon: "minus-circle",
-      accent: p.idle,
-      bg: p.surfaceSubtle,
-      title: shellStr("inspector.ledger.verdictNoSignal"),
+      tone: "idle",
+      label: shellStr("inspector.ledger.verdictNoSignal"),
       meta: shellStr("inspector.ledger.verdictNoSignalHint"),
     };
   }
   return {
-    icon: "clock",
-    accent: p.warn,
-    bg: p.warnSurface,
-    title: shellStr("inspector.ledger.verdictNotTested"),
-    meta: snapshot.verdictRationale ?? "",
+    tone: "warn",
+    label: shellStr("inspector.ledger.verdictNotTested"),
+    meta: snapshot.verdictRationale?.trim() || shellStr("inspector.ledger.verdictNotTestedHint"),
   };
 }
 
@@ -114,68 +107,85 @@ export function ResearchLedgerHypothesesSection(props: {
   readonly onToggleShowAll: () => void;
   readonly onToggleExpand: (id: string) => void;
 }) {
-  const visible = () => (props.showAll ? props.items : props.items.slice(0, LEDGER_PREVIEW_LIMIT));
+  const visible = () =>
+    (props.showAll ? props.items : props.items.slice(0, LEDGER_PREVIEW_LIMIT)).map((hyp, idx) => ({ hyp, idx }));
 
   return (
-    <Fold
-      defaultOpen
-      compactCaret
-      testID="research-ledger-hypotheses-fold"
-      triggerTestID="research-ledger-hypotheses-trigger"
-      summary={shellStr("inspector.ledger.hypothesesTitle")}
+    <CardFrame
+      density="compact"
+      testID="research-ledger-hypotheses"
+      title={shellStr("inspector.ledger.hypothesesTitle")}
       trailing={<MetaTag>{String(props.items.length)}</MetaTag>}
     >
       <View style={{ gap: SPACE.xs }}>
-        <Each of={visible()} key={(h) => h.id}>
-          {(hyp) => {
+        <Each of={visible()} key={(entry) => entry.hyp.id}>
+          {(entry) => {
+            const hyp = () => entry().hyp;
             const expanded = () => props.expandedId === hyp().id;
             const st = () => hypothesisTone(hyp().status);
             return (
-              <PressableRow
-                testID={`research-ledger-hyp-${hyp().id}`}
-                accessibilityLabel={`${hyp().id} ${hyp().statement}`}
-                onPress={() => props.onToggleExpand(hyp().id)}
-                style={{ paddingHorizontal: SPACE.smOptical, paddingVertical: SPACE.xs, gap: SPACE.xxs }}
+              <View
+                style={{
+                  borderTopWidth: entry().idx > 0 ? 1 : 0,
+                  borderTopColor: palette().border,
+                  paddingTop: entry().idx > 0 ? SPACE.xs : 0,
+                }}
               >
-                <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: "monospace", fontWeight: "600", color: palette().inkMuted }}>
-                    {hyp().id}
-                  </Text>
-                  <Text
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      fontSize: TYPOGRAPHY.fontSize.xs,
-                      color: palette().ink,
-                      numberOfLines: expanded() ? undefined : 1,
-                      textOverflow: expanded() ? undefined : "ellipsis",
-                    }}
-                  >
-                    {hyp().statement}
-                  </Text>
-                  <StatusChip tone={st().tone} testID={`research-ledger-hyp-status-${hyp().id}`}>
-                    {st().label}
-                  </StatusChip>
-                </View>
-                <If when={hyp().status === "rejected" && Boolean(hyp().rejectionReason)}>
-                  <Text
-                    testID={`research-ledger-hyp-rejection-${hyp().id}`}
-                    style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, paddingLeft: SPACE.xs }}
-                  >
-                    {`${hyp().rejectionReason} · ${shellStr("inspector.ledger.rejectedHint")}`}
-                  </Text>
-                </If>
-              </PressableRow>
+                <PressableRow
+                  testID={`research-ledger-hyp-${hyp().id}`}
+                  accessibilityLabel={`${hyp().id} ${hyp().statement}`}
+                  onPress={() => props.onToggleExpand(hyp().id)}
+                  style={{ paddingHorizontal: SPACE.xs, paddingVertical: SPACE.xs, gap: SPACE.xxs }}
+                >
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
+                    <Text
+                      style={{
+                        fontSize: TYPOGRAPHY.fontSize.xs,
+                        fontFamily: "monospace",
+                        fontWeight: "600",
+                        color: palette().inkSubtle,
+                      }}
+                    >
+                      {hyp().id}
+                    </Text>
+                    <Text
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        fontSize: TYPOGRAPHY.fontSize.xs,
+                        color: palette().ink,
+                        numberOfLines: expanded() ? undefined : 1,
+                        textOverflow: expanded() ? undefined : "ellipsis",
+                      }}
+                    >
+                      {hyp().statement}
+                    </Text>
+                    <StatusChip tone={st().tone} testID={`research-ledger-hyp-status-${hyp().id}`}>
+                      {st().label}
+                    </StatusChip>
+                  </View>
+                  <If when={hyp().status === "rejected" && Boolean(hyp().rejectionReason)}>
+                    <Text
+                      testID={`research-ledger-hyp-rejection-${hyp().id}`}
+                      style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted }}
+                    >
+                      {`${hyp().rejectionReason} · ${shellStr("inspector.ledger.rejectedHint")}`}
+                    </Text>
+                  </If>
+                </PressableRow>
+              </View>
             );
           }}
         </Each>
         <If when={props.items.length > LEDGER_PREVIEW_LIMIT}>
-          <V2Button testID="research-ledger-hyp-more" variant="ghost" size="xs" onPress={props.onToggleShowAll}>
-            {props.showAll ? shellStr("inspector.ledger.showLess") : `${shellStr("inspector.ledger.showMore")} (${props.items.length})`}
-          </V2Button>
+          <View style={{ borderTopWidth: 1, borderTopColor: palette().border, paddingTop: SPACE.xs, alignItems: "flex-start" }}>
+            <V2Button testID="research-ledger-hyp-more" variant="ghost" size="xs" onPress={props.onToggleShowAll}>
+              {props.showAll ? shellStr("inspector.ledger.showLess") : `${shellStr("inspector.ledger.showMore")} (${props.items.length})`}
+            </V2Button>
+          </View>
         </If>
       </View>
-    </Fold>
+    </CardFrame>
   );
 }
 
@@ -186,36 +196,51 @@ export function ResearchLedgerFindingsSection(props: {
   readonly onToggleShowAll: () => void;
   readonly onToggleMismatch: (id: string) => void;
 }) {
-  const visible = () => (props.showAll ? props.items : props.items.slice(0, LEDGER_PREVIEW_LIMIT));
+  const visible = () =>
+    (props.showAll ? props.items : props.items.slice(0, LEDGER_PREVIEW_LIMIT)).map((finding, idx) => ({ finding, idx }));
 
   return (
-    <Fold
-      defaultOpen
-      compactCaret
-      testID="research-ledger-findings-fold"
-      triggerTestID="research-ledger-findings-trigger"
-      summary={shellStr("inspector.ledger.findingsTitle")}
+    <CardFrame
+      density="compact"
+      testID="research-ledger-findings"
+      title={shellStr("inspector.ledger.findingsTitle")}
       trailing={<MetaTag>{String(props.items.length)}</MetaTag>}
     >
-      <View style={{ gap: SPACE.smOptical }}>
-        <Each of={visible()} key={(f) => f.id}>
-          {(finding) => {
+      <View style={{ gap: SPACE.sm }}>
+        <Each of={visible()} key={(entry) => entry.finding.id}>
+          {(entry) => {
+            const finding = () => entry().finding;
             const badge = () => summarizeFindingCitations(finding());
             const isMismatch = () => badge()?.kind === "mismatch";
             const showMismatch = () => props.expandedMismatchId === finding().id;
             const mismatched = () => finding().citations.filter((c) => c.validationStatus === "mismatch");
             const badgeText = () => (badge()?.ratio ? `${badge()!.label} ${badge()!.ratio}` : badge()?.label ?? "");
             return (
-              <View testID={`research-ledger-finding-${finding().id}`} style={{ gap: SPACE.xs, paddingHorizontal: SPACE.xs }}>
+              <View
+                testID={`research-ledger-finding-${finding().id}`}
+                style={{
+                  borderTopWidth: entry().idx > 0 ? 1 : 0,
+                  borderTopColor: palette().border,
+                  paddingTop: entry().idx > 0 ? SPACE.sm : 0,
+                  gap: SPACE.xs,
+                }}
+              >
                 <View style={{ flexDirection: "row", alignItems: "flex-start", gap: SPACE.smOptical }}>
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: "monospace", fontWeight: "600", color: palette().inkMuted }}>
+                  <Text
+                    style={{
+                      fontSize: TYPOGRAPHY.fontSize.xs,
+                      fontFamily: "monospace",
+                      fontWeight: "600",
+                      color: palette().inkSubtle,
+                    }}
+                  >
                     {finding().id}
                   </Text>
                   <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink }}>
                     {finding().claim}
                   </Text>
                 </View>
-                <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.smOptical, paddingLeft: SPACE.xs }}>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.smOptical }}>
                   <MetaTag tone={finding().verdictClass === "supported" ? "accent" : "default"}>
                     {finding().verdictClass === "supported"
                       ? shellStr("inspector.ledger.classSupported")
@@ -226,7 +251,14 @@ export function ResearchLedgerFindingsSection(props: {
                       testID={`research-ledger-cite-chip-${finding().id}`}
                       accessibilityLabel={`${finding().id} ${badge()?.label ?? ""}`}
                       onPress={() => props.onToggleMismatch(finding().id)}
-                      style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs, paddingHorizontal: SPACE.smOptical, paddingVertical: SPACE.xxs, borderRadius: RADIUS.tag }}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: SPACE.xs,
+                        paddingHorizontal: SPACE.smOptical,
+                        paddingVertical: SPACE.xxs,
+                        borderRadius: RADIUS.tag,
+                      }}
                     >
                       <UiIcon name={badge()!.icon} size={12} color={badge()!.color} />
                       <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: badge()!.color, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
@@ -237,7 +269,13 @@ export function ResearchLedgerFindingsSection(props: {
                   <If when={Boolean(badge()) && !isMismatch()}>
                     <View
                       testID={`research-ledger-cite-chip-${finding().id}`}
-                      style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs, paddingHorizontal: SPACE.smOptical, paddingVertical: SPACE.xxs }}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: SPACE.xs,
+                        paddingHorizontal: SPACE.smOptical,
+                        paddingVertical: SPACE.xxs,
+                      }}
                     >
                       <UiIcon name={badge()!.icon} size={12} color={badge()!.color} />
                       <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: badge()!.color, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
@@ -250,8 +288,6 @@ export function ResearchLedgerFindingsSection(props: {
                   <View
                     testID={`research-ledger-mismatch-detail-${finding().id}`}
                     style={{
-                      borderLeftWidth: 2,
-                      borderLeftColor: palette().destructive,
                       backgroundColor: palette().destructiveSurface,
                       borderRadius: RADIUS.tag,
                       paddingHorizontal: SPACE.sm,
@@ -284,11 +320,13 @@ export function ResearchLedgerFindingsSection(props: {
           }}
         </Each>
         <If when={props.items.length > LEDGER_PREVIEW_LIMIT}>
-          <V2Button testID="research-ledger-finding-more" variant="ghost" size="xs" onPress={props.onToggleShowAll}>
-            {props.showAll ? shellStr("inspector.ledger.showLess") : `${shellStr("inspector.ledger.showMore")} (${props.items.length})`}
-          </V2Button>
+          <View style={{ borderTopWidth: 1, borderTopColor: palette().border, paddingTop: SPACE.xs, alignItems: "flex-start" }}>
+            <V2Button testID="research-ledger-finding-more" variant="ghost" size="xs" onPress={props.onToggleShowAll}>
+              {props.showAll ? shellStr("inspector.ledger.showLess") : `${shellStr("inspector.ledger.showMore")} (${props.items.length})`}
+            </V2Button>
+          </View>
         </If>
       </View>
-    </Fold>
+    </CardFrame>
   );
 }

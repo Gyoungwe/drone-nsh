@@ -42,13 +42,13 @@ export function formatExportReceiptSummary(
   return filesPart;
 }
 
-/** Compact header button for one-click auditable discovery bundle export. */
+/** Full-width secondary action button for one-click auditable discovery bundle export. */
 export function ResearchLedgerExportButton(props: ResearchLedgerExportButtonProps) {
   return (
     <V2Button
       testID="research-ledger-export-btn"
       variant="secondary"
-      size="xs"
+      size="sm"
       icon="package"
       busy={props.exporting}
       disabled={props.disabled || props.exporting}

@@ -31,6 +31,7 @@ export interface SlidingTabBarProps<T extends string = string> {
  */
 export function SlidingTabBar<T extends string = string>(props: SlidingTabBarProps<T>) {
   const height = (props.size ?? "sm") === "sm" ? CONTROL_HEIGHT.xs : CONTROL_HEIGHT.sm;
+  const denseFullWidth = () => Boolean(props.fullWidth && props.tabs.length >= 6);
 
   return (
     <Tabs
@@ -75,12 +76,12 @@ export function SlidingTabBar<T extends string = string>(props: SlidingTabBarPro
                 flex: props.fullWidth ? 1 : undefined,
                 minWidth: 0,
                 minHeight: height - 4,
-                paddingHorizontal: props.fullWidth ? SPACE.smOptical : SPACE.mdOptical,
+                paddingHorizontal: denseFullWidth() ? SPACE.xs : props.fullWidth ? SPACE.smOptical : SPACE.mdOptical,
                 borderRadius: RADIUS.pill,
                 flexDirection: "row",
                 alignItems: "center",
                 justifyContent: "center",
-                gap: SPACE.xs,
+                gap: denseFullWidth() ? SPACE.xxs : SPACE.xs,
                 opacity: tab().disabled ? 0.45 : 1,
                 ...motionTransition("colors, transform", "micro"),
               }}

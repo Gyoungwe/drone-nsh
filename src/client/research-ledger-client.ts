@@ -30,12 +30,16 @@ export function createResearchLedgerRpcApi(
 
 /** Returns true when the ledger is missing or holds zero hypotheses, findings, null checks, and no verdict. */
 export function isResearchLedgerEmpty(snapshot: ResearchLedgerSnapshot | null | undefined): boolean {
-  if (!snapshot) return true;
+  if (!snapshot || typeof snapshot !== "object") return true;
+  const hypotheses = Array.isArray(snapshot.hypotheses) ? snapshot.hypotheses : [];
+  const findings = Array.isArray(snapshot.findings) ? snapshot.findings : [];
+  const nullChecks = Array.isArray(snapshot.nullChecks) ? snapshot.nullChecks : [];
+  const verdict = snapshot.currentVerdict ?? "not_tested";
   return (
-    snapshot.hypotheses.length === 0 &&
-    snapshot.findings.length === 0 &&
-    snapshot.nullChecks.length === 0 &&
-    snapshot.currentVerdict === "not_tested"
+    hypotheses.length === 0 &&
+    findings.length === 0 &&
+    nullChecks.length === 0 &&
+    verdict === "not_tested"
   );
 }
 

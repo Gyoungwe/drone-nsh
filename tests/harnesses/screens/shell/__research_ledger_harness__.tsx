@@ -8,7 +8,7 @@ import type {
 import { setLanguage } from "../../../../src/i18n";
 import { V2Button } from "../../../../src/primitives";
 import { SubBotReceiptRow } from "../../../../src/screens/conversation/SubBotReceiptRow";
-import { RightInspectorPane } from "../../../../src/screens/shell/RightInspectorPane";
+import { RightInspectorPane, type InspectorTabId } from "../../../../src/screens/shell/RightInspectorPane";
 import { applyDroneTheme, palette } from "../../../../src/theme";
 import { createMockFixtureDriver } from "../../../mocks";
 
@@ -127,7 +127,8 @@ function makeReceiptHandoff(
 export default function ResearchLedgerHarness() {
   applyDroneTheme();
   setLanguage("zh");
-  const mode = ((host.params ?? {}) as { mode?: string }).mode ?? "full";
+  const params = (host.params ?? {}) as { mode?: string; defaultTab?: InspectorTabId };
+  const mode = params.mode ?? "full";
   const revealLog = signal("");
   const exportCount = signal(0);
   const listeners = new Set<(event: DroneEvent) => void>();
@@ -265,6 +266,7 @@ export default function ResearchLedgerHarness() {
       <Text testID="reveal-log">{revealLog()}</Text>
       <RightInspectorPane
         client={client}
+        defaultTab={params.defaultTab}
         activeProjectCwd={currentProjectDir()}
         workspacePath={currentProjectDir()}
         workspaceFiles={[]}
