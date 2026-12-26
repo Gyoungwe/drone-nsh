@@ -5,6 +5,7 @@ import type {
   CreateSlideDeckInput, SlideDeckRecord, SlideDeckSnapshot, SlidePagePreviewResult,
   SlidePageSummary, SlideRuntimeProgressEvent, SlideRuntimeStatus, SlideTemplateInfo,
 } from "../../client/protocol.generated";
+import { syncStandaloneSlideSessionIds } from "../shell/sidebar-session-filter";
 import { st } from "./slide-strings";
 
 const PPTX_EXT_RE = /\.pptx$/i;
@@ -73,12 +74,11 @@ export function createSlideDeckState(options: UseSlideDeckStateOptions) {
   let thumbUpdatedAt = new Map<number, number>();
   const slidesApi = () => options.client().slides;
 
-  const setNoteDraft = (next: string) => {
-    noteDraft.set(next);
-    noteDirty.set(true);
-    noteSaved.set(false);
+  const setNoteDraft = (next: string) => { noteDraft.set(next); noteDirty.set(true); noteSaved.set(false); };
+  const setDecks = (next: readonly SlideDeckRecord[]) => {
+    decks.set(next);
+    syncStandaloneSlideSessionIds(next.filter((d) => d.bindingMode === "standalone" && d.sessionId).map((d) => d.sessionId));
   };
-
   const loadRuntimeAndCatalog = async () => {
     const api = slidesApi();
     if (!api) return;
@@ -92,8 +92,15 @@ export function createSlideDeckState(options: UseSlideDeckStateOptions) {
           api.listDecks().catch(() => [] as SlideDeckRecord[]),
           api.listTemplates().catch(() => [] as SlideTemplateInfo[]),
         ]);
-        decks.set(deckList);
+        setDecks(deckList);
         templates.set(templateList);
+        for (const d of deckList) {
+          if (!d.archived && !untracked(() => coverUrls())[d.id]) {
+            void api.readSlideThumbnail({ deckId: d.id, index: 1 }).then((r) => {
+              if (r?.dataUrl) coverUrls.set({ ...untracked(() => coverUrls()), [d.id]: r.dataUrl });
+            }).catch(() => undefined);
+          }
+        }
       }
     } catch (err) {
       error.set(sanitizeSlideError(err));
@@ -282,7 +289,7 @@ export function createSlideDeckState(options: UseSlideDeckStateOptions) {
     error.set(null);
     try {
       const res = await api.createDeck(input);
-      decks.set([res.deck, ...decks().filter((d) => d.id !== res.deck.id)]);
+      setDecks([res.deck, ...decks().filter((d) => d.id !== res.deck.id)]);
       await openDeck(res.deck.id);
       if (res.initialPrompt && res.deck.sessionId) {
         void options.client().sessions.send(res.deck.sessionId, res.initialPrompt).catch(() => undefined);
@@ -297,7 +304,7 @@ export function createSlideDeckState(options: UseSlideDeckStateOptions) {
     if (!api) return;
     try {
       const updated = await api.updateDeck({ deckId, title });
-      decks.set(decks().map((d) => (d.id === deckId ? updated : d)));
+      setDecks(decks().map((d) => (d.id === deckId ? updated : d)));
       const snap = snapshot();
       if (snap && snap.deck.id === deckId) snapshot.set({ ...snap, deck: updated });
     } catch (err) { error.set(sanitizeSlideError(err)); }
@@ -308,7 +315,7 @@ export function createSlideDeckState(options: UseSlideDeckStateOptions) {
     if (!api) return;
     try {
       await api.updateDeck({ deckId, archived: true });
-      decks.set(decks().filter((d) => d.id !== deckId));
+      setDecks(decks().filter((d) => d.id !== deckId));
       if (activeDeckId() === deckId) closeDeck();
     } catch (err) { error.set(sanitizeSlideError(err)); }
   };

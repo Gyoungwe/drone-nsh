@@ -36,8 +36,34 @@ interface LockedCommentTarget {
 
 let localCommentSeq = 0;
 
+export function parseSlideAspectRatio(raw?: string | number): number {
+  if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) return raw;
+  if (raw === "4:3") return 4 / 3;
+  if (raw === "16:10") return 16 / 10;
+  return 16 / 9;
+}
+
+/** Computes the largest presentation card fitting `stage` at exact slide aspect ratio (zero letterbox bars). */
+export function fitSlideCanvasSize(
+  stage: Size2D,
+  aspectRatio: string | number = "16:9",
+  maxWidth = 960,
+  padding = 36,
+): Size2D {
+  const ratio = parseSlideAspectRatio(aspectRatio);
+  const availW = Math.max(160, Math.min(maxWidth, stage.width - padding));
+  const availH = Math.max(90, stage.height - padding);
+  let width = availW;
+  let height = width / ratio;
+  if (height > availH) {
+    height = availH;
+    width = height * ratio;
+  }
+  return { width: Math.round(width), height: Math.round(height) };
+}
+
 /**
- * State C center stage: single-row restrained toolbar, 16:9 canvas with at most ONE
+ * State C center stage: single-row restrained toolbar, exact 16:9 fitted canvas with at most ONE
  * `<LazyArtifactWebView>` (unmounted when `active === false`) or `<ArtifactImagePreview>`,
  * and C-key annotation loop with locked slide target & persisted comment hydration.
  */
@@ -49,11 +75,20 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
   const pendingAnchor = signal<ArtifactCommentAnchor | null>(null);
   const editingComment = signal<ArtifactComment | null>(null);
   const lockedTarget = signal<LockedCommentTarget | null>(null);
+  const stageSize = signal<Size2D>({ width: 720, height: 480 });
   const canvasSize = signal<Size2D>({ width: 640, height: 360 });
   const dragStart = signal<Point2D | null>(null);
   const draftDragRect = signal<Rect2D | null>(null);
 
   let commentsReqSeq = 0;
+
+  const slideRatio = () => parseSlideAspectRatio(props.snapshot.deck.aspectRatio);
+  const frameSize = () => fitSlideCanvasSize(stageSize(), slideRatio());
+  const naturalDims = (): Size2D => ({ width: 1600, height: Math.round(1600 / slideRatio()) });
+  const activeCanvasSize = (): Size2D => {
+    const measured = canvasSize();
+    return measured.width > 0 && measured.height > 0 ? measured : frameSize();
+  };
 
   const currentSlide = () => props.snapshot.slides.find((s) => s.index === props.currentIndex) ?? null;
   const hasReviewPng = () => Boolean(props.preview?.reviewPngAbsolutePath);
@@ -161,7 +196,7 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
     const start = dragStart();
     if (!start) return;
     draftDragRect.set(
-      computeDragBoxStageRect(start, { x: ev.position.x, y: ev.position.y }, canvasSize(), { width: 1600, height: 900 }),
+      computeDragBoxStageRect(start, { x: ev.position.x, y: ev.position.y }, activeCanvasSize(), naturalDims()),
     );
   };
 
@@ -173,8 +208,8 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
     const anchor = classifyPinOrRegionGesture(
       start,
       { x: ev.position.x, y: ev.position.y },
-      canvasSize(),
-      { width: 1600, height: 900 },
+      activeCanvasSize(),
+      naturalDims(),
     );
     if (anchor) openNewComment(anchor);
   };
@@ -245,6 +280,11 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
       />
 
       <View
+        testID="slide-canvas-stage-viewport"
+        onLayout={(e) => {
+          const { width, height } = e.bounds.size;
+          if (width > 0 && height > 0) stageSize.set({ width, height });
+        }}
         style={{
           flex: 1,
           minHeight: 0,
@@ -266,29 +306,29 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
               if (width > 0 && height > 0) canvasSize.set({ width, height });
             }}
             style={{
-              width: "100%",
-              maxWidth: 960,
-              flex: 1,
-              minHeight: 240,
+              width: frameSize().width,
+              height: frameSize().height,
+              flexShrink: 0,
               position: "relative",
               backgroundColor: palette().canvas,
-              borderWidth: 1,
-              borderColor: palette().border,
-              borderRadius: RADIUS.overlay,
+              borderWidth: viewMode() === "png" && hasReviewPng() ? 1 : 0,
+              borderColor: palette().borderStrong,
+              borderRadius: RADIUS.panel,
               overflow: "hidden",
             }}
           >
             <If
               when={viewMode() === "png" && hasReviewPng()}
               else={
-                <View style={{ flex: 1, position: "relative" }}>
+                <View style={{ width: "100%", height: "100%", position: "relative" }}>
                   <LazyArtifactWebView
                     testID="slide-canvas-webview"
                     open={props.active}
                     kind="html"
                     pdfHtml={svgHtml()}
                     hideHeader={true}
-                    fillHeight={true}
+                    fillHeight={false}
+                    height={Math.max(88, frameSize().height - 2)}
                     enableElementPicker={true}
                     elementPickerActive={annotateMode() && svgAnnotateSubmode() === "element"}
                     onElementPicked={handleElementPicked}
@@ -304,8 +344,8 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
                     >
                       <ArtifactImagePinOverlay
                         comments={pageComments()}
-                        stageSize={canvasSize()}
-                        naturalDims={{ width: 1600, height: 900 }}
+                        stageSize={activeCanvasSize()}
+                        naturalDims={naturalDims()}
                         annotateMode={true}
                         draftDragRect={draftDragRect()}
                         onSelectComment={openEditComment}
@@ -318,7 +358,7 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
               <ArtifactImagePreview
                 path={props.preview?.reviewPngAbsolutePath ?? ""}
                 title={props.snapshot.deck.title}
-                maxHeight={Math.max(320, canvasSize().height)}
+                maxHeight={Math.max(120, frameSize().height)}
                 annotateMode={annotateMode()}
                 comments={pageComments()}
                 onCreateAnchor={openNewComment}
@@ -331,7 +371,7 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
         <ArtifactFloatingCommentCard
           pendingAnchor={pendingAnchor()}
           editingComment={editingComment()}
-          containerHeight={canvasSize().height}
+          containerHeight={Math.max(360, stageSize().height)}
           onSaveComment={handleSaveComment}
           onCancelDraft={closeCommentCard}
           onDeleteComment={handleDeleteComment}

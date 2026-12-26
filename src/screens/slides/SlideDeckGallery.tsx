@@ -196,7 +196,7 @@ export function SlideDeckGallery(props: SlideDeckGalleryProps) {
                         style={{
                           width: "100%",
                           height: 146,
-                          backgroundColor: palette().surfaceSubtle,
+                          backgroundColor: cover() ? palette().canvas : palette().surfaceSubtle,
                           borderBottomWidth: 1,
                           borderBottomColor: palette().border,
                           alignItems: "center",
@@ -216,8 +216,9 @@ export function SlideDeckGallery(props: SlideDeckGalleryProps) {
                           }
                         >
                           <Image
+                            testID={`slide-deck-cover-${deck().id}`}
                             src={cover() ?? ""}
-                            style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                            style={{ width: "100%", height: "100%", objectFit: "contain" }}
                           />
                         </If>
                       </View>

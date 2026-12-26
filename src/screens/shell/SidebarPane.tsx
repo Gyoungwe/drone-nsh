@@ -18,6 +18,7 @@ import {
   type SidebarProjectGroup,
   type SidebarProjectPrefs,
 } from "./sidebar-projects";
+import { buildRegisteredProjectCwdSet, isStandaloneSlideSession } from "./sidebar-session-filter";
 import { SidebarModals } from "./SidebarModals";
 import { buildSidebarProjectMenuGroups, revealProjectDirectory, SidebarProjectList } from "./SidebarProjectList";
 import { SidebarSettingsButton } from "./SidebarSettingsButton";
@@ -113,9 +114,10 @@ export function SidebarPane(props: SidebarPaneProps) {
 
   const runningSessions = () => {
     const q = searchQuery().trim().toLowerCase();
+    const registeredCwds = buildRegisteredProjectCwdSet(props.projects ?? []);
     return props.sessions
       .filter((s) => {
-        if (s.archived || !s.running) return false;
+        if (s.archived || !s.running || isStandaloneSlideSession(s, registeredCwds)) return false;
         if (!q) return true;
         return s.title.toLowerCase().includes(q) || s.cwd.toLowerCase().includes(q);
       })

@@ -16,6 +16,7 @@ import {
   setProjectAlias,
   toggleCollapsedGroup,
 } from "./sidebar-projects";
+import { isDefaultStandaloneSlidesCwd, syncStandaloneSlideSessionIds } from "./sidebar-session-filter";
 
 const PROJECTS: readonly ProjectSpace[] = [
   {
@@ -304,5 +305,79 @@ describe("sidebar-projects pure logic", () => {
     expect(prefs.manualOrder).toEqual(next);
     const res = groupSessionsByProject(SESSIONS, PROJECTS, prefs, { locale: "en-US" });
     expect(res.groups.map((g) => g.key).slice(0, 3)).toEqual([DAILY_GROUP_KEY, "/research/alpha-study", "/research/lung-gut-atlas"]);
+  });
+
+  test("excludes standalone Slide Studio sessions while preserving project-bound slide sessions and research projects", () => {
+    expect(isDefaultStandaloneSlidesCwd("/Users/alice/Documents/Drone/Slides")).toBe(true);
+    expect(isDefaultStandaloneSlidesCwd("/Users/alice/Documents/Drone/Slides/my-deck")).toBe(true);
+    expect(isDefaultStandaloneSlidesCwd("C:\\Users\\alice\\Documents\\Drone\\Slides\\talk-1")).toBe(true);
+    expect(isDefaultStandaloneSlidesCwd("/research/lung-gut-atlas")).toBe(false);
+
+    const mixedSessions: readonly SessionSummary[] = [
+      ...SESSIONS,
+      {
+        id: "s-slide-default",
+        title: "独立答辩演示",
+        cwd: "/Users/alice/Documents/Drone/Slides/thesis-defense",
+        botId: "bee",
+        updatedAt: 950,
+        messageCount: 3,
+        running: false,
+      },
+      {
+        id: "s-slide-custom",
+        title: "自定义目录独立演示",
+        cwd: "/Users/alice/Desktop/custom-deck",
+        botId: "bee",
+        updatedAt: 960,
+        messageCount: 2,
+        running: false,
+      },
+      {
+        id: "s-slide-project-bound",
+        title: "肺肠轴中期汇报 PPT",
+        cwd: "/research/lung-gut-atlas",
+        botId: "beetle",
+        updatedAt: 970,
+        messageCount: 4,
+        running: false,
+      },
+    ];
+
+    try {
+      syncStandaloneSlideSessionIds(["s-slide-custom"]);
+      const res = groupSessionsByProject(mixedSessions, PROJECTS, DEFAULT_SIDEBAR_PROJECT_PREFS);
+      const allSessionIds = res.groups.flatMap((g) => g.sessions.map((s) => s.id));
+      const allGroupKeys = res.groups.map((g) => g.key);
+
+      // Both standalone slide sessions (default Slides root & custom dir matched by deck sessionId) are excluded
+      expect(allSessionIds).not.toContain("s-slide-default");
+      expect(allSessionIds).not.toContain("s-slide-custom");
+      expect(allGroupKeys).not.toContain("/Users/alice/Documents/Drone/Slides/thesis-defense");
+      expect(allGroupKeys).not.toContain("/Users/alice/Desktop/custom-deck");
+
+      // Project-bound slide session remains inside its registered research project group
+      const lungGroup = res.groups.find((g) => g.key === "/research/lung-gut-atlas")!;
+      expect(lungGroup.sessions.map((s) => s.id)).toContain("s-slide-project-bound");
+      expect(lungGroup.sessions.map((s) => s.id)).toContain("s-lung-1");
+
+      // Explicitly registered ProjectSpace under Documents/Drone/Slides is NOT filtered out by rule 2
+      const registeredSlidesProj: ProjectSpace = {
+        id: "proj-slides-reg",
+        name: "Registered Slides Project",
+        cwd: "/Users/alice/Documents/Drone/Slides/thesis-defense",
+        trusted: true,
+        sessionCount: 1,
+        goals: [],
+      };
+      const withReg = groupSessionsByProject(
+        mixedSessions,
+        [...PROJECTS, registeredSlidesProj],
+        DEFAULT_SIDEBAR_PROJECT_PREFS,
+      );
+      expect(withReg.groups.some((g) => g.key === "/Users/alice/Documents/Drone/Slides/thesis-defense")).toBe(true);
+    } finally {
+      syncStandaloneSlideSessionIds([]);
+    }
   });
 });
