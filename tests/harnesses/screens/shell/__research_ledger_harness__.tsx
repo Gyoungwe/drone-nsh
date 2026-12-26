@@ -13,11 +13,15 @@ import { applyDroneTheme, palette } from "../../../../src/theme";
 import { createMockFixtureDriver } from "../../../mocks";
 
 const PROJECT_DIR = "/Users/alice/projects/rna-seq";
+const PROJECT_DIR_B = "/Users/alice/projects/proteomics";
 
-function makeFullLedger(verdict: ResearchLedgerSnapshot["currentVerdict"]): ResearchLedgerSnapshot {
+function makeFullLedger(
+  verdict: ResearchLedgerSnapshot["currentVerdict"],
+  projectDir = PROJECT_DIR,
+): ResearchLedgerSnapshot {
   return {
     schemaVersion: 1,
-    projectDir: PROJECT_DIR,
+    projectDir,
     currentVerdict: verdict,
     verdictRationale: verdict === "not_tested" ? "探索性初筛阶段" : undefined,
     hypotheses: [
@@ -142,6 +146,11 @@ export default function ResearchLedgerHarness() {
   }
 
   const base = createMockFixtureDriver({ streamChunkDelayMs: 5 });
+  const currentProjectDir = signal(PROJECT_DIR);
+  let resolveDeferredExportA: ((res: {
+    zipPath: string; sha256: string; bytes: number; fileCount: number; skippedFiles: readonly []; redactedCount: number;
+  }) => void) | null = null;
+
   const initialSnapshot: ResearchLedgerSnapshot | null =
     mode === "null"
       ? null
@@ -155,14 +164,45 @@ export default function ResearchLedgerHarness() {
               ? null
               : makeFullLedger("signal_detected");
 
+  const workspaceApi =
+    mode === "reveal_missing"
+      ? { ...base.workspace, revealInFolder: undefined }
+      : mode === "reveal_fail"
+        ? {
+            ...base.workspace,
+            revealInFolder: async () => {
+              throw new Error("NOT_FOUND");
+            },
+          }
+        : {
+            ...base.workspace,
+            revealInFolder: async (input: string) => {
+              revealLog.set(input);
+              return { ok: true, path: input };
+            },
+          };
+
   const client = {
     ...base,
     researchLedger: {
-      get: async () => initialSnapshot,
-      exportBundle: async () => {
+      get: async (params: { projectDir: string }) => {
+        if (mode === "export_race" && params.projectDir === PROJECT_DIR_B) {
+          return makeFullLedger("no_signal_detected", PROJECT_DIR_B);
+        }
+        return initialSnapshot;
+      },
+      exportBundle: async (params: { projectDir: string }) => {
         exportCount.set(exportCount() + 1);
+        if (mode === "export_race" && params.projectDir === PROJECT_DIR) {
+          return await new Promise<{
+            zipPath: string; sha256: string; bytes: number; fileCount: number; skippedFiles: readonly []; redactedCount: number;
+          }>((resolve) => {
+            resolveDeferredExportA = resolve;
+          });
+        }
+        const slug = params.projectDir === PROJECT_DIR_B ? "proteomics" : "rna-seq";
         return {
-          zipPath: `${PROJECT_DIR}/exports/discovery-bundle-rna-seq-20261226.zip`,
+          zipPath: `${params.projectDir}/exports/discovery-bundle-${slug}-20261226.zip`,
           sha256: "a".repeat(64),
           bytes: 8192,
           fileCount: 5,
@@ -171,13 +211,7 @@ export default function ResearchLedgerHarness() {
         };
       },
     },
-    workspace: {
-      ...base.workspace,
-      revealInFolder: async (input: string) => {
-        revealLog.set(input);
-        return { ok: true, path: input };
-      },
-    },
+    workspace: workspaceApi,
     events: {
       subscribe: (fn: (event: DroneEvent) => void) => {
         listeners.add(fn);
@@ -198,6 +232,18 @@ export default function ResearchLedgerHarness() {
     }
   };
 
+  const finishDeferredExportA = () => {
+    resolveDeferredExportA?.({
+      zipPath: `${PROJECT_DIR}/exports/discovery-bundle-rna-seq-stale.zip`,
+      sha256: "b".repeat(64),
+      bytes: 4096,
+      fileCount: 4,
+      skippedFiles: [],
+      redactedCount: 2,
+    });
+    resolveDeferredExportA = null;
+  };
+
   return (
     <View testID="research-ledger-host" style={{ flex: 1, backgroundColor: palette().canvas }}>
       <If when={mode === "live_update"}>
@@ -205,12 +251,22 @@ export default function ResearchLedgerHarness() {
           Push update
         </V2Button>
       </If>
+      <If when={mode === "export_race"}>
+        <View style={{ flexDirection: "row", gap: 4 }}>
+          <V2Button testID="switch-to-project-b" size="xs" onPress={() => currentProjectDir.set(PROJECT_DIR_B)}>
+            Switch B
+          </V2Button>
+          <V2Button testID="resolve-export-a" size="xs" onPress={finishDeferredExportA}>
+            Finish A
+          </V2Button>
+        </View>
+      </If>
       <Text testID="export-call-count">{`exports:${exportCount()}`}</Text>
       <Text testID="reveal-log">{revealLog()}</Text>
       <RightInspectorPane
         client={client}
-        activeProjectCwd={PROJECT_DIR}
-        workspacePath={PROJECT_DIR}
+        activeProjectCwd={currentProjectDir()}
+        workspacePath={currentProjectDir()}
         workspaceFiles={[]}
       />
     </View>

@@ -107,9 +107,55 @@ test("#642 W2: SubBotReceiptRow shows scientificVerdict chip for statistical ver
   expect(app.shows("id:subbot-receipt-verdict-m-sig")).toBe(true);
 });
 
-test("#642 W2: pure research ledger helpers handle empty checks, dir normalization, and citation summaries", () => {
+test("#642 W2: cross-project switch cancels stale in-flight export and unlocks new project export", async () => {
+  const app = await open(HARNESS, { width: 380, height: 920, platform: "macos", host: { params: { mode: "export_race" } } });
+  await app.waitFor("id:research-ledger-export-btn");
+
+  // Start in-flight export in Project A
+  await app.press("id:research-ledger-export-btn");
+  await new Promise((r) => setTimeout(r, 20));
+  expect(app.texts().join("\n")).toContain("exports:1");
+
+  // Switch to Project B while Project A export is still in-flight
+  await app.press("id:switch-to-project-b");
+  await app.waitFor("id:research-ledger-verdict-no_signal_detected");
+  await new Promise((r) => setTimeout(r, 20));
+
+  // Resolve stale Project A export -> must NOT pollute Project B
+  await app.press("id:resolve-export-a");
+  await new Promise((r) => setTimeout(r, 30));
+  expect(app.shows("id:research-ledger-export-receipt")).toBe(false);
+  expect(app.texts().join("\n")).not.toContain("discovery-bundle-rna-seq-stale.zip");
+
+  // Project B export button is unlocked and works cleanly for Project B
+  await app.press("id:research-ledger-export-btn");
+  await app.waitFor("id:research-ledger-export-receipt");
+  expect(app.texts().join("\n")).toContain("exports:2");
+  expect(app.texts().join("\n")).toContain("discovery-bundle-proteomics-20261226.zip");
+});
+
+test("#642 W2: revealInFolder rejection or missing handler surfaces visible error feedback", async () => {
+  for (const mode of ["reveal_fail", "reveal_missing"]) {
+    const app = await open(HARNESS, { width: 380, height: 920, platform: "macos", host: { params: { mode } } });
+    await app.waitFor("id:research-ledger-export-btn");
+    await app.press("id:research-ledger-export-btn");
+    await app.waitFor("id:research-ledger-open-folder-btn");
+
+    await app.press("id:research-ledger-open-folder-btn");
+    await app.waitFor("id:research-ledger-export-error");
+    expect(app.texts().join("\n")).toContain("无法打开导出目录，请检查文件是否存在");
+  }
+});
+
+test("#642 W2: pure research ledger helpers handle empty checks, cross-platform dir normalization, and citation summaries", () => {
   expect(isResearchLedgerEmpty(null)).toBe(true);
   expect(normalizeResearchLedgerDir("/tmp/proj///")).toBe("/tmp/proj");
+  expect(normalizeResearchLedgerDir("/Users/Alice/Proj/")).toBe("/Users/Alice/Proj");
+  expect(normalizeResearchLedgerDir("/Users/Alice/Proj")).not.toBe(normalizeResearchLedgerDir("/Users/alice/proj"));
+  expect(normalizeResearchLedgerDir("C:\\Users\\Alice\\Proj\\")).toBe(
+    normalizeResearchLedgerDir("c:\\users\\alice\\proj"),
+  );
+  expect(normalizeResearchLedgerDir("C:\\")).toBe("c:/");
   expect(isResearchLedgerUpdatedEvent({ type: "research_ledger_updated", projectDir: "/p", updatedAt: 1, snapshot: null })).toBe(true);
   expect(isResearchLedgerUpdatedEvent({ type: "other" })).toBe(false);
 

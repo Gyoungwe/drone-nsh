@@ -39,44 +39,73 @@ export function InspectorResearchLedgerCard(props: {
   const exportResult = signal<ResearchLedgerExportBundleResult | null>(null);
   const exportError = signal<string | null>(null);
   let requestSeq = 0;
+  let exportSeq = 0;
+  let unmounted = false;
   let lastScopeKey = "";
+
+  effect(() => {
+    cleanup(() => {
+      unmounted = true;
+      exportSeq++;
+    });
+  });
 
   effect(() => {
     const client = props.client;
     const dir = props.projectDir?.trim() ?? "";
     const normDir = normalizeResearchLedgerDir(dir);
     const scopeKey = `${client ? "1" : "0"}|${normDir}`;
-    if (lastScopeKey && lastScopeKey !== scopeKey) {
+    const seq = ++requestSeq;
+    const curExportSeq = ++exportSeq;
+    let receivedSnapshot = false;
+    const scopeChanged = Boolean(lastScopeKey && lastScopeKey !== scopeKey);
+    lastScopeKey = scopeKey;
+
+    if (scopeChanged) {
       queueMicrotask(() => {
-        snapshot.set(null);
+        if (unmounted || seq !== requestSeq) return;
+        if (!receivedSnapshot) snapshot.set(null);
         showAllHypotheses.set(false);
         showAllFindings.set(false);
         expandedHypId.set(null);
         expandedMismatchId.set(null);
-        exportResult.set(null);
-        exportError.set(null);
+        if (curExportSeq === exportSeq) {
+          exportResult.set(null);
+          exportError.set(null);
+          exporting.set(false);
+        }
       });
     }
-    lastScopeKey = scopeKey;
     if (!client || !dir || !client.researchLedger) return;
 
-    const seq = ++requestSeq;
     let active = true;
     void Promise.resolve()
       .then(() => client.researchLedger!.get({ projectDir: dir }))
       .then(
-        (res) => { if (active && seq === requestSeq) snapshot.set(res ?? null); },
-        () => { if (active && seq === requestSeq) snapshot.set(null); },
+        (res) => {
+          if (active && !unmounted && seq === requestSeq) {
+            receivedSnapshot = true;
+            snapshot.set(res ?? null);
+          }
+        },
+        () => {
+          if (active && !unmounted && seq === requestSeq) {
+            receivedSnapshot = true;
+            snapshot.set(null);
+          }
+        },
       );
 
     const unsubscribe = client.events.subscribe((event) => {
-      if (!active || !isResearchLedgerUpdatedEvent(event)) return;
+      if (!active || unmounted || !isResearchLedgerUpdatedEvent(event)) return;
       if (normalizeResearchLedgerDir(event.projectDir) !== normDir) return;
+      receivedSnapshot = true;
       snapshot.set(event.snapshot ?? null);
     });
 
     cleanup(() => {
       active = false;
+      exportSeq++;
       unsubscribe();
     });
   });
@@ -85,19 +114,41 @@ export function InspectorResearchLedgerCard(props: {
     const client = props.client;
     const dir = props.projectDir?.trim() ?? "";
     if (!client?.researchLedger || !dir || exporting()) return;
+    const seq = ++exportSeq;
     exporting.set(true);
     exportError.set(null);
     void Promise.resolve()
       .then(() => client.researchLedger!.exportBundle({ projectDir: dir }))
       .then(
-        (res) => { exportResult.set(res); exporting.set(false); },
-        () => { exportError.set(shellStr("inspector.ledger.exportFailed")); exporting.set(false); },
+        (res) => {
+          if (unmounted || seq !== exportSeq) return;
+          exportResult.set(res);
+          exporting.set(false);
+        },
+        () => {
+          if (unmounted || seq !== exportSeq) return;
+          exportError.set(shellStr("inspector.ledger.exportFailed"));
+          exporting.set(false);
+        },
       );
   };
 
   const handleOpenFolder = (zipPath: string) => {
+    const reveal = props.client?.workspace.revealInFolder;
+    if (!reveal) {
+      exportError.set(shellStr("inspector.ledger.openFolderFailed"));
+      return;
+    }
+    const seq = exportSeq;
     const dir = props.projectDir?.trim() || undefined;
-    void props.client?.workspace.revealInFolder?.(zipPath, dir).catch(() => {});
+    exportError.set(null);
+    void Promise.resolve()
+      .then(() => reveal(zipPath, dir))
+      .catch(() => {
+        if (!unmounted && seq === exportSeq) {
+          exportError.set(shellStr("inspector.ledger.openFolderFailed"));
+        }
+      });
   };
 
   const visible = () => !isResearchLedgerEmpty(snapshot());

@@ -1,3 +1,4 @@
+import { normalizeScopePath } from "../lib/format";
 import type {
   ResearchLedgerExportBundleParams,
   ResearchLedgerExportBundleResult,
@@ -38,12 +39,9 @@ export function isResearchLedgerEmpty(snapshot: ResearchLedgerSnapshot | null | 
   );
 }
 
-/** Normalize a workspace path for case-insensitive trailing-slash-agnostic comparison. */
+/** Normalize a workspace path: preserves POSIX case while folding Windows drive/UNC case. */
 export function normalizeResearchLedgerDir(dir: string | null | undefined): string {
-  if (!dir) return "";
-  const trimmed = dir.trim().replace(/\\/g, "/");
-  if (trimmed === "/") return "/";
-  return trimmed.replace(/\/+$/, "");
+  return normalizeScopePath(dir, { foldMacPrivate: false });
 }
 
 /** Type guard for live `research_ledger_updated` events emitted by the host. */

@@ -262,14 +262,17 @@ export function ResearchLedgerFindingsSection(props: {
                     <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().destructive }}>
                       {shellStr("inspector.ledger.citeMismatchWarn")}
                     </Text>
-                    <Each of={mismatched()} key={(c) => `${c.refId}:${c.snippet}`}>
-                      {(c) => (
+                    <Each
+                      of={mismatched().map((cite, idx) => ({ key: `${cite.refId}:${cite.checkedAt}:${idx}`, cite }))}
+                      key={(item) => item.key}
+                    >
+                      {(item) => (
                         <View style={{ gap: SPACE.xxs }}>
                           <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontFamily: "monospace", color: palette().inkMuted }}>
-                            {c().refId}
+                            {item().cite.refId}
                           </Text>
                           <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().ink }}>
-                            {c().snippet}
+                            {item().cite.snippet}
                           </Text>
                         </View>
                       )}
