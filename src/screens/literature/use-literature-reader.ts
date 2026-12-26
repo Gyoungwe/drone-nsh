@@ -50,7 +50,11 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
   const annotations = signal<readonly LiteratureAnnotation[]>([]);
   const activeAnnColor = signal<LiteratureAnnotationColor>("yellow");
   const pendingDraft = signal<PendingAnnotationDraft | null>(null);
-  const editingAnnotation = signal<LiteratureAnnotation | null>(null);
+  const editingAnnotationId = signal<string | null>(null);
+  const editingAnnotation = (): LiteratureAnnotation | null => {
+    const id = editingAnnotationId();
+    return id ? (annotations().find((a) => a.id === id) ?? null) : null;
+  };
   const editingAnchor = signal<ReaderAnchorPoint | null>(null);
 
   const outlineItems = signal<readonly LiteratureOutlineItem[]>([]);
@@ -180,7 +184,7 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
       selectionText.set(""); translating.set(false); translatedText.set(null);
       translatedModel.set(null); translatedTerms.set([]); translateError.set(null);
       copyFeedback.set(null); vaultBanner.set(null); searchHits.set([]); activeHitIndex.set(0);
-      pendingDraft.set(null); editingAnnotation.set(null); editingAnchor.set(null); annotationTool.set("select");
+      pendingDraft.set(null); editingAnnotationId.set(null); editingAnchor.set(null); annotationTool.set("select");
       activeBridgeToken = `br_${Math.random().toString(36).slice(2)}_${Date.now().toString(36)}`;
       const initPage = Math.max(1, props.pdfPage?.number ?? paper.lastPage ?? 1);
       currentPage.set(initPage); documentReady.set(false); shellHtml.set(undefined);
@@ -236,9 +240,9 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
   cleanup(() => { if (autoTimer !== undefined) clearTimeout(autoTimer); flushLastPage(); scheduler?.dispose(); scheduler = null; });
 
   // Zero-reload hot updates via injectJavaScript
-  effect(() => { webViewHandle?.injectJavaScript(buildSetAnnotationsJs(annotations())); });
-  effect(() => { webViewHandle?.injectJavaScript(buildSetToolJs(annotationTool())); });
-  effect(() => { webViewHandle?.injectJavaScript(buildSetZoomJs(zoom())); });
+  effect(() => { const list = annotations(); webViewHandle?.injectJavaScript(buildSetAnnotationsJs(list)); });
+  effect(() => { const tool = annotationTool(); webViewHandle?.injectJavaScript(buildSetToolJs(tool)); });
+  effect(() => { const z = zoom(); webViewHandle?.injectJavaScript(buildSetZoomJs(z)); });
 
   const syncWebViewBridge = (handle?: LazyArtifactWebViewHandle | null) => {
     const active = handle ?? webViewHandle;
@@ -296,7 +300,7 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
       return;
     }
     if (msg.type === "selection_ready") {
-      selectionText.set(msg.quote); translateError.set(null); editingAnnotation.set(null);
+      selectionText.set(msg.quote); translateError.set(null); editingAnnotationId.set(null);
       pendingDraft.set({ kind: "highlight", page: msg.page, quote: msg.quote, rects: msg.rects, anchor: msg.anchor });
       if (rightTab() === "translate" && autoTranslate()) {
         if (autoTimer !== undefined) clearTimeout(autoTimer);
@@ -305,13 +309,13 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
       return;
     }
     if (msg.type === "area_ready" || msg.type === "pin_ready") {
-      editingAnnotation.set(null);
+      editingAnnotationId.set(null);
       pendingDraft.set({ kind: msg.type === "area_ready" ? "area" : "note", page: msg.page, quote: "", rects: msg.rects, anchor: msg.anchor });
       return;
     }
     if (msg.type === "annotation_click") {
       pendingDraft.set(null);
-      editingAnnotation.set(annotations().find((a) => a.id === msg.id) ?? null);
+      editingAnnotationId.set(annotations().some((a) => a.id === msg.id) ? msg.id : null);
       editingAnchor.set(msg.anchor);
       return;
     }
@@ -366,7 +370,7 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
     rightTab, railOpen, railWidth, clampedRailWidth, headerStatus,
     zoom, annotationTool, shellHtml,
     searchOpen, searchQuery, searching, searchHits, activeHitIndex,
-    annotations, activeAnnColor, pendingDraft, editingAnnotation, editingAnchor,
+    annotations, activeAnnColor, pendingDraft, editingAnnotationId, editingAnnotation, editingAnchor,
     outlineItems, outlineLoading,
     autoTranslate, targetLang, selectionText, translating, translatedText, translatedModel,
     translatedTerms, translateError, copyFeedback, selectedTranslationModel, savingVault, vaultBanner,

@@ -192,10 +192,87 @@ function Wave2DefectsHarness() {
             <Button testID="w2-clear-log" onPress={() => { rawLog.length = 0; logSnap.set(""); }}>
               <Text>clear-log</Text>
             </Button>
+            <Button testID="w2-set-zoom-125" onPress={() => reader.zoom.set("1.25")}>
+              <Text>zoom-125</Text>
+            </Button>
+            <Button testID="w2-set-tool-area" onPress={() => reader.annotationTool.set("area")}>
+              <Text>tool-area</Text>
+            </Button>
+            <Button
+              testID="w2-add-ann"
+              onPress={() => {
+                reader.handleBridgeMessage({
+                  type: "selection_ready",
+                  token: extractToken(),
+                  page: 1,
+                  quote: "Reactive hot update quote",
+                  rects: [{ x: 0.1, y: 0.2, w: 0.3, h: 0.02 }],
+                  anchor: { clientX: 120, clientY: 320 },
+                });
+                reader.handleCreateDraftWithColor("yellow");
+              }}
+            >
+              <Text>add-ann</Text>
+            </Button>
+            <Button
+              testID="w2-click-first-ann"
+              onPress={() => {
+                const first = reader.annotations()[0];
+                if (!first) return;
+                reader.handleBridgeMessage({
+                  type: "annotation_click",
+                  token: extractToken(),
+                  id: first.id,
+                  page: first.page,
+                  anchor: { clientX: 120, clientY: 320 },
+                });
+              }}
+            >
+              <Text>click-ann</Text>
+            </Button>
+            <Button
+              testID="w2-recolor-first-ann"
+              onPress={() => {
+                const first = reader.annotations()[0];
+                if (first) reader.handleUpdateAnnotationColor(first, "green");
+              }}
+            >
+              <Text>recolor-ann</Text>
+            </Button>
+            <Button
+              testID="w2-delete-first-ann"
+              onPress={() => {
+                const first = reader.annotations()[0];
+                if (first) reader.handleDeleteAnnotation(first.id);
+              }}
+            >
+              <Text>delete-ann</Text>
+            </Button>
           </View>
           <Text testID="w2-shell-ready">{reader.shellHtml() ? "shell:ready" : "shell:pending"}</Text>
+          <Text testID="w2-editing-state">
+            {`editing:${reader.editingAnnotation()?.id ?? "none"}:${reader.editingAnnotation()?.color ?? "none"}`}
+          </Text>
           <Text testID="w2-fetched-pages">{`fetched:${fetchedSnap()}`}</Text>
           <Text testID="w2-log-summary">{logSnap()}</Text>
+          <View style={{ minHeight: 160, position: "relative" }}>
+            <AnnotationFloatingBar
+              draft={reader.pendingDraft()}
+              editingAnnotation={reader.editingAnnotation()}
+              editingAnchor={reader.editingAnchor()}
+              activeColor={reader.activeAnnColor()}
+              onCreateWithColor={reader.handleCreateDraftWithColor}
+              onAskAi={reader.handleAskAiFromBar}
+              onUpdateColor={reader.handleUpdateAnnotationColor}
+              onUpdateComment={reader.handleUpdateAnnotationComment}
+              onDelete={reader.handleDeleteAnnotation}
+              onDismiss={() => {
+                reader.pendingDraft.set(null);
+                reader.editingAnnotationId.set(null);
+                reader.editingAnchor.set(null);
+              }}
+            />
+          </View>
         </View>
       </If>
 

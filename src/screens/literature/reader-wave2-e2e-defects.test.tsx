@@ -2,6 +2,7 @@ import { describe, expect, open, test } from "nsh/test";
 import { createWebViewReadyController } from "./LazyArtifactWebView";
 import {
   computeFrameZoomStyles,
+  createContinuousPageRecycler,
   createScrollFallbackThrottle,
   resolveFrameWidthVar,
   rewriteTextLayerVwToFrameVar,
@@ -184,5 +185,78 @@ describe("Item #646 Wave 2 real-device macOS E2E defect regressions", () => {
     expect(app.count("id:lit-detail-ann-quote-ann-area")).toBe(0);
     expect(app.count("id:lit-detail-ann-kind-ann-pin")).toBe(1);
     expect(app.count("id:lit-detail-ann-quote-ann-pin")).toBe(0);
+  });
+
+  test("Round 2 #1 (P0) & #2 (P1): Hot-update effects track signals when handle starts null, and editingAnnotation derives live state", async () => {
+    const app = await open(HARNESS, { width: 1024, height: 760, platform: "macos" });
+    await app.waitUntil(() => app.texts().includes("shell:ready"), { timeout: 1500 });
+
+    // Mount completed with webViewHandle === null; now fire onReady asynchronously
+    await app.press("id:w2-early-ready");
+    await app.wait(30);
+    await app.press("id:w2-clear-log");
+    await app.wait(10);
+
+    // 1. Mutate zoom -> MUST inject setZoom("1.25")
+    await app.press("id:w2-set-zoom-125");
+    await app.waitUntil(() => app.texts().join("\n").includes('setZoom("1.25")'), { timeout: 1500 });
+
+    // 2. Mutate annotationTool -> MUST inject setTool("area")
+    await app.press("id:w2-set-tool-area");
+    await app.waitUntil(() => app.texts().join("\n").includes('setTool("area")'), { timeout: 1500 });
+
+    // 3. Add annotation -> MUST inject setAnnotations with "yellow"
+    await app.press("id:w2-clear-log");
+    await app.press("id:w2-add-ann");
+    await app.waitUntil(() => {
+      const log = app.texts().join("\n");
+      return log.includes("setAnnotations(") && log.includes('"yellow"');
+    }, { timeout: 1500 });
+
+    // 4. Open edit popover for the annotation, then recolor to green:
+    //    - editingAnnotation()?.color MUST immediately update to "green"
+    //    - setAnnotations with "green" MUST be injected into webViewHandle
+    await app.press("id:w2-click-first-ann");
+    await app.waitFor("id:lit-annotation-edit-popover");
+    expect(app.texts().some((t) => t.startsWith("editing:") && t.endsWith(":yellow"))).toBe(true);
+
+    await app.press("id:w2-clear-log");
+    await app.press("id:lit-ann-edit-color-green");
+    await app.waitUntil(() => app.texts().some((t) => t.startsWith("editing:") && t.endsWith(":green")), { timeout: 1500 });
+    await app.waitUntil(() => {
+      const log = app.texts().join("\n");
+      return log.includes("setAnnotations(") && log.includes('"green"');
+    }, { timeout: 1500 });
+
+    // 5. Delete the annotation directly from annotations (simulating sidebar delete):
+    //    - editingAnnotation() MUST automatically become null (dismissing the floating bar)
+    //    - setAnnotations([]) MUST be injected into webViewHandle
+    await app.press("id:w2-clear-log");
+    await app.press("id:w2-delete-first-ann");
+    await app.waitUntil(() => app.texts().includes("editing:none:none"), { timeout: 1500 });
+    expect(app.count("id:lit-annotation-edit-popover")).toBe(0);
+    await app.waitUntil(() => app.texts().join("\n").includes("setAnnotations([])"), { timeout: 1500 });
+  });
+
+  test("Round 2 #3 (P1): .drone-page-sec uses contain:style without contain:layout so horizontal zoom overflow propagates", () => {
+    const shell = buildContinuousReaderShellHtml({ totalPages: 3, initialPage: 1, zoom: "fit" });
+    expect(shell).not.toContain("contain:layout");
+    expect(shell).toContain(".drone-page-sec{margin:0 0 18px;contain:style;}");
+  });
+
+  test("Round 2 #4 (P2): Programmatic scrollToPage(p) recycles distant hydrated pages back to skeleton", () => {
+    const shell = buildContinuousReaderShellHtml({ totalPages: 12, initialPage: 1, zoom: "fit", bridgeToken: "tok_r2" });
+    expect(shell).toContain("guardUntil=Date.now()+350;lastReported=p;recycleDistant(p);");
+
+    const recycler = createContinuousPageRecycler(12);
+    recycler.mountPage(1);
+    recycler.mountPage(10);
+    expect(recycler.getPage(1)).toEqual({ page: 1, hydrated: true, content: "mounted" });
+    expect(recycler.getPage(10)).toEqual({ page: 10, hydrated: true, content: "mounted" });
+
+    // Programmatic jump to page 10 MUST recycle distant page 1 back to skeleton while keeping page 10 mounted
+    recycler.scrollToPage(10);
+    expect(recycler.getPage(1)).toEqual({ page: 1, hydrated: false, content: "skeleton" });
+    expect(recycler.getPage(10)).toEqual({ page: 10, hydrated: true, content: "mounted" });
   });
 });

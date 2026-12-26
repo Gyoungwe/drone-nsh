@@ -218,7 +218,7 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
           onDeleteAnnotation={r.handleDeleteAnnotation}
           onDismissFloatingBar={() => {
             r.pendingDraft.set(null);
-            r.editingAnnotation.set(null);
+            r.editingAnnotationId.set(null);
             r.editingAnchor.set(null);
           }}
         />

@@ -233,7 +233,7 @@ export function buildContinuousReaderShellHtml(options: ContinuousShellOptions):
     "*{box-sizing:border-box}",
     `html,body{margin:0;padding:0;background:${p.canvas};color:${p.ink};font-family:-apple-system,BlinkMacSystemFont,sans-serif;overflow-x:auto;}`,
     "#drone-pages-root{width:100%;margin:0 auto;padding:12px 16px 48px;overflow-x:auto;}",
-    ".drone-page-sec{margin:0 0 18px;contain:layout style;}",
+    ".drone-page-sec{margin:0 0 18px;contain:style;}",
     `.drone-page-badge{font:500 11px/1.4 -apple-system,BlinkMacSystemFont,sans-serif;color:${p.inkSubtle};padding:4px 8px;margin:0 0 6px;border-bottom:1px solid ${p.border};user-select:none;font-variant-numeric:tabular-nums;}`,
     `.drone-page-frame{position:relative;width:100%;max-width:820px;margin:0 auto;background:#ffffff;border:1px solid ${p.border};border-radius:4px;overflow:hidden;}`,
     ".drone-page-content{position:relative;width:100%;height:100%;}",
@@ -351,7 +351,7 @@ window.__droneReader={
   },
   scrollToPage:function(p,opts){
     var sec=document.getElementById("page-"+p);if(!sec)return;
-    guardUntil=Date.now()+350;lastReported=p;
+    guardUntil=Date.now()+350;lastReported=p;recycleDistant(p);
     if(sec.scrollIntoView)sec.scrollIntoView({behavior:(opts&&opts.behavior)||"smooth",block:"start"});
     if(opts&&opts.pulseAnnotationId){setTimeout(function(){pulseAnnotation(opts.pulseAnnotationId,Boolean(opts.reduceMotion));},180);}
   },

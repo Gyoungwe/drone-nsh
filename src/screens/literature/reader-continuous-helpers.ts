@@ -68,3 +68,36 @@ export function createScrollFallbackThrottle(options: ScrollFallbackThrottleOpti
     },
   };
 }
+
+export interface RecycledPageSlot {
+  readonly page: number;
+  hydrated: boolean;
+  content: "skeleton" | "mounted";
+}
+
+export function createContinuousPageRecycler(totalPages: number, keepRadius = 3) {
+  const slots = new Map<number, RecycledPageSlot>();
+  for (let p = 1; p <= totalPages; p++) {
+    slots.set(p, { page: p, hydrated: false, content: "skeleton" });
+  }
+  const recycleDistant = (center: number) => {
+    for (const slot of slots.values()) {
+      if (Math.abs(slot.page - center) <= keepRadius || !slot.hydrated) continue;
+      slot.hydrated = false;
+      slot.content = "skeleton";
+    }
+  };
+  return {
+    mountPage: (page: number) => {
+      const slot = slots.get(page);
+      if (!slot) return;
+      slot.hydrated = true;
+      slot.content = "mounted";
+    },
+    scrollToPage: (page: number) => {
+      if (!slots.has(page)) return;
+      recycleDistant(page);
+    },
+    getPage: (page: number): RecycledPageSlot | undefined => slots.get(page),
+  };
+}
