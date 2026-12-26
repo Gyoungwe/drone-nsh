@@ -11,7 +11,7 @@ import {
   Switch,
   V2Button,
 } from "../../primitives";
-import { fieldStyle } from "../../primitives/fields";
+import { fieldStyle, inputFocusStyle } from "../../primitives/fields";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import type { TranslationDirection } from "./LiteratureReaderView";
 import { lt } from "./strings";
@@ -121,7 +121,7 @@ export function ReaderTranslateTab(props: ReaderTranslateTabProps) {
         </If>
       </View>
 
-      <Input
+      <Input focusVisibleStyle={inputFocusStyle()}
         testID="lit-translate-input"
         multiline={true}
         value={props.selectionText}

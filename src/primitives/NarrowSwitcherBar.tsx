@@ -1,6 +1,7 @@
 import { effect, signal, Text, View, type JSX, type ViewStyle } from "nsh";
 import { Button } from "nsh/base";
-import { palette, RADIUS, TYPOGRAPHY } from "../theme";
+import { motionTransition } from "../motion";
+import { focusRingStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../theme";
 import { CountBadge } from "./Indicators";
 import { UiIcon } from "./UiIcon";
 
@@ -14,6 +15,7 @@ export interface NarrowSwitcherBarProps {
   readonly leading?: JSX.Element;
   readonly inlineStatus?: JSX.Element;
   readonly count?: number;
+  readonly disabled?: boolean;
   readonly trailingAction?: JSX.Element;
   /** Controlled open state. If omitted, NarrowSwitcherBar manages its own open state. */
   readonly open?: boolean;
@@ -34,8 +36,8 @@ export function narrowSwitcherItemStyle(selected: boolean): ViewStyle {
     alignItems: "center",
     justifyContent: "space-between",
     gap: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 7,
+    paddingHorizontal: SPACE.sm,
+    paddingVertical: SPACE.smOptical,
     borderRadius: RADIUS.control,
     backgroundColor: selected ? palette().surfaceHover : "transparent",
   };
@@ -83,21 +85,27 @@ export function NarrowSwitcherBar(props: NarrowSwitcherBarProps) {
       >
         <Button
           testID={props.triggerTestID}
+          disabled={props.disabled}
           accessibilityLabel={props.accessibilityLabel ?? props.label}
-          onPress={() => setOpen(!isOpen())}
+          onPress={() => { if (!props.disabled) setOpen(!isOpen()); }}
+          focusVisibleStyle={props.disabled ? undefined : focusRingStyle()}
+          hoverStyle={props.disabled ? undefined : { backgroundColor: palette().surfaceHover }}
+          activeStyle={props.disabled ? undefined : { transform: [{ scale: 0.99 }] }}
           style={{
             flex: 1,
             minWidth: 0,
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "space-between",
-            gap: 8,
-            paddingHorizontal: 10,
-            paddingVertical: 7,
+            gap: SPACE.sm,
+            paddingHorizontal: SPACE.mdOptical,
+            paddingVertical: SPACE.smOptical,
             borderRadius: RADIUS.control,
             borderWidth: 1,
             borderColor: isOpen() ? palette().borderStrong : palette().border,
             backgroundColor: palette().surface,
+            opacity: props.disabled ? 0.45 : 1,
+            ...motionTransition("colors, transform", "micro"),
           }}
         >
           <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>

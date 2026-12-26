@@ -2,7 +2,7 @@ import { safeArea, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { t, type I18nKey } from "../../i18n";
 import { CountBadge } from "../../primitives";
-import { palette, TYPOGRAPHY } from "../../theme";
+import { focusRingStyle, palette, TYPOGRAPHY } from "../../theme";
 import type { ShellRoute } from "./SidebarPane";
 import { shellStr } from "./strings";
 
@@ -83,6 +83,9 @@ export function MobileTabBar(props: MobileTabBarProps) {
               selected={isSelected()}
               accessibilityLabel={tab().label}
               onPress={() => handleSelect(tab().id)}
+              focusVisibleStyle={focusRingStyle({ offset: -2 })}
+              hoverStyle={isSelected() ? undefined : { backgroundColor: palette().surfaceHover }}
+              activeStyle={{ backgroundColor: palette().surfaceSubtle }}
               style={{
                 flex: 1,
                 minHeight: TYPOGRAPHY.touchMinHeight,

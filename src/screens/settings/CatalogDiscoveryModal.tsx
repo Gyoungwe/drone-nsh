@@ -4,7 +4,7 @@ import {
   CountBadge,
   EditorialModal,
   EmptyState,
-  fieldStyle,
+  fieldStyle, inputFocusStyle,
   FilterPillGroup,
   InlineBanner,
   V2Button,
@@ -98,7 +98,7 @@ export function CatalogDiscoveryModal(props: CatalogDiscoveryModalProps) {
           <If when={showSearchAndList()}>
             <View style={{ gap: 10 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <Input
+                <Input focusVisibleStyle={inputFocusStyle()}
                   testID={props.searchTestID}
                   value={props.searchValue}
                   placeholder={props.searchPlaceholder}

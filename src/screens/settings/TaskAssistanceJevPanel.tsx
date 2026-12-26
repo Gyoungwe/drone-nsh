@@ -2,7 +2,7 @@ import type { ViewRef } from "nsh";
 import { Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { DroneClient, FastBrainStatus } from "../../client";
-import { fieldStyle, Select, StatusChip, V2Button } from "../../primitives";
+import { fieldStyle, inputFocusStyle, Select, StatusChip, V2Button } from "../../primitives";
 import { palette } from "../../theme";
 import { settingsInsetStyle } from "./SettingsSectionCard";
 import { settingsT as t } from "./strings";
@@ -58,7 +58,7 @@ export function TaskAssistanceJevPanel(props: TaskAssistanceJevPanelProps) {
       <If when={!props.status.keySet && !props.busy}>
         <View style={{ gap: 6, maxWidth: 440 }}>
           <Text style={hint()}>{t("assistanceKeyHint")}</Text>
-          <Input
+          <Input focusVisibleStyle={inputFocusStyle()}
             testID="assistance-key"
             accessibilityDescribedBy={props.hasError ? props.errorRef : null}
             accessibilityLabel={t("assistanceKeyInput")}

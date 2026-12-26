@@ -2,7 +2,7 @@ import { Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { language } from "../../i18n";
 import { EditorialModal, InlineBanner, Switch, V2Button } from "../../primitives";
-import { fieldStyle } from "../../primitives/fields";
+import { fieldStyle, inputFocusStyle } from "../../primitives/fields";
 import { palette, TYPOGRAPHY } from "../../theme";
 
 export interface ProjectCreateModalProps {
@@ -76,7 +76,7 @@ export function ProjectCreateModal(props: ProjectCreateModalProps) {
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkMuted }}>
             {isZh() ? "项目名称" : "Project Name"}
           </Text>
-          <Input
+          <Input focusVisibleStyle={inputFocusStyle()}
             testID="project-create-name-input"
             value={props.name}
             placeholder={isZh() ? "例如：空间转录组肝肺轴队列" : "e.g. Spatial Liver-Lung Atlas"}
@@ -90,7 +90,7 @@ export function ProjectCreateModal(props: ProjectCreateModalProps) {
             {isZh() ? "工作目录路径（绝对路径或 ~/）" : "Workspace Path (absolute or ~/)"}
           </Text>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Input
+            <Input focusVisibleStyle={inputFocusStyle()}
               testID="project-create-cwd-input"
               value={props.cwd}
               placeholder={
@@ -147,7 +147,7 @@ export function ProjectCreateModal(props: ProjectCreateModalProps) {
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkMuted }}>
             {isZh() ? "课题背景说明（可选）" : "Research Background (optional)"}
           </Text>
-          <Input
+          <Input focusVisibleStyle={inputFocusStyle()}
             testID="project-create-bg-input"
             multiline={true}
             value={props.background}

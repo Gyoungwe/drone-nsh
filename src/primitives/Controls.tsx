@@ -3,7 +3,7 @@ import { popupPaper } from "../theme/overlay";
 import { Text, View } from "nsh";
 import { Button, Select as BaseSelect, Switch as BaseSwitch } from "nsh/base";
 import { motionTransition } from "../motion";
-import { focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../theme";
+import { CONTROL_HEIGHT, focusRingStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../theme";
 import { UiIcon } from "./UiIcon";
 
 export interface SwitchProps {
@@ -27,11 +27,14 @@ export function Switch(props: SwitchProps) {
       testID={props.testID}
       onChange={(e) => props.onCheckedChange(e.checked)}
       focusVisibleStyle={props.disabled ? undefined : focusRingStyle()}
+      hoverStyle={props.disabled ? undefined : { opacity: 0.92 }}
+      activeStyle={props.disabled ? undefined : { transform: [{ scale: 0.97 }] }}
       style={{
         flexDirection: "row",
         alignItems: "center",
-        gap: 8,
+        gap: SPACE.sm,
         opacity: props.disabled ? 0.45 : 1,
+        ...motionTransition("transform", "micro"),
       }}
       trackStyle={{
         width: 36,
@@ -110,13 +113,16 @@ export function Checkbox(props: CheckboxProps) {
       accessibilityLabel={props.accessibilityLabel}
       onPress={() => props.onCheckedChange?.(!props.checked)}
       focusVisibleStyle={props.disabled ? undefined : focusRingStyle()}
+      hoverStyle={props.disabled ? undefined : { backgroundColor: palette().surfaceHover }}
+      activeStyle={props.disabled ? undefined : { transform: [{ scale: 0.98 }] }}
       style={{
         flexDirection: "row",
         alignItems: "center",
-        gap: 8,
+        gap: SPACE.sm,
         flexShrink: 1,
         borderRadius: RADIUS.tag,
         opacity: props.disabled ? 0.45 : 1,
+        ...motionTransition("colors, transform", "micro"),
       }}
     >
       {box}
@@ -165,7 +171,7 @@ export interface SelectProps {
  * Strict geometric grammar: `RADIUS.control` (8px) trigger, `RADIUS.overlay` (10px) popup.
  */
 export function Select(props: SelectProps) {
-  const defaultHeight = (props.size ?? "md") === "sm" ? 32 : 36;
+  const defaultHeight = (props.size ?? "md") === "sm" ? CONTROL_HEIGHT.sm : CONTROL_HEIGHT.md;
   const height = props.triggerHeight ?? defaultHeight;
   const fitContent = Boolean(props.fitContent);
   const selectedOption = () => props.options.find((o) => o.value === props.value);
@@ -180,6 +186,8 @@ export function Select(props: SelectProps) {
       accessibilityLabel={props.label}
       testID={props.testID}
       focusVisibleStyle={props.disabled ? undefined : focusRingStyle()}
+      hoverStyle={props.disabled ? undefined : { backgroundColor: palette().surfaceHover }}
+      activeStyle={props.disabled ? undefined : { transform: [{ scale: 0.99 }] }}
       items={props.options.map((o) => ({
         value: o.value,
         title: o.label,
@@ -263,8 +271,8 @@ export function Select(props: SelectProps) {
         padding: 4,
       }}
       itemStyle={{
-        paddingHorizontal: 10,
-        paddingVertical: 7,
+        paddingHorizontal: SPACE.mdOptical,
+        paddingVertical: SPACE.smOptical,
         borderRadius: RADIUS.tag,
         fontSize: TYPOGRAPHY.fontSize.sm,
         color: palette().ink,

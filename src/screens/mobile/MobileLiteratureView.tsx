@@ -3,7 +3,7 @@ import { Input } from "nsh/base";
 import type { DroneClient, LiteratureRecord } from "../../client";
 import { language } from "../../i18n";
 import { CountBadge, MetaTag, V2Button } from "../../primitives";
-import { fieldStyle } from "../../primitives/fields";
+import { fieldStyle, inputFocusStyle } from "../../primitives/fields";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { openLocalAttachment } from "../conversation/files";
 import { MobileLiteratureCard, verificationColor, verificationLabel } from "./MobileLiteratureCard";
@@ -227,7 +227,7 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
               </Text>
               <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
                 <View style={{ flex: 1, minWidth: 0 }}>
-                  <Input
+                  <Input focusVisibleStyle={inputFocusStyle()}
                     testID="mobile-lit-ask-input"
                     value={question()}
                     returnKeyType="send"
@@ -287,7 +287,7 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
               </Text>
               <CountBadge count={records().length} />
             </View>
-            <Input
+            <Input focusVisibleStyle={inputFocusStyle()}
               testID="mobile-lit-search"
               value={query()}
               returnKeyType="search"

@@ -22,14 +22,14 @@ import { droneToast, ToastHost } from "./src/primitives/ToastHost";
 import { CommandPalette } from "./src/screens/command";
 import { KnowledgeScreen } from "./src/screens/knowledge";
 import { LiteratureScreen } from "./src/screens/literature";
-import { MOBILE_VIEWPORT_MAX_WIDTH, MobileAppShell, MobilePreviewModal } from "./src/screens/mobile";
+import { MobileAppShell, MobilePreviewModal } from "./src/screens/mobile";
 import { QuickCaptureWindow } from "./src/screens/quick-capture/QuickCaptureWindow";
 import { WorkbenchShell } from "./src/screens/shell";
 import { runWorkbenchCommand, WORKBENCH_SHORTCUTS as KEYS } from "./src/screens/shell/workbench-commands";
 import { EmbeddedTerminalPanel } from "./src/screens/terminal/EmbeddedTerminalPanel";
 import { terminalControllerRegistry } from "./src/screens/terminal/terminal-controller-registry";
-import { applyDroneTheme, palette, stepDroneFontSize } from "./src/theme";
-import { isCompactWidth, isNarrowShellWidth, PAGE } from "./src/theme/page";
+import { applyDroneTheme, isCompactWindow, isExpandedOrLarger, isMediumWindow, palette, SPLIT_PANE_GEOMETRY, stepDroneFontSize } from "./src/theme";
+import { PAGE } from "./src/theme/page";
 
 applyDroneTheme(); installScrollAreaTheme();
 
@@ -53,7 +53,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   };
   const dockHasLiterature = computed(() => dockPanels().has("literature") && app.route() !== "literature");
   const dockHasKnowledge = computed(() => dockPanels().has("knowledge") && app.route() !== "knowledge");
-  const isPhoneViewport = () => windowSize().width <= MOBILE_VIEWPORT_MAX_WIDTH;
+  const isPhoneViewport = () => isCompactWindow(windowSize().width);
 
   const pendingProposalsCount = () =>
     app.memoryProposals().filter((p) => !p.status || p.status === "pending").length +
@@ -61,7 +61,8 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
 
   const stageWidth = () => {
     const w = windowSize().width;
-    if (isCompactWidth(w)) return w;
+    if (isCompactWindow(w)) return w;
+    if (isMediumWindow(w)) return Math.max(0, w - SPLIT_PANE_GEOMETRY.sidebar.rail - 24);
     const measuredStage = dockPanelWidths().stage;
     if (typeof measuredStage === "number" && measuredStage > 0) return measuredStage;
     return Math.max(0, w - (app.sidebarOpen() ? sidebarWidth() : 0) - inspectorWidth());
@@ -139,7 +140,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
       droneToast.push({ title, description: body, tone: "info", durationMs: 3600 }),
   });
 
-  const swarmActions = createAppSwarmActions({ app, isNarrow: () => isNarrowShellWidth(windowSize().width) });
+  const swarmActions = createAppSwarmActions({ app, isNarrow: () => !isExpandedOrLarger(windowSize().width) });
   effect(() => app.client().events.subscribe((ev) => desktopIntegration.onBackendEvent(ev)));
   const unregisterDockPanels = registerDroneDockPanels({ app, linkage, stageWidth, literatureRevision, pendingProposalsCount, onRevealSession: (id) => { app.focusSession(id); windowRouting.revealSession(id); }, onOpenNoteInKnowledge: (p) => { windowRouting.revealNote(p); }, onBumpLiteratureRevision: () => literatureRevision.update((n) => n + 1), onLaunchSwarm: swarmActions.launchSwarm });
 

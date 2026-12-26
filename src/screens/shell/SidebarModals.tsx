@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { SessionSummary } from "../../client/types";
-import { CountBadge, EditorialModal, fieldStyle, V2Button } from "../../primitives";
+import { CountBadge, EditorialModal, fieldStyle, inputFocusStyle, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import type { SidebarProjectGroup } from "./sidebar-projects";
 import { shellStr } from "./strings";
@@ -56,7 +56,7 @@ export function SidebarModals(props: SidebarModalsProps) {
           </View>
         }
       >
-        <Input
+        <Input focusVisibleStyle={inputFocusStyle()}
           testID="sidebar-rename-session-input"
           value={props.renameSessionDraft}
           placeholder={shellStr("sidebar.renameSessionPlaceholder")}
@@ -89,7 +89,7 @@ export function SidebarModals(props: SidebarModalsProps) {
           </View>
         }
       >
-        <Input
+        <Input focusVisibleStyle={inputFocusStyle()}
           testID="sidebar-rename-project-input"
           value={props.renameProjectDraft}
           placeholder={shellStr("sidebar.project.renamePlaceholder")}

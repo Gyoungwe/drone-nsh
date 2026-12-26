@@ -14,7 +14,7 @@ import { language } from "../../i18n";
 import { toSafeUsageSlug, trackUsageEvent } from "../../lib/usage-telemetry";
 import {
   CardFrame,
-  fieldStyle,
+  fieldStyle, inputFocusStyle,
   InlineBanner,
   MetaTag,
   Segmented,
@@ -588,7 +588,7 @@ export function ConnectorCatalogModal(props: ConnectorCatalogModalProps) {
                 </Text>
                 <If when={needsEditableUrl(selectedItem()!)}>
                   <View style={{ gap: 4 }}>
-                    <Input
+                    <Input focusVisibleStyle={inputFocusStyle()}
                       testID="connector-confirm-url-input"
                       value={urlDraft()}
                       placeholder={selectedItem()!.urlPlaceholder || "https://your-org.example.com/mcp"}
@@ -675,7 +675,7 @@ export function ConnectorCatalogModal(props: ConnectorCatalogModalProps) {
                           </Text>
                         </If>
                       </View>
-                      <Input
+                      <Input focusVisibleStyle={inputFocusStyle()}
                         testID={`connector-confirm-env-${hint().key}`}
                         value={envDraft()[hint().key] ?? ""}
                         masked={hint().secret !== false}

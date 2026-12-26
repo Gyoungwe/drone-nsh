@@ -276,10 +276,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
   });
 
   return (
-    <View
-      testID={props.testID ?? "squadron-schedule-screen"}
-      style={pageStyle()}
-    >
+    <View testID={props.testID ?? "squadron-schedule-screen"} style={pageStyle()}>
       <View style={{ flex: 1, minHeight: 0, gap: PAGE.gap }}>
         <SlidingTabBar
           testID="squadron-screen-tabs"
@@ -305,6 +302,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
             testID="squadron-research-plan-panel"
             client={props.client}
             projectDir={props.projectDir}
+            stageWidth={props.stageWidth}
             onLaunchSwarm={props.onLaunchSwarm}
           />
         </If>

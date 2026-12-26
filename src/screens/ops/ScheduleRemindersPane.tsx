@@ -2,7 +2,7 @@ import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { ReminderItem } from "../../client/protocol.generated";
 import { language } from "../../i18n";
-import { fieldStyle, MetaTag, Segmented, UiIcon, V2Button } from "../../primitives";
+import { fieldStyle, inputFocusStyle, MetaTag, Segmented, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { formatLocalDateKey } from "./cn-holidays";
 import { formatHourMinute } from "./ScheduleCalendar";
@@ -146,7 +146,7 @@ export function ScheduleRemindersPane(props: ScheduleRemindersPaneProps) {
 
       {/* Quick add input */}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <Input
+        <Input focusVisibleStyle={inputFocusStyle()}
           testID="reminders-quick-add-input"
           value={quickTitle()}
           placeholder={zh() ? "输入提醒，回车快速添加…" : "Add reminder, press Enter…"}

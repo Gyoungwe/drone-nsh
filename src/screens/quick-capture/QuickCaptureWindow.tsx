@@ -4,7 +4,7 @@ import { isAvailable, Window } from "nsh/desktop";
 import type { DroneClient } from "../../client";
 import { language } from "../../i18n";
 import { MetaTag, truncateGraphemes, UiIcon, V2Button } from "../../primitives";
-import { fieldStyle } from "../../primitives/fields";
+import { fieldStyle, inputFocusStyle } from "../../primitives/fields";
 import { droneToast } from "../../primitives/ToastHost";
 import { palette, RADIUS, scaledFontSize, surfaceProps } from "../../theme";
 import { overlayShadow } from "../../theme/overlay";
@@ -175,7 +175,7 @@ export function QuickCaptureWindow(props: QuickCaptureWindowProps) {
         </V2Button>
       </View>
 
-      <Input
+      <Input focusVisibleStyle={inputFocusStyle()}
         testID="quick-capture-input"
         value={draft()}
         multiline={true}

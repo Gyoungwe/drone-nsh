@@ -8,7 +8,7 @@ import {
 } from "nsh/base";
 import type { ArtifactComment, ArtifactCommentAnchor } from "../client";
 import { language } from "../i18n";
-import { fieldStyle, MetaTag, StatusChip, V2Button } from "../primitives";
+import { fieldStyle, inputFocusStyle, MetaTag, StatusChip, V2Button } from "../primitives";
 import { droneFontSize, palette, RADIUS, TYPOGRAPHY } from "../theme";
 import { ArtifactCommentSelectionBar, type MarkdownSelectionDraft } from "./ArtifactCommentPopover";
 import { ArtifactMarginCommentGutter, type MarginCommentCluster } from "./ArtifactMarginCommentGutter";
@@ -273,9 +273,9 @@ export function ArtifactCodeEditor(props: ArtifactCodeEditorProps) {
 
         <If when={showFind()}>
           <View testID="artifact-code-find-bar" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: palette().border, backgroundColor: palette().surfaceSubtle }}>
-            <Input testID="artifact-code-find-input" value={findQuery()} placeholder={isZh() ? "查找…" : "Find…"} onChange={(e) => findQuery.set(e.value)} onSubmit={() => editorRef?.run("findNext")} style={{ ...fieldStyle({ density: "compact" }), flex: 1, minWidth: 110 }} />
+            <Input focusVisibleStyle={inputFocusStyle()} testID="artifact-code-find-input" value={findQuery()} placeholder={isZh() ? "查找…" : "Find…"} onChange={(e) => findQuery.set(e.value)} onSubmit={() => editorRef?.run("findNext")} style={{ ...fieldStyle({ density: "compact" }), flex: 1, minWidth: 110 }} />
             <If when={!props.readOnly}>
-              <Input testID="artifact-code-replace-input" value={replaceText()} placeholder={isZh() ? "替换为…" : "Replace…"} onChange={(e) => replaceText.set(e.value)} style={{ ...fieldStyle({ density: "compact" }), flex: 1, minWidth: 110 }} />
+              <Input focusVisibleStyle={inputFocusStyle()} testID="artifact-code-replace-input" value={replaceText()} placeholder={isZh() ? "替换为…" : "Replace…"} onChange={(e) => replaceText.set(e.value)} style={{ ...fieldStyle({ density: "compact" }), flex: 1, minWidth: 110 }} />
             </If>
             <If when={Boolean(findQuery()) && searchResult() !== null}>
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>

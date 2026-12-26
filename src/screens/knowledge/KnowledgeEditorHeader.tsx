@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { KnowledgeDocument } from "../../client";
-import { fieldStyle, MetaTag, StatusChip, V2Button } from "../../primitives";
+import { fieldStyle, inputFocusStyle, MetaTag, StatusChip, V2Button } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
 import { formatKnowledgeUpdatedAt, KnowledgeOutlinePopover } from "./KnowledgeOutlinePopover";
 import type { NoteContext } from "./notes";
@@ -107,7 +107,7 @@ export function KnowledgeEditorHeader(props: KnowledgeEditorHeaderProps) {
 
       <If when={props.renaming}>
         <View testID="knowledge-rename-bar" style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingTop: 4 }}>
-          <Input
+          <Input focusVisibleStyle={inputFocusStyle()}
             testID="knowledge-rename-input"
             value={props.renameDraft}
             placeholder="folder/new-name.md"

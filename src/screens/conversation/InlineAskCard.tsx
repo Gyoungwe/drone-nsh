@@ -2,7 +2,7 @@ import { Scroll, signal, windowSize, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { AskQuestionItem, AskRequest } from "../../client";
 import { language } from "../../i18n";
-import { Checkbox, fieldStyle, MetaTag, PressableRow, V2Button } from "../../primitives";
+import { Checkbox, fieldStyle, inputFocusStyle, MetaTag, PressableRow, V2Button } from "../../primitives";
 import { palette, RADIUS } from "../../theme";
 import { ct } from "./strings";
 
@@ -256,7 +256,7 @@ export function InlineAskCard(props: InlineAskCardProps) {
                 </Each>
               </View>
 
-              <Input
+              <Input focusVisibleStyle={inputFocusStyle()}
                 testID={`ask-note-${q().id}`}
                 value={freeNotes()[q().id] ?? ""}
                 placeholder={ct("conv.askNotePlaceholder")}

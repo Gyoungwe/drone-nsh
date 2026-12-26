@@ -4,7 +4,7 @@ import type { DroneClient, LiteratureAnnotation, LiteratureRecord } from "../../
 import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
 import { InlineBanner, MetaTag, PressableRow, UiIcon, V2Button } from "../../primitives";
-import { fieldStyle } from "../../primitives/fields";
+import { fieldStyle, inputFocusStyle } from "../../primitives/fields";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { ANNOTATION_COLOR_STYLE, formatAnnotationsMarkdown } from "./annotations";
 import {
@@ -348,7 +348,7 @@ export function LiteratureAnnotationsTab(props: LiteratureAnnotationsTabProps) {
 
                   <If when={isEditing()}>
                     <View style={{ gap: 6, paddingTop: 4 }}>
-                      <Input
+                      <Input focusVisibleStyle={inputFocusStyle()}
                         testID={`lit-ann-edit-input-${ann().id}`}
                         value={editDraft()}
                         placeholder={lt("lit.annBarNotePlaceholder")}

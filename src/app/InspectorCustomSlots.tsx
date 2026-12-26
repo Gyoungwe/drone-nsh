@@ -4,7 +4,7 @@ import { effect, Scroll, signal, Text, View } from "nsh";
 import { Input, TextView } from "nsh/base";
 import type { BotSquadronMember, ComputeJob, SkillCatalogEntry } from "../client";
 import { language } from "../i18n";
-import { fieldStyle, InlineBanner, MetaTag, SlotHeader, StatusChip, V2Button } from "../primitives";
+import { fieldStyle, inputFocusStyle, InlineBanner, MetaTag, SlotHeader, StatusChip, V2Button } from "../primitives";
 import { countDocStats } from "../screens/ops";
 import { openSafePreviewLink, sanitizeBotDocPreviewMarkdown } from "../screens/ops/doc-preview";
 import {
@@ -356,7 +356,7 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
 
       {/* Edit mode: monospace Markdown editor */}
       <If when={mode() === "edit"}>
-        <Input
+        <Input focusVisibleStyle={inputFocusStyle()}
           testID="inspector-botdoc-input"
           value={draft()}
           multiline={true}

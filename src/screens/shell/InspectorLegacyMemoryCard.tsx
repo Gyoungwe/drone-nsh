@@ -1,7 +1,7 @@
 import { effect, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { MemoryItem } from "../../client/types";
-import { CardFrame, fieldStyle, PressableRow, Segmented, V2Button } from "../../primitives";
+import { CardFrame, fieldStyle, inputFocusStyle, PressableRow, Segmented, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { shellStr } from "./strings";
 
@@ -113,14 +113,14 @@ export function InspectorLegacyMemoryCard(props: {
                 gap: 6,
               }}
             >
-              <Input
+              <Input focusVisibleStyle={inputFocusStyle()}
                 testID="inspector-memory-title-input"
                 value={memTitleDraft()}
                 placeholder={shellStr("inspector.memoryTitlePlaceholder")}
                 onChange={(e) => memTitleDraft.set(e.value)}
                 style={fieldStyle({ density: "compact", tone: "surface" })}
               />
-              <Input
+              <Input focusVisibleStyle={inputFocusStyle()}
                 testID="inspector-memory-body-input"
                 value={memBodyDraft()}
                 multiline={true}

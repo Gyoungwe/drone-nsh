@@ -2,7 +2,7 @@ import { Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { ModelInfo } from "../../client";
 import { modelRef } from "../../client/model-options";
-import { ActionChip, fieldStyle, UiIcon, V2Button } from "../../primitives";
+import { ActionChip, fieldStyle, inputFocusStyle, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 
 export interface MobileChatComposerProps {
@@ -122,7 +122,7 @@ export function MobileChatComposer(props: MobileChatComposerProps) {
 
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Input
+            <Input focusVisibleStyle={inputFocusStyle()}
               testID="mobile-chat-input"
               value={props.draft}
               returnKeyType="send"

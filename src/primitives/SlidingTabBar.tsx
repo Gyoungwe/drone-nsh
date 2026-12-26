@@ -1,7 +1,7 @@
 import { cleanup, effect, Text, untracked, View, type JSX, type ViewStyle } from "nsh";
 import { Tab, Tabs } from "nsh/base";
 import { createCadenceGate, createSpringMotion, DURATION, motionFadeAllowed, motionTransition } from "../motion";
-import { focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../theme";
+import { CONTROL_HEIGHT, focusRingStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../theme";
 import { formatBadgeCount } from "./Indicators";
 
 export interface SlidingTabItem<T extends string = string> {
@@ -30,7 +30,7 @@ export interface SlidingTabBarProps<T extends string = string> {
  * while preserving full WAI-ARIA tablist keyboard navigation and accessibility labels.
  */
 export function SlidingTabBar<T extends string = string>(props: SlidingTabBarProps<T>) {
-  const height = (props.size ?? "sm") === "sm" ? 28 : 32;
+  const height = (props.size ?? "sm") === "sm" ? CONTROL_HEIGHT.xs : CONTROL_HEIGHT.sm;
 
   return (
     <Tabs
@@ -69,17 +69,20 @@ export function SlidingTabBar<T extends string = string>(props: SlidingTabBarPro
                 if (!tab().disabled) props.onChange(tab().id);
               }}
               focusVisibleStyle={tab().disabled ? undefined : focusRingStyle({ offset: 1 })}
+              hoverStyle={!tab().disabled && !isSelected() ? { backgroundColor: palette().surfaceHover } : undefined}
+              activeStyle={tab().disabled ? undefined : { transform: [{ scale: 0.98 }] }}
               style={{
                 flex: props.fullWidth ? 1 : undefined,
                 minWidth: 0,
                 minHeight: height - 4,
-                paddingHorizontal: props.fullWidth ? 6 : 10,
+                paddingHorizontal: props.fullWidth ? SPACE.smOptical : SPACE.mdOptical,
                 borderRadius: RADIUS.pill,
                 flexDirection: "row",
                 alignItems: "center",
                 justifyContent: "center",
-                gap: 5,
+                gap: SPACE.xs,
                 opacity: tab().disabled ? 0.45 : 1,
+                ...motionTransition("colors, transform", "micro"),
               }}
             >
               <Text

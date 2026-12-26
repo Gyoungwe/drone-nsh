@@ -10,7 +10,7 @@ import type { DockPanelId } from "./DockLayoutManager";
 import type { RightInspectorPaneProps } from "./RightInspectorPane";
 import type { ShellRoute } from "./SidebarPane";
 
-export type ViewportMode = "auto" | "desktop" | "compact";
+export type ViewportMode = "auto" | "desktop" | "medium" | "compact";
 
 type InspectorBindings = Pick<
   RightInspectorPaneProps,

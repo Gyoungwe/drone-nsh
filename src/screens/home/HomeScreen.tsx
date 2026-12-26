@@ -54,6 +54,8 @@ export interface HomeScreenProps {
   draftPrefill?: { readonly text: string; readonly seq: number } | null;
   /** Compact/mobile viewport mode. */
   compact?: boolean;
+  /** Center stage width in points for responsive launch card stacking. */
+  stageWidth?: number;
   testID?: string;
 }
 
@@ -171,6 +173,7 @@ export function HomeScreen(props: HomeScreenProps) {
           onOpenKnowledge={props.onOpenKnowledge}
           onOpenLiterature={props.onOpenLiterature}
           compact={props.compact}
+          stageWidth={props.stageWidth}
         />
       </InsetScrollArea>
 

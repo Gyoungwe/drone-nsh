@@ -1,7 +1,7 @@
 import { Image, Scroll, Text, View } from "nsh";
 import type { SlidePageSummary } from "../../client/protocol.generated";
 import { PressableRow } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { st } from "./slide-strings";
 
 export interface SlideThumbnailRailProps {
@@ -73,11 +73,11 @@ export function SlideThumbnailRail(props: SlideThumbnailRailProps) {
           />
         </If>
 
-        <View style={{ width: "100%", gap: 5 }}>
+        <View style={{ width: "100%", gap: SPACE.xs }}>
           <View
             style={{
               width: "100%",
-              height: isCompact() ? 76 : 96,
+              height: isCompact() ? 56 : 96,
               borderRadius: RADIUS.tag,
               backgroundColor: palette().canvas,
               borderWidth: 1,

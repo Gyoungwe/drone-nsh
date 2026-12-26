@@ -1,8 +1,8 @@
 import { SystemOs } from "drone-host-nshm";
-import { cleanup, effect, openUrl, signal, View } from "nsh";
+import { cleanup, effect, openUrl, signal, View, windowSize } from "nsh";
 import { language } from "../i18n";
 import { InlineBanner, V2Button } from "../primitives";
-import { palette } from "../theme";
+import { isCompactWindow, palette, SPACE } from "../theme";
 import { dispatchConversationLink } from "./artifact-path-resolver";
 import { KeepAliveSlot } from "./index";
 import { registerSlideStudioNavigator } from "./slide-studio-linkage";
@@ -71,7 +71,7 @@ export function DroneAppStatusBanners(props: {
         <View
           testID="backend-unavailable"
           accessibilityLiveRegion="polite"
-          style={{ paddingHorizontal: 14, paddingTop: 8, paddingBottom: 4, backgroundColor: palette().canvas }}
+          style={{ paddingHorizontal: SPACE.lg, paddingTop: SPACE.sm, paddingBottom: SPACE.xs, backgroundColor: palette().canvas }}
         >
           <InlineBanner
             tone="warn"
@@ -202,6 +202,8 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
           onOpenLiterature={props.onRevealLiterature}
           submitting={app.submittingHome()}
           draftPrefill={currentHomeDraft()}
+          compact={isCompactWindow(windowSize().width) || props.stageWidth < 600}
+          stageWidth={props.stageWidth}
         />
       </KeepAliveSlot>
 

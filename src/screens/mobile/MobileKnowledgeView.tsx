@@ -8,7 +8,7 @@ import type {
   MemoryProposal,
 } from "../../client";
 import { language } from "../../i18n";
-import { fieldStyle, MetaTag, Segmented, V2Button } from "../../primitives";
+import { fieldStyle, inputFocusStyle, MetaTag, Segmented, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import {
   filterKnowledgeTree,
@@ -272,7 +272,7 @@ export function MobileKnowledgeView(props: MobileKnowledgeViewProps) {
                 },
               ]}
             />
-            <Input
+            <Input focusVisibleStyle={inputFocusStyle()}
               testID="mobile-knowledge-search"
               value={query()}
               returnKeyType="search"

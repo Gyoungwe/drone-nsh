@@ -2,7 +2,7 @@ import { Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { ProjectSpace, SessionSummary } from "../../client";
 import { language } from "../../i18n";
-import { CountBadge, EditorialSheet, fieldStyle, formatBadgeCount, PressableRow, UiIcon, V2Button } from "../../primitives";
+import { CountBadge, EditorialSheet, fieldStyle, inputFocusStyle, formatBadgeCount, PressableRow, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { sessionTitle } from "../conversation/layout";
 import {
@@ -119,7 +119,7 @@ export function MobileSessionsSheet(props: MobileSessionsSheetProps) {
 
           {/* Search */}
           <View style={{ paddingHorizontal: 12, paddingTop: 10, paddingBottom: 6 }}>
-            <Input
+            <Input focusVisibleStyle={inputFocusStyle()}
               testID="mobile-sessions-search"
               value={query()}
               returnKeyType="search"
