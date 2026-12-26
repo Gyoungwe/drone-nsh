@@ -9,6 +9,16 @@ import {
 } from "./reader-pdf-perf";
 import { cleanLiteratureAbstract, cleanLiteratureTitle } from "./text-clean";
 
+async function waitUntil(predicate: () => boolean, timeoutMs = 2000, intervalMs = 10): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() >= deadline) {
+      throw new Error(`waitUntil timed out after ${timeoutMs}ms`);
+    }
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+}
+
 describe("Item #513 / #646 Literature Reader performance, scheduler, text cleaning & adaptive layout", () => {
   test("1. ContinuousPageScheduler enforces concurrency <= 2, distance priority, generation cancellation & LRU cache", async () => {
     expect(computeViewportRenderWindow(10, 30)).toEqual({ start: 8, end: 12 });
@@ -41,10 +51,10 @@ describe("Item #513 / #646 Literature Reader performance, scheduler, text cleani
     });
 
     scheduler.focusPage(5); // window 3..7, priority 5, 4, 6, 3, 7
-    await new Promise((r) => setTimeout(r, 80));
+    await waitUntil(() => mountedPages.length >= 5, 2000);
     expect(maxInFlight).toBeLessThanOrEqual(2);
     expect(fetchedOrder[0]).toBe(5);
-    expect(mountedPages.sort((a, b) => a - b)).toEqual([3, 4, 5, 6, 7]);
+    expect([...mountedPages].sort((a, b) => a - b)).toEqual([3, 4, 5, 6, 7]);
 
     // Re-focusing page 5 triggers 0 new RPC calls (all served from cache/mounted)
     const callsBefore = fetchedOrder.length;
@@ -54,7 +64,7 @@ describe("Item #513 / #646 Literature Reader performance, scheduler, text cleani
 
     // Large jump (> 3 pages) increments generation and fetches new window around page 15
     scheduler.focusPage(15);
-    await new Promise((r) => setTimeout(r, 80));
+    await waitUntil(() => mountedPages.includes(15), 2000);
     expect(mountedPages).toContain(15);
     scheduler.dispose();
 
@@ -81,7 +91,7 @@ describe("Item #513 / #646 Literature Reader performance, scheduler, text cleani
     jumpScheduler.focusPage(20); // >3 page jump while activeCount === 2
     // Resolve both old-generation requests -> must drain and hydrate page 20!
     resolvers.splice(0).forEach((fn) => fn());
-    await new Promise((r) => setTimeout(r, 50));
+    await waitUntil(() => jumpMounted.includes(20), 2000);
     expect(jumpMounted).toContain(20);
     expect(jumpMounted).not.toContain(1);
     jumpScheduler.dispose();
