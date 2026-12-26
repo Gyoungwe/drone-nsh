@@ -19,7 +19,7 @@ import {
   LiteratureReaderToolbar,
   type PdfZoomPreset,
 } from "./LiteratureReaderToolbar";
-import type { ReaderAnnotationTool } from "./reader-webview-annotations";
+import type { ReaderAnchorPoint, ReaderAnnotationTool } from "./reader-webview-annotations";
 
 export interface ReaderPdfStageProps {
   readonly paper: LiteratureRecord;
@@ -40,6 +40,7 @@ export interface ReaderPdfStageProps {
   readonly activeAnnColor: LiteratureAnnotationColor;
   readonly pendingDraft: PendingAnnotationDraft | null;
   readonly editingAnnotation: LiteratureAnnotation | null;
+  readonly editingAnchor?: ReaderAnchorPoint | null;
   readonly onJumpToPage: (page: number) => void;
   readonly onZoomChange: (z: PdfZoomPreset) => void;
   readonly onAnnotationToolChange: (tool: ReaderAnnotationTool) => void;
@@ -109,6 +110,7 @@ export function ReaderPdfStage(props: ReaderPdfStageProps) {
         <AnnotationFloatingBar
           draft={props.pendingDraft}
           editingAnnotation={props.editingAnnotation}
+          editingAnchor={props.editingAnchor}
           activeColor={props.activeAnnColor}
           onCreateWithColor={props.onCreateDraftWithColor}
           onAskAi={props.onAskAiFromBar}

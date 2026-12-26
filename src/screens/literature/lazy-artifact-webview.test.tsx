@@ -26,9 +26,14 @@ describe("LazyArtifactWebView inline SVG ready state & picker activation", () =>
     expect(afterBump).toContain("bump:1");
     expect(afterBump.includes("就绪") || afterBump.includes("Ready")).toBe(true);
 
-    // Toggling elementPickerActive succeeds cleanly while ready
+    // Toggling elementPickerActive and updating extraBridgeJs succeed cleanly while ready,
+    // and onReady fires strictly once per pdfHtml lifecycle (P2-2 idempotency)
     await app.press("id:harness-toggle-picker");
+    await app.press("id:harness-bump-bridge");
     await app.wait(30);
-    expect(app.texts().join("\n")).toContain("picker:on");
+    const finalText = app.texts().join("\n");
+    expect(finalText).toContain("picker:on");
+    expect(finalText).toContain("bridge:2");
+    expect(finalText).toContain("ready:1");
   });
 });

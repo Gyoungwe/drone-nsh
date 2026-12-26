@@ -11,6 +11,7 @@ import {
   updatePaperAnnotation,
 } from "./annotations";
 import { buildContinuousReaderShellHtml, stitchContinuousPdfHtml } from "./LiteratureReaderView";
+import { extractMountablePageHtml } from "./reader-pdf-perf";
 import {
   buildScrollToPageJs,
   buildSetAnnotationsJs,
@@ -27,15 +28,40 @@ describe("Item #646 Mount-Once continuous reader, Zotero 5-color annotations & p
       pageDimensions: [{ page: 1, width: 612, height: 792 }],
       initialPage: 3,
       zoom: "fit",
+      bridgeToken: "br_test_token_123",
     });
     expect(shell).toContain('data-drone-continuous="1"');
+    expect(shell).toContain('http-equiv="Content-Security-Policy"');
+    expect(shell).toContain("img-src data:; connect-src 'none'; object-src 'none'");
     expect(shell).toContain('<section id="page-1" data-page="1" class="drone-page-sec">');
     expect(shell).toContain('<section id="page-14" data-page="14" class="drone-page-sec">');
     expect(shell).toContain(".drone-page-frame{position:relative;");
+    expect(shell).toContain(".drone-ann-layer{position:absolute;inset:0;pointer-events:none;}");
+    expect(shell).not.toContain(".drone-ann-layer{position:absolute;inset:0;pointer-events:none;z-index:");
     expect(shell).toContain("mix-blend-mode:multiply");
     expect(shell).toContain("window.__droneReader");
+    expect(shell).toContain("br_test_token_123");
+    expect(shell).toContain("el.dataset.annId===annId");
     expect(shell).toContain("aspect-ratio:612/792");
     expect(shell).toContain("第 14 / 14 页");
+
+    // P1-2 adversarial: bridgeToken authentication rejects missing/wrong token & plain text
+    expect(parseReaderBridgeMessage({ type: "viewport", visiblePage: 4, token: "br_test_token_123" }, "br_test_token_123")).toEqual({
+      type: "viewport", visiblePage: 4, windowStart: 2, windowEnd: 6,
+    });
+    expect(parseReaderBridgeMessage({ type: "viewport", visiblePage: 4 }, "br_test_token_123")).toBeNull();
+    expect(parseReaderBridgeMessage({ type: "viewport", visiblePage: 4, token: "wrong" }, "br_test_token_123")).toBeNull();
+    expect(parseReaderBridgeMessage("unauthenticated plain text", "br_test_token_123")).toBeNull();
+
+    // P1-3 adversarial: extractMountablePageHtml strips external imgs, srcset, svg, foreignObject while keeping safe base64 PNG + spans
+    const tinyPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    const hostilePage = `<body><img src="${tinyPng}"><img src="https://evil.example/leak.png" srcset="https://evil.example/2x.png 2x"><video poster="https://evil.example/p.png"></video><svg><foreignObject><iframe src="https://evil.example"></iframe></foreignObject><animate attributeName="href" values="javascript:alert(1)"/></svg><span data-width="0.4">Safe text</span></body>`;
+    const cleanedPage = extractMountablePageHtml(hostilePage);
+    expect(cleanedPage).toContain(tinyPng);
+    expect(cleanedPage).toContain("Safe text");
+    expect(cleanedPage).not.toContain("evil.example");
+    expect(cleanedPage).not.toContain("srcset=");
+    expect(cleanedPage).not.toMatch(/<svg|<foreignObject|<video|<animate/i);
 
     // 5 Warm Alabaster academic colors including purple
     expect(ANNOTATION_COLORS).toEqual(["yellow", "green", "blue", "pink", "purple"]);

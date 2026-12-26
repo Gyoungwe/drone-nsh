@@ -25,6 +25,7 @@ export interface PendingAnnotationDraft {
 export interface AnnotationFloatingBarProps {
   readonly draft: PendingAnnotationDraft | null;
   readonly editingAnnotation: LiteratureAnnotation | null;
+  readonly editingAnchor?: ReaderAnchorPoint | null;
   readonly activeColor: LiteratureAnnotationColor;
   readonly onCreateWithColor: (color: LiteratureAnnotationColor, comment?: string) => void;
   readonly onAskAi: (quote: string, page: number) => void;
@@ -68,8 +69,8 @@ export function AnnotationFloatingBar(props: AnnotationFloatingBarProps) {
   };
 
   const isVisible = () => Boolean(props.draft || props.editingAnnotation);
-  const anchorY = () => props.draft?.anchor.clientY ?? 0;
-  // Auto-avoid selection: dock to bottom when anchor is in upper third, else top
+  const anchorY = () => props.draft?.anchor.clientY ?? props.editingAnchor?.clientY ?? 0;
+  // Auto-avoid selection or clicked highlight: dock to bottom when anchor is in upper third, else top
   const dockBottom = () => anchorY() > 0 && anchorY() < 220;
 
   return (

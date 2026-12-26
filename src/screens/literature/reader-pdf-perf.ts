@@ -197,9 +197,9 @@ export class ContinuousPageScheduler {
           // Non-fatal: individual page fetch failure leaves skeleton intact
         })
         .finally(() => {
-          this.inFlight.delete(nextPage);
+          if (gen === this.generation) this.inFlight.delete(nextPage);
           this.activeCount = Math.max(0, this.activeCount - 1);
-          if (!this.disposed && gen === this.generation) this.pump();
+          if (!this.disposed) this.pump();
         });
     }
   }

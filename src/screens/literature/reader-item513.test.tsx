@@ -58,6 +58,34 @@ describe("Item #513 / #646 Literature Reader performance, scheduler, text cleani
     expect(mountedPages).toContain(15);
     scheduler.dispose();
 
+    // P1-1 regression: 2 slow in-flight requests hang while focusPage(20) jumps >3 pages;
+    // releasing old slots MUST pump the new generation queue without deadlocking!
+    const resolvers: Array<() => void> = [];
+    const jumpMounted: number[] = [];
+    const jumpScheduler = new ContinuousPageScheduler({
+      paperId: "jump-deadlock-paper",
+      totalPages: 30,
+      cache: new PdfPageCache(),
+      maxConcurrency: 2,
+      radius: 2,
+      fetchPage: async (_id, page) => {
+        if (page <= 3) {
+          await new Promise<void>((resolve) => { resolvers.push(resolve); });
+        }
+        return { html: `<body><span>Page ${page}</span></body>`, pages: 30 };
+      },
+      onPageReady: (page) => { jumpMounted.push(page); },
+    });
+    jumpScheduler.focusPage(1); // saturates concurrency = 2 with pages 1 and 2
+    expect(resolvers.length).toBe(2);
+    jumpScheduler.focusPage(20); // >3 page jump while activeCount === 2
+    // Resolve both old-generation requests -> must drain and hydrate page 20!
+    resolvers.splice(0).forEach((fn) => fn());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(jumpMounted).toContain(20);
+    expect(jumpMounted).not.toContain(1);
+    jumpScheduler.dispose();
+
     // Selection spacing repair & legacy WebView message parsing
     expect(repairPdfSelectionSpacing("thediagnostics.The evolu-\ntion ofBayesian")).toBe(
       "the diagnostics. The evolution of Bayesian",

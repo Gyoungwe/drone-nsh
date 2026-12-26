@@ -59,41 +59,52 @@ export function normalizeAnnotationRects(
 
 /**
  * Merges fragmented same-line DOMRects from multi-span PDF text layers:
- * merges adjacent rects when |r1.y - r2.y| < 0.006 and horizontal gap < 0.008.
+ * uses strict weak-order sort by y (then x), groups into lines within |dy| < 0.006,
+ * sorts each line by x, and merges adjacent rects with horizontal gap < 0.008.
  */
 export function mergeSameLineRects(
   raw: readonly LiteratureAnnotationRect[],
 ): LiteratureAnnotationRect[] {
   const clean = normalizeAnnotationRects(raw, false);
   if (clean.length <= 1) return clean;
-  const sorted = [...clean].sort((a, b) =>
-    Math.abs(a.y - b.y) < SAME_LINE_Y_EPS ? a.x - b.x : a.y - b.y,
-  );
-  const merged: { x: number; y: number; r: number; b: number }[] = [];
-  for (const rect of sorted) {
-    const rRight = rect.x + rect.w;
-    const rBottom = rect.y + rect.h;
-    const prev = merged[merged.length - 1];
-    if (
-      prev &&
-      Math.abs(prev.y - rect.y) < SAME_LINE_Y_EPS &&
-      rect.x - prev.r < SAME_LINE_GAP_EPS &&
-      prev.x - rRight < SAME_LINE_GAP_EPS
-    ) {
-      prev.x = Math.min(prev.x, rect.x);
-      prev.y = Math.min(prev.y, rect.y);
-      prev.r = Math.max(prev.r, rRight);
-      prev.b = Math.max(prev.b, rBottom);
+  const byY = [...clean].sort((a, b) => a.y - b.y || a.x - b.x);
+  const lines: { yRef: number; items: LiteratureAnnotationRect[] }[] = [];
+  for (const rect of byY) {
+    const lastLine = lines[lines.length - 1];
+    if (lastLine && Math.abs(rect.y - lastLine.yRef) < SAME_LINE_Y_EPS) {
+      lastLine.items.push(rect);
     } else {
-      merged.push({ x: rect.x, y: rect.y, r: rRight, b: rBottom });
+      lines.push({ yRef: rect.y, items: [rect] });
     }
   }
-  return merged.slice(0, MAX_RECTS).map((m) => ({
-    x: round4(clamp01(m.x)),
-    y: round4(clamp01(m.y)),
-    w: round4(clamp01(m.r - m.x)),
-    h: round4(clamp01(m.b - m.y)),
-  }));
+  const merged: LiteratureAnnotationRect[] = [];
+  for (const line of lines) {
+    line.items.sort((a, b) => a.x - b.x || a.y - b.y);
+    const acc: { x: number; y: number; r: number; b: number }[] = [];
+    for (const rect of line.items) {
+      const rRight = rect.x + rect.w;
+      const rBottom = rect.y + rect.h;
+      const prev = acc[acc.length - 1];
+      if (prev && rect.x - prev.r < SAME_LINE_GAP_EPS) {
+        prev.x = Math.min(prev.x, rect.x);
+        prev.y = Math.min(prev.y, rect.y);
+        prev.r = Math.max(prev.r, rRight);
+        prev.b = Math.max(prev.b, rBottom);
+      } else {
+        acc.push({ x: rect.x, y: rect.y, r: rRight, b: rBottom });
+      }
+    }
+    for (const m of acc) {
+      merged.push({
+        x: round4(clamp01(m.x)),
+        y: round4(clamp01(m.y)),
+        w: round4(clamp01(m.r - m.x)),
+        h: round4(clamp01(m.b - m.y)),
+      });
+      if (merged.length >= MAX_RECTS) return merged;
+    }
+  }
+  return merged;
 }
 
 /**
@@ -129,23 +140,29 @@ function parseAnchor(raw: unknown): ReaderAnchorPoint {
 
 /**
  * Validates and normalizes incoming messages from the continuous reader WebView bridge.
+ * When `expectedToken` is provided, rejects plain text and any JSON payload without `token === expectedToken`.
  */
-export function parseReaderBridgeMessage(raw: unknown): ReaderBridgeMessage | null {
+export function parseReaderBridgeMessage(
+  raw: unknown,
+  expectedToken?: string,
+): ReaderBridgeMessage | null {
   if (typeof raw === "string") {
     const trimmed = raw.trim();
     if (!trimmed) return null;
     if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
       try {
-        return parseReaderBridgeMessage(JSON.parse(trimmed));
+        return parseReaderBridgeMessage(JSON.parse(trimmed), expectedToken);
       } catch {
-        // fall through to plain selection
+        return null;
       }
     }
+    if (expectedToken) return null;
     const clean = repairPdfSelectionSpacing(trimmed);
     return clean ? { type: "selection", text: clean.slice(0, 4000) } : null;
   }
-  if (!raw || typeof raw !== "object") return null;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;
+  if (expectedToken && obj.token !== expectedToken) return null;
   const type = obj.type;
   if (type === "viewport") {
     const vp = Number(obj.visiblePage);

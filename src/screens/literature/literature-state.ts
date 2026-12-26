@@ -114,10 +114,14 @@ export function createLiteratureState(props: LiteratureScreenProps) {
 
   const handlePersistLastPage = (paperId: string, pageNum: number) => {
     if (pageNum < 1) return;
-    if (activePreviewPaper?.id === paperId) activePreviewPage = pageNum;
     const target = allRecords().find((r) => r.id === paperId) ?? (inspectedPaper()?.id === paperId ? inspectedPaper() : null);
-    if (!target || target.lastPage === pageNum) return;
-    const updated: LiteratureRecord = { ...target, lastPage: pageNum };
+    if (!target) return;
+    const updated: LiteratureRecord = target.lastPage === pageNum ? target : { ...target, lastPage: pageNum };
+    if (activePreviewPaper?.id === paperId) {
+      activePreviewPaper = updated;
+      activePreviewPage = pageNum;
+    }
+    if (target.lastPage === pageNum) return;
     allRecords.set(allRecords().map((r) => (r.id === paperId ? updated : r)));
     if (inspectedPaper()?.id === paperId) inspectedPaper.set(updated);
   };

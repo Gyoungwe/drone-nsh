@@ -148,15 +148,16 @@ export function sanitizeStitchedPageBody(html: string): string {
   const bodyMatch = /<body[^>]*>([\s\S]*?)<\/body>/i.exec(html);
   const base = bodyMatch ? bodyMatch[1]! : html;
   const stripped = stripPatternLoop(base, [
-    /<!doctype[^>]*>/gi,
+    /<!--[\s\S]*?(?:-->|$)/g,
+    /<!(?:doctype|entity)[^>]*>/gi,
     /<(?:[a-z][a-z0-9_.-]*:)?script\b[^>]*>[\s\S]*?(?:<\/(?:[a-z][a-z0-9_.-]*:)?script\s*>|$)/gi,
     /<\/?(?:[a-z][a-z0-9_.-]*:)?script\b[^>]*>/gi,
     /<(?:[a-z][a-z0-9_.-]*:)?style\b[^>]*>[\s\S]*?(?:<\/(?:[a-z][a-z0-9_.-]*:)?style\s*>|$)/gi,
-    /<(?:[a-z][a-z0-9_.-]*:)?(iframe|object|applet|form|noscript)\b[^>]*>[\s\S]*?(?:<\/(?:[a-z][a-z0-9_.-]*:)?\1\s*>|$)/gi,
-    /<\/?(?:[a-z][a-z0-9_.-]*:)?(?:iframe|object|embed|applet|base|link|meta|form|noscript)\b[^>]*\/?>/gi,
+    /<(?:[a-z][a-z0-9_.-]*:)?(iframe|object|applet|form|noscript|svg|foreignObject|animate\w*|set|handler|video|audio)\b[^>]*>[\s\S]*?(?:<\/(?:[a-z][a-z0-9_.-]*:)?\1\s*>|$)/gi,
+    /<\/?(?:[a-z][a-z0-9_.-]*:)?(?:iframe|object|embed|applet|base|link|meta|form|noscript|svg|foreignObject|animate\w*|set|handler|video|audio|source)\b[^>]*\/?>/gi,
     /<\/?(?:html|head|body|section)\b[^>]*>/gi,
   ]);
-  return stripped.converged ? sanitizeHtmlTagAttributes(stripped.value.trim()) : "";
+  return stripped.converged ? sanitizeHtmlTagAttributes(stripped.value.trim(), true) : "";
 }
 
 export function sanitizeHtmlPreviewFragment(raw: string): string {
@@ -206,7 +207,11 @@ export interface ContinuousShellOptions {
   readonly pageDimensions?: readonly LiteraturePageDimension[];
   readonly initialPage?: number;
   readonly zoom?: string;
+  readonly bridgeToken?: string;
 }
+
+const CONTINUOUS_READER_CSP_META =
+  '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data:; connect-src \'none\'; object-src \'none\'; base-uri \'none\'; form-action \'none\'">';
 
 /**
  * Mount-Once Continuous PDF Shell (~12 KB for 50+ pages):
@@ -242,7 +247,7 @@ export function buildContinuousReaderShellHtml(options: ContinuousShellOptions):
     ".drone-page-content img{display:block;width:100%;height:auto;user-select:none;-webkit-user-drag:none;}",
     ".drone-page-content span{position:absolute;color:transparent;white-space:pre;transform-origin:0 0;line-height:1;cursor:text;}",
     `.drone-page-skeleton{width:100%;height:100%;min-height:360px;background:${p.surfaceSubtle};}`,
-    ".drone-ann-layer{position:absolute;inset:0;pointer-events:none;z-index:4;}",
+    ".drone-ann-layer{position:absolute;inset:0;pointer-events:none;}",
     ".drone-ann-hl{position:absolute;mix-blend-mode:multiply;border-radius:2px;pointer-events:auto;cursor:pointer;}",
     ".drone-ann-ul{position:absolute;border-bottom:2px solid transparent;pointer-events:auto;cursor:pointer;}",
     ".drone-ann-area{position:absolute;border:2px solid;border-radius:3px;pointer-events:auto;cursor:pointer;}",
@@ -256,8 +261,8 @@ export function buildContinuousReaderShellHtml(options: ContinuousShellOptions):
   ].join("");
 
   const runtime = `(function(){
-var TOTAL=${total},lastReported=${initialPage},guardUntil=0,rafId=0,currentSearch="";
-function post(obj){if(window.nsh&&window.nsh.postMessage)window.nsh.postMessage(JSON.stringify(obj));}
+var TOTAL=${total},lastReported=${initialPage},guardUntil=0,rafId=0,currentSearch="",TOKEN=${safeJsonForJs(options.bridgeToken ?? "")};
+function post(obj){if(window.nsh&&window.nsh.postMessage){if(TOKEN)obj.token=TOKEN;window.nsh.postMessage(JSON.stringify(obj));}}
 function alignFrame(frame){
   var w=frame&&frame.clientWidth;if(!w)return;
   var spans=Array.from(frame.querySelectorAll(".drone-page-content span[data-width]"));
@@ -355,7 +360,7 @@ if(${initialPage}>1){window.__droneReader.scrollToPage(${initialPage},{behavior:
 emitViewport(${initialPage});
 })();`;
 
-  return `<!doctype html><html data-drone-continuous="1"><head><meta charset="utf-8"><style>${css}</style></head><body data-tool="select"><div id="drone-pages-root">${sections.join("")}</div><script>${runtime}</script></body></html>`;
+  return `<!doctype html><html data-drone-continuous="1"><head>${CONTINUOUS_READER_CSP_META}<meta charset="utf-8"><style>${css}</style></head><body data-tool="select"><div id="drone-pages-root">${sections.join("")}</div><script>${runtime}</script></body></html>`;
 }
 
 /**

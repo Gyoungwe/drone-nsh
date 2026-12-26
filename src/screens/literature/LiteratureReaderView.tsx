@@ -193,6 +193,7 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
           activeAnnColor={r.activeAnnColor()}
           pendingDraft={r.pendingDraft()}
           editingAnnotation={r.editingAnnotation()}
+          editingAnchor={r.editingAnchor()}
           onJumpToPage={r.handleJumpToPage}
           onZoomChange={(z) => r.zoom.set(z)}
           onAnnotationToolChange={(t) => r.annotationTool.set(t)}
@@ -202,6 +203,7 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
             if (!next) {
               r.searchQuery.set("");
               r.searchHits.set([]);
+              r.handleClearSearchHighlight();
             }
           }}
           onSearchQueryChange={(q) => r.searchQuery.set(q)}
@@ -217,6 +219,7 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
           onDismissFloatingBar={() => {
             r.pendingDraft.set(null);
             r.editingAnnotation.set(null);
+            r.editingAnchor.set(null);
           }}
         />
 

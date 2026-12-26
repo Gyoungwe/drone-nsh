@@ -22,6 +22,7 @@ import {
   buildSetToolJs,
   buildSetZoomJs,
   parseReaderBridgeMessage,
+  type ReaderAnchorPoint,
   type ReaderAnnotationTool,
 } from "./reader-webview-annotations";
 import { lt } from "./strings";
@@ -56,6 +57,7 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
   const activeAnnColor = signal<LiteratureAnnotationColor>("yellow");
   const pendingDraft = signal<PendingAnnotationDraft | null>(null);
   const editingAnnotation = signal<LiteratureAnnotation | null>(null);
+  const editingAnchor = signal<ReaderAnchorPoint | null>(null);
 
   const outlineItems = signal<readonly LiteratureOutlineItem[]>([]);
   const outlineLoading = signal<boolean>(false);
@@ -77,6 +79,7 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
 
   let webViewHandle: LazyArtifactWebViewHandle | null = null;
   let scheduler: ContinuousPageScheduler | null = null;
+  let activeBridgeToken = "";
   let translateSeq = 0;
   let modelPatchSeq = 0;
   let autoTimer: ReturnType<typeof setTimeout> | undefined;
@@ -181,7 +184,8 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
     selectionText.set(""); translating.set(false); translatedText.set(null);
     translatedModel.set(null); translatedTerms.set([]); translateError.set(null);
     copyFeedback.set(null); vaultBanner.set(null); searchHits.set([]); activeHitIndex.set(0);
-    pendingDraft.set(null); editingAnnotation.set(null); annotationTool.set("select");
+    pendingDraft.set(null); editingAnnotation.set(null); editingAnchor.set(null); annotationTool.set("select");
+    activeBridgeToken = `br_${Math.random().toString(36).slice(2)}_${Date.now().toString(36)}`;
     const initPage = Math.max(1, props.pdfPage?.number ?? paper.lastPage ?? 1);
     currentPage.set(initPage); documentReady.set(false); shellHtml.set(undefined);
 
@@ -207,23 +211,15 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
         totalPages.set(count);
         const target = Math.max(1, Math.min(count, initPage));
         currentPage.set(target);
-        shellHtml.set(
-          buildContinuousReaderShellHtml({
-            totalPages: count,
-            pageDimensions: metrics?.pages,
-            initialPage: target,
-            zoom: zoom(),
-          }),
-        );
+        shellHtml.set(buildContinuousReaderShellHtml({
+          totalPages: count, pageDimensions: metrics?.pages, initialPage: target, zoom: zoom(), bridgeToken: activeBridgeToken,
+        }));
         documentReady.set(true);
         if (activeClient.literature.previewPage) {
           scheduler = new ContinuousPageScheduler({
-            paperId,
-            totalPages: count,
+            paperId, totalPages: count,
             fetchPage: (id, p) => activeClient.literature.previewPage!(id, p),
-            onPageReady: (p, safeInnerHtml) => {
-              webViewHandle?.injectJavaScript(buildMountPageJs(p, safeInnerHtml));
-            },
+            onPageReady: (p, safeInnerHtml) => { webViewHandle?.injectJavaScript(buildMountPageJs(p, safeInnerHtml)); },
           });
         }
       });
@@ -237,18 +233,9 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
   });
 
   // Zero-reload hot updates via injectJavaScript
-  effect(() => {
-    const list = annotations();
-    webViewHandle?.injectJavaScript(buildSetAnnotationsJs(list));
-  });
-  effect(() => {
-    const tool = annotationTool();
-    webViewHandle?.injectJavaScript(buildSetToolJs(tool));
-  });
-  effect(() => {
-    const z = zoom();
-    webViewHandle?.injectJavaScript(buildSetZoomJs(z));
-  });
+  effect(() => { webViewHandle?.injectJavaScript(buildSetAnnotationsJs(annotations())); });
+  effect(() => { webViewHandle?.injectJavaScript(buildSetToolJs(annotationTool())); });
+  effect(() => { webViewHandle?.injectJavaScript(buildSetZoomJs(zoom())); });
 
   const handleWebViewReady = (handle: LazyArtifactWebViewHandle) => {
     webViewHandle = handle;
@@ -289,7 +276,7 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
   };
 
   const handleBridgeMessage = (raw: unknown) => {
-    const msg = parseReaderBridgeMessage(raw);
+    const msg = parseReaderBridgeMessage(raw, activeBridgeToken || undefined);
     if (!msg) return;
     if (msg.type === "viewport" || msg.type === "page") {
       const target = msg.type === "viewport" ? msg.visiblePage : msg.page;
@@ -315,6 +302,7 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
     if (msg.type === "annotation_click") {
       pendingDraft.set(null);
       editingAnnotation.set(annotations().find((a) => a.id === msg.id) ?? null);
+      editingAnchor.set(msg.anchor);
       return;
     }
     if (msg.type === "selection") {
@@ -372,7 +360,7 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
     rightTab, railOpen, railWidth, clampedRailWidth, headerStatus,
     zoom, annotationTool, shellHtml,
     searchOpen, searchQuery, searching, searchHits, activeHitIndex,
-    annotations, activeAnnColor, pendingDraft, editingAnnotation,
+    annotations, activeAnnColor, pendingDraft, editingAnnotation, editingAnchor,
     outlineItems, outlineLoading,
     autoTranslate, targetLang, selectionText, translating, translatedText, translatedModel,
     translatedTerms, translateError, copyFeedback, selectedTranslationModel, savingVault, vaultBanner,
@@ -390,6 +378,7 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
     handleTranslationModelChange,
     handleInPaperSearch: actions.handleInPaperSearch,
     handleStepHit: actions.handleStepHit,
+    handleClearSearchHighlight: () => webViewHandle?.injectJavaScript(buildSearchHighlightJs("")),
     flushLastPage,
   };
 }

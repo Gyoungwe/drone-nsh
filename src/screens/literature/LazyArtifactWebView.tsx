@@ -119,11 +119,7 @@ export function decoratePreviewHtml(
 function tryParseBridgePayload(raw: string): unknown {
   const trimmed = raw.trim();
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-    try {
-      return JSON.parse(trimmed);
-    } catch {
-      return raw;
-    }
+    try { return JSON.parse(trimmed); } catch { return raw; }
   }
   return raw;
 }
@@ -135,6 +131,8 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
   let prevOpen: boolean | undefined;
   let prevPdfHtml: string | undefined;
   let readyTimer: ReturnType<typeof setTimeout> | undefined;
+  let readyNotified = false;
+  let lastInjectedExtraBridgeJs: string | undefined;
   const pickerToken = `pk_${Math.random().toString(36).slice(2)}_${Date.now().toString(36)}`;
 
   const handle: LazyArtifactWebViewHandle = {
@@ -160,8 +158,8 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
       webViewRef?.injectJavaScript(buildPickerJs(untracked(() => Boolean(props.elementPickerActive))));
     }
     const extra = untracked(() => props.extraBridgeJs);
-    if (extra) webViewRef?.injectJavaScript(extra);
-    props.onReady?.(handle);
+    if (extra && extra !== lastInjectedExtraBridgeJs) { lastInjectedExtraBridgeJs = extra; webViewRef?.injectJavaScript(extra); }
+    if (!readyNotified) { readyNotified = true; props.onReady?.(handle); }
   };
 
   const scheduleInlineReady = (expectedHtml: string | undefined) => {
@@ -181,8 +179,8 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
     const html = props.pdfHtml;
     if (open === prevOpen && html === prevPdfHtml) return;
     const isInitial = prevOpen === undefined;
-    prevOpen = open;
-    prevPdfHtml = html;
+    prevOpen = open; prevPdfHtml = html;
+    readyNotified = false; lastInjectedExtraBridgeJs = undefined;
     if (!isInitial) {
       queueMicrotask(() => {
         if (prevOpen === open && prevPdfHtml === html) { loadState.set("loading"); webError.set(null); }
@@ -203,7 +201,8 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
 
   effect(() => {
     const extra = props.extraBridgeJs;
-    if (!extra || !canMountWebView() || loadState() !== "ready") return;
+    if (!extra || extra === lastInjectedExtraBridgeJs || !canMountWebView() || loadState() !== "ready") return;
+    lastInjectedExtraBridgeJs = extra;
     webViewRef?.injectJavaScript(extra);
   });
 
@@ -224,11 +223,9 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
     });
   const initialInjectedJs = (): string | undefined => {
     const parts: string[] = [];
-    if (props.kind === "html" && props.enableElementPicker) {
-      parts.push(buildPickerJs(untracked(() => Boolean(props.elementPickerActive))));
-    }
+    if (props.kind === "html" && props.enableElementPicker) parts.push(buildPickerJs(untracked(() => Boolean(props.elementPickerActive))));
     const extra = untracked(() => props.extraBridgeJs);
-    if (extra) parts.push(extra);
+    if (extra) { lastInjectedExtraBridgeJs = extra; parts.push(extra); }
     return parts.length > 0 ? parts.join("\n") : undefined;
   };
 
