@@ -16,7 +16,13 @@ import {
   setProjectAlias,
   toggleCollapsedGroup,
 } from "./sidebar-projects";
-import { isDefaultStandaloneSlidesCwd, syncStandaloneSlideSessionIds } from "./sidebar-session-filter";
+import {
+  buildRegisteredProjectCwdSet,
+  canonicalizeFilterCwd,
+  isDefaultStandaloneSlidesCwd,
+  isStandaloneSlideSession,
+  syncStandaloneSlideSessionIds,
+} from "./sidebar-session-filter";
 
 const PROJECTS: readonly ProjectSpace[] = [
   {
@@ -379,5 +385,47 @@ describe("sidebar-projects pure logic", () => {
     } finally {
       syncStandaloneSlideSessionIds([]);
     }
+  });
+
+  test("normalizes Windows backslashes, mixed slashes, and drive/path case in standalone slide filter", () => {
+    expect(canonicalizeFilterCwd("C:\\Users\\Alice\\Documents\\Drone\\Slides\\Talk-1\\")).toBe(
+      "c:/users/alice/documents/drone/slides/talk-1",
+    );
+    expect(canonicalizeFilterCwd("c:/Users/Alice\\Documents/Drone\\Slides/Talk-1/")).toBe(
+      "c:/users/alice/documents/drone/slides/talk-1",
+    );
+
+    const winRegisteredProj: ProjectSpace = {
+      id: "proj-win-slides",
+      name: "Win Slides Project",
+      cwd: "C:\\Users\\Alice\\Documents\\Drone\\Slides\\RegisteredDeck\\",
+      trusted: true,
+      sessionCount: 1,
+      goals: [],
+    };
+    const regSet = buildRegisteredProjectCwdSet([winRegisteredProj]);
+
+    // Session with mixed slashes and different case matches registered Windows ProjectSpace -> NOT excluded
+    expect(
+      isStandaloneSlideSession(
+        { id: "s-win-reg", cwd: "c:/users/alice\\Documents/Drone/Slides/registereddeck/" },
+        regSet,
+      ),
+    ).toBe(false);
+    // Also works when caller passes raw un-normalized registered CWD strings (as in sidebar-projects.ts)
+    expect(
+      isStandaloneSlideSession(
+        { id: "s-win-reg-raw", cwd: "c:/users/alice/documents/drone/slides/registereddeck" },
+        new Set(["C:\\Users\\Alice\\Documents\\Drone\\Slides\\RegisteredDeck"]),
+      ),
+    ).toBe(false);
+
+    // Unregistered Windows standalone slide path with mixed slashes -> excluded
+    expect(
+      isStandaloneSlideSession(
+        { id: "s-win-standalone", cwd: "C:\\Users\\Alice/Documents\\Drone/Slides\\OtherTalk" },
+        regSet,
+      ),
+    ).toBe(true);
   });
 });
