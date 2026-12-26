@@ -1,4 +1,4 @@
-import { describe, expect, test } from "nsh/test";
+import { describe, expect, open, test } from "nsh/test";
 import { CARBON_DENSITY } from "../../theme";
 import { buildLiteratureTableColumns } from "../literature/LiteratureTable";
 import { computeCompactHeatmapDimensions } from "../settings/UsageBentoRow1";
@@ -82,5 +82,40 @@ describe("Item #640 Wave D3 · High-Density Scientific UI Polish", () => {
     expect(dims.cellSize).toBe(12);
     expect(dims.width).toBe(12 * 12 + 11 * dims.gap);
     expect(dims.height).toBe(7 * 12 + 6 * dims.gap);
+  });
+
+  test("P2-2/P3-1 ScheduleWeekGrid <720px resets narrowStart on Today click and week switch", async () => {
+    const app = await open("../../../tests/harnesses/screens/shell/__i640_d2_harness__.tsx", {
+      width: 680,
+      height: 820,
+      platform: "macos",
+      host: { params: { mode: "schedule-week-narrow", stageWidth: 680 } },
+    });
+
+    await app.waitFor("id:week-narrow-window-bar");
+    await app.waitFor("id:week-day-header-2026-04-13");
+    expect(app.shows("id:week-day-header-2026-04-19")).toBe(false);
+
+    // Slide to Fri–Sun (4 steps of +1 day)
+    for (let i = 0; i < 4; i++) {
+      await app.press("id:week-window-next");
+    }
+    await app.waitFor("id:week-day-header-2026-04-19");
+    expect(app.shows("id:week-day-header-2026-04-13")).toBe(false);
+
+    // Clicking Today resets narrowStart so Monday (today) is visible again
+    await app.press("id:calendar-today");
+    await app.waitFor("id:week-day-header-2026-04-13");
+    expect(app.shows("id:week-day-header-2026-04-19")).toBe(false);
+
+    // Slide to Fri–Sun again, then switch to next week -> resets to start of next week (Mon Apr 20)
+    for (let i = 0; i < 4; i++) {
+      await app.press("id:week-window-next");
+    }
+    await app.waitFor("id:week-day-header-2026-04-19");
+
+    await app.press("id:calendar-next");
+    await app.waitFor("id:week-day-header-2026-04-20");
+    expect(app.shows("id:week-day-header-2026-04-26")).toBe(false);
   });
 });

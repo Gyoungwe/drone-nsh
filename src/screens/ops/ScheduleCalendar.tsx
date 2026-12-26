@@ -104,6 +104,7 @@ export interface ScheduleCalendarProps {
 export function ScheduleCalendar(props: ScheduleCalendarProps) {
   const initialNow = () => props.now ?? new Date();
   const cursor = signal(initialNow());
+  const todayResetTick = signal(0);
   const zh = () => language() === "zh";
   const rows = () => calendarRows(cursor(), props.unit);
 
@@ -175,6 +176,7 @@ export function ScheduleCalendar(props: ScheduleCalendarProps) {
             variant="ghost"
             onPress={() => {
               cursor.set(initialNow());
+              todayResetTick.update((n) => n + 1);
               props.onOpen("");
             }}
           >
@@ -193,6 +195,7 @@ export function ScheduleCalendar(props: ScheduleCalendarProps) {
           calendarItems={props.calendarItems ?? []}
           selectedScheduleId={props.selected}
           availableWidth={props.availableWidth}
+          resetKey={todayResetTick()}
           now={initialNow()}
           onOpenSchedule={handleOpenSchedule}
           onOpenCalendarItem={handleOpenCalendarItem}

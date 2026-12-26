@@ -24,7 +24,9 @@ export const VIEWPORT_PRESETS = Object.freeze({
 });
 
 export const DEFAULT_VIEWPORT_KEYS = Object.freeze(["desktop", "laptop", "tablet", "mobile"]);
+export const DEFAULT_SETTLE_MS = 250;
 const FILENAME_RE = /\b[\w.-]+\.(?:tsx?|jsx?|mjs|cjs|json|md|pdf|png|jpe?g|svg|csv|tsv|xlsx?|py|rs|html?|css)\b/gi;
+const NUMERIC_WID_RE = /^\d+$/;
 
 export function classifySizeClass(width) {
   if (!Number.isFinite(width) || width < 600) return "compact";
@@ -143,32 +145,75 @@ function runJson(cmd, args) {
   return JSON.parse(raw);
 }
 
-function findAppWindowId(appName) {
+export function validateWindowId(raw) {
+  const wid = String(raw ?? "").trim();
+  if (!NUMERIC_WID_RE.test(wid)) {
+    throw new Error(`Invalid window ID "${wid}": expected numeric CGWindowID.`);
+  }
+  return wid;
+}
+
+export function resolveActualBounds(win, fallback) {
+  const box = win?.bounds ?? win?.frame ?? win ?? {};
+  const rawW = Number(box.width);
+  const rawH = Number(box.height);
+  const width = Number.isFinite(rawW) && rawW > 0 ? Math.round(rawW) : fallback.width;
+  const height = Number.isFinite(rawH) && rawH > 0 ? Math.round(rawH) : fallback.height;
+  return {
+    width,
+    height,
+    requestedWidth: fallback.width,
+    requestedHeight: fallback.height,
+    clamped: width !== fallback.width || height !== fallback.height,
+    sizeClass: classifySizeClass(width),
+  };
+}
+
+function sleepSync(ms) {
+  if (!Number.isFinite(ms) || ms <= 0) return;
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.round(ms));
+}
+
+function findAppWindow(appName) {
   const data = runJson("orca", ["computer", "windows", "--app", appName, "--json"]);
   const list = Array.isArray(data) ? data : data.windows ?? [];
-  const win = list.find((w) => w && (w.windowId || w.id || w.cgWindowId));
+  return list.find((w) => w && (w.windowId || w.id || w.cgWindowId)) ?? null;
+}
+
+function findAppWindowId(appName) {
+  const win = findAppWindow(appName);
   if (!win) {
     throw new Error(`No visible window found for app "${appName}".`);
   }
-  return String(win.windowId ?? win.id ?? win.cgWindowId);
+  return validateWindowId(win.windowId ?? win.id ?? win.cgWindowId);
 }
 
-function captureLiveFrame(appName, wid, vp, runDir) {
+function captureLiveFrame(appName, wid, vp, runDir, settleMs = DEFAULT_SETTLE_MS) {
   execFileSync(
     "orca",
     ["computer", "window-bounds", "--app", appName, "--width", String(vp.width), "--height", String(vp.height)],
     { stdio: "ignore" },
   );
-  const screenshotPath = path.join(runDir, `${vp.id}-${vp.width}x${vp.height}.png`);
+  sleepSync(settleMs);
+  let actual = resolveActualBounds(null, vp);
+  try {
+    actual = resolveActualBounds(findAppWindow(appName), vp);
+  } catch {
+    // Keep requested dimensions when window bounds cannot be re-queried.
+  }
+  const screenshotPath = path.join(runDir, `${vp.id}-${actual.width}x${actual.height}.png`);
   execFileSync("screencapture", ["-l", wid, "-o", "-x", screenshotPath], { stdio: "ignore" });
   const axTree = runJson("orca", ["computer", "tree", "--app", appName, "--json"]);
   return {
     id: vp.id,
-    label: `${vp.id} (${vp.width}x${vp.height} · ${vp.sizeClass})`,
+    label: `${vp.id} (${actual.width}x${actual.height} · ${actual.sizeClass})`,
     viewport: vp.id,
-    width: vp.width,
-    height: vp.height,
-    sizeClass: vp.sizeClass,
+    width: actual.width,
+    height: actual.height,
+    requestedWidth: actual.requestedWidth,
+    requestedHeight: actual.requestedHeight,
+    clamped: actual.clamped,
+    sizeClass: actual.sizeClass,
     screenshot: screenshotPath,
     redundancy: auditTextRedundancy(collectAxTexts(axTree)),
   };

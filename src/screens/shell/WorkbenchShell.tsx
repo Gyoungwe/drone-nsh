@@ -45,12 +45,7 @@ import { isShelfRoute, resolveRailTestID, ROUTE_TITLES, type ViewportMode, type 
 
 export type { ArtifactPreviewInfo, InspectorMode, InspectorTodoItem, ShellRoute, ViewportMode, WorkbenchShellProps };
 
-/**
- * Drone Native Workbench Shell:
- * Free-form dockable panels (drag anywhere, tab-stack, or detach) + responsive anti-squeeze
- * convergence (auto-collapse inspector -> 52px icon rail -> tab-fold, never crushing content).
- * Zero `animateLayout` on shell / split-group / DockArea to prevent #2066 layout reflow drops.
- */
+/** Drone Native Workbench Shell: dockable panels + responsive anti-squeeze (zero animateLayout on shell/DockArea, #2066). */
 export function WorkbenchShell(props: WorkbenchShellProps) {
   const internalSidebarOpen = signal(props.defaultSidebarOpen ?? true);
   const internalInspectorOpen = signal(props.defaultInspectorOpen ?? false);
@@ -81,6 +76,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     return mode === "medium" ? true : mode === "desktop" || mode === "compact" ? false : !isCompact() && isMediumWindow(windowSize().width);
   });
   const isOverlayShell = () => isCompact() || isMedium();
+  effect(() => { if (!isOverlayShell()) { mobileSessionsOpen.set(false); mobileInspectorOpen.set(false); } });
 
   const desktopSidebarOpen = () => (props.sidebarOpen !== undefined ? props.sidebarOpen : internalSidebarOpen());
   const focusedDockState = () =>
@@ -103,14 +99,22 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
   const hideInspectorToggle = () => effectiveRoute() === "literature" || (isShelfRoute(effectiveRoute()) && !props.hasCustomInspector);
 
   const toggleSidebar = () => {
-    if (isOverlayShell()) return mobileSessionsOpen.set(!mobileSessionsOpen());
+    if (isOverlayShell()) {
+      const next = !mobileSessionsOpen();
+      if (next) mobileInspectorOpen.set(false);
+      return mobileSessionsOpen.set(next);
+    }
     const next = !desktopSidebarOpen();
     if (props.sidebarOpen === undefined) internalSidebarOpen.set(next);
     props.onSidebarOpenChange?.(next);
   };
 
   const toggleInspector = () => {
-    if (isOverlayShell()) return mobileInspectorOpen.set(!mobileInspectorOpen());
+    if (isOverlayShell()) {
+      const next = !mobileInspectorOpen();
+      if (next) mobileSessionsOpen.set(false);
+      return mobileInspectorOpen.set(next);
+    }
     const next = !desktopInspectorOpen();
     if (props.inspectorOpen === undefined) internalInspectorOpen.set(next);
     props.onInspectorOpenChange?.(next);
@@ -137,7 +141,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     onTearOutPanel: props.onTearOutPanel,
   });
 
-  const toggleInspectorIfHere = () => { if (!hideInspectorToggle() && (isOverlayShell() || inspectorHere())) toggleInspector(); };
+  const toggleInspectorIfHere = () => { if (!hideInspectorToggle() && inspectorHere()) toggleInspector(); };
   keymap.bind({
     [WORKBENCH_SHORTCUTS.sidebar]: () => toggleSidebar(),
     [WORKBENCH_SHORTCUTS.inspector]: toggleInspectorIfHere,
@@ -272,7 +276,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
         <WorkbenchCompactShell
           route={props.route} headerTitle={headerTitle()} isRunning={isRunning()} activeSessionId={props.activeSessionId}
           previewArtifact={Boolean(props.previewArtifact)} sessionsOpen={mobileSessionsOpen()} inspectorOpen={mobileInspectorOpen()}
-          hideInspectorToggle={hideInspectorToggle()} onRouteChange={handleRouteChange} onToggleSidebar={toggleSidebar}
+          hideInspectorToggle={hideInspectorToggle() || !inspectorHere()} onRouteChange={handleRouteChange} onToggleSidebar={toggleSidebar}
           onCloseSessions={() => mobileSessionsOpen.set(false)} onToggleInspector={toggleInspector} onCloseInspector={() => mobileInspectorOpen.set(false)}
           renderSidebar={renderSidebar} renderInspector={renderInspector}
         >
@@ -284,7 +288,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
         <WorkbenchMediumShell
           route={props.route} effectiveRoute={effectiveRoute()} headerTitle={headerTitle()} isRunning={isRunning()}
           activeSessionId={props.activeSessionId} previewArtifact={Boolean(props.previewArtifact)} sessions={props.sessions}
-          sessionsOpen={mobileSessionsOpen()} inspectorOpen={mobileInspectorOpen()} hideInspectorToggle={hideInspectorToggle()}
+          sessionsOpen={mobileSessionsOpen()} inspectorOpen={mobileInspectorOpen()} hideInspectorToggle={hideInspectorToggle() || !inspectorHere()}
           onRouteChange={handleRouteChange} onNewSession={() => props.onNewSession()} onSelectSession={handleSelectSession}
           onOpenCommandPalette={props.onOpenCommandPalette} onToggleSidebar={toggleSidebar} onCloseSessions={() => mobileSessionsOpen.set(false)}
           onToggleInspector={toggleInspector} onCloseInspector={() => mobileInspectorOpen.set(false)}

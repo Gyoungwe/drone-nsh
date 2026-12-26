@@ -6,8 +6,10 @@ import test from "node:test";
 import {
   auditTextRedundancy,
   parseArgs,
+  resolveActualBounds,
   resolveViewports,
   runCapture,
+  validateWindowId,
 } from "./visual-qa-capture.mjs";
 
 test("parseArgs parses --app, --run-dir, --viewports, and --dry-run with defaults", () => {
@@ -101,4 +103,32 @@ test("runCapture --dry-run writes Contact-Sheet-compatible manifest.json without
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("validateWindowId enforces numeric CGWindowID and rejects malformed values", () => {
+  assert.equal(validateWindowId(42819), "42819");
+  assert.equal(validateWindowId(" 901 "), "901");
+  assert.throws(() => validateWindowId(""), /Invalid window ID/);
+  assert.throws(() => validateWindowId("abc"), /Invalid window ID/);
+  assert.throws(() => validateWindowId("123; rm -rf /"), /Invalid window ID/);
+  assert.throws(() => validateWindowId(null), /Invalid window ID/);
+});
+
+test("resolveActualBounds records macOS visibleFrame height clamping without failing", () => {
+  const tablet = { id: "tablet", width: 768, height: 1024, sizeClass: "medium" };
+  const clamped = resolveActualBounds({ bounds: { width: 768, height: 1007 } }, tablet);
+  assert.equal(clamped.width, 768);
+  assert.equal(clamped.height, 1007);
+  assert.equal(clamped.requestedWidth, 768);
+  assert.equal(clamped.requestedHeight, 1024);
+  assert.equal(clamped.clamped, true);
+  assert.equal(clamped.sizeClass, "medium");
+
+  const exact = resolveActualBounds({ frame: { width: 768, height: 1024 } }, tablet);
+  assert.equal(exact.clamped, false);
+
+  const fallback = resolveActualBounds(null, tablet);
+  assert.equal(fallback.width, 768);
+  assert.equal(fallback.height, 1024);
+  assert.equal(fallback.clamped, false);
 });

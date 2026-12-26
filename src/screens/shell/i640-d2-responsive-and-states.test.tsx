@@ -104,4 +104,76 @@ describe("Item #640 Wave D2 responsive shells, layout fixes, and 6-state contrac
     expect(dropdown.width).toBeGreaterThan(500);
     expect(app.shows("id:swarm-directory-tree-collapsed")).toBe(false);
   });
+
+  test("P1-1: Desktop compact (<600pt) mounts WorkbenchCompactShell with home/squadron/slides/resources/settings and CommandPalette reachable", async () => {
+    const app = await open(APP_HARNESS, {
+      width: 390,
+      height: 844,
+      platform: "macos",
+    });
+
+    await app.waitFor("id:workbench-compact-shell");
+    expect(app.shows("id:drone-mobile-shell")).toBe(false);
+    await app.waitFor("id:screen-home");
+
+    // Open compact drawer -> all primary routes + settings + command palette must be reachable
+    const visitRoute = async (navId: string, screenId: string) => {
+      await app.press("id:topbar-toggle-sidebar");
+      await app.waitFor("id:mobile-sessions-sheet");
+      await app.waitFor(`id:${navId}`);
+      await app.press(`id:${navId}`);
+      await app.waitUntil(() => !app.shows("id:mobile-sessions-sheet"));
+      await app.waitFor(`id:${screenId}`);
+    };
+
+    await visitRoute("sidebar-nav-squadron", "screen-squadron");
+    await visitRoute("sidebar-nav-slides", "screen-slides");
+    await visitRoute("sidebar-nav-resources", "screen-resources");
+    await visitRoute("sidebar-nav-settings", "screen-settings");
+    await visitRoute("sidebar-nav-home", "screen-home");
+
+    // CommandPalette remains mounted and openable in <600pt compact shell
+    await app.press("id:topbar-toggle-sidebar");
+    await app.waitFor("id:mobile-sessions-sheet");
+    await app.press("id:sidebar-cmdk");
+    await app.waitFor("id:global-command-palette");
+  });
+
+  test("P2-1: WorkbenchMediumShell enforces dual-drawer mutual exclusion, resets across 600<->840 breakpoint, and hides Inspector toggle on home", async () => {
+    const app = await open(D2_HARNESS, {
+      width: 768,
+      height: 1024,
+      platform: "macos",
+      host: { params: { mode: "medium-shell" } },
+    });
+
+    await app.waitFor("id:workbench-medium-shell");
+    // 1. On home route, Inspector toggle button must be hidden
+    expect(app.shows("id:topbar-toggle-inspector")).toBe(false);
+
+    // Switch to active conversation with messages -> Inspector toggle appears
+    await app.host.send("set_route", "conversation");
+    await app.waitFor("id:topbar-toggle-inspector");
+
+    // 2. Dual-drawer mutual exclusion: opening inspector closes sessions sheet, and vice versa
+    await app.press("id:topbar-toggle-sidebar");
+    await app.waitFor("id:medium-sessions-sheet");
+    expect(app.shows("id:medium-inspector-sheet")).toBe(false);
+
+    await app.host.send("trigger_command", "inspector");
+    await app.waitFor("id:medium-inspector-sheet");
+    await app.waitUntil(() => !app.shows("id:medium-sessions-sheet"));
+
+    await app.host.send("trigger_command", "sidebar");
+    await app.waitFor("id:medium-sessions-sheet");
+    await app.waitUntil(() => !app.shows("id:medium-inspector-sheet"));
+
+    // 3. Crossing 600<->840 breakpoint into desktop and back to medium clears stale drawer state
+    await app.host.send("set_viewport_mode", "desktop");
+    await app.waitFor("id:workbench-split-group");
+    await app.host.send("set_viewport_mode", "medium");
+    await app.waitFor("id:workbench-medium-shell");
+    expect(app.shows("id:medium-sessions-sheet")).toBe(false);
+    expect(app.shows("id:medium-inspector-sheet")).toBe(false);
+  });
 });

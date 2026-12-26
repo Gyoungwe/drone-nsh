@@ -1,4 +1,4 @@
-import { computed, signal, effect, keymap, View, windowSize } from "nsh";
+import { computed, signal, effect, keymap, platform, View, windowSize } from "nsh";
 import { createDroneApp, registerDesktopChrome } from "./src/app";
 import { renderWiredArtifactPreviewSlot, sessionRecentArtifactsFor } from "./src/app/i576-inspector-wiring";
 import { registerDesktopIntegration } from "./src/app/desktop-integration";
@@ -53,7 +53,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   };
   const dockHasLiterature = computed(() => dockPanels().has("literature") && app.route() !== "literature");
   const dockHasKnowledge = computed(() => dockPanels().has("knowledge") && app.route() !== "knowledge");
-  const isPhoneViewport = () => isCompactWindow(windowSize().width);
+  const isPhoneViewport = () => platform?.os === "ios" && isCompactWindow(windowSize().width);
 
   const pendingProposalsCount = () =>
     app.memoryProposals().filter((p) => !p.status || p.status === "pending").length +

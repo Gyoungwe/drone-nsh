@@ -1,4 +1,4 @@
-import { signal, Text, View } from "nsh";
+import { effect, signal, Text, View } from "nsh";
 import type { ScheduleEntry } from "../../client";
 import type { CalendarEventItem, CalendarItem, ReminderItem } from "../../client/protocol.generated";
 import { language } from "../../i18n";
@@ -62,6 +62,7 @@ export interface ScheduleWeekGridProps {
   calendarItems: readonly CalendarItem[];
   selectedScheduleId: string;
   availableWidth?: number;
+  resetKey?: number;
   now: Date;
   onOpenSchedule: (entry: ScheduleEntry) => void;
   onOpenCalendarItem: (item: CalendarItem) => void;
@@ -79,6 +80,13 @@ export function ScheduleWeekGrid(props: ScheduleWeekGridProps) {
   const nowHour = () => props.now.getHours();
   const nowMinute = () => props.now.getMinutes();
   const narrowStart = signal<number | null>(null);
+  let lastResetToken = "";
+  effect(() => {
+    const firstDayKey = props.days[0] ? formatLocalDateKey(props.days[0]) : "";
+    const token = `${firstDayKey}#${props.resetKey ?? 0}`;
+    if (lastResetToken && token !== lastResetToken) narrowStart.set(null);
+    lastResetToken = token;
+  });
   const windowSlice = () => resolveWeekVisibleDays(props.days, props.availableWidth, narrowStart(), todayKey());
   const visibleDays = () => windowSlice().visibleDays;
 
@@ -139,7 +147,7 @@ export function ScheduleWeekGrid(props: ScheduleWeekGridProps) {
             size="xs"
             variant="ghost"
             icon="chevron-left"
-            accessibilityLabel={zh() ? "前三天" : "Previous 3 days"}
+            accessibilityLabel={zh() ? "前一天" : "Previous day"}
             disabled={windowSlice().startIndex <= 0}
             onPress={() => narrowStart.set(Math.max(0, windowSlice().startIndex - 1))}
           />
@@ -154,7 +162,7 @@ export function ScheduleWeekGrid(props: ScheduleWeekGridProps) {
             size="xs"
             variant="ghost"
             icon="chevron-right"
-            accessibilityLabel={zh() ? "后三天" : "Next 3 days"}
+            accessibilityLabel={zh() ? "后一天" : "Next day"}
             disabled={windowSlice().startIndex >= windowSlice().maxStart}
             onPress={() => narrowStart.set(Math.min(windowSlice().maxStart, windowSlice().startIndex + 1))}
           />

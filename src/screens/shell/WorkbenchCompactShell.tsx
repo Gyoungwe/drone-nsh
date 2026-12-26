@@ -27,10 +27,10 @@ export interface WorkbenchCompactShellProps {
   readonly children?: JSX.Element;
 }
 
-/** Compact (`< 600pt`) fallback shell when `WorkbenchShell` is mounted standalone with `viewportMode="compact"`. */
+/** M3 Compact (`< 600pt`) narrow-desktop shell: TopBar + bottom MobileTabBar + overlay SidebarPane (all 9 routes) & Inspector sheets. */
 export function WorkbenchCompactShell(props: WorkbenchCompactShellProps) {
   return (
-    <View style={{ flex: 1, minHeight: 0, minWidth: 0 }}>
+    <View testID="workbench-compact-shell" style={{ flex: 1, minHeight: 0, minWidth: 0 }}>
       <TopBar
         compact={true}
         sidebarOpen={props.sessionsOpen}
