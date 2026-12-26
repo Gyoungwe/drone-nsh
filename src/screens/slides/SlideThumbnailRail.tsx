@@ -33,6 +33,8 @@ function padIndex(index: number): string {
 export function SlideThumbnailRail(props: SlideThumbnailRailProps) {
   const isCompact = () => Boolean(props.compact);
   const isLocked = (slideId: string) => Boolean(props.lockedSlideIds?.[slideId]);
+  const activeSlide = () => props.slides.find((s) => s.index === props.currentIndex) ?? null;
+  const activePos = () => props.slides.findIndex((s) => s.index === props.currentIndex);
 
   const renderCard = (slide: () => SlidePageSummary) => {
     const selected = () => props.currentIndex === slide().index;
@@ -275,7 +277,7 @@ export function SlideThumbnailRail(props: SlideThumbnailRailProps) {
         isCompact()
           ? {
               width: "100%",
-              height: 104,
+              height: props.editMode ? 140 : 104,
               flexShrink: 0,
               backgroundColor: palette().surface,
               borderBottomWidth: 1,
@@ -305,6 +307,42 @@ export function SlideThumbnailRail(props: SlideThumbnailRailProps) {
           {(slide) => renderCard(slide)}
         </Each>
       </Scroll>
+
+      <If when={isCompact() && Boolean(props.editMode) && Boolean(activeSlide())}>
+        <View
+          testID="slide-compact-actions"
+          style={{
+            flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+            paddingHorizontal: SPACE.mdOptical, paddingTop: SPACE.xs,
+            borderTopWidth: 1, borderTopColor: palette().border, gap: SPACE.xs,
+          }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
+            <V2Button testID="slide-compact-move-up" variant="ghost" size="xs" iconOnly disabled={props.busy || activePos() <= 0} accessibilityLabel={st("rail.moveUp")} onPress={() => activeSlide() && props.onMoveSlide?.(activeSlide()!.index, "up")}>
+              <UiIcon name="chevron-left" size={12} color={palette().inkMuted} />
+            </V2Button>
+            <V2Button testID="slide-compact-move-down" variant="ghost" size="xs" iconOnly disabled={props.busy || activePos() < 0 || activePos() >= props.slides.length - 1} accessibilityLabel={st("rail.moveDown")} onPress={() => activeSlide() && props.onMoveSlide?.(activeSlide()!.index, "down")}>
+              <UiIcon name="chevron-right" size={12} color={palette().inkMuted} />
+            </V2Button>
+            <V2Button
+              testID="slide-compact-lock-toggle"
+              variant={activeSlide() && isLocked(activeSlide()!.id) ? "secondary" : "ghost"}
+              size="xs"
+              iconOnly
+              disabled={props.busy}
+              accessibilityLabel={activeSlide() && isLocked(activeSlide()!.id) ? st("rail.unlock") : st("rail.lock")}
+              onPress={() => activeSlide() && props.onToggleLockSlide?.(activeSlide()!.index, !isLocked(activeSlide()!.id))}
+            >
+              <UiIcon name="lock" size={12} color={activeSlide() && isLocked(activeSlide()!.id) ? palette().primary : palette().inkMuted} />
+            </V2Button>
+          </View>
+          <If when={Boolean(props.onInsertBlankSlide)}>
+            <V2Button testID="slide-compact-insert-blank" variant="secondary" size="xs" disabled={props.busy} onPress={props.onInsertBlankSlide}>
+              {st("rail.insertBlank")}
+            </V2Button>
+          </If>
+        </View>
+      </If>
 
       <If when={!isCompact()}>
         <View

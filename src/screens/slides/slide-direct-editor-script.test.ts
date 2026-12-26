@@ -21,6 +21,13 @@ describe("slide-direct-editor-script bridge security, parsing & tier badges", ()
     const polluted = `{"token":"${token}","type":"slide_deselect","__proto__":{"admin":true}}`;
     expect(parseSlideDirectEditorMessage(polluted, token)).toBeNull();
 
+    // Oversized pre-parsed object rejected (P3-3)
+    expect(parseSlideDirectEditorMessage({ token, type: "slide_edit_commit", op: "update_text", elementId: "el_1", text: "x".repeat(70_000) }, token)).toBeNull();
+
+    // slide_inline_editing message parsing (P3-3)
+    expect(parseSlideDirectEditorMessage({ token, type: "slide_inline_editing", editing: true }, token)).toEqual({ type: "slide_inline_editing", editing: true });
+    expect(parseSlideDirectEditorMessage({ token, type: "slide_inline_editing", editing: "yes" }, token)).toBeNull();
+
     // Invalid numbers / ops rejected
     expect(parseSlideDirectEditorMessage({ token, type: "slide_edit_commit", op: "transform", elementId: "el_1", dx: Number.NaN, dy: 0, width: 100, height: 50 }, token)).toBeNull();
     expect(parseSlideDirectEditorMessage({ token, type: "slide_edit_commit", op: "eval_js", elementId: "el_1" }, token)).toBeNull();
@@ -91,6 +98,8 @@ describe("slide-direct-editor-script bridge security, parsing & tier badges", ()
     expect(script).toContain("se_tok_99");
     expect(script).toContain("getScreenCTM");
     expect(script).toContain("plaintext-only");
+    expect(script).toContain('if(h.indexOf("w")>=0)ox=drag.box.w-nw;if(h.indexOf("n")>=0)oy=drag.box.h-nh;');
+    expect(script).toContain('post({type:"slide_inline_editing",editing:true})');
     expect(script).not.toContain("innerHTML");
     expect(script).not.toContain("eval(");
 

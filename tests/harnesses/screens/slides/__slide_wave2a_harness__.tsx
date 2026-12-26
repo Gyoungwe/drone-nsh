@@ -49,9 +49,12 @@ const PREVIEW: SlidePagePreviewResult = {
 export default function SlideWave2AHarness() {
   applyDroneTheme();
   setLanguage("zh");
-  const mode = ((host.params as { mode?: string } | undefined)?.mode ?? "stage") as "propbar" | "modal" | "rail" | "stage";
+  const mode = ((host.params as { mode?: string } | undefined)?.mode ?? "stage") as "propbar" | "modal" | "rail" | "rail-compact" | "stage" | "stage-race";
   const log = signal<string[]>([]);
   const pushLog = (entry: string) => log.set([...log(), entry]);
+  const controlledEdit = signal(false);
+  const stageSlideIdx = signal(1);
+  let resolveSlowPatch: (() => void) | null = null;
 
   const selected = signal<SlideSelectedElementPayload>({
     elementId: "el_t01",
@@ -115,7 +118,27 @@ export default function SlideWave2AHarness() {
         />
       </If>
 
+      <If when={mode === "rail-compact"}>
+        <SlideThumbnailRail
+          slides={SLIDES}
+          currentIndex={1}
+          thumbnails={{ 1: null, 2: null }}
+          compact={true}
+          editMode={true}
+          lockedSlideIds={locks()}
+          onSelectSlide={(idx) => pushLog(`select:${idx}`)}
+          onMoveSlide={(idx, dir) => pushLog(`move:${idx}:${dir}`)}
+          onToggleLockSlide={(idx, next) => {
+            const id = SLIDES.find((s) => s.index === idx)!.id;
+            locks.set({ ...locks(), [id]: next });
+            pushLog(`lock:${idx}:${next}`);
+          }}
+          onInsertBlankSlide={() => pushLog("insert_blank")}
+        />
+      </If>
+
       <If when={mode === "stage"}>
+        <Text testID="w2a-ext-toggle-edit" onPress={() => controlledEdit.set(!controlledEdit())}>ext-edit</Text>
         <SlideCanvasStage
           client={client}
           snapshot={SNAPSHOT}
@@ -123,10 +146,43 @@ export default function SlideWave2AHarness() {
           currentIndex={1}
           active={true}
           exporting={false}
+          editMode={controlledEdit()}
+          onEditModeChange={(next) => controlledEdit.set(next)}
           onBack={() => pushLog("back")}
           onStepSlide={(d) => pushLog(`step:${d}`)}
           onExportPptx={() => pushLog("export")}
           onOpenPptx={() => pushLog("open")}
+        />
+      </If>
+
+      <If when={mode === "stage-race"}>
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          <Text testID="w2a-goto-slide2" onPress={() => stageSlideIdx.set(2)}>slide2</Text>
+          <Text testID="w2a-resolve-patch" onPress={() => resolveSlowPatch?.()}>resolve</Text>
+        </View>
+        <SlideCanvasStage
+          client={client}
+          snapshot={SNAPSHOT}
+          preview={{ ...PREVIEW, index: stageSlideIdx(), svgContent: `<svg><text id="el_t01">Slide ${stageSlideIdx()}</text></svg>` }}
+          currentIndex={stageSlideIdx()}
+          active={true}
+          exporting={false}
+          editMode={true}
+          onPatchElements={async () => {
+            await new Promise<void>((r) => { resolveSlowPatch = r; });
+            return {
+              deckId: "deck-w2a",
+              headRevId: "r0002",
+              slideIndex: 1,
+              svgContent: "<svg><text>STALE_SLIDE_1</text></svg>",
+              revision: { revId: "r0002", parentRevId: "r0001", actor: "user", source: "canvas_edit", summary: "s", touchedSlides: ["slide_01"], createdAt: 1 },
+            };
+          }}
+          onSlideMutated={(svg) => pushLog(`mutated:${svg ?? "none"}`)}
+          onBack={() => undefined}
+          onStepSlide={() => undefined}
+          onExportPptx={() => undefined}
+          onOpenPptx={() => undefined}
         />
       </If>
     </View>

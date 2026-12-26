@@ -1,4 +1,4 @@
-import { signal, Text, View } from "nsh";
+import { effect, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { SlideElementStyle, SlideInsertKind, SlideNativePayloadKind } from "../../client/protocol.generated";
 import { language } from "../../i18n";
@@ -47,10 +47,17 @@ export function SlideElementPropertyBar(props: SlideElementPropertyBarProps) {
     return [p.ink, p.primary, ...p.chartSeries.slice(0, 4), p.destructive, p.canvas];
   };
 
+  const isText = () => props.selected?.kind === "text";
+
+  effect(() => {
+    if (isText() && colorTarget() === "stroke") queueMicrotask(() => colorTarget.set("fill"));
+  });
+
   const applyColor = (hex: string) => {
     const trimmed = hex.trim();
-    if (!isValidHexColor(trimmed) || !props.selected) return;
-    props.onUpdateStyle(colorTarget() === "stroke" ? { stroke: trimmed } : { fill: trimmed });
+    if (props.busy || !isValidHexColor(trimmed) || !props.selected) return;
+    const target = isText() ? "fill" : colorTarget();
+    props.onUpdateStyle(target === "stroke" ? { stroke: trimmed } : { fill: trimmed });
     hexDraft.set(trimmed);
   };
 
@@ -59,7 +66,6 @@ export function SlideElementPropertyBar(props: SlideElementPropertyBarProps) {
     const fw = props.selected?.style.fontWeight;
     return fw === "bold" || fw === "700" || fw === "600";
   };
-  const isText = () => props.selected?.kind === "text";
   const isTier2Path = () => props.selected?.pptxTier === 2 || props.selected?.kind === "path";
   const stepFontSize = (delta: number) => {
     if (!props.selected) return;
@@ -115,8 +121,9 @@ export function SlideElementPropertyBar(props: SlideElementPropertyBarProps) {
                 {(color) => (
                   <PressableRow
                     testID={`slide-prop-swatch-${color().replace("#", "")}`}
-                    accessibilityLabel={`${colorTarget()} ${color()}`}
-                    onPress={() => applyColor(color())}
+                    disabled={props.busy}
+                    accessibilityLabel={`${isText() ? "fill" : colorTarget()} ${color()}`}
+                    onPress={() => { if (!props.busy) applyColor(color()); }}
                     style={{
                       width: SPACE.xl, height: SPACE.xl, padding: SPACE.xxs, borderRadius: RADIUS.swatch,
                       borderWidth: 1, borderColor: palette().borderStrong, backgroundColor: color(),

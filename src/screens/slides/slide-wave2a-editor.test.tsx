@@ -1,5 +1,5 @@
 import { describe, expect, open, test } from "nsh/test";
-import { NATIVE_2D_CHART_TYPES, validateFormulaLatex } from "./SlideNativeDataModal";
+import { NATIVE_2D_CHART_TYPES, validateChartData, validateFormulaLatex, validateTableData } from "./SlideNativeDataModal";
 import { isValidHexColor, SLIDE_INSERT_ITEMS } from "./SlideElementPropertyBar";
 
 const HARNESS = "../../../tests/harnesses/screens/slides/__slide_wave2a_harness__.tsx";
@@ -17,6 +17,18 @@ describe("Slide Studio Wave 2A PropertyBar, NativeDataModal, ThumbnailRail & Can
     expect(validateFormulaLatex("   ").errorKey).toBe("native.formula.errEmpty");
     expect(validateFormulaLatex("\\frac{a}{b").errorKey).toBe("native.formula.errBraces");
     expect(validateFormulaLatex("<script>alert(1)</script>").errorKey).toBe("native.formula.errUnsafe");
+
+    // P2-1: table & chart fail-closed validation (blocks empty, NaN, Infinity, -Infinity)
+    expect(validateTableData([["H1", "H2"], ["1", "2"]], true).ok).toBe(true);
+    expect(validateTableData([["H1", "H2"]], true).errorKey).toBe("native.table.errEmpty");
+    expect(validateTableData([["H1", "H2"], [" ", ""]], true).errorKey).toBe("native.table.errEmpty");
+    expect(validateChartData(["A", "B"], [{ name: "S1", values: ["0", "-3.5"] }]).ok).toBe(true);
+    expect(validateChartData(["A", ""], [{ name: "S1", values: ["1", "2"] }]).errorKey).toBe("native.chart.errInvalid");
+    expect(validateChartData(["A"], [{ name: " ", values: ["1"] }]).errorKey).toBe("native.chart.errInvalid");
+    expect(validateChartData(["A"], [{ name: "S1", values: ["abc"] }]).errorKey).toBe("native.chart.errInvalid");
+    expect(validateChartData(["A"], [{ name: "S1", values: ["NaN"] }]).errorKey).toBe("native.chart.errInvalid");
+    expect(validateChartData(["A"], [{ name: "S1", values: ["Infinity"] }]).errorKey).toBe("native.chart.errInvalid");
+    expect(validateChartData(["A"], [{ name: "S1", values: ["-Infinity"] }]).errorKey).toBe("native.chart.errInvalid");
   });
 
   test("SlideElementPropertyBar updates style, applies HEX color, deletes, and inserts elements", async () => {
@@ -104,5 +116,34 @@ describe("Slide Studio Wave 2A PropertyBar, NativeDataModal, ThumbnailRail & Can
     await app.press("id:slide-annotate-toggle-btn");
     await app.waitFor("id:slide-annotate-mode-element");
     expect(app.shows("id:slide-element-property-bar")).toBe(false);
+
+    // P1-1: external editMode flip (e.g. E key from SlideStudioScreen) MUST also clear annotateMode
+    await app.press("id:w2a-ext-toggle-edit");
+    await app.waitFor("id:slide-element-property-bar");
+    await app.wait(20);
+    expect(app.shows("id:slide-annotate-mode-element")).toBe(false);
+  });
+
+  test("P1-3 & P3-2: stale slide patch ignores cross-slide return and compact rail exposes edit controls", async () => {
+    const railApp = await open(HARNESS, { width: 820, height: 640, host: { params: { mode: "rail-compact" } } });
+    await railApp.waitFor("id:slide-compact-actions");
+    await railApp.press("id:slide-compact-move-down");
+    await railApp.press("id:slide-compact-lock-toggle");
+    await railApp.press("id:slide-compact-insert-blank");
+    await railApp.wait(20);
+    const rText = railApp.texts().join("\n");
+    expect(rText).toContain("move:1:down");
+    expect(rText).toContain("lock:1:true");
+    expect(rText).toContain("insert_blank");
+
+    const raceApp = await open(HARNESS, { width: 1080, height: 720, host: { params: { mode: "stage-race" } } });
+    await raceApp.waitFor("id:slide-prop-insert-toggle");
+    await raceApp.press("id:slide-prop-insert-toggle");
+    await raceApp.waitFor("id:slide-insert-text");
+    await raceApp.press("id:slide-insert-text");
+    await raceApp.press("id:w2a-goto-slide2");
+    await raceApp.press("id:w2a-resolve-patch");
+    await raceApp.wait(30);
+    expect(raceApp.texts().join("\n")).not.toContain("STALE_SLIDE_1");
   });
 });

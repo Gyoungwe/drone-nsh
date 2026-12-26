@@ -236,6 +236,109 @@ describe("Slide Studio Wave 2B: useSlideEditHistory, SlideHistoryDrawer, Toolbar
     expect(ctrl.notice()?.warnings).toEqual(["Tier 2 path kept as vector group"]);
   });
 
+  test("P1-2 & P2-2: cross-deck mutation/export/diff isolation and USER_EDIT_PROTECTED / SLIDE_LOCKED_BY_USER handling", async () => {
+    setLanguage("zh");
+    const deckId = signal<string | null>("deck-a");
+    const snapshot = signal<SlideDeckSnapshot | null>(makeSnapshot("deck-a", "r0002"));
+    const currentIndex = signal(1);
+    const rejectDeckAExports: Array<(e: Error) => void> = [];
+    const resolveDeckADiffs: Array<() => void> = [];
+    const resolveDeckBExports: Array<() => void> = [];
+    let historyCalls = 0;
+    let snapshotCalls = 0;
+    let nextPatchErrorCode: "USER_EDIT_PROTECTED" | "SLIDE_LOCKED_BY_USER" = "USER_EDIT_PROTECTED";
+
+    const mockClient = {
+      driverKind: "mock",
+      events: { subscribe: () => () => {} },
+      slides: {
+        listHistory: async (input: { readonly deckId: string }) => {
+          historyCalls += 1;
+          return { headRevId: `${input.deckId}-r2`, undoCursorRevId: `${input.deckId}-r2`, canUndo: true, canRedo: false, revisions: [], userEditGuards: {} };
+        },
+        getDeckSnapshot: async (input: { readonly deckId: string }) => {
+          snapshotCalls += 1;
+          return makeSnapshot(input.deckId, `${input.deckId}-r2`);
+        },
+        readSlidePreview: async (input: { readonly deckId: string }): Promise<SlidePagePreviewResult> => ({
+          deckId: input.deckId, index: 1, svgRelativePath: "svg_output/slide_01.svg",
+          svgContent: "<svg/>", noteContent: "", noteSource: "none", revision: 2,
+        }),
+        readSlideThumbnail: async () => ({ dataUrl: null, fallbackTitle: "Cover" }),
+        diffRevisions: async (input: { readonly deckId: string }): Promise<SlideRevisionDiffResult> => {
+          if (input.deckId === "deck-a") await new Promise<void>((r) => { resolveDeckADiffs.push(r); });
+          return { fromRev: "r0001", toRev: "r0002", addedSlides: [], removedSlides: [], changedSlides: [] };
+        },
+        patchElements: async () => {
+          const err = new Error(`${nextPatchErrorCode}: blocked`) as Error & { code?: string };
+          err.code = nextPatchErrorCode;
+          throw err;
+        },
+        exportPptx: async (input: { readonly deckId: string }): Promise<SlideExportNativeResult> => {
+          if (input.deckId === "deck-a") {
+            await new Promise<void>((_r, rej) => { rejectDeckAExports.push(rej); });
+          } else {
+            await new Promise<void>((r) => { resolveDeckBExports.push(r); });
+          }
+          return {
+            ok: true, outputPath: `/tmp/${input.deckId}/exports/out.pptx`, relativePath: "exports/out.pptx",
+            fileSizeBytes: 1024, mode: "native", nativeObjects: { tables: 0, charts: 0, formulas: 0 }, warnings: [], durationMs: 50,
+          };
+        },
+      },
+    } as unknown as DroneClient;
+
+    const ctrl = createSlideEditHistory({
+      client: () => mockClient,
+      active: () => true,
+      deckId,
+      snapshot,
+      currentIndex,
+    });
+    await flush();
+
+    // Start slow Deck A export + diff, switch to Deck B -> Deck B is NOT locked and can export
+    const pExportA = ctrl.exportPptx();
+    const pDiffA = ctrl.loadDiffForRevision({ revId: "r0002", parentRevId: "r0001", actor: "user", source: "canvas_edit", summary: "s", touchedSlides: [], createdAt: 1 });
+    deckId.set("deck-b");
+    snapshot.set(makeSnapshot("deck-b", "r0001"));
+    await flush();
+    expect(ctrl.exporting()).toBe(false);
+    expect(ctrl.diffLoadingRev()).toBeNull();
+
+    const pExportB = ctrl.exportPptx();
+    expect(ctrl.exporting()).toBe(true);
+    // Reject Deck A's stale export & resolve Deck A's stale diff -> MUST NOT pollute Deck B's notice or clear Deck B's exporting!
+    for (const rej of rejectDeckAExports) rej(new Error("deck-a failed"));
+    for (const r of resolveDeckADiffs) r();
+    await Promise.all([pExportA, pDiffA]);
+    expect(ctrl.notice()).toBeNull();
+    expect(ctrl.exporting()).toBe(true);
+
+    for (const r of resolveDeckBExports) r();
+    await pExportB;
+    expect(ctrl.exporting()).toBe(false);
+    expect(ctrl.notice()?.tone).toBe("ok");
+
+    // P2-2: USER_EDIT_PROTECTED shows warn notice + refreshes history & snapshot
+    const hBefore = historyCalls;
+    const sBefore = snapshotCalls;
+    nextPatchErrorCode = "USER_EDIT_PROTECTED";
+    await ctrl.patchElements({ slideIndex: 1, ops: [{ op: "delete", elementId: "el_1" }] });
+    expect(ctrl.notice()?.tone).toBe("warn");
+    expect(ctrl.notice()?.title).toContain("手动修改");
+    expect(historyCalls).toBeGreaterThan(hBefore);
+    expect(snapshotCalls).toBeGreaterThan(sBefore);
+
+    // P2-2: SLIDE_LOCKED_BY_USER shows warn notice + refreshes history
+    const hBeforeLock = historyCalls;
+    nextPatchErrorCode = "SLIDE_LOCKED_BY_USER";
+    await ctrl.patchElements({ slideIndex: 1, ops: [{ op: "delete", elementId: "el_1" }] });
+    expect(ctrl.notice()?.tone).toBe("warn");
+    expect(ctrl.notice()?.title).toContain("锁定");
+    expect(historyCalls).toBeGreaterThan(hBeforeLock);
+  });
+
   test("SlideHistoryDrawer renders human/AI/system badges, saves milestone, expands diff, and triggers slide/deck rollback", async () => {
     const app = await open(HARNESS, { width: 1080, height: 760, host: { params: { mode: "drawer" } } });
     await app.waitFor("id:slide-history-drawer");

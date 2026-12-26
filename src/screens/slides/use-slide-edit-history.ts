@@ -56,15 +56,23 @@ export function createSlideEditHistory(options: UseSlideEditHistoryOptions) {
   const diffs = signal<Readonly<Record<string, SlideRevisionDiffResult>>>({});
   const diffLoadingRev = signal<string | null>(null);
 
+  let disposed = false;
   let historySeq = 0;
   let refreshSeq = 0;
+  let mutationSeq = 0;
+  let exportSeq = 0;
+  let diffSeq = 0;
   let lastDeckId: string | null = null;
   const slidesApi = () => options.client().slides;
+  const isDeckLive = (deckId: string) => !disposed && untracked(() => options.deckId()) === deckId;
+
+  effect(() => { cleanup(() => { disposed = true; }); });
 
   const resetForDeck = () => {
-    historySeq += 1; refreshSeq += 1;
+    historySeq += 1; refreshSeq += 1; mutationSeq += 1; exportSeq += 1; diffSeq += 1;
     headRevId.set(""); undoCursorRevId.set(""); canUndo.set(false); canRedo.set(false);
-    revisions.set([]); userEditGuards.set({}); diffs.set({}); diffLoadingRev.set(null); notice.set(null); lastExport.set(null);
+    revisions.set([]); userEditGuards.set({}); diffs.set({}); diffLoadingRev.set(null);
+    historyLoading.set(false); busy.set(false); exporting.set(false); notice.set(null); lastExport.set(null);
   };
 
   const lockedSlideIds = (): Readonly<Record<string, boolean>> => {
@@ -76,26 +84,26 @@ export function createSlideEditHistory(options: UseSlideEditHistoryOptions) {
   const refreshHistory = async (targetDeckId?: string) => {
     const deckId = targetDeckId ?? untracked(() => options.deckId());
     const api = slidesApi();
-    if (!deckId || !api?.listHistory) return;
+    if (disposed || !deckId || !api?.listHistory) return;
     const seq = ++historySeq;
     historyLoading.set(true);
     try {
       const res = await api.listHistory({ deckId, limit: 50 });
-      if (seq !== historySeq || untracked(() => options.deckId()) !== deckId) return;
+      if (!isDeckLive(deckId) || seq !== historySeq) return;
       headRevId.set(res.headRevId); undoCursorRevId.set(res.undoCursorRevId);
       canUndo.set(res.canUndo); canRedo.set(res.canRedo);
       revisions.set(res.revisions); userEditGuards.set(res.userEditGuards ?? {});
     } catch { /* retain last known timeline on transient error */ }
-    finally { if (seq === historySeq) historyLoading.set(false); }
+    finally { if (isDeckLive(deckId) && seq === historySeq) historyLoading.set(false); }
   };
 
   const refreshDeckMedia = async (deckId: string, opts?: { readonly skipPreview?: boolean }) => {
     const api = slidesApi();
-    if (!api) return;
+    if (disposed || !api) return;
     const seq = ++refreshSeq;
     try {
       const snap = await api.getDeckSnapshot({ deckId, watch: true });
-      if (seq !== refreshSeq || untracked(() => options.deckId()) !== deckId) return;
+      if (!isDeckLive(deckId) || seq !== refreshSeq) return;
       options.onSnapshotUpdated?.(snap);
       if (snap.headRevId) headRevId.set(snap.headRevId);
       if (snap.slides.length === 0) return;
@@ -104,13 +112,13 @@ export function createSlideEditHistory(options: UseSlideEditHistoryOptions) {
       if (targetIdx !== cur) options.onCurrentIndexAdjusted?.(targetIdx);
       if (!opts?.skipPreview) {
         const prev = await api.readSlidePreview({ deckId, index: targetIdx });
-        if (seq !== refreshSeq || untracked(() => options.deckId()) !== deckId) return;
+        if (!isDeckLive(deckId) || seq !== refreshSeq) return;
         options.onPreviewUpdated?.(prev);
       }
       await Promise.all(
         snap.slides.slice(0, 12).map((s) =>
           api.readSlideThumbnail({ deckId, index: s.index })
-            .then((r) => { if (untracked(() => options.deckId()) === deckId) options.onThumbnailUpdated?.(s.index, r.dataUrl); })
+            .then((r) => { if (isDeckLive(deckId) && seq === refreshSeq) options.onThumbnailUpdated?.(s.index, r.dataUrl); })
             .catch(() => undefined),
         ),
       );
@@ -125,26 +133,35 @@ export function createSlideEditHistory(options: UseSlideEditHistoryOptions) {
     opts?: { readonly skipPreviewIfSvg?: boolean },
   ): Promise<SlideMutationResult | null> => {
     const deckId = untracked(() => options.deckId());
-    if (!deckId || busy()) return null;
+    if (disposed || !deckId || busy()) return null;
+    const seq = ++mutationSeq;
     busy.set(true);
     notice.set(null);
     try {
       const res = await exec(deckId, currentExpectedHeadRev());
-      if (untracked(() => options.deckId()) !== deckId) return res;
+      if (!isDeckLive(deckId) || seq !== mutationSeq) return res;
       if (res.headRevId) headRevId.set(res.headRevId);
       const hasInlineSvg = Boolean(res.svgContent && opts?.skipPreviewIfSvg);
       if (res.svgContent) options.onSvgPatched?.(res.svgContent, res.slideIndex ?? untracked(() => options.currentIndex()));
       await Promise.all([refreshHistory(deckId), refreshDeckMedia(deckId, { skipPreview: hasInlineSvg })]);
       return res;
     } catch (err) {
+      if (!isDeckLive(deckId) || seq !== mutationSeq) return null;
       const code = extractSlideErrorCode(err);
       if (code === "REVISION_CONFLICT") {
         notice.set({ tone: "warn", title: st("history.conflictTitle"), detail: st("history.conflictDetail") });
         await Promise.all([refreshHistory(deckId), refreshDeckMedia(deckId)]);
-      } else if (code === "SLIDE_LOCKED_BY_USER") notice.set({ tone: "warn", title: st("edit.error.locked") });
-      else notice.set({ tone: "err", title: sanitizeSlideError(err) });
+      } else if (code === "USER_EDIT_PROTECTED") {
+        notice.set({ tone: "warn", title: st("edit.error.protected") });
+        await Promise.all([refreshHistory(deckId), refreshDeckMedia(deckId)]);
+      } else if (code === "SLIDE_LOCKED_BY_USER") {
+        notice.set({ tone: "warn", title: st("edit.error.locked") });
+        await refreshHistory(deckId);
+      } else {
+        notice.set({ tone: "err", title: sanitizeSlideError(err) });
+      }
       return null;
-    } finally { busy.set(false); }
+    } finally { if (isDeckLive(deckId) && seq === mutationSeq) busy.set(false); }
   };
 
   const patchElements = (input: {
@@ -191,25 +208,27 @@ export function createSlideEditHistory(options: UseSlideEditHistoryOptions) {
   const setSlideLock = async (slideIndex: number, locked: boolean) => {
     const deckId = untracked(() => options.deckId());
     const api = slidesApi();
-    if (!deckId || !api?.setSlideLock || busy()) return null;
+    if (disposed || !deckId || !api?.setSlideLock || busy()) return null;
+    const seq = ++mutationSeq;
     busy.set(true);
     try {
       const res = await api.setSlideLock({ deckId, slideIndex, locked });
-      if (untracked(() => options.deckId()) === deckId) {
-        const prev = untracked(() => userEditGuards());
-        const ex = prev[res.slideId];
-        userEditGuards.set({
-          ...prev,
-          [res.slideId]: {
-            lastUserRevId: ex?.lastUserRevId ?? (untracked(() => headRevId()) || "r0001"),
-            lastUserAt: ex?.lastUserAt ?? Date.now(), touchedElements: ex?.touchedElements ?? [],
-            summary: ex?.summary ?? "", lockedByUser: res.locked,
-          },
-        });
-      }
+      if (!isDeckLive(deckId) || seq !== mutationSeq) return res;
+      const prev = untracked(() => userEditGuards());
+      const ex = prev[res.slideId];
+      userEditGuards.set({
+        ...prev,
+        [res.slideId]: {
+          lastUserRevId: ex?.lastUserRevId ?? (untracked(() => headRevId()) || "r0001"),
+          lastUserAt: ex?.lastUserAt ?? Date.now(), touchedElements: ex?.touchedElements ?? [],
+          summary: ex?.summary ?? "", lockedByUser: res.locked,
+        },
+      });
       return res;
-    } catch (err) { notice.set({ tone: "err", title: sanitizeSlideError(err) }); return null; }
-    finally { busy.set(false); }
+    } catch (err) {
+      if (isDeckLive(deckId) && seq === mutationSeq) notice.set({ tone: "err", title: sanitizeSlideError(err) });
+      return null;
+    } finally { if (isDeckLive(deckId) && seq === mutationSeq) busy.set(false); }
   };
 
   const checkpoint = (label: string) => {
@@ -244,29 +263,31 @@ export function createSlideEditHistory(options: UseSlideEditHistoryOptions) {
   const loadDiffForRevision = async (rev: SlideRevisionSummary): Promise<SlideRevisionDiffResult | null> => {
     const deckId = untracked(() => options.deckId());
     const api = slidesApi();
-    if (!deckId || !api?.diffRevisions || !rev.parentRevId) return null;
+    if (disposed || !deckId || !api?.diffRevisions || !rev.parentRevId) return null;
     const key = diffCacheKey(rev.parentRevId, rev.revId);
     const cached = untracked(() => diffs())[key];
     if (cached) return cached;
+    const seq = ++diffSeq;
     diffLoadingRev.set(rev.revId);
     try {
       const res = await api.diffRevisions({ deckId, fromRev: rev.parentRevId, toRev: rev.revId });
-      if (untracked(() => options.deckId()) !== deckId) return null;
+      if (!isDeckLive(deckId) || seq !== diffSeq) return null;
       diffs.set({ ...untracked(() => diffs()), [key]: res });
       return res;
     } catch { return null; }
-    finally { if (untracked(() => diffLoadingRev()) === rev.revId) diffLoadingRev.set(null); }
+    finally { if (isDeckLive(deckId) && seq === diffSeq) diffLoadingRev.set(null); }
   };
 
   const exportPptx = async (): Promise<SlideExportNativeResult | null> => {
     const deckId = untracked(() => options.deckId());
     const api = slidesApi();
-    if (!deckId || !api?.exportPptx || exporting()) return null;
+    if (disposed || !deckId || !api?.exportPptx || exporting()) return null;
+    const seq = ++exportSeq;
     exporting.set(true);
     notice.set(null);
     try {
       const res = await api.exportPptx({ deckId, mode: "native", nativeChartsAndTables: true });
-      if (untracked(() => options.deckId()) !== deckId) return res;
+      if (!isDeckLive(deckId) || seq !== exportSeq) return res;
       lastExport.set(res);
       notice.set({
         tone: res.warnings.length > 0 ? "warn" : "ok",
@@ -278,11 +299,12 @@ export function createSlideEditHistory(options: UseSlideEditHistoryOptions) {
       await refreshDeckMedia(deckId, { skipPreview: true });
       return res;
     } catch (err) {
+      if (!isDeckLive(deckId) || seq !== exportSeq) return null;
       const raw = err instanceof Error ? err.message : String(err ?? "");
       const missingRuntime = /ppt-master|not installed|未安装|missing runtime/i.test(raw);
       notice.set({ tone: missingRuntime ? "warn" : "err", title: missingRuntime ? st("export.runtimeMissing") : sanitizeSlideError(err) });
       return null;
-    } finally { exporting.set(false); }
+    } finally { if (isDeckLive(deckId) && seq === exportSeq) exporting.set(false); }
   };
 
   effect(() => {
@@ -291,16 +313,16 @@ export function createSlideEditHistory(options: UseSlideEditHistoryOptions) {
     void options.snapshot()?.revision;
     if (deckId !== lastDeckId) {
       lastDeckId = deckId;
-      queueMicrotask(() => { resetForDeck(); if (deckId && isActive) void refreshHistory(deckId); });
+      queueMicrotask(() => { if (!disposed) { resetForDeck(); if (deckId && isActive) void refreshHistory(deckId); } });
       return;
     }
-    if (deckId && isActive) queueMicrotask(() => { void refreshHistory(deckId); });
+    if (deckId && isActive) queueMicrotask(() => { if (!disposed) void refreshHistory(deckId); });
   });
 
   effect(() => {
     if (!options.active()) return;
     const unsub = subscribeSlideDeckUpdated(options.client(), (ev) => {
-      if (untracked(() => options.deckId()) === ev.deckId) void refreshHistory(ev.deckId);
+      if (isDeckLive(ev.deckId)) void refreshHistory(ev.deckId);
     });
     cleanup(unsub);
   });

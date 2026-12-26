@@ -29,6 +29,32 @@ export interface SlideNativeDataModalProps {
   }) => void;
 }
 
+export function validateTableData(
+  rows: readonly (readonly string[])[],
+  hasHeader: boolean,
+): { readonly ok: boolean; readonly errorKey?: "native.table.errEmpty" } {
+  const dataRows = hasHeader ? rows.slice(1) : rows;
+  if (dataRows.length === 0) return { ok: false, errorKey: "native.table.errEmpty" };
+  const hasNonEmptyCell = dataRows.some((r) => r.some((c) => c.trim().length > 0));
+  return hasNonEmptyCell ? { ok: true } : { ok: false, errorKey: "native.table.errEmpty" };
+}
+
+export function validateChartData(
+  categories: readonly string[],
+  series: readonly { readonly name: string; readonly values: readonly string[] }[],
+): { readonly ok: boolean; readonly errorKey?: "native.chart.errInvalid" } {
+  if (categories.length === 0 || series.length === 0) return { ok: false, errorKey: "native.chart.errInvalid" };
+  if (categories.some((c) => c.trim().length === 0)) return { ok: false, errorKey: "native.chart.errInvalid" };
+  for (const s of series) {
+    if (s.name.trim().length === 0) return { ok: false, errorKey: "native.chart.errInvalid" };
+    for (let i = 0; i < categories.length; i += 1) {
+      const raw = (s.values[i] ?? "").trim();
+      if (raw.length === 0 || !Number.isFinite(Number(raw))) return { ok: false, errorKey: "native.chart.errInvalid" };
+    }
+  }
+  return { ok: true };
+}
+
 export function validateFormulaLatex(source: string): { readonly ok: boolean; readonly errorKey?: "native.formula.errEmpty" | "native.formula.errBraces" | "native.formula.errUnsafe" } {
   const trimmed = source.trim();
   if (!trimmed) return { ok: false, errorKey: "native.formula.errEmpty" };
@@ -100,8 +126,12 @@ export function SlideNativeDataModal(props: SlideNativeDataModalProps) {
     });
   });
 
+  const tableCheck = () => validateTableData(tableRows(), tableHasHeader());
+  const chartCheck = () => validateChartData(chartCategories(), chartSeries());
   const formulaCheck = () => validateFormulaLatex(formulaLatex());
-  const canSubmit = () => !props.saving && (props.kind !== "formula" || formulaCheck().ok);
+  const canSubmit = () =>
+    !props.saving &&
+    (props.kind === "table" ? tableCheck().ok : props.kind === "chart" ? chartCheck().ok : formulaCheck().ok);
   const modalTitle = () => props.kind === "table" ? st("native.table.title") : props.kind === "chart" ? st("native.chart.title") : st("native.formula.title");
 
   const handleSubmit = () => {
@@ -118,8 +148,8 @@ export function SlideNativeDataModal(props: SlideNativeDataModalProps) {
       props.onSubmit({
         elementId: props.elementId, kind: "chart",
         nativeJson: {
-          chartType: chartType(), title: chartTitle().trim(), categories: chartCategories(),
-          series: chartSeries().map((s) => ({ name: s.name, values: s.values.map((v) => Number(v) || 0) })),
+          chartType: chartType(), title: chartTitle().trim(), categories: chartCategories().map((c) => c.trim()),
+          series: chartSeries().map((s) => ({ name: s.name.trim(), values: s.values.map((v) => Number(v.trim())) })),
         },
       });
       return;
@@ -173,6 +203,9 @@ export function SlideNativeDataModal(props: SlideNativeDataModalProps) {
               </Each>
             </View>
           </Scroll>
+          <If when={!tableCheck().ok}>
+            <StatusChip testID="slide-table-status" tone="err">{st(tableCheck().errorKey!)}</StatusChip>
+          </If>
         </If>
 
         <If when={props.kind === "chart"}>
@@ -235,6 +268,9 @@ export function SlideNativeDataModal(props: SlideNativeDataModalProps) {
               </Each>
             </View>
           </Scroll>
+          <If when={!chartCheck().ok}>
+            <StatusChip testID="slide-chart-status" tone="err">{st(chartCheck().errorKey!)}</StatusChip>
+          </If>
         </If>
 
         <If when={props.kind === "formula"}>

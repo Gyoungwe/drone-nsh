@@ -32,6 +32,7 @@ export interface SlideSelectedElementPayload {
 export type SlideDirectEditorMessage =
   | ({ readonly type: "slide_select" } & SlideSelectedElementPayload)
   | { readonly type: "slide_deselect" }
+  | { readonly type: "slide_inline_editing"; readonly editing: boolean }
   | { readonly type: "slide_edit_commit"; readonly op: "update_text"; readonly elementId: string; readonly text: string }
   | { readonly type: "slide_edit_commit"; readonly op: "transform"; readonly elementId: string; readonly dx: number; readonly dy: number; readonly width: number; readonly height: number }
   | { readonly type: "slide_open_native_data"; readonly elementId: string; readonly kind: SlideNativePayloadKind; readonly nativeJson?: Readonly<Record<string, unknown>> };
@@ -133,10 +134,16 @@ export function parseSlideDirectEditorMessage(raw: unknown, expectedToken: strin
     try { data = JSON.parse(t); } catch { return null; }
   }
   if (!data || typeof data !== "object" || Array.isArray(data) || hasForbiddenKeys(data)) return null;
+  if (typeof raw !== "string") {
+    try { if (JSON.stringify(data).length > MAX_MSG_BYTES) return null; } catch { return null; }
+  }
   const obj = data as Record<string, unknown>;
   if (typeof obj.token !== "string" || obj.token !== expectedToken) return null;
 
   if (obj.type === "slide_deselect") return { type: "slide_deselect" };
+  if (obj.type === "slide_inline_editing") {
+    return typeof obj.editing === "boolean" ? { type: "slide_inline_editing", editing: obj.editing } : null;
+  }
 
   if (obj.type === "slide_select") {
     const elementId = parseElementId(obj.elementId);
@@ -284,7 +291,8 @@ function openInlineText(el){
   ed.id="__drone_se_inline_edit__";ed.setAttribute("contenteditable","plaintext-only");ed.textContent=el.textContent||"";
   ed.style.cssText="position:fixed;left:"+rect.left+"px;top:"+rect.top+"px;min-width:"+Math.max(60,rect.width+16)+"px;min-height:"+Math.max(24,rect.height+6)+"px;font-size:"+(cs.fontSize||"16px")+";color:"+(cs.fill||st.cfg.ink)+";background:"+st.cfg.surface+";border:2px solid "+st.cfg.accent+";border-radius:4px;padding:2px 4px;outline:none;z-index:2147483646;white-space:pre-wrap;";
   var done=false;
-  function finish(commit){if(done)return;done=true;var val=ed.textContent||"";if(ed.parentNode)ed.parentNode.removeChild(ed);if(commit&&val!==(el.textContent||"")){el.textContent=val;post({type:"slide_edit_commit",op:"update_text",elementId:el.id,text:val});}}
+  post({type:"slide_inline_editing",editing:true});
+  function finish(commit){if(done)return;done=true;var val=ed.textContent||"";if(ed.parentNode)ed.parentNode.removeChild(ed);post({type:"slide_inline_editing",editing:false});if(commit&&val!==(el.textContent||"")){el.textContent=val;post({type:"slide_edit_commit",op:"update_text",elementId:el.id,text:val});}}
   ed.addEventListener("blur",function(){finish(true);});
   ed.addEventListener("keydown",function(ev){if(ev.key==="Escape"){ev.preventDefault();finish(false);}else if((ev.metaKey||ev.ctrlKey)&&ev.key==="Enter"){ev.preventDefault();finish(true);}});
   document.body.appendChild(ed);ed.focus();
@@ -308,7 +316,7 @@ if(!st.bound){
       var h=drag.handle,nw=drag.box.w,nh=drag.box.h,ox=0,oy=0;
       if(h.indexOf("e")>=0)nw=Math.max(12,drag.box.w+ddx);if(h.indexOf("s")>=0)nh=Math.max(12,drag.box.h+ddy);
       if(h.indexOf("w")>=0){nw=Math.max(12,drag.box.w-ddx);ox=drag.box.w-nw;}if(h.indexOf("n")>=0){nh=Math.max(12,drag.box.h-ddy);oy=drag.box.h-nh;}
-      if(h.length===2){var sc=Math.max(nw/drag.box.w,nh/drag.box.h);nw=Math.max(12,drag.box.w*sc);nh=Math.max(12,drag.box.h*sc);}
+      if(h.length===2){var sc=Math.max(nw/drag.box.w,nh/drag.box.h);nw=Math.max(12,drag.box.w*sc);nh=Math.max(12,drag.box.h*sc);if(h.indexOf("w")>=0)ox=drag.box.w-nw;if(h.indexOf("n")>=0)oy=drag.box.h-nh;}
       drag.dx=ox;drag.dy=oy;drag.w=nw;drag.h=nh;
       drag.el.setAttribute("transform",(drag.baseTf?drag.baseTf+" ":"")+"translate("+ox.toFixed(1)+","+oy.toFixed(1)+") scale("+(nw/drag.box.w).toFixed(3)+","+(nh/drag.box.h).toFixed(3)+")");
     }

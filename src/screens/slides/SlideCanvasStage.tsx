@@ -33,6 +33,7 @@ export interface SlideCanvasStageProps {
   readonly exporting: boolean;
   readonly editMode?: boolean;
   readonly onEditModeChange?: (next: boolean) => void;
+  readonly onInlineTextEditingChange?: (editing: boolean) => void;
   readonly onPatchElements?: (input: { readonly slideIndex: number; readonly ops: readonly SlideElementOp[]; readonly summary?: string }) => Promise<SlideMutationResult | null>;
   readonly onSlideMutated?: (svgContent?: string) => void;
   readonly canUndo?: boolean;
@@ -53,10 +54,8 @@ export interface SlideCanvasStageProps {
 }
 
 interface NativeModalState {
-  readonly open: boolean;
-  readonly kind: SlideNativePayloadKind;
-  readonly elementId: string | null;
-  readonly initialJson?: Readonly<Record<string, unknown>>;
+  readonly open: boolean; readonly kind: SlideNativePayloadKind;
+  readonly elementId: string | null; readonly initialJson?: Readonly<Record<string, unknown>>;
 }
 
 export function parseSlideAspectRatio(raw?: string | number): number {
@@ -69,8 +68,7 @@ export function fitSlideCanvasSize(stage: Size2D, aspectRatio: string | number =
   const ratio = parseSlideAspectRatio(aspectRatio);
   const availW = Math.max(160, Math.min(maxWidth, stage.width - padding));
   const availH = Math.max(90, stage.height - padding);
-  let width = availW;
-  let height = width / ratio;
+  let width = availW, height = width / ratio;
   if (height > availH) { height = availH; width = height * ratio; }
   return { width: Math.round(width), height: Math.round(height) };
 }
@@ -94,6 +92,7 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
 
   const bridgeToken = createSlideEditorBridgeToken();
   let webViewHandle: LazyArtifactWebViewHandle | null = null;
+  let patchSeq = 0;
 
   const isEditMode = () => (props.editMode !== undefined ? props.editMode : localEditMode());
   const setEditMode = (next: boolean) => {
@@ -149,12 +148,16 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
   };
 
   effect(() => {
+    void props.snapshot.deck.id;
     void props.currentIndex;
     void props.preview?.revision;
-    queueMicrotask(() => { localSvgOverride.set(null); selectedElement.set(null); editError.set(null); });
+    patchSeq += 1;
+    queueMicrotask(() => { localSvgOverride.set(null); selectedElement.set(null); editError.set(null); patchBusy.set(false); props.onInlineTextEditingChange?.(false); });
   });
 
   effect(() => {
+    if (isEditMode() && annotateMode()) queueMicrotask(() => annotateMode.set(false));
+    if (!isEditMode()) queueMicrotask(() => props.onInlineTextEditingChange?.(false));
     if ((!hasReviewPng() || isEditMode()) && viewMode() === "png") queueMicrotask(() => viewMode.set("svg"));
   });
 
@@ -171,31 +174,39 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
 
   const runPatchOps = async (ops: readonly SlideElementOp[], summary: string, keepSelectionId?: string | null) => {
     if (patchBusy()) return;
+    const seq = ++patchSeq;
+    const targetDeckId = props.snapshot.deck.id;
+    const targetIndex = props.currentIndex;
+    const isSameSlide = () => seq === patchSeq && props.snapshot.deck.id === targetDeckId && props.currentIndex === targetIndex;
     patchBusy.set(true); editError.set(null);
     try {
       const res = props.onPatchElements
-        ? await props.onPatchElements({ slideIndex: props.currentIndex, ops, summary })
+        ? await props.onPatchElements({ slideIndex: targetIndex, ops, summary })
         : await props.client.slides?.patchElements({
-            deckId: props.snapshot.deck.id, slideIndex: props.currentIndex, ops,
+            deckId: targetDeckId, slideIndex: targetIndex, ops,
             expectedHeadRev: props.snapshot.headRevId, summary, actor: "user", source: "canvas_edit",
           });
+      if (!isSameSlide()) return;
       if (res?.svgContent) localSvgOverride.set(res.svgContent);
       if (res) props.onSlideMutated?.(res.svgContent);
       if (keepSelectionId && webViewHandle) {
-        queueMicrotask(() => webViewHandle?.injectJavaScript(buildSlideDirectEditorRestoreJs(keepSelectionId)));
+        queueMicrotask(() => { if (isSameSlide()) webViewHandle?.injectJavaScript(buildSlideDirectEditorRestoreJs(keepSelectionId)); });
       }
     } catch (err) {
+      if (!isSameSlide()) return;
       const code = extractSlideErrorCode(err);
       if (code === "REVISION_CONFLICT") { editError.set(st("edit.error.conflict")); props.onSlideMutated?.(); }
+      else if (code === "USER_EDIT_PROTECTED") { editError.set(st("edit.error.protected")); props.onSlideMutated?.(); }
       else if (code === "SLIDE_LOCKED_BY_USER") editError.set(st("edit.error.locked"));
       else editError.set(sanitizeSlideError(err));
-    } finally { patchBusy.set(false); }
+    } finally { if (seq === patchSeq) patchBusy.set(false); }
   };
 
   const handleBridgeMessage = (msg: unknown) => {
     if (!isEditMode()) return;
     const parsed = parseSlideDirectEditorMessage(msg, bridgeToken);
     if (!parsed) return;
+    if (parsed.type === "slide_inline_editing") { props.onInlineTextEditingChange?.(parsed.editing); return; }
     if (parsed.type === "slide_deselect") { selectedElement.set(null); return; }
     if (parsed.type === "slide_select") { selectedElement.set(parsed); return; }
     if (parsed.type === "slide_open_native_data") {
@@ -355,12 +366,9 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
               }
             >
               <ArtifactImagePreview
-                path={props.preview?.reviewPngAbsolutePath ?? ""}
-                title={props.snapshot.deck.title}
-                maxHeight={Math.max(120, frameSize().height)}
-                annotateMode={annotateMode()}
-                comments={annotations.pageComments()}
-                onCreateAnchor={annotations.openNewComment}
+                path={props.preview?.reviewPngAbsolutePath ?? ""} title={props.snapshot.deck.title}
+                maxHeight={Math.max(120, frameSize().height)} annotateMode={annotateMode()}
+                comments={annotations.pageComments()} onCreateAnchor={annotations.openNewComment}
                 onSelectComment={annotations.openEditComment}
               />
             </If>
@@ -368,23 +376,16 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
         </If>
 
         <ArtifactFloatingCommentCard
-          pendingAnchor={annotations.pendingAnchor()}
-          editingComment={annotations.editingComment()}
-          containerHeight={Math.max(360, stageSize().height)}
-          onSaveComment={annotations.handleSaveComment}
-          onCancelDraft={annotations.closeCommentCard}
-          onDeleteComment={annotations.handleDeleteComment}
+          pendingAnchor={annotations.pendingAnchor()} editingComment={annotations.editingComment()}
+          containerHeight={Math.max(360, stageSize().height)} onSaveComment={annotations.handleSaveComment}
+          onCancelDraft={annotations.closeCommentCard} onDeleteComment={annotations.handleDeleteComment}
         />
       </View>
 
       <SlideNativeDataModal
-        open={nativeModal().open}
-        kind={nativeModal().kind}
-        elementId={nativeModal().elementId}
-        initialJson={nativeModal().initialJson}
-        saving={patchBusy()}
-        onClose={() => nativeModal.set({ ...nativeModal(), open: false })}
-        onSubmit={handleSubmitNativeData}
+        open={nativeModal().open} kind={nativeModal().kind} elementId={nativeModal().elementId}
+        initialJson={nativeModal().initialJson} saving={patchBusy()}
+        onClose={() => nativeModal.set({ ...nativeModal(), open: false })} onSubmit={handleSubmitNativeData}
       />
     </View>
   );

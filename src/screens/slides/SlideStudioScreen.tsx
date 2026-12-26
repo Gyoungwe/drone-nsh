@@ -93,17 +93,19 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
   const chatWidth = signal(DEFAULT_CHAT_WIDTH);
   const editMode = signal(false);
   const historyOpen = signal(false);
+  const inlineTextEditing = signal(false);
 
   let resizeStartX: number | null = null;
   let resizeStartWidth = DEFAULT_CHAT_WIDTH;
 
   effect(() => {
     if (!props.active || !state.activeDeckId()) return;
+    const isShortcutBlocked = () => newDeckModalOpen() || historyOpen() || inlineTextEditing();
     return keymap.bind(
       {
-        "mod+z": () => { if (history.canUndo()) void history.undo(); },
-        "mod+shift+z": () => { if (history.canRedo()) void history.redo(); },
-        e: () => editMode.set(!editMode()),
+        "mod+z": () => { if (!isShortcutBlocked() && history.canUndo()) void history.undo(); },
+        "mod+shift+z": () => { if (!isShortcutBlocked() && history.canRedo()) void history.redo(); },
+        e: () => { if (!isShortcutBlocked()) editMode.set(!editMode()); },
       },
       { when: "notEditing" },
     );
@@ -241,6 +243,7 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
                 exporting={history.exporting()}
                 editMode={editMode()}
                 onEditModeChange={(next) => editMode.set(next)}
+                onInlineTextEditingChange={(editing) => inlineTextEditing.set(editing)}
                 onPatchElements={(input) => history.patchElements(input)}
                 canUndo={history.canUndo()}
                 canRedo={history.canRedo()}
