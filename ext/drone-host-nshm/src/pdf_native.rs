@@ -11,6 +11,7 @@ use std::thread;
 use std::time::Duration;
 
 const MAX_CONCURRENT_RENDERS: usize = 3;
+const MAX_QUEUED_RENDERS: usize = 32;
 const WORKER_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Serialize)]
@@ -494,15 +495,17 @@ struct PoolState {
 
 struct PdfRenderPool {
     max_workers: usize,
+    max_queued: usize,
     idle_timeout: Duration,
     state: Mutex<PoolState>,
     available: Condvar,
 }
 
 impl PdfRenderPool {
-    fn new(max_workers: usize, idle_timeout: Duration) -> Arc<Self> {
+    fn new(max_workers: usize, max_queued: usize, idle_timeout: Duration) -> Arc<Self> {
         Arc::new(Self {
             max_workers: max_workers.max(1),
+            max_queued: max_queued.max(1),
             idle_timeout,
             state: Mutex::new(PoolState {
                 queue: VecDeque::new(),
@@ -515,19 +518,31 @@ impl PdfRenderPool {
 
     fn submit(self: &Arc<Self>, task: RenderTask) -> PdfRenderFuture {
         let slot = Arc::new(RenderSlot::new());
-        let need_spawn = {
+        let (rejected, need_spawn) = {
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            state.queue.push_back(RenderJob {
-                slot: Arc::clone(&slot),
-                task,
-            });
-            if state.idle_workers == 0 && state.active_workers < self.max_workers {
-                state.active_workers += 1;
-                true
+            if state.queue.len() >= self.max_queued {
+                state.queue.retain(|job| !job.slot.is_cancelled());
+            }
+            if state.queue.len() >= self.max_queued {
+                (true, false)
             } else {
-                false
+                state.queue.push_back(RenderJob {
+                    slot: Arc::clone(&slot),
+                    task,
+                });
+                let spawn =
+                    state.queue.len() > state.idle_workers && state.active_workers < self.max_workers;
+                if spawn {
+                    state.active_workers += 1;
+                }
+                (false, spawn)
             }
         };
+
+        if rejected {
+            slot.complete(Err("PDF rendering busy".into()));
+            return PdfRenderFuture { slot, done: false };
+        }
 
         if need_spawn {
             let pool = Arc::clone(self);
@@ -536,14 +551,22 @@ impl PdfRenderPool {
                 .spawn(move || pool.worker_loop())
                 .is_err()
             {
-                let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-                state.active_workers = state.active_workers.saturating_sub(1);
-                if state.active_workers == 0 {
-                    while let Some(job) = state.queue.pop_front() {
-                        if !job.slot.is_cancelled() {
-                            job.slot.complete(Err("PDF rendering failed".into()));
-                        }
+                let failed_slots: Vec<Arc<RenderSlot>> = {
+                    let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                    state.active_workers = state.active_workers.saturating_sub(1);
+                    if state.active_workers == 0 {
+                        state
+                            .queue
+                            .drain(..)
+                            .filter(|job| !job.slot.is_cancelled())
+                            .map(|job| job.slot)
+                            .collect()
+                    } else {
+                        Vec::new()
                     }
+                };
+                for failed in failed_slots {
+                    failed.complete(Err("PDF rendering failed".into()));
                 }
                 return PdfRenderFuture { slot, done: false };
             }
@@ -594,8 +617,13 @@ impl PdfRenderPool {
     }
 }
 
-static PDF_RENDER_POOL: LazyLock<Arc<PdfRenderPool>> =
-    LazyLock::new(|| PdfRenderPool::new(MAX_CONCURRENT_RENDERS, WORKER_IDLE_TIMEOUT));
+static PDF_RENDER_POOL: LazyLock<Arc<PdfRenderPool>> = LazyLock::new(|| {
+    PdfRenderPool::new(
+        MAX_CONCURRENT_RENDERS,
+        MAX_QUEUED_RENDERS,
+        WORKER_IDLE_TIMEOUT,
+    )
+});
 
 fn render_staged_page_sync(
     pdf: String,
@@ -919,7 +947,7 @@ mod tests {
     fn async_pool_does_not_block_caller_and_enforces_concurrency_limit() {
         use std::sync::atomic::AtomicUsize;
 
-        let pool = PdfRenderPool::new(2, Duration::from_millis(200));
+        let pool = PdfRenderPool::new(2, MAX_QUEUED_RENDERS, Duration::from_millis(200));
         let caller_tid = thread::current().id();
         let active = Arc::new(AtomicUsize::new(0));
         let peak = Arc::new(AtomicUsize::new(0));
@@ -990,6 +1018,115 @@ mod tests {
             vec!["job-0", "job-1", "job-2", "job-3", "job-4", "job-5"]
         );
         assert!(peak.load(Ordering::Acquire) <= 2);
+    }
+
+    #[test]
+    fn async_pool_rejects_when_queue_is_full_and_reclaims_cancelled_slots() {
+        let pool = PdfRenderPool::new(1, 2, Duration::from_millis(200));
+        let started = Arc::new((Mutex::new(false), Condvar::new()));
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+
+        let started_w = Arc::clone(&started);
+        let gate_w = Arc::clone(&gate);
+        let first = pool.submit(Box::new(move || {
+            {
+                let (lock, cvar) = &*started_w;
+                *lock.lock().unwrap() = true;
+                cvar.notify_all();
+            }
+            let (lock, cvar) = &*gate_w;
+            let mut open = lock.lock().unwrap();
+            while !*open {
+                open = cvar.wait(open).unwrap();
+            }
+            Ok("first".into())
+        }));
+
+        // Wait until Worker 1 has popped `first` and is actively running it.
+        {
+            let (lock, cvar) = &*started;
+            let mut is_started = lock.lock().unwrap();
+            while !*is_started {
+                is_started = cvar.wait(is_started).unwrap();
+            }
+        }
+
+        // Fill the 2 bounded queue slots.
+        let queued1 = pool.submit(Box::new(|| Ok("q1".into())));
+        let queued2 = pool.submit(Box::new(|| Ok("q2".into())));
+
+        // 3rd queued job must be rejected immediately with backpressure error.
+        let overflow = block_on(pool.submit(Box::new(|| Ok("overflow".into()))));
+        assert_eq!(overflow.unwrap_err(), "PDF rendering busy");
+
+        // Dropping a queued future cancels it; submit must reclaim its slot.
+        drop(queued2);
+        let replacement = pool.submit(Box::new(|| Ok("replacement".into())));
+
+        // Release Worker 1 and verify remaining jobs succeed.
+        {
+            let (lock, cvar) = &*gate;
+            *lock.lock().unwrap() = true;
+            cvar.notify_all();
+        }
+        assert_eq!(block_on(first).unwrap(), "first");
+        assert_eq!(block_on(queued1).unwrap(), "q1");
+        assert_eq!(block_on(replacement).unwrap(), "replacement");
+    }
+
+    #[test]
+    fn async_pool_scales_up_on_burst_while_idle_worker_is_waking() {
+        let pool = PdfRenderPool::new(2, 8, Duration::from_secs(5));
+
+        // Warm up 1 worker and wait until it is idle (active_workers == 1, idle_workers == 1).
+        assert_eq!(block_on(pool.submit(Box::new(|| Ok("warmup".into())))).unwrap(), "warmup");
+        let wait_start = std::time::Instant::now();
+        loop {
+            let (active, idle) = {
+                let s = pool.state.lock().unwrap();
+                (s.active_workers, s.idle_workers)
+            };
+            if active == 1 && idle == 1 {
+                break;
+            }
+            assert!(
+                wait_start.elapsed() < Duration::from_secs(2),
+                "worker did not become idle"
+            );
+            thread::sleep(Duration::from_millis(2));
+        }
+
+        // Submit two jobs back-to-back that synchronize on a 2-party barrier.
+        // Without the burst spawn fix (`queue.len() > idle_workers`), only 1 worker would run
+        // and the first job would wait forever at the barrier.
+        let arrived = Arc::new((Mutex::new(0usize), Condvar::new()));
+        let make_barrier_job = |label: &'static str| {
+            let arrived = Arc::clone(&arrived);
+            Box::new(move || {
+                let (lock, cvar) = &*arrived;
+                let mut count = lock.lock().unwrap();
+                *count += 1;
+                if *count >= 2 {
+                    cvar.notify_all();
+                } else {
+                    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+                    while *count < 2 {
+                        let rem = deadline.saturating_duration_since(std::time::Instant::now());
+                        if rem.is_zero() {
+                            return Err("burst did not spawn second worker".into());
+                        }
+                        let (next, _) = cvar.wait_timeout(count, rem).unwrap();
+                        count = next;
+                    }
+                }
+                Ok(label.into())
+            }) as RenderTask
+        };
+
+        let f1 = pool.submit(make_barrier_job("burst-1"));
+        let f2 = pool.submit(make_barrier_job("burst-2"));
+        assert_eq!(block_on(f1).unwrap(), "burst-1");
+        assert_eq!(block_on(f2).unwrap(), "burst-2");
     }
 
     #[test]
