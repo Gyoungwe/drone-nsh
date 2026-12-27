@@ -9,6 +9,7 @@ import { CardFrame, InlineBanner, MetaTag, PressableRow, StatusChip, UiIcon, V2B
 import { accentSoft, focusRingStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { ProposalCard } from "../knowledge/ProposalCard";
 import { resolveProjectName } from "../knowledge/ProposalMetaSection";
+import { resolveMemoryUndoConflictMessage, stripRawConflictCode } from "../knowledge/knowledge-undo-helpers";
 import { InspectorMemoryConflictCard } from "./InspectorMemoryConflictCard";
 import {
   filterPendingMemoryProposalsForSession, isPendingMemoryProposalForSession, isSameNormalizedProjectPath,
@@ -125,11 +126,19 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
       const failed = raw === false || (raw && typeof raw === "object" && "ok" in raw && (raw as { ok?: boolean }).ok === false);
       if (failed) {
         const obj = raw as { conflict?: boolean; error?: string };
-        activityError.set(obj.error || (obj.conflict ? (zh() ? "该记录已被手动修改，无法自动撤销。" : "Modified externally; cannot auto-undo.") : (zh() ? "撤销失败，请重试。" : "Undo failed.")));
+        activityError.set(
+          obj.conflict
+            ? resolveMemoryUndoConflictMessage(zh(), obj.error)
+            : (stripRawConflictCode(obj.error) || (zh() ? "撤销失败，请重试。" : "Undo failed.")),
+        );
       }
     } catch (err) {
       if (!disposed) {
-        activityError.set(isConflictError(err) ? (zh() ? "该记录已被手动修改，无法自动撤销。" : "Modified externally; cannot auto-undo.") : (err instanceof Error ? err.message : (zh() ? "撤销失败，请重试。" : "Undo failed.")));
+        activityError.set(
+          isConflictError(err)
+            ? resolveMemoryUndoConflictMessage(zh())
+            : (stripRawConflictCode(err instanceof Error ? err.message : undefined) || (zh() ? "撤销失败，请重试。" : "Undo failed.")),
+        );
       }
     } finally {
       if (!disposed) { const done = new Set(activityBusyIds()); done.delete(entry.activityId); activityBusyIds.set(done); }

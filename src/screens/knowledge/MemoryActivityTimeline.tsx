@@ -4,7 +4,7 @@ import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
 import { InlineBanner, MetaTag, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
-import { formatLocalShortDateTime, resolveMemoryUndoConflictMessage } from "./knowledge-undo-helpers";
+import { formatLocalShortDateTime, resolveMemoryUndoConflictMessage, stripRawConflictCode } from "./knowledge-undo-helpers";
 
 export type { MemoryActivityEntry, MemoryArchiveEntry };
 
@@ -196,7 +196,7 @@ export function MemoryActivityTimeline(props: MemoryActivityTimelineProps) {
       if (res?.conflict) {
         conflictNotice.set(resolveMemoryUndoConflictMessage(isZh(), res.message));
       } else if (res && res.undone === false) {
-        conflictNotice.set(res.message || (isZh() ? "撤销操作失败，请重试。" : "Undo failed. Please try again."));
+        conflictNotice.set(stripRawConflictCode(res.message) || (isZh() ? "撤销操作失败，请重试。" : "Undo failed. Please try again."));
       }
     } catch (err) {
       if (!disposed) {

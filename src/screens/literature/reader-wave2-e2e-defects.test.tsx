@@ -290,13 +290,18 @@ describe("Item #646 Wave 2 real-device macOS E2E defect regressions", () => {
     }
   });
 
-  test("S3-C: Pressing Escape dismisses the open annotation floating bar", async () => {
+  test("S3-C: Pressing Escape dismisses the open annotation floating bar without swallowing input typing", async () => {
     const app = await open(HARNESS, { width: 1024, height: 760, platform: "macos" });
     await app.waitUntil(() => app.texts().includes("shell:ready"), { timeout: 1500 });
     await app.press("id:w2-add-ann");
     await app.press("id:w2-click-first-ann");
     await app.waitFor("id:lit-annotation-edit-popover");
     expect(app.texts().some((t) => t.startsWith("editing:") && t.endsWith(":yellow"))).toBe(true);
+
+    // Typing inside the floating bar note input must work normally before Escape dismisses
+    await app.waitFor("id:lit-ann-note-input");
+    await app.type("id:lit-ann-note-input", "draft-note");
+    expect(app.value("id:lit-ann-note-input")).toContain("draft-note");
 
     await app.keyboard.press("escape");
     await app.waitUntil(() => app.texts().includes("editing:none:none"), { timeout: 1500 });

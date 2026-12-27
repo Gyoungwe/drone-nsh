@@ -136,7 +136,9 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
     const rt = state.runtime();
     if (!props.active || !draft || !rt?.installed) return;
     const seq = draft.seq;
+    let cancelled = false;
     queueMicrotask(() => {
+      if (cancelled) return;
       batch(() => {
         const consumed = consumePendingSlideDraft(seq);
         if (!consumed) return;
@@ -149,6 +151,7 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
         newDeckModalOpen.set(true);
       });
     });
+    return () => { cancelled = true; };
   });
 
   const layoutTier = () => resolveSlideStudioLayout(props.stageWidth);
