@@ -9,7 +9,7 @@ import type { KnowledgeProposal, KnowledgeProposalPreview, ResolveKnowledgePropo
 import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
 import { Checkbox, InlineBanner, InsetScrollArea, MetaTag, PressableRow, Segmented, StatusChip, V2Button } from "../../primitives";
-import { accentSoft, isExpandedOrLarger, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import { accentSoft, isCompactWindow, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { DiffPreviewCard } from "./DiffPreviewCard";
 
 export type { KnowledgeBatchItemResult, KnowledgeBatchResolveItem, KnowledgeProposalHistoryItem, KnowledgeProposalTier };
@@ -64,7 +64,8 @@ export function KnowledgeChangeSetView(props: KnowledgeChangeSetViewProps) {
   const k3Items = () => props.proposals.filter(isK3PendingProposal);
   const groups = () => groupChangeSets(props.proposals);
   const historyItems = () => props.history ?? [];
-  const isWide = () => isExpandedOrLarger(props.stageWidth);
+  const isWide = () => props.stageWidth >= 720;
+  const isCompact = () => isCompactWindow(props.stageWidth);
   let previewSeq = 0;
   let seenProposalIds = new Set<string>();
   let disposed = false;
@@ -85,6 +86,9 @@ export function KnowledgeChangeSetView(props: KnowledgeChangeSetViewProps) {
       seenProposalIds = validIds;
       const changed = nextSel.size !== prevSel.size || Array.from(nextSel).some((id) => !prevSel.has(id));
       if (changed) selectedIds.set(nextSel);
+      if (list.length === 0 && historyItems().length > 0 && viewMode() === "pending") {
+        viewMode.set("history");
+      }
     });
   });
 
@@ -180,31 +184,33 @@ export function KnowledgeChangeSetView(props: KnowledgeChangeSetViewProps) {
     } finally { if (!disposed) undoingId.set(null); }
   };
 
-  const tierLabel = (t: KnowledgeProposalTier) => t === "K1" ? (zh() ? "K1 新建" : "K1 New") : t === "K2" ? (zh() ? "K2 追加" : "K2 Append") : (zh() ? "K3 改写" : "K3 Rewrite");
-  const shouldRender = () => k3Items().length > 0 || (viewMode() === "history" && historyItems().length > 0);
+  const tierLabel = (t: KnowledgeProposalTier) => t === "K1" ? (zh() ? "K1 新建" : "K1 New") : t === "K2" ? (zh() ? "K2 追加" : "K2 Append") : (zh() ? "K3 已采纳" : "K3 Applied");
+  const shouldRender = () => k3Items().length > 0 || viewMode() === "history" || historyItems().length > 0;
 
   return (
     <If when={shouldRender()}>
       <View testID={props.testID ?? "knowledge-changeset-view"} style={{ flex: 1, minHeight: 0, gap: SPACE.md }}>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm, paddingBottom: SPACE.sm, borderBottomWidth: 1, borderBottomColor: palette().border }}>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.sm }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm, paddingBottom: SPACE.sm, borderBottomWidth: 1, borderBottomColor: palette().border, maxWidth: "100%" }}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.sm, minWidth: 0, flexShrink: 1, maxWidth: "100%" }}>
             <If when={viewMode() === "pending" && k3Items().length > 0}>
               <Checkbox testID="changeset-select-all" checked={allSelected()} onCheckedChange={toggleSelectAll} label={zh() ? "全选" : "Select all"} />
               <Text testID="changeset-selected-count" style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().inkMuted }}>
                 {zh() ? `已选 ${selectedIds().size} / ${k3Items().length} 篇` : `${selectedIds().size} / ${k3Items().length} selected`}
               </Text>
             </If>
-            <If when={historyItems().length > 0}>
-              <Segmented<ReviewerView>
-                testID="changeset-view-tabs" size="sm" label={zh() ? "变更审阅视图" : "ChangeSet view"} value={viewMode()} onChange={(v) => viewMode.set(v)}
-                options={[
-                  { value: "pending", label: zh() ? "待审变更" : "Pending", count: k3Items().length, testID: "changeset-tab-pending" },
-                  { value: "history", label: zh() ? "近期自动沉淀与已采纳历史" : "Recent History", count: historyItems().length, testID: "changeset-tab-history" },
-                ]}
-              />
+            <If when={historyItems().length > 0 || viewMode() === "history"}>
+              <View style={{ minWidth: 0, flexShrink: 1, maxWidth: "100%" }}>
+                <Segmented<ReviewerView>
+                  testID="changeset-view-tabs" size="sm" label={zh() ? "变更审阅视图" : "ChangeSet view"} value={viewMode()} onChange={(v) => viewMode.set(v)}
+                  options={[
+                    { value: "pending", label: isCompact() ? (zh() ? "待审" : "Pending") : (zh() ? "待审变更" : "Pending"), count: k3Items().length, testID: "changeset-tab-pending" },
+                    { value: "history", label: isCompact() ? (zh() ? "近期历史" : "History") : (zh() ? "近期自动沉淀与已采纳历史" : "Recent History"), count: historyItems().length, testID: "changeset-tab-history" },
+                  ]}
+                />
+              </View>
             </If>
           </View>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.smOptical }}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.smOptical, minWidth: 0, flexShrink: 1, maxWidth: "100%" }}>
             <If when={viewMode() === "pending" && k3Items().length > 0}>
               <V2Button testID="changeset-batch-accept" size="xs" variant="primary" disabled={busy() || selectedIds().size === 0} busy={busy()} onPress={() => void runBatch(k3Items().filter((p) => selectedIds().has(p.id)), "accept")}>{zh() ? "采纳所选" : "Accept Selected"}</V2Button>
               <V2Button testID="changeset-batch-reject" size="xs" variant="ghost" disabled={busy() || selectedIds().size === 0} onPress={() => void runBatch(k3Items().filter((p) => selectedIds().has(p.id)), "reject")}>{zh() ? "忽略所选" : "Ignore Selected"}</V2Button>
@@ -258,11 +264,21 @@ export function KnowledgeChangeSetView(props: KnowledgeChangeSetViewProps) {
                   testID="changeset-diff-card" path={activeProposal()?.targetPath ?? ""}
                   before={activePreview()?.currentMarkdown ?? ""} after={activePreview()?.proposedMarkdown ?? activeProposal()?.diffPreview ?? ""}
                   applying={busy() || previewLoading()}
+                  applyLabel={zh() ? "采纳此篇" : "Accept Note"}
+                  resetLabel={zh() ? "忽略此篇" : "Ignore Note"}
                   onApply={() => { const cur = activeProposal(); if (cur) void runBatch([cur], "accept"); }}
                   onReset={() => { const cur = activeProposal(); if (cur) void runBatch([cur], "reject"); }}
                 />
               </If>
             </View>
+          </View>
+        </If>
+
+        <If when={viewMode() === "history" && historyItems().length === 0}>
+          <View testID="changeset-history-empty" style={{ paddingVertical: SPACE.xxl, alignItems: "center" }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
+              {zh() ? "暂无近期自动沉淀或已采纳记录" : "No recent auto-saved or applied history"}
+            </Text>
           </View>
         </If>
 

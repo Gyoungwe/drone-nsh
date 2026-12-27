@@ -51,6 +51,7 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
   const targetCwds = signal<Record<string, string>>({});
   const resolvingIds = signal<ReadonlySet<string>>(new Set());
   const activityBusyIds = signal<ReadonlySet<string>>(new Set());
+  const lockOverrides = signal<Readonly<Record<string, boolean>>>({});
   const activityError = signal<string | null>(null);
   const localRecent = signal<{ key: string; scope: RecentAcceptedScope }>({ key: "", scope: "session" });
   const scopeKey = () => `${props.sessionId?.trim() ?? ""}|${normalizeScopePath(props.activeProjectCwd)}`;
@@ -63,6 +64,7 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
     if (nextKey !== lastScopeKey) {
       lastScopeKey = nextKey;
       editingId.set(null); collapsedMap.set({}); titleDrafts.set({}); bodyDrafts.set({}); targetCwds.set({});
+      lockOverrides.set({});
       activityError.set(null);
       if (props.recentAcceptedScope && props.recentAcceptedScope !== "session") props.onRecentAcceptedScopeChange?.("session");
       if (props.proposalError) props.onClearProposalError?.();
@@ -83,15 +85,25 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
 
   const pendingConflicts = () => (props.memoryConflicts ?? []).filter(isPendingMemoryConflict);
   const recentAuto = () => (props.recentActivities ?? []).filter((a) => !a.undoneAt).slice(0, 3);
+  const isAutoLocked = (entry: MemoryActivityEntry) => lockOverrides()[entry.activityId] ?? Boolean(entry.locked);
   const handleAutoLock = async (entry: MemoryActivityEntry) => {
     if (!props.onToggleMemoryLock || activityBusyIds().has(entry.activityId)) return;
     activityError.set(null);
+    const prevLocked = isAutoLocked(entry);
+    const nextLocked = !prevLocked;
     const next = new Set(activityBusyIds()); next.add(entry.activityId); activityBusyIds.set(next);
+    lockOverrides.set({ ...lockOverrides(), [entry.activityId]: nextLocked });
     try {
-      const ok = await props.onToggleMemoryLock(entry.targetId ?? entry.activityId, !entry.locked);
-      if (!disposed && ok === false) activityError.set(zh() ? "更新加锁状态失败，请重试。" : "Failed to update lock state.");
+      const ok = await props.onToggleMemoryLock(entry.targetId ?? entry.activityId, nextLocked);
+      if (!disposed && ok === false) {
+        lockOverrides.set({ ...lockOverrides(), [entry.activityId]: prevLocked });
+        activityError.set(zh() ? "更新加锁状态失败，请重试。" : "Failed to update lock state.");
+      }
     } catch (err) {
-      if (!disposed) activityError.set(err instanceof Error ? err.message : (zh() ? "更新加锁状态失败，请重试。" : "Failed to update lock state."));
+      if (!disposed) {
+        lockOverrides.set({ ...lockOverrides(), [entry.activityId]: prevLocked });
+        activityError.set(err instanceof Error ? err.message : (zh() ? "更新加锁状态失败，请重试。" : "Failed to update lock state."));
+      }
     } finally {
       if (!disposed) { const done = new Set(activityBusyIds()); done.delete(entry.activityId); activityBusyIds.set(done); }
     }
@@ -189,8 +201,8 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
                       <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 16, color: palette().ink, numberOfLines: 2, textOverflow: "ellipsis" }}>{entry().summary}</Text>
                     </PressableRow>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs, flexShrink: 0 }}>
-                      <PressableRow testID={`inspector-auto-memory-lock-${entry().activityId}`} disabled={activityBusyIds().has(entry().activityId)} accessibilityLabel={entry().locked ? (zh() ? "解锁记忆" : "Unlock memory") : (zh() ? "加锁记忆" : "Lock memory")} hitSlop={4} onPress={() => void handleAutoLock(entry())} focusVisibleStyle={focusRingStyle({ offset: 1 })} style={{ padding: SPACE.xs, borderRadius: RADIUS.tag, backgroundColor: entry().locked ? accentSoft() : "transparent" }}>
-                        <UiIcon name="lock" size={12} color={entry().locked ? palette().primary : palette().inkMuted} />
+                      <PressableRow testID={`inspector-auto-memory-lock-${entry().activityId}`} disabled={activityBusyIds().has(entry().activityId)} accessibilityLabel={isAutoLocked(entry()) ? (zh() ? "解锁记忆" : "Unlock memory") : (zh() ? "加锁记忆" : "Lock memory")} hitSlop={4} onPress={() => void handleAutoLock(entry())} focusVisibleStyle={focusRingStyle({ offset: 1 })} style={{ padding: SPACE.xs, borderRadius: RADIUS.tag, backgroundColor: isAutoLocked(entry()) ? accentSoft() : "transparent" }}>
+                        <UiIcon name="lock" size={12} color={isAutoLocked(entry()) ? palette().primary : palette().inkMuted} />
                       </PressableRow>
                       <PressableRow testID={`inspector-auto-memory-undo-${entry().activityId}`} disabled={activityBusyIds().has(entry().activityId)} accessibilityLabel={zh() ? "撤销该自动记忆" : "Undo auto memory"} hitSlop={4} onPress={() => void handleAutoUndo(entry())} focusVisibleStyle={focusRingStyle({ offset: 1 })} style={{ padding: SPACE.xs, borderRadius: RADIUS.tag }}>
                         <UiIcon name="undo-2" size={12} color={palette().inkMuted} />

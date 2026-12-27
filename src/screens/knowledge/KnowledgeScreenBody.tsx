@@ -99,8 +99,9 @@ export function KnowledgeScreenBody(props: KnowledgeScreenBodyProps) {
   const localReviewOpen = signal(false);
   const k3Pending = () => (props.k3Proposals ?? []).filter(isK3PendingProposal);
   const k3Count = () => (props.k3Proposals !== undefined ? k3Pending().length : (props.k3PendingCount ?? 0));
+  const hasChangeSetHistory = () => (props.knowledgeHistory?.length ?? 0) > 0;
   const isReviewingChangeSet = () =>
-    Boolean((props.reviewingChangeSet ?? localReviewOpen()) && k3Count() > 0 && props.activeTab !== "memory");
+    Boolean((props.reviewingChangeSet ?? localReviewOpen()) && (k3Count() > 0 || hasChangeSetHistory()) && props.activeTab !== "memory");
   const setReviewOpen = (open: boolean) => {
     localReviewOpen.set(open);
     props.onToggleChangeSetView?.(open);
@@ -131,7 +132,6 @@ export function KnowledgeScreenBody(props: KnowledgeScreenBodyProps) {
               onPress={() => {
                 const next = !isReviewingChangeSet();
                 setReviewOpen(next);
-                if (next) props.onShowPending?.();
               }}
             >
               {isZh() ? `待审变更 (${k3Count()})` : `Pending Diffs (${k3Count()})`}

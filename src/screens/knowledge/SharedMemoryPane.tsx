@@ -1,10 +1,10 @@
-import { effect, Scroll, signal, Text, View, windowSize } from "nsh";
+import { effect, signal, Text, View, windowSize } from "nsh";
 import { Input } from "nsh/base";
 import type { DroneClient, MemoryItem, ProjectSpace } from "../../client";
 import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
-import { fieldStyle, FilterPillGroup, InlineBanner, inputFocusStyle, V2Button } from "../../primitives";
-import { editorialTitleStyle, isExpandedOrLarger, palette, SPACE, TYPOGRAPHY } from "../../theme";
+import { fieldStyle, FilterPillGroup, InlineBanner, inputFocusStyle, InsetScrollArea, V2Button } from "../../primitives";
+import { editorialTitleStyle, palette, SPACE, TYPOGRAPHY } from "../../theme";
 import { CoreProfileSection, type CoreProfileItem, type CoreProfileUpsertInput } from "./CoreProfileSection";
 import {
   MemoryActivityTimeline,
@@ -35,7 +35,7 @@ export interface SharedMemoryPaneProps {
   archive?: readonly MemoryArchiveEntry[];
   lifecycleBusyId?: string | null;
   onUpsertCoreProfile?: (input: CoreProfileUpsertInput) => void | Promise<void>;
-  onToggleLock?: (id: string, locked: boolean, projectCwd?: string) => void | Promise<void>;
+  onToggleLock?: (id: string, locked: boolean, projectCwd?: string) => boolean | void | Promise<boolean | void>;
   onDemoteCoreProfile?: (item: CoreProfileItem) => void | Promise<void>;
   onPromoteToCoreProfile?: (item: MemoryItem) => void | Promise<void>;
   onResolveConflict?: (conflictId: string, decision: MemoryConflictDecision) => void | Promise<void>;
@@ -49,7 +49,7 @@ export interface SharedMemoryPaneProps {
 export function SharedMemoryPane(props: SharedMemoryPaneProps) {
   const isZh = () => language() === "zh";
   const effectiveWidth = () => props.stageWidth ?? windowSize().width;
-  const isWide = () => isExpandedOrLarger(effectiveWidth());
+  const isWide = () => effectiveWidth() >= 720;
 
   const projects = signal<ProjectSpace[]>([]);
   const allItems = signal<MemoryItem[]>([]);
@@ -89,6 +89,18 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
       if (seq !== loadSeq || props.client !== targetClient) return false;
       projects.set(activeProjects);
       allItems.set(memList);
+      localLocks.update((prev) => {
+        const next = { ...prev };
+        let changed = false;
+        for (const item of memList) {
+          const key = memoryItemKey(item);
+          if (key in next && typeof (item as { locked?: boolean }).locked === "boolean") {
+            delete next[key];
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
       return true;
     } catch (err) {
       if (seq !== loadSeq || props.client !== targetClient) return false;
@@ -195,7 +207,11 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
     const key = memoryItemKey(item);
     localLocks.update((map) => ({ ...map, [key]: next }));
     try {
-      await props.onToggleLock?.(item.id, next, item.projectCwd);
+      const ok = await props.onToggleLock?.(item.id, next, item.projectCwd);
+      if (ok === false) {
+        localLocks.update((map) => ({ ...map, [key]: prev }));
+        notice.set({ tone: "err", text: isZh() ? "更新加锁状态失败，请重试。" : "Failed to toggle lock state." });
+      }
     } catch (err) {
       localLocks.update((map) => ({ ...map, [key]: prev }));
       notice.set({ tone: "err", text: actionError(err, "更新加锁状态失败，请重试。", "Failed to toggle lock state.") });
@@ -239,12 +255,12 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
           </If>
         </View>
 
-        <Scroll testID="memory-items-list" style={{ flex: 1 }} contentStyle={{ gap: SPACE.md }}>
+        <InsetScrollArea testID="memory-items-list" style={{ flex: 1 }} contentStyle={{ gap: SPACE.md }}>
           <CoreProfileSection
             items={props.coreProfile ?? []} maxTotal={props.coreProfileMax}
             activeProjectCwd={activeScopeProjectCwd()} activeProjectName={activeScopeProjectName()} busy={busy()}
             onUpsert={(input) => props.onUpsertCoreProfile?.(input)}
-            onToggleLock={(id, locked, cwd) => props.onToggleLock?.(id, locked, cwd)}
+            onToggleLock={async (id, locked, cwd) => { await props.onToggleLock?.(id, locked, cwd); }}
             onDemote={(item) => props.onDemoteCoreProfile?.(item)}
           />
           <MemoryConflictInbox conflicts={props.conflicts ?? []} stageWidth={effectiveWidth()} busyConflictId={props.lifecycleBusyId} onResolve={(id, d) => props.onResolveConflict?.(id, d)} />
@@ -298,7 +314,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
               {(item) => (
                 <View>
                   <SharedMemoryItemRow
-                    item={item()} editing={editingId() === item().id} confirmingDelete={confirmDeleteId() === item().id}
+                    item={item()} locked={isItemLocked(item())} editing={editingId() === item().id} confirmingDelete={confirmDeleteId() === item().id}
                     busy={busy()} editTitle={editTitle()} editContent={editContent()}
                     onEditTitleChange={(v) => editTitle.set(v)} onEditContentChange={(v) => editContent.set(v)}
                     onStartEdit={() => { editingId.set(item().id); editTitle.set(item().title); editContent.set(item().content); confirmDeleteId.set(null); adding.set(false); }}
@@ -321,7 +337,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
               )}
             </Each>
           </View>
-        </Scroll>
+        </InsetScrollArea>
       </View>
 
       <MemoryGroomModal

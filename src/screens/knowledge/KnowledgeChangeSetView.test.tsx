@@ -96,4 +96,33 @@ describe("Item #650 W3-C: KnowledgeChangeSetView & KnowledgeScreenBody", () => {
     await app.waitFor("id:knowledge-vault-tab-body");
     expect(app.shows("id:knowledge-changeset-view")).toBe(false);
   });
+
+  test("Stage 2A regressions: single diff prefix, K3 apply/reject labels, compact 390px segmented labels, K3 Applied badge & stay on history at 0 pending", async () => {
+    const app = await open(HARNESS, { width: 1200, height: 820, platform: "macos" });
+    await app.waitFor("id:changeset-diff-card");
+    await app.waitFor("id:diff-unified-scroll");
+
+    // P1-4: single prefix in unified diff (no "- -" or "+ +") and K3-specific button labels
+    const diffText = app.texts("id:diff-unified-scroll").join("\n");
+    expect(diffText).not.toContain("- -");
+    expect(diffText).not.toContain("+ +");
+    expect(diffText).toContain("-old line");
+    expect(diffText).toContain("+new line");
+    expect(app.texts("id:diff-apply-btn").join("")).toContain("采纳此篇");
+    expect(app.texts("id:diff-reset-btn").join("")).toContain("忽略此篇");
+
+    // P1-3: compact 390px viewport uses concise tab labels ("待审" / "近期历史")
+    await app.press("id:w3c-mode-narrow");
+    await app.waitUntil(() => app.texts("id:changeset-tab-history").join("").includes("近期历史"));
+    expect(app.texts("id:changeset-tab-pending").join("")).toContain("待审");
+    expect(app.texts("id:changeset-tab-history").join("")).not.toContain("近期自动沉淀与已采纳历史");
+
+    // P2-3: history tab shows "K3 已采纳" and stays open even after K3 pending clears to 0
+    await app.press("id:changeset-tab-history");
+    await app.waitFor("id:changeset-history-item-hist-k3");
+    expect(app.texts("id:changeset-history-item-hist-k3").join(" ")).toContain("K3 已采纳");
+    await app.press("id:w3c-mode-clear-pending");
+    await app.waitFor("id:changeset-history-list");
+    expect(app.shows("id:knowledge-changeset-view")).toBe(true);
+  });
 });

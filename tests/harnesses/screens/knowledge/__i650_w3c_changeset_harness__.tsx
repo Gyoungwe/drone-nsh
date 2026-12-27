@@ -66,6 +66,15 @@ const INITIAL_HISTORY: KnowledgeProposalHistoryItem[] = [
     appliedAt: "2026-12-27T09:30:00Z",
     reversible: true,
   },
+  {
+    id: "hist-k3",
+    title: "scVI 批次校正参数规范",
+    targetPath: "Wiki/scvi-batch-correction.md",
+    tier: "K3",
+    status: "applied",
+    appliedAt: "2026-12-27T09:45:00Z",
+    reversible: true,
+  },
 ];
 
 function Harness() {
@@ -106,7 +115,8 @@ function Harness() {
       <View style={{ flexDirection: "row", gap: 6 }}>
         <Text testID="w3c-mode-empty" onPress={() => mode.set("empty")}>empty</Text>
         <Text testID="w3c-mode-changeset" onPress={() => { proposals.set(INITIAL_PROPOSALS); mode.set("changeset"); }}>changeset</Text>
-        <Text testID="w3c-mode-narrow" onPress={() => stageWidth.set(520)}>narrow</Text>
+        <Text testID="w3c-mode-narrow" onPress={() => stageWidth.set(390)}>narrow</Text>
+        <Text testID="w3c-mode-clear-pending" onPress={() => proposals.set([])}>clear-pending</Text>
         <Text testID="w3c-mode-body-zero" onPress={() => mode.set("body-zero")}>body-zero</Text>
         <Text testID="w3c-mode-body-k3" onPress={() => { proposals.set(INITIAL_PROPOSALS); mode.set("body-k3"); }}>body-k3</Text>
         <Text testID="w3c-diag">{diag()}</Text>

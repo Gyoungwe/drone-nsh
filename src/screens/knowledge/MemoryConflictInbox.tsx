@@ -3,7 +3,7 @@ import { isPendingMemoryConflict, type MemoryConflictDecision, type MemoryConfli
 import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
 import { InlineBanner, MetaTag, UiIcon, V2Button } from "../../primitives";
-import { isExpandedOrLarger, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 
 export type { MemoryConflictDecision, MemoryConflictItem };
 
@@ -37,7 +37,7 @@ export function MemoryConflictInbox(props: MemoryConflictInboxProps) {
   effect(() => () => { disposed = true; });
 
   const pendingConflicts = () => props.conflicts.filter(isPendingMemoryConflict);
-  const isSideBySide = () => isExpandedOrLarger(props.stageWidth ?? windowSize().width);
+  const isSideBySide = () => (props.stageWidth ?? windowSize().width) >= 720;
   const isBusyFor = (id: string) => props.busyConflictId === id || localBusyId() === id;
   const paneStyle = () => ({
     flex: 1, minWidth: 0, backgroundColor: palette().surfaceSubtle, borderRadius: RADIUS.control, padding: SPACE.md, gap: SPACE.xs,

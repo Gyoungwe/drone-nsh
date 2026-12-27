@@ -123,6 +123,7 @@ export function DockRegistryPanelContent(props: {
           knowledgeFocusPath={props.parsed.arg ?? app.knowledgeFocusPath()}
           onOpenInConversation={app.citeKnowledgeInConversation}
           onDiffPreviewChange={(diffText) => app.knowledgeDiffText.set(diffText)}
+          lifecycle={deps.memoryWiring?.knowledge}
         />,
       );
     case "artifact":
@@ -211,6 +212,8 @@ export function DockRegistryPanelContent(props: {
           onAccountLabelChange={(label) => app.setLoggedInAccountLabel(label)}
           onPreviewSkill={app.openSkillPreview}
           onOpenGovernance={app.openGovernanceInspector}
+          memoryPolicy={app.memoryLifecycle.policy().mode}
+          onChangeMemoryPolicy={deps.memoryWiring?.onChangeMemoryPolicy}
           activeProjectCwd={app.activeCwd()}
         />,
       );

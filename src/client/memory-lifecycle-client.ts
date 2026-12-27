@@ -189,7 +189,7 @@ export function isKnowledgeActivityEvent(event: unknown): event is KnowledgeActi
   if (!event || typeof event !== "object") return false;
   const r = event as Record<string, unknown>;
   if (r.type !== "knowledge_activity" || typeof r.action !== "string") return false;
-  if (r.action === "batch_resolved") return true;
+  if (r.action === "batch_resolved" || r.action === "k3_staged") return true;
   return typeof r.proposalId === "string" || typeof r.id === "string";
 }
 

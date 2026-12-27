@@ -331,4 +331,111 @@ describe("Item #650 W3-A memory-lifecycle-client & use-app-memory-lifecycle", ()
       lc.dispose();
     }
   });
+
+  test("Stage 2A regressions: P0-3 archive restore preserves undefined projectCwd, P1-1 splits session vs timeline activity, P1-2 lock resists refresh rebound, P0-2 batch resolve notifies proposals", async () => {
+    const listeners = new Set<(event: unknown) => void>();
+    const fakeClient = {
+      events: {
+        subscribe: (fn: (event: unknown) => void) => {
+          listeners.add(fn);
+          return () => { listeners.delete(fn); };
+        },
+      },
+    } as unknown as DroneClient;
+
+    const restorePayloads: unknown[] = [];
+    const listActivityInputs: unknown[] = [];
+    const sessionEntry: MemoryActivityEntry = {
+      v: 1, activityId: "act-sess-1", targetId: "mem-1", sessionId: "sess-1", createdAt: "2026-12-27T10:00:00Z",
+      layer: "project", projectCwd: "/projA", riskTier: "L1_AUTO", origin: "auto_chat", action: "add",
+      summary: "Session auto rule", affectedFiles: ["a.md"], archiveIds: [], revisionIds: [1], reversible: true,
+    };
+    const sleepTidyEntry: MemoryActivityEntry = {
+      v: 1, activityId: "act-sleep-1", undoGroupId: "grp-sleep-1", createdAt: "2026-12-27T03:00:00Z",
+      layer: "global", riskTier: "L2_AUTO_ARCHIVE", origin: "sleep_tidy", action: "consolidate",
+      summary: "Sleep tidy batch", affectedFiles: ["g.md"], archiveIds: [], revisionIds: [2], reversible: true,
+    };
+
+    const baseMock = createMemoryLifecycleClient(null);
+    const apiOverride = {
+      ...baseMock,
+      listActivity: async (input?: { sessionId?: string; projectCwd?: string; limit?: number }) => {
+        listActivityInputs.push(input);
+        if (input?.sessionId) return [sessionEntry];
+        return [sleepTidyEntry, sessionEntry];
+      },
+      restoreArchive: async (input: { archiveId: string; projectCwd?: string }) => {
+        restorePayloads.push(input);
+        return { id: "restored-1", scope: "global" as const, title: "Global rule", content: "c", updatedAt: Date.now() };
+      },
+      resolveProposalBatch: async () => ({
+        results: [
+          { id: "kp-1", ok: true, status: "applied" as const },
+          { id: "kp-2", ok: true, status: "rejected" as const },
+          { id: "kp-3", ok: false, status: "conflict" as const, code: "CONFLICT" },
+        ],
+      }),
+    };
+
+    const resolvedBatches: unknown[] = [];
+    const lc = createAppMemoryLifecycle({
+      getClient: () => fakeClient,
+      getSessionId: () => "sess-1",
+      getProjectCwd: () => "/projA",
+      apiOverride,
+    });
+    const wiring = createMemoryLifecycleWiring({
+      lifecycle: lc,
+      getClient: () => fakeClient,
+      getKnowledgeProposals: () => [],
+      getReviewingChangeSet: () => false,
+      setReviewingChangeSet: () => {},
+      getRequestedTab: () => null,
+      setRequestedTab: () => {},
+      onOpenKnowledgeRoute: () => {},
+      onOpenNoteInKnowledge: () => {},
+      onKnowledgeProposalsResolved: (resolved) => { resolvedBatches.push(resolved); },
+    });
+
+    try {
+      await lc.refreshAll();
+
+      // P1-1: conversation gets session-scoped activities, memory timeline gets full global+project (no sessionId) including sleep_tidy
+      expect(wiring.conversation.getMemoryActivities().map((a) => a.activityId)).toEqual(["act-sess-1"]);
+      expect(wiring.knowledge.getActivities().map((a) => a.activityId)).toEqual(["act-sleep-1", "act-sess-1"]);
+      expect(listActivityInputs.some((i) => (i as { sessionId?: string })?.sessionId === "sess-1")).toBe(true);
+      expect(listActivityInputs.some((i) => (i as { sessionId?: string })?.sessionId === undefined)).toBe(true);
+
+      // P0-3: restoring a global archive (projectCwd: undefined) while active project is /projA passes projectCwd: undefined
+      await wiring.knowledge.onRestoreArchive("arc-global-1", undefined);
+      expect(restorePayloads).toEqual([{ archiveId: "arc-global-1", projectCwd: undefined }]);
+
+      // P1-2: locking an auto-captured memory does not rebound when memory_ledger_changed triggers refreshActivity() with undefined locked
+      const lockedOk = await lc.toggleLock("mem-1", true);
+      expect(lockedOk).toBe(true);
+      expect(lc.activities()[0]?.locked).toBe(true);
+      for (const fn of listeners) {
+        fn({ type: "memory_ledger_changed", version: 9, scope: "project", deltaSummary: "lock mem-1" });
+      }
+      await lc.refreshActivity();
+      expect(lc.activities()[0]?.locked).toBe(true);
+      // Clicking again unlocks cleanly
+      const unlockedOk = await lc.toggleLock("mem-1", false);
+      expect(unlockedOk).toBe(true);
+      await lc.refreshActivity();
+      expect(lc.activities()[0]?.locked).toBe(false);
+
+      // P0-2: batch resolve passes succeeded IDs and statuses to onKnowledgeProposalsResolved
+      await wiring.knowledge.onResolveKnowledgeProposalBatch([
+        { id: "kp-1", proposalHash: "h1", decision: "accept" },
+        { id: "kp-2", proposalHash: "h2", decision: "reject" },
+        { id: "kp-3", proposalHash: "h3", decision: "accept" },
+      ]);
+      expect(resolvedBatches).toEqual([
+        [{ id: "kp-1", status: "applied" }, { id: "kp-2", status: "rejected" }],
+      ]);
+    } finally {
+      lc.dispose();
+    }
+  });
 });

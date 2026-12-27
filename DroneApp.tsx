@@ -139,15 +139,23 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   const swarmActions = createAppSwarmActions({ app, isNarrow: () => !isExpandedOrLarger(windowSize().width) });
   const memoryWiring = createMemoryLifecycleWiring({
     lifecycle: app.memoryLifecycle, getClient: app.client, getKnowledgeProposals: app.knowledgeProposals,
-    getReviewingChangeSet: app.knowledgeChangeSetOpen, setReviewingChangeSet: (open) => app.knowledgeChangeSetOpen.set(open),
+    getReviewingChangeSet: app.knowledgeChangeSetOpen,
+    setReviewingChangeSet: (open) => { app.knowledgeChangeSetOpen.set(open); if (open) knowledgeRailForced.set(false); },
     getRequestedTab: app.knowledgeRequestedTab, setRequestedTab: (tab) => app.knowledgeRequestedTab.set(tab),
     onOpenKnowledgeRoute: () => focusStageRoute(app, "knowledge", isPhoneViewport()),
     onOpenNoteInKnowledge: (p) => { windowRouting.revealNote(p); },
     onPreviewKnowledgeProposal: app.previewKnowledgeProposal, onResolveKnowledgeProposal: app.resolveKnowledgeProposal,
     onRefreshMemory: () => app.memoryRevision.update((n) => n + 1), onRefreshKnowledge: () => app.knowledgeRevision.update((n) => n + 1),
+    onKnowledgeProposalsResolved: (resolved) => {
+      if (resolved.length > 0) {
+        const statusById = new Map(resolved.map((r) => [r.id, r.status]));
+        app.knowledgeProposals.update((list) => list.map((p) => (statusById.has(p.id) ? { ...p, status: statusById.get(p.id)! } : p)));
+      }
+      void app.refreshKnowledgeProposals();
+    },
   });
   effect(() => app.client().events.subscribe((ev) => desktopIntegration.onBackendEvent(ev)));
-  const unregisterDockPanels = registerDroneDockPanels({ app, linkage, stageWidth, literatureRevision, pendingProposalsCount, onRevealSession: (id) => { app.focusSession(id); windowRouting.revealSession(id); }, onOpenNoteInKnowledge: (p) => { windowRouting.revealNote(p); }, onBumpLiteratureRevision: () => literatureRevision.update((n) => n + 1), onLaunchSwarm: swarmActions.launchSwarm });
+  const unregisterDockPanels = registerDroneDockPanels({ app, linkage, memoryWiring, stageWidth, literatureRevision, pendingProposalsCount, onRevealSession: (id) => { app.focusSession(id); windowRouting.revealSession(id); }, onOpenNoteInKnowledge: (p) => { windowRouting.revealNote(p); }, onBumpLiteratureRevision: () => literatureRevision.update((n) => n + 1), onLaunchSwarm: swarmActions.launchSwarm });
 
   effect(() => {
     const unsubLitTearOff = registerLiteratureTearOffListener((paperId) => {
@@ -269,7 +277,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           activeTab={app.inspectorTab()} onTabChange={(tab) => app.inspectorTab.set(tab)}
           onExpandSwarmSplit={swarmActions.expandSwarmSplit} onLaunchSwarm={swarmActions.launchSwarm}
           inspectorOpen={app.inspectorOpen() && (isFocusedDockConversation(app) || ((app.route() !== "settings" || Boolean(app.customInspector())) &&
-            (app.route() !== "knowledge" || memoryWiring.knowledge.getK3Proposals().length > 0 || knowledgeRailForced() || Boolean(app.proposalError()))))}
+            (app.route() !== "knowledge" || (!app.knowledgeChangeSetOpen() && memoryWiring.knowledge.getK3Proposals().length > 0) || knowledgeRailForced() || Boolean(app.proposalError()))))}
           onInspectorOpenChange={setInspectorOpen} terminalOpen={terminalOpen()}
           onTerminalOpenChange={(open) => terminalOpen.set(open)}
           onDockPanelsChange={syncDockPanels} onDockPanelWidthsChange={(widths) => dockPanelWidths.set(widths)}

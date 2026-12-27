@@ -52,13 +52,13 @@ export interface KnowledgeScreenLifecycleBindings {
   readonly getActivities: () => readonly MemoryActivityEntry[];
   readonly getArchive: () => readonly MemoryArchiveEntry[];
   readonly onUpsertCoreProfile: (input: UpsertCoreProfileInput) => Promise<void>;
-  readonly onToggleLock: (id: string, locked: boolean) => Promise<void>;
+  readonly onToggleLock: (id: string, locked: boolean, projectCwd?: string) => Promise<boolean>;
   readonly onDemoteCoreProfile: (item: CoreProfileItem) => Promise<void>;
   readonly onPromoteToCoreProfile: (item: MemoryItem) => Promise<void>;
   readonly onResolveConflict: (conflictId: string, decision: MemoryConflictDecision) => Promise<void>;
   readonly onUndoActivity: (activityId: string) => Promise<MemoryUndoResult>;
   readonly onUndoGroup: (undoGroupId: string) => Promise<MemoryUndoResult>;
-  readonly onRestoreArchive: (archiveId: string) => Promise<void>;
+  readonly onRestoreArchive: (archiveId: string, projectCwd?: string) => Promise<void>;
 }
 
 export interface MemoryLifecycleWiringDeps {
@@ -75,6 +75,7 @@ export interface MemoryLifecycleWiringDeps {
   readonly onResolveKnowledgeProposal?: (id: string, decision: "accept" | "reject", options?: ResolveKnowledgeProposalOptions) => Promise<boolean> | void;
   readonly onRefreshMemory?: () => void;
   readonly onRefreshKnowledge?: () => void;
+  readonly onKnowledgeProposalsResolved?: (resolved: readonly { readonly id: string; readonly status: "applied" | "rejected" }[]) => void;
 }
 
 export function createMemoryLifecycleWiring(deps: MemoryLifecycleWiringDeps) {
@@ -117,6 +118,10 @@ export function createMemoryLifecycleWiring(deps: MemoryLifecycleWiringDeps) {
     items: readonly KnowledgeBatchResolveItem[],
   ): Promise<readonly KnowledgeBatchResolveOutcome[]> => {
     const res = await lifecycle.resolveKnowledgeBatch(items);
+    const resolved = res.results
+      .filter((r) => r.ok)
+      .map((r) => ({ id: r.id, status: (r.status === "rejected" ? "rejected" : "applied") as "applied" | "rejected" }));
+    deps.onKnowledgeProposalsResolved?.(resolved);
     deps.onRefreshKnowledge?.();
     return res.results;
   };
@@ -146,10 +151,10 @@ export function createMemoryLifecycleWiring(deps: MemoryLifecycleWiringDeps) {
     getCoreProfile: () => [...lifecycle.coreProfile().global, ...lifecycle.coreProfile().project],
     getCoreProfileMax: () => lifecycle.coreProfile().maxTotal,
     getConflicts: () => lifecycle.conflicts(),
-    getActivities: () => lifecycle.activities(),
+    getActivities: () => lifecycle.timelineActivities(),
     getArchive: () => lifecycle.archive(),
     onUpsertCoreProfile: async (input) => { await lifecycle.upsertCoreProfile(input); },
-    onToggleLock: async (id, locked) => { await lifecycle.toggleLock(id, locked); },
+    onToggleLock: (id, locked, projectCwd) => lifecycle.toggleLock(id, locked, projectCwd),
     onDemoteCoreProfile: async (item) => {
       await lifecycle.demoteCoreProfile({ id: item.id, scope: item.layer, projectCwd: item.projectCwd });
       deps.onRefreshMemory?.();
@@ -171,8 +176,8 @@ export function createMemoryLifecycleWiring(deps: MemoryLifecycleWiringDeps) {
       if (res.ok) deps.onRefreshMemory?.();
       return { undone: res.ok, conflict: res.conflict, message: res.error };
     },
-    onRestoreArchive: async (archiveId) => {
-      await lifecycle.restoreArchive(archiveId);
+    onRestoreArchive: async (archiveId, entryProjectCwd) => {
+      await lifecycle.restoreArchive(archiveId, entryProjectCwd);
       deps.onRefreshMemory?.();
     },
   };

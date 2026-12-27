@@ -35,6 +35,7 @@ const DEFAULT_POLICY: MemoryPolicySettings = { mode: "auto_reversible", k2AutoAp
 export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
   const coreProfile = signal<CoreProfileSnapshot>(EMPTY_CORE);
   const activities = signal<readonly MemoryActivityEntry[]>([]);
+  const timelineActivities = signal<readonly MemoryActivityEntry[]>([]);
   const archive = signal<readonly MemoryArchiveEntry[]>([]);
   const conflicts = signal<readonly MemoryConflictItem[]>([]);
   const policy = signal<MemoryPolicySettings>(DEFAULT_POLICY);
@@ -52,11 +53,39 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
   let lastTrackedCwd: string | undefined;
   let coreSeq = 0;
   let actSeq = 0;
+  let timelineActSeq = 0;
   let archSeq = 0;
   let confSeq = 0;
   let polSeq = 0;
   let histSeq = 0;
   let refreshAllSeq = 0;
+  const recentLockOverrides = new Map<string, { locked: boolean; at: number }>();
+
+  const applyLockOverrides = (list: readonly MemoryActivityEntry[]): MemoryActivityEntry[] => {
+    const now = Date.now();
+    return list.map((entry) => {
+      const targetKey = entry.targetId ?? entry.activityId;
+      const ov = recentLockOverrides.get(targetKey) ?? recentLockOverrides.get(entry.activityId);
+      if (!ov) return entry;
+      if (typeof entry.locked === "boolean") {
+        if (entry.locked === ov.locked) {
+          recentLockOverrides.delete(targetKey);
+          recentLockOverrides.delete(entry.activityId);
+          return entry;
+        }
+        if (now - ov.at < 1500) return { ...entry, locked: ov.locked };
+        recentLockOverrides.delete(targetKey);
+        recentLockOverrides.delete(entry.activityId);
+        return entry;
+      }
+      if (now - ov.at > 60_000) {
+        recentLockOverrides.delete(targetKey);
+        recentLockOverrides.delete(entry.activityId);
+        return entry;
+      }
+      return { ...entry, locked: ov.locked };
+    });
+  };
 
   const getApi = (): MemoryLifecycleRpcApi => {
     if (options.apiOverride) return options.apiOverride;
@@ -76,7 +105,11 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
   };
   const refreshActivity = async (limit = 20) => {
     const epoch = scopeEpoch; const seq = ++actSeq;
-    try { const list = await getApi().listActivity({ sessionId: sessionId(), projectCwd: projectCwd(), limit }); if (!disposed && epoch === scopeEpoch && seq === actSeq) activities.set(list); } catch { /* Graceful fallback. */ }
+    try { const list = await getApi().listActivity({ sessionId: sessionId(), projectCwd: projectCwd(), limit }); if (!disposed && epoch === scopeEpoch && seq === actSeq) activities.set(applyLockOverrides(list)); } catch { /* Graceful fallback. */ }
+  };
+  const refreshTimelineActivity = async (limit = 50) => {
+    const epoch = scopeEpoch; const seq = ++timelineActSeq;
+    try { const list = await getApi().listActivity({ projectCwd: projectCwd(), limit }); if (!disposed && epoch === scopeEpoch && seq === timelineActSeq) timelineActivities.set(applyLockOverrides(list)); } catch { /* Graceful fallback. */ }
   };
   const refreshConflicts = async () => {
     const epoch = scopeEpoch; const seq = ++confSeq;
@@ -101,7 +134,7 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
     const seq = ++refreshAllSeq;
     loading.set(true);
     try {
-      await Promise.all([refreshCoreProfile(), refreshActivity(), refreshArchive(), refreshConflicts(), refreshPolicy(), refreshKnowledgeHistory()]);
+      await Promise.all([refreshCoreProfile(), refreshActivity(), refreshTimelineActivity(), refreshArchive(), refreshConflicts(), refreshPolicy(), refreshKnowledgeHistory()]);
     } finally {
       if (!disposed && epoch === scopeEpoch && seq === refreshAllSeq) loading.set(false);
     }
@@ -124,7 +157,7 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
         scope: input.scope,
         projectCwd: input.projectCwd ?? projectCwd(),
       });
-      if (!disposed && epoch === scopeEpoch) await Promise.all([refreshCoreProfile(), refreshActivity()]);
+      if (!disposed && epoch === scopeEpoch) await Promise.all([refreshCoreProfile(), refreshActivity(), refreshTimelineActivity()]);
       return res;
     } catch (err) {
       if (!disposed && epoch === scopeEpoch) lastError.set(err instanceof Error ? err.message : String(err));
@@ -132,21 +165,23 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
     }
   };
 
-  const toggleLock = async (id: string, locked: boolean): Promise<boolean> => {
+  const toggleLock = async (id: string, locked: boolean, overrideProjectCwd?: string): Promise<boolean> => {
     const epoch = scopeEpoch;
     lastError.set(null);
     try {
-      await getApi().toggleLock({ id, locked, projectCwd: projectCwd() });
+      await getApi().toggleLock({ id, locked, projectCwd: overrideProjectCwd ?? projectCwd() });
       if (disposed || epoch !== scopeEpoch) return false;
+      recentLockOverrides.set(id, { locked, at: Date.now() });
+      const patchLock = (list: readonly MemoryActivityEntry[]) =>
+        list.map((a) => ((a.targetId ?? a.activityId) === id || a.activityId === id ? { ...a, locked } : a));
       batch(() => {
         coreProfile.update((s) => ({
           ...s,
           global: s.global.map((i) => (i.id === id ? { ...i, locked } : i)),
           project: s.project.map((i) => (i.id === id ? { ...i, locked } : i)),
         }));
-        activities.update((list) =>
-          list.map((a) => ((a.targetId ?? a.activityId) === id || a.activityId === id ? { ...a, locked } : a)),
-        );
+        activities.update(patchLock);
+        timelineActivities.update(patchLock);
       });
       return true;
     } catch (err) {
@@ -163,9 +198,12 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
       if (disposed) return { ok: false };
       if (res.undone && epoch === scopeEpoch) {
         const now = new Date().toISOString();
-        activities.update((list) =>
-          list.map((a) => ((input.activityId && a.activityId === input.activityId) || (input.undoGroupId && a.undoGroupId === input.undoGroupId) ? { ...a, undoneAt: now, reversible: false } : a)),
-        );
+        const patchUndo = (list: readonly MemoryActivityEntry[]) =>
+          list.map((a) => ((input.activityId && a.activityId === input.activityId) || (input.undoGroupId && a.undoGroupId === input.undoGroupId) ? { ...a, undoneAt: now, reversible: false } : a));
+        batch(() => {
+          activities.update(patchUndo);
+          timelineActivities.update(patchUndo);
+        });
         void refreshCoreProfile();
       }
       return { ok: res.undone };
@@ -179,10 +217,10 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
     }
   };
 
-  const restoreArchive = async (archiveId: string) => {
+  const restoreArchive = async (archiveId: string, entryProjectCwd?: string) => {
     const epoch = scopeEpoch;
     lastError.set(null);
-    const restored = await getApi().restoreArchive({ archiveId, projectCwd: projectCwd() });
+    const restored = await getApi().restoreArchive({ archiveId, projectCwd: entryProjectCwd });
     if (!disposed && epoch === scopeEpoch) archive.update((list) => list.filter((a) => a.archiveId !== archiveId));
     return restored;
   };
@@ -263,6 +301,7 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
         if (isMemoryLedgerChangedEvent(event)) {
           ledgerVersion.set(event.version);
           void refreshActivity();
+          void refreshTimelineActivity();
           void refreshArchive();
           void refreshConflicts();
           void refreshCoreProfile();
@@ -285,6 +324,7 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
       queueMicrotask(() => {
         if (disposed || epoch !== scopeEpoch) return;
         if (projectChanged) {
+          recentLockOverrides.clear();
           recentKnowledgeActivities.set([]);
           lastError.set(null);
         }
@@ -297,11 +337,11 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
     };
   });
 
-  const dispose = () => { disposed = true; unsubscribe?.(); unsubscribe = null; };
+  const dispose = () => { disposed = true; recentLockOverrides.clear(); unsubscribe?.(); unsubscribe = null; };
 
   return {
-    coreProfile, activities, archive, conflicts, policy, knowledgeHistory, recentKnowledgeActivities,
-    ledgerVersion, loading, lastError, refreshAll, refreshCoreProfile, refreshActivity, refreshArchive,
+    coreProfile, activities, timelineActivities, archive, conflicts, policy, knowledgeHistory, recentKnowledgeActivities,
+    ledgerVersion, loading, lastError, refreshAll, refreshCoreProfile, refreshActivity, refreshTimelineActivity, refreshArchive,
     refreshConflicts, refreshPolicy, refreshKnowledgeHistory, upsertCoreProfile, demoteCoreProfile, toggleLock,
     undoActivity, restoreArchive, resolveConflict, setPolicy, undoKnowledgeProposal, resolveKnowledgeBatch,
     clearError: () => lastError.set(null), dispose,

@@ -67,6 +67,8 @@ export interface DiffPreviewCardProps {
   before: string;
   after: string;
   applying?: boolean;
+  applyLabel?: string;
+  resetLabel?: string;
   onApply: () => void;
   onReset: () => void;
   testID?: string;
@@ -203,7 +205,7 @@ export function DiffPreviewCard(props: DiffPreviewCardProps) {
                     {prefix()}
                   </Text>
                   <Text style={{ flex: 1, fontSize: 12, color: row().kind === "context" ? p().inkMuted : p().ink }}>
-                    {`${prefix()} ${row().text}`}
+                    {row().text}
                   </Text>
                 </View>
               );
@@ -234,7 +236,7 @@ export function DiffPreviewCard(props: DiffPreviewCardProps) {
           testID="diff-reset-btn"
           onPress={props.onReset}
         >
-          {kt("kb.btnReset")}
+          {props.resetLabel ?? kt("kb.btnReset")}
         </V2Button>
         <V2Button
           variant="primary"
@@ -244,7 +246,7 @@ export function DiffPreviewCard(props: DiffPreviewCardProps) {
           testID="diff-apply-btn"
           onPress={props.onApply}
         >
-          {props.applying ? kt("kb.btnApplying") : kt("kb.btnApply")}
+          {props.applying ? kt("kb.btnApplying") : (props.applyLabel ?? kt("kb.btnApply"))}
         </V2Button>
       </View>
     </View>
