@@ -1,7 +1,7 @@
 {
   "maxNewFileLines": 400,
   "files": {
-    "src/app/InspectorCustomSlots.tsx": 639,
+    "src/app/InspectorCustomSlots.tsx": 635,
     "src/lib/literature-drag.ts": 432,
     "src/screens/projects/ProjectsScreen.tsx": 609,
     "src/screens/settings/ConnectorCatalogModal.tsx": 713,

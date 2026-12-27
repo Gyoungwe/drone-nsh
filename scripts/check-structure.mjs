@@ -16,11 +16,11 @@
  *    - `<Collapsible` in `src/screens/` === 0
  *    - Non-primitive `<Input` must use `fieldStyle` === 0 violations
  *    - Non-token numeric `borderRadius` literals outside `src/theme/` (except 0, 999, 9999) === 0
- *    - Non-primitive raw `<Button` count <= MAX_RAW_BUTTONS (38)
+ *    - Non-primitive raw `<Button` count <= MAX_RAW_BUTTONS (37)
  *    - Icon-only `<V2Button>` / `<PressableRow>` / `<Button>` must provide non-empty `accessibilityLabel` (`[a11y-guard]`)
  *    - Half-pixel `fontSize` literals outside `src/theme/`: 0 in new/unlisted files, ratchet-only in baseline
  *    - Sub-11px (`< 11`) `fontSize` literals outside `src/theme/`: 0 in new/unlisted files, ratchet-only in baseline
- *    - Total hardcoded numeric `fontSize` literals outside `src/theme/` <= MAX_HARDCODED_FONT_SIZES (454)
+ *    - Total hardcoded numeric `fontSize` literals outside `src/theme/` <= MAX_HARDCODED_FONT_SIZES (453)
  *
  * Usage:
  *   node scripts/check-structure.mjs            # verify against baseline
@@ -38,8 +38,8 @@ const ROOT = path.resolve(__dirname, "..");
 const SRC_DIR = path.join(ROOT, "src");
 const BASELINE_PATH = path.join(__dirname, "structure-baseline.json");
 const MAX_NEW_FILE_LINES = 400;
-const MAX_RAW_BUTTONS = 38;
-const MAX_HARDCODED_FONT_SIZES = 454;
+const MAX_RAW_BUTTONS = 37;
+const MAX_HARDCODED_FONT_SIZES = 453;
 
 const BORDER_RADIUS_LITERAL_RE =
   /\bborder(?:TopLeft|TopRight|BottomLeft|BottomRight)?Radius\s*:\s*(\d+(?:\.\d+)?)\b/g;
