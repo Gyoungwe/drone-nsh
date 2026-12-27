@@ -10,6 +10,7 @@ import {
   type NormalizedLocalLayaStatus,
 } from "./helpers";
 import { LocalLayaUpdateCard } from "./LocalLayaUpdateCard";
+import { MemoryPolicyCard } from "./MemoryPolicyCard";
 import { settingsT as t } from "./strings";
 import { SettingsSectionCard } from "./SettingsSectionCard";
 import { TaskAssistanceAdvancedFold } from "./TaskAssistanceAdvancedFold";
@@ -367,6 +368,7 @@ export function TaskAssistance(props: {
           </V2Button>
         </If>
       </If>
+      <MemoryPolicyCard client={props.client} connected={props.connected} />
     </SettingsSectionCard>
   );
 }
