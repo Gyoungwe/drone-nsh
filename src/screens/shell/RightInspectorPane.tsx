@@ -1,5 +1,6 @@
 import { effect, signal, Text, View, type JSX } from "nsh";
 import { partitionJobsByProject } from "../../app/job-project-scope";
+import type { MemoryActivityEntry, MemoryConflictDecision, MemoryConflictItem } from "../../client/memory-lifecycle-client";
 import type { ComputeHost, ComputeJob, ContextUsageSnapshot, KnowledgeProposal, KnowledgeProposalPreview, MemoryItem, MemoryProposal, ProjectSpace, ResolveKnowledgeProposalOptions, ResolveProposalOptions, SessionSummary, WorkspaceEntry } from "../../client/types";
 import { language } from "../../i18n";
 import { CardFrame, CloseButton, InsetScrollArea, MetaTag, SlidingTabBar, SlidingTabPanel, StatusChip, V2Button } from "../../primitives";
@@ -77,6 +78,9 @@ export interface RightInspectorPaneProps {
   noteContext?: import("../knowledge/notes").NoteContext | null;
   knowledgeDiffText?: string | null;
   memoryProposals?: readonly MemoryProposal[];
+  memoryConflicts?: readonly MemoryConflictItem[]; onResolveMemoryConflict?: (conflictId: string, decision: MemoryConflictDecision) => Promise<boolean> | void;
+  recentMemoryActivities?: readonly MemoryActivityEntry[]; onToggleMemoryLock?: (id: string, locked: boolean) => Promise<boolean> | void;
+  onUndoMemoryActivity?: (activityId: string, undoGroupId?: string) => Promise<unknown> | void; onOpenMemory?: (entry: MemoryActivityEntry) => void;
   sessionAcceptedIds?: ReadonlySet<string> | readonly string[] | null;
   recentAcceptedMemories?: readonly RecentAcceptedMemoryItem[] | null;
   recentAcceptedScope?: RecentAcceptedScope; onRecentAcceptedScopeChange?: (scope: RecentAcceptedScope) => void;
@@ -139,8 +143,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
   const linkCount = () =>
     countInspectorLinks({
       sessionId: props.sessionId, linkedNotes: props.linkedNotes, matchedMemories: props.matchedMemories,
-      linkedPapers: props.linkedPapers, knowledgeProposals: props.knowledgeProposals,
-      memoryProposals: props.memoryProposals, activeProjectCwd: props.activeProjectCwd,
+      linkedPapers: props.linkedPapers, memoryConflicts: props.memoryConflicts, activeProjectCwd: props.activeProjectCwd,
     });
   const effectiveProjectCwd = () => props.activeProjectCwd?.trim() || props.workspacePath?.trim() || "";
   const scopedCompute = () => {
@@ -158,25 +161,10 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
   const isKnowledgeMode = () => !hasCustomSlot() && props.mode === "knowledge";
   const isProjectsMode = () => !hasCustomSlot() && props.mode === "projects";
   const isConversationMode = () => !hasCustomSlot() && !isKnowledgeMode() && !isProjectsMode();
-
-  const swarm = createInspectorSwarmTracker({
-    getClient: () => props.client, getProjectDir: () => effectiveProjectCwd() || undefined,
-    getSessionId: () => props.sessionId ?? undefined, getActive: () => isConversationMode() && !activePreview(),
-  });
-  const ledger = createInspectorResearchLedgerTracker({
-    getClient: () => props.client, getProjectDir: () => effectiveProjectCwd() || undefined,
-    getActive: () => isConversationMode() && !activePreview(),
-  });
-
-  const handleClosePreview = () => {
-    localLinkPreview.set(null);
-    props.onCloseArtifactPreview?.();
-  };
-
-  const handleSelectLink = (target: InspectorLinkTarget) => {
-    props.onSelectLink?.(target);
-    if (!props.previewArtifact) localLinkPreview.set(linkTargetToPreview(target, zh()));
-  };
+  const swarm = createInspectorSwarmTracker({ getClient: () => props.client, getProjectDir: () => effectiveProjectCwd() || undefined, getSessionId: () => props.sessionId ?? undefined, getActive: () => isConversationMode() && !activePreview() });
+  const ledger = createInspectorResearchLedgerTracker({ getClient: () => props.client, getProjectDir: () => effectiveProjectCwd() || undefined, getActive: () => isConversationMode() && !activePreview() });
+  const handleClosePreview = () => { localLinkPreview.set(null); props.onCloseArtifactPreview?.(); };
+  const handleSelectLink = (target: InspectorLinkTarget) => { props.onSelectLink?.(target); if (!props.previewArtifact) localLinkPreview.set(linkTargetToPreview(target, zh())); };
 
   const fileSectionTrailing = () => (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>
@@ -343,12 +331,14 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
               <If when={currentTab() === "links"}>
                 <InspectorLinksTab
                   sessionId={props.sessionId} sessionAcceptedIds={props.sessionAcceptedIds}
+                  memoryConflicts={props.memoryConflicts} onResolveMemoryConflict={props.onResolveMemoryConflict}
+                  recentActivities={props.recentMemoryActivities} onToggleMemoryLock={props.onToggleMemoryLock}
+                  onUndoMemoryActivity={props.onUndoMemoryActivity} onOpenMemory={props.onOpenMemory}
                   recentAcceptedMemories={props.recentAcceptedMemories} recentAcceptedScope={props.recentAcceptedScope}
                   onRecentAcceptedScopeChange={props.onRecentAcceptedScopeChange}
                   linkedNotes={props.linkedNotes} matchedMemories={props.matchedMemories} linkedPapers={props.linkedPapers}
-                  knowledgeProposals={props.knowledgeProposals} memoryProposals={props.memoryProposals} memoryItems={props.memoryItems}
-                  onResolveMemoryProposal={props.onResolveMemoryProposal} onPreviewKnowledgeProposal={props.onPreviewKnowledgeProposal}
-                  onResolveKnowledgeProposal={props.onResolveKnowledgeProposal} proposalError={props.proposalError}
+                  memoryProposals={props.memoryProposals} memoryItems={props.memoryItems}
+                  onResolveMemoryProposal={props.onResolveMemoryProposal} proposalError={props.proposalError}
                   onClearProposalError={props.onClearProposalError} projects={props.projects}
                   activeProjectCwd={props.activeProjectCwd} workspacePath={props.workspacePath} onSelectLink={handleSelectLink}
                 />
