@@ -96,7 +96,7 @@ export function SharedMemoryItemRow(props: SharedMemoryItemRowProps) {
     textStats(props.editing ? props.editContent : props.item.content, "keep");
   const typeLabel = () => memoryTypeLabel(props.item.type, isZh());
   const hostValue = () => props.item.host?.trim() || "";
-  const isLocked = () => props.locked ?? Boolean((props.item as { locked?: boolean }).locked);
+  const isLocked = () => props.locked ?? Boolean(props.item.locked);
 
   return (
     <View

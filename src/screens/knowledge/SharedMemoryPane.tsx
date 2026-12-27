@@ -94,7 +94,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
         let changed = false;
         for (const item of memList) {
           const key = memoryItemKey(item);
-          if (key in next && typeof (item as { locked?: boolean }).locked === "boolean") {
+          if (key in next && typeof item.locked === "boolean") {
             delete next[key];
             changed = true;
           }
@@ -198,7 +198,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
 
   const isItemLocked = (item: MemoryItem): boolean => {
     const local = localLocks()[memoryItemKey(item)];
-    return local !== undefined ? local : Boolean((item as { locked?: boolean }).locked);
+    return local !== undefined ? local : Boolean(item.locked);
   };
 
   const handleToggleItemLock = async (item: MemoryItem) => {
