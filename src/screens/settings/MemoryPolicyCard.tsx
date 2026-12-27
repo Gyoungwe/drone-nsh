@@ -1,16 +1,12 @@
 import { effect, signal, Text, View } from "nsh";
 import type { DroneClient } from "../../client";
+import type { MemoryPolicyMode, MemoryPolicySettings } from "../../client/memory-lifecycle-client";
 import { language } from "../../i18n";
 import { InlineBanner, PressableRow } from "../../primitives";
 import { accentSoft, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { settingsDividerStyle } from "./SettingsSectionCard";
 
-export type MemoryPolicyMode = "auto_reversible" | "strict_approval";
-
-export interface MemoryPolicySettings {
-  readonly mode: MemoryPolicyMode;
-  readonly updatedAt?: string;
-}
+export type { MemoryPolicyMode, MemoryPolicySettings };
 
 export interface MemoryPolicyCardProps {
   readonly mode?: MemoryPolicyMode;

@@ -7,11 +7,14 @@ import { ShelfListHeader } from "./ShelfListHeader";
 import { iaT } from "./strings-ia";
 import { LocalEmbedCard } from "./LocalEmbedCard";
 import { TaskAssistance } from "./TaskAssistance";
+import type { MemoryPolicyMode } from "./MemoryPolicyCard";
 
 export interface AboutSectionProps {
   readonly client: DroneClient;
   readonly connected: boolean;
   readonly onFastBrainChange?: (status: FastBrainStatus) => void;
+  readonly memoryPolicy?: MemoryPolicyMode;
+  readonly onChangeMemoryPolicy?: (mode: MemoryPolicyMode) => void | Promise<void>;
 }
 
 /**
@@ -35,6 +38,8 @@ export function AboutSection(props: AboutSectionProps) {
         connected={props.connected}
         title={iaT("aboutAssistTitle")}
         onStatusChange={props.onFastBrainChange}
+        memoryPolicy={props.memoryPolicy}
+        onChangeMemoryPolicy={props.onChangeMemoryPolicy}
       />
       <LocalEmbedCard client={props.client} connected={props.connected} />
     </View>

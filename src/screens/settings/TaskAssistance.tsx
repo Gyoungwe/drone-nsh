@@ -10,7 +10,7 @@ import {
   type NormalizedLocalLayaStatus,
 } from "./helpers";
 import { LocalLayaUpdateCard } from "./LocalLayaUpdateCard";
-import { MemoryPolicyCard } from "./MemoryPolicyCard";
+import { MemoryPolicyCard, type MemoryPolicyMode } from "./MemoryPolicyCard";
 import { settingsT as t } from "./strings";
 import { SettingsSectionCard } from "./SettingsSectionCard";
 import { TaskAssistanceAdvancedFold } from "./TaskAssistanceAdvancedFold";
@@ -24,6 +24,8 @@ export function TaskAssistance(props: {
   /** Card heading; defaults to the task-assistance section title. */
   title?: string;
   onStatusChange?: (status: FastBrainStatus) => void;
+  memoryPolicy?: MemoryPolicyMode;
+  onChangeMemoryPolicy?: (mode: MemoryPolicyMode) => void | Promise<void>;
 }) {
   const keyError = signal<ViewRef | null>(null);
   const status = signal<FastBrainStatus | null>(null);
@@ -368,7 +370,7 @@ export function TaskAssistance(props: {
           </V2Button>
         </If>
       </If>
-      <MemoryPolicyCard client={props.client} connected={props.connected} />
+      <MemoryPolicyCard client={props.client} connected={props.connected} mode={props.memoryPolicy} onChangeMode={props.onChangeMemoryPolicy} />
     </SettingsSectionCard>
   );
 }

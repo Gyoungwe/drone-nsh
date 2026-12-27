@@ -82,7 +82,7 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
     if (disposed) return;
     loading.set(true);
     try {
-      await Promise.all([refreshCoreProfile(), refreshActivity(), refreshConflicts(), refreshPolicy(), refreshKnowledgeHistory()]);
+      await Promise.all([refreshCoreProfile(), refreshActivity(), refreshArchive(), refreshConflicts(), refreshPolicy(), refreshKnowledgeHistory()]);
     } finally {
       if (!disposed) loading.set(false);
     }
@@ -212,6 +212,7 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
         if (isMemoryLedgerChangedEvent(event)) {
           ledgerVersion.set(event.version);
           void refreshActivity();
+          void refreshArchive();
           void refreshConflicts();
           void refreshCoreProfile();
         } else if (isKnowledgeActivityEvent(event)) {

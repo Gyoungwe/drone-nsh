@@ -3,41 +3,15 @@ import { describe, expect, open, test } from "nsh/test";
 const HARNESS = "../../tests/harnesses/screens/knowledge/__memory_stage2_3_harness__.tsx";
 
 describe("Item #506 Stage 2-3 Memory Proposals & Grooming UI", () => {
-  test("InspectorProposalsPanel renders basis, userQuote, badges, and strictly locks sourceProjectCwd", async () => {
+  test("InspectorProposalsPanel strictly decouples memory proposals (Item #650 W3-C) while SharedMemoryPane renders 3 sections", async () => {
     const app = await open(HARNESS, { width: 1440, height: 900, platform: "macos" });
 
-    await app.waitFor("id:inspector-memory-proposals");
-    await app.waitFor("id:proposal-open-prop-locked-ask");
-    await app.press("id:proposal-open-prop-locked-ask");
-
-    await app.waitFor("id:proposal-basis-prop-locked-ask");
-    await app.waitFor("id:proposal-quote-prop-locked-ask");
-    await app.waitFor("id:proposal-locked-project-prop-locked-ask");
-    await app.waitFor("id:proposal-type-prop-locked-ask");
-    await app.waitFor("id:proposal-layer-prop-locked-ask");
-
-    // Must NOT show a mutable project dropdown when sourceProjectCwd is set
-    expect(app.shows("id:proposal-target-project-prop-locked-ask")).toBe(false);
-
-    const text = app.texts().join("\n");
-    expect(text).toContain("来自结构化选项确认");
-    expect(text).toContain("肺组织样本统一用 mt% < 15");
-    expect(text).toContain("锁定写入来源项目");
-    expect(text).toContain("肺肠图谱项目");
-
-    // Accepting to project MUST pass /research/lung-gut-atlas (NOT activeProjectCwd /research/virome-pipeline!)
-    await app.press("id:proposal-accept-project-prop-locked-ask");
-    await app.waitFor("id:harness-resolve-log");
-    expect(app.texts().join("\n")).toContain(
-      "resolve:prop-locked-ask:accept_project:/research/lung-gut-atlas:project:",
-    );
-
-    // Second proposal shows @hpc-a100 host badge & reference category
-    await app.press("id:proposal-open-prop-ref-host");
-    await app.waitFor("id:proposal-host-prop-ref-host");
-    await app.waitFor("id:proposal-basis-prop-ref-host");
-    expect(app.texts().join("\n")).toContain("@hpc-a100");
-    expect(app.texts().join("\n")).toContain("来自用户明确表述");
+    await app.waitFor("id:inspector-knowledge-panel");
+    await app.waitFor("id:inspector-kb-proposals-empty");
+    expect(app.shows("id:inspector-memory-proposals")).toBe(false);
+    expect(app.shows("id:proposal-open-prop-locked-ask")).toBe(false);
+    await app.waitFor("id:core-profile-section");
+    await app.waitFor("id:memory-activity-timeline");
   });
 
   test("SharedMemoryPane shows reference host tags, user-edited badge, and filters by host", async () => {

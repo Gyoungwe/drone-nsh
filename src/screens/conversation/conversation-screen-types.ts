@@ -8,6 +8,7 @@ import type {
   WorkspaceEntry,
 } from "../../client";
 import type { OptimisticSessionEntry } from "../../app/optimistic-session";
+import type { ConversationMemoryBindings } from "../../app/memory-lifecycle-wiring";
 import type { ConversationQuotePayload } from "../../app/wave2-linkage";
 import type { InsectId } from "../../theme";
 import type { ResearchComposerSubmitPayload } from "../home";
@@ -71,6 +72,8 @@ export interface ConversationScreenProps {
   readonly onRetryOptimistic?: (pendingCreateId: string) => void;
   /** External cross-module quote/@mention injection into the active composer. */
   readonly pendingQuote?: ConversationQuotePayload | null;
+  /** Item #650 live memory auto-capture pill & K3 review jump bar bindings. */
+  readonly memoryTurnBindings?: ConversationMemoryBindings;
   readonly testID?: string;
 }
 

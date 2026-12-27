@@ -1,22 +1,9 @@
 import { batch, effect, signal, untracked } from "nsh";
 import {
-  createDroneClient,
-  type AccountQuotaSnapshot,
-  type ComputeHost,
-  type ComputeJob,
-  type ConnectionState,
-  type ContextUsageSnapshot,
-  type DroneClient,
-  type DroneClientConfig,
-  type FastBrainStatus,
-  type KnowledgeProposal,
-  type MemoryItem,
-  type MemoryProposal,
-  type ModelInfo,
-  type PermissionRequest,
-  type ProjectSpace,
-  type SessionSummary,
-  type WorkspaceEntry,
+  createDroneClient, type AccountQuotaSnapshot, type ComputeHost, type ComputeJob, type ConnectionState,
+  type ContextUsageSnapshot, type DroneClient, type DroneClientConfig, type FastBrainStatus,
+  type KnowledgeProposal, type MemoryItem, type MemoryProposal, type ModelInfo, type PermissionRequest,
+  type ProjectSpace, type SessionSummary, type WorkspaceEntry,
 } from "../client";
 import { DEFAULT_CONTEXT_WINDOW } from "../client/model-options";
 import type { CommandPaletteActions, ScreenId } from "../screens/command";
@@ -34,6 +21,7 @@ import {
 } from "./app-helpers";
 import { createAppClientSync } from "./use-app-client-sync";
 import { createAppKnowledgeInspector } from "./use-app-knowledge-inspector";
+import { createAppMemoryLifecycle } from "./use-app-memory-lifecycle";
 import { createMemoryInspectorSync } from "./memory-inspector-sync";
 import { createAppSessionActions } from "./use-app-sessions";
 import { createAppStatusBar } from "./use-app-statusbar";
@@ -142,9 +130,16 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   const memoryRevision = signal(0);
   const knowledgeRevision = signal(0);
   const knowledgeFocusPath = signal<string | null>(null);
+  const knowledgeChangeSetOpen = signal(false);
+  const knowledgeRequestedTab = signal<"vault" | "graph" | "memory" | null>(null);
   const squadronRevision = signal(0);
   const commandOpen = signal(false);
   const focusedSessionId = signal<string | null>(null);
+  const memoryLifecycle = createAppMemoryLifecycle({
+    getClient: client,
+    getSessionId: () => focusedSessionId() ?? activeSessionId(),
+    getProjectCwd: activeCwd,
+  });
 
   const activeProject = (): ProjectSpace | null =>
     projects().find((p) => !p.archived && p.cwd === activeCwd()) ?? null;
@@ -338,7 +333,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     sidebarOpen, inspectorOpen, inspectorTab,
     previewArtifact, customInspector,
     squadronTab, settingsTab,
-    memoryRevision, knowledgeRevision, knowledgeFocusPath, squadronRevision, commandOpen,
+    memoryRevision, knowledgeRevision, knowledgeFocusPath, knowledgeChangeSetOpen, knowledgeRequestedTab, memoryLifecycle, squadronRevision, commandOpen,
     statusBarItems: statusBar.statusBarItems,
     commandActions,
 
@@ -392,7 +387,8 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     },
     closeCustomInspector: knowledgeInspector.closeCustomInspector,
     openCommandPalette: () => commandOpen.set(true), closeCommandPalette: () => commandOpen.set(false), toggleCommandPalette: () => commandOpen.update((v) => !v),
-    reconnect: sync.reconnect, applyLanguage: statusBar.applyLanguage, toggleLanguage: statusBar.toggleLanguage, dispose: sync.dispose,
+    reconnect: sync.reconnect, applyLanguage: statusBar.applyLanguage, toggleLanguage: statusBar.toggleLanguage,
+    dispose: () => { memoryLifecycle.dispose(); sync.dispose(); },
   };
 }
 

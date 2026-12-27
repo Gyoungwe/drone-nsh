@@ -1,38 +1,10 @@
 import { signal, Text, View } from "nsh";
+import type { MemoryActivityEntry, MemoryArchiveEntry } from "../../client/memory-lifecycle-client";
 import { language } from "../../i18n";
 import { InlineBanner, MetaTag, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 
-export interface MemoryActivityEntry {
-  readonly v?: 1;
-  readonly activityId: string;
-  readonly undoGroupId?: string;
-  readonly createdAt: string;
-  readonly sessionId?: string;
-  readonly projectCwd?: string;
-  readonly layer: "global" | "project" | "core_profile";
-  readonly riskTier: "L1_AUTO" | "L2_AUTO_ARCHIVE";
-  readonly origin: "auto_chat" | "ask_user" | "sleep_tidy" | "tool_save" | "user_manual";
-  readonly action: "add" | "supersede" | "consolidate" | "archive" | "promote_core" | "demote_core";
-  readonly summary: string;
-  readonly affectedFiles: readonly string[];
-  readonly archiveIds: readonly string[];
-  readonly revisionIds: readonly number[];
-  readonly reversible: boolean;
-  readonly undoneAt?: string;
-}
-
-export interface MemoryArchiveEntry {
-  readonly archiveId: string;
-  readonly originalFile: string;
-  readonly originalContent: string;
-  readonly title?: string;
-  readonly replacedAt: string;
-  readonly replacedBy?: string;
-  readonly reason: "superseded" | "consolidated" | "expired" | "user_forgot" | "user_undo" | string;
-  readonly undoGroupId?: string;
-  readonly projectCwd?: string;
-}
+export type { MemoryActivityEntry, MemoryArchiveEntry };
 
 export interface MemoryUndoResult {
   readonly undone?: boolean;

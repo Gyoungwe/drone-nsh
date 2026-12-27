@@ -2,7 +2,7 @@ import type { DroneClient, MemoryItem } from "./types";
 
 export type MemoryRiskTier = "L1_AUTO" | "L2_AUTO_ARCHIVE" | "L3_CONFIRM";
 export type MemoryOrigin = "auto_chat" | "ask_user" | "sleep_tidy" | "tool_save" | "user_manual";
-export type CoreProfileCategory = "identity" | "style" | "plotting" | "compute" | "convention" | "general";
+export type CoreProfileCategory = "identity" | "writing" | "style" | "plotting" | "compute" | "convention" | "general";
 export type MemoryActivityAction = "add" | "supersede" | "consolidate" | "archive" | "promote_core" | "demote_core";
 export type MemoryArchiveReason = "superseded" | "consolidated" | "expired" | "user_forgot" | "user_undo";
 export type MemoryConflictKind = "locked_rule" | "rule_contradiction" | "bulk_archive";
@@ -25,7 +25,7 @@ export interface CoreProfileItem {
 export interface CoreProfileSnapshot { readonly global: readonly CoreProfileItem[]; readonly project: readonly CoreProfileItem[]; readonly maxTotal: number; }
 
 export interface MemoryActivityEntry {
-  readonly v: 1;
+  readonly v?: 1;
   readonly activityId: string;
   readonly undoGroupId?: string;
   readonly createdAt: string;
@@ -49,27 +49,29 @@ export interface MemoryArchiveEntry {
   readonly originalFile: string;
   readonly originalContent: string;
   readonly title?: string;
-  readonly scope: "global" | "project";
+  readonly scope?: "global" | "project";
   readonly projectCwd?: string;
   readonly replacedAt: string;
   readonly replacedBy?: string;
-  readonly reason: MemoryArchiveReason;
+  readonly reason: MemoryArchiveReason | string;
   readonly undoGroupId?: string;
 }
 
 export interface MemoryConflictItem {
   readonly conflictId: string;
-  readonly kind: MemoryConflictKind;
-  readonly scope: "global" | "project";
+  readonly kind?: MemoryConflictKind;
+  readonly scope?: "global" | "project";
   readonly projectCwd?: string;
   readonly sessionId?: string;
   readonly createdAt: string;
   readonly existingId?: string;
-  readonly existingTitle: string;
-  readonly existingText: string;
+  readonly existingTitle?: string;
+  readonly existingText?: string;
+  readonly existingContent?: string;
   readonly existingLocked?: boolean;
-  readonly candidateTitle: string;
-  readonly candidateText: string;
+  readonly candidateTitle?: string;
+  readonly candidateText?: string;
+  readonly candidateContent?: string;
   readonly reason: string;
   readonly status?: "pending" | "resolved";
 }
@@ -79,17 +81,21 @@ export interface MemoryPolicySettings { readonly mode: MemoryPolicyMode; readonl
 export interface KnowledgeProposalHistoryItem {
   readonly id: string;
   readonly proposalId?: string;
-  readonly relPath: string;
+  readonly relPath?: string;
+  readonly targetPath?: string;
   readonly title: string;
   readonly tier: KnowledgeProposalTier;
-  readonly action: "create" | "append" | "update";
+  readonly action?: "create" | "append" | "update";
+  readonly status?: "applied" | "reverted" | "rejected";
   readonly summary?: string;
+  readonly proposalHash?: string;
   readonly afterHash?: string;
   readonly beforeHash?: string;
   readonly projectCwd?: string;
-  readonly createdAt: string;
+  readonly createdAt?: string;
+  readonly appliedAt?: string;
   readonly undoneAt?: string;
-  readonly reversible: boolean;
+  readonly reversible?: boolean;
 }
 
 export interface KnowledgeChangeSetItem {

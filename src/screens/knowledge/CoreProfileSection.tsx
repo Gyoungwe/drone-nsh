@@ -1,5 +1,10 @@
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
+import type {
+  CoreProfileCategory,
+  CoreProfileItem,
+  UpsertCoreProfileInput as CoreProfileUpsertInput,
+} from "../../client/memory-lifecycle-client";
 import { language } from "../../i18n";
 import {
   Checkbox,
@@ -13,27 +18,7 @@ import {
 } from "../../primitives";
 import { CARBON_DENSITY, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 
-export type CoreProfileCategory = "identity" | "writing" | "plotting" | "compute" | "convention";
-
-export interface CoreProfileItem {
-  readonly id: string;
-  readonly layer: "global" | "project";
-  readonly projectCwd?: string;
-  readonly category: CoreProfileCategory;
-  readonly text: string;
-  readonly locked: boolean;
-  readonly origin?: "auto_chat" | "ask_user" | "sleep_tidy" | "tool_save" | "user_manual";
-  readonly updatedAt: string;
-}
-
-export interface CoreProfileUpsertInput {
-  readonly id?: string;
-  readonly layer: "global" | "project";
-  readonly projectCwd?: string;
-  readonly category: CoreProfileCategory;
-  readonly text: string;
-  readonly locked?: boolean;
-}
+export type { CoreProfileCategory, CoreProfileItem, CoreProfileUpsertInput };
 
 export interface CoreProfileSectionProps {
   readonly items: readonly CoreProfileItem[];
@@ -54,9 +39,11 @@ export function coreProfileCategoryLabel(category: CoreProfileCategory, zh: bool
   switch (category) {
     case "identity": return zh ? "身份" : "Identity";
     case "writing": return zh ? "写作" : "Writing";
+    case "style": return zh ? "风格" : "Style";
     case "plotting": return zh ? "绘图" : "Plotting";
     case "compute": return zh ? "算力" : "Compute";
     case "convention": return zh ? "规范" : "Convention";
+    default: return zh ? "通用" : "General";
   }
 }
 

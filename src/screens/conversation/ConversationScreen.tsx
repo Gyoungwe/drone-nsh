@@ -101,6 +101,14 @@ export function ConversationScreen(props: ConversationScreenProps) {
             running={running()}
             activeBots={activeChildren()}
             onOpenSubagent={(handoff) => { rt.restoreY = rt.scrollY; activeSubagent.set(handoff); }}
+            memoryActivities={props.memoryTurnBindings?.getMemoryActivities()}
+            knowledgeActivities={props.memoryTurnBindings?.getKnowledgeActivities()}
+            pendingK3Count={props.memoryTurnBindings?.getPendingK3Count()}
+            onToggleMemoryLock={props.memoryTurnBindings?.onToggleMemoryLock}
+            onUndoMemoryActivity={props.memoryTurnBindings?.onUndoMemoryActivity}
+            onOpenKnowledgeNote={props.memoryTurnBindings?.onOpenKnowledgeNote}
+            onUndoKnowledgeActivity={props.memoryTurnBindings?.onUndoKnowledgeActivity}
+            onReviewK3Changes={props.memoryTurnBindings?.onReviewK3Changes}
           />
 
           {/* Optimistic 0ms session initialization / error retry strip (Perf P4-FE) */}

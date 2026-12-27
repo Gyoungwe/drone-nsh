@@ -24,7 +24,7 @@ import { KnowledgeEditor, type KnowledgeBannerState, type KnowledgeEditorMode } 
 import { KnowledgeGraphView } from "./KnowledgeGraphView";
 import { KnowledgeTree } from "./KnowledgeTree";
 import { NoteSwitcherBar } from "./NoteSwitcherBar";
-import { SharedMemoryPane } from "./SharedMemoryPane";
+import { SharedMemoryPane, type SharedMemoryPaneProps } from "./SharedMemoryPane";
 import type { TidyBannerState } from "./knowledge-screen-actions";
 import { linkedNote, type NoteContext } from "./notes";
 import { kt } from "./strings";
@@ -49,6 +49,7 @@ export interface KnowledgeScreenBodyProps {
   readonly onResolveKnowledgeProposal?: (id: string, decision: "accept" | "reject", options?: ResolveKnowledgeProposalOptions) => Promise<boolean> | void;
   readonly onResolveKnowledgeProposalBatch?: (items: readonly KnowledgeBatchResolveItem[]) => Promise<readonly KnowledgeBatchItemResult[]>;
   readonly onUndoKnowledgeProposal?: (item: KnowledgeProposalHistoryItem) => Promise<KnowledgeUndoResult | boolean> | void;
+  readonly sharedMemoryProps?: Omit<SharedMemoryPaneProps, "client" | "stageWidth" | "memoryRevision">;
   readonly activeVault: KnowledgeVaultInfo | null;
   readonly noVaultBound: boolean;
   readonly tidyRunning: boolean;
@@ -263,7 +264,24 @@ export function KnowledgeScreenBody(props: KnowledgeScreenBodyProps) {
       </If>
 
       <If when={props.activeTab === "memory"}>
-        <SharedMemoryPane client={props.client} stageWidth={props.effectiveStageWidth} memoryRevision={props.memoryRevision} />
+        <SharedMemoryPane
+          client={props.client}
+          stageWidth={props.effectiveStageWidth}
+          memoryRevision={props.memoryRevision}
+          coreProfile={props.sharedMemoryProps?.coreProfile}
+          coreProfileMax={props.sharedMemoryProps?.coreProfileMax}
+          conflicts={props.sharedMemoryProps?.conflicts}
+          activities={props.sharedMemoryProps?.activities}
+          archive={props.sharedMemoryProps?.archive}
+          onUpsertCoreProfile={props.sharedMemoryProps?.onUpsertCoreProfile}
+          onToggleLock={props.sharedMemoryProps?.onToggleLock}
+          onDemoteCoreProfile={props.sharedMemoryProps?.onDemoteCoreProfile}
+          onPromoteToCoreProfile={props.sharedMemoryProps?.onPromoteToCoreProfile}
+          onResolveConflict={props.sharedMemoryProps?.onResolveConflict}
+          onUndoActivity={props.sharedMemoryProps?.onUndoActivity}
+          onUndoGroup={props.sharedMemoryProps?.onUndoGroup}
+          onRestoreArchive={props.sharedMemoryProps?.onRestoreArchive}
+        />
       </If>
 
       {props.modals}

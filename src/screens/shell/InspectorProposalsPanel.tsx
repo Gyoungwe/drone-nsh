@@ -199,7 +199,7 @@ export function InspectorProposalsPanel(props: InspectorProposalsPanelProps) {
                   </Text>
                 </View>
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontFamily: "monospace", color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
-                  {item().targetPath}
+                  {item().relPath ?? item().targetPath ?? ""}
                 </Text>
                 <If when={Boolean(undoConflicts()[item().id])}>
                   <StatusChip testID={`inspector-history-conflict-${item().id}`} tone="warn">
@@ -207,12 +207,12 @@ export function InspectorProposalsPanel(props: InspectorProposalsPanelProps) {
                   </StatusChip>
                 </If>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
-                  <If when={Boolean(props.onOpenNote) && !undoneIds().has(item().id)}>
-                    <V2Button testID={`inspector-history-open-${item().id}`} variant="ghost" size="xs" onPress={() => props.onOpenNote?.(item().targetPath)}>
+                  <If when={Boolean(props.onOpenNote) && !undoneIds().has(item().id) && Boolean(item().relPath ?? item().targetPath)}>
+                    <V2Button testID={`inspector-history-open-${item().id}`} variant="ghost" size="xs" onPress={() => props.onOpenNote?.(item().relPath ?? item().targetPath ?? "")}>
                       {zh() ? "打开" : "Open"}
                     </V2Button>
                   </If>
-                  <If when={item().status === "applied" && item().reversible !== false && !undoneIds().has(item().id) && Boolean(props.onUndoKnowledgeProposal)}>
+                  <If when={item().status !== "reverted" && item().status !== "rejected" && !item().undoneAt && item().reversible !== false && !undoneIds().has(item().id) && Boolean(props.onUndoKnowledgeProposal)}>
                     <V2Button
                       testID={`inspector-history-undo-${item().id}`}
                       variant="ghost"
@@ -224,7 +224,7 @@ export function InspectorProposalsPanel(props: InspectorProposalsPanelProps) {
                       {zh() ? "撤销" : "Undo"}
                     </V2Button>
                   </If>
-                  <If when={undoneIds().has(item().id) || item().status === "reverted"}>
+                  <If when={undoneIds().has(item().id) || item().status === "reverted" || Boolean(item().undoneAt)}>
                     <StatusChip tone="idle">{zh() ? "已撤销" : "Reverted"}</StatusChip>
                   </If>
                 </View>

@@ -91,20 +91,20 @@ export function InspectorMemoryConflictCard(props: InspectorMemoryConflictCardPr
                 <View style={{ gap: SPACE.xxs }}>
                   <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().inkMuted }}>
                     {item().kind === "locked_rule"
-                      ? (zh() ? `已加锁铁律：${item().existingTitle}` : `Locked rule: ${item().existingTitle}`)
-                      : (zh() ? `现有规则：${item().existingTitle}` : `Existing: ${item().existingTitle}`)}
+                      ? (zh() ? `已加锁铁律：${item().existingTitle ?? ""}` : `Locked rule: ${item().existingTitle ?? ""}`)
+                      : (zh() ? `现有规则：${item().existingTitle ?? ""}` : `Existing: ${item().existingTitle ?? ""}`)}
                   </Text>
                   <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 16, color: palette().ink, numberOfLines: 2, textOverflow: "ellipsis" }}>
-                    {item().existingText}
+                    {item().existingText ?? item().existingContent ?? ""}
                   </Text>
                 </View>
 
                 <View style={{ gap: SPACE.xxs }}>
                   <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().warn }}>
-                    {zh() ? `新提取候选：${item().candidateTitle}` : `New candidate: ${item().candidateTitle}`}
+                    {zh() ? `新提取候选：${item().candidateTitle ?? ""}` : `New candidate: ${item().candidateTitle ?? ""}`}
                   </Text>
                   <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 16, color: palette().inkMuted, numberOfLines: 2, textOverflow: "ellipsis" }}>
-                    {item().candidateText}
+                    {item().candidateText ?? item().candidateContent ?? ""}
                   </Text>
                 </View>
 

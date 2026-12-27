@@ -1,27 +1,10 @@
 import { Text, View, windowSize } from "nsh";
+import type { MemoryConflictDecision, MemoryConflictItem } from "../../client/memory-lifecycle-client";
 import { language } from "../../i18n";
 import { MetaTag, UiIcon, V2Button } from "../../primitives";
 import { isExpandedOrLarger, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 
-export type MemoryConflictDecision = "keep_existing" | "adopt_new" | "keep_both";
-
-export interface MemoryConflictItem {
-  readonly conflictId: string;
-  readonly reason:
-    | "touches_locked_rule"
-    | "contradicts_high_confidence_rule"
-    | "bulk_archive_over_threshold"
-    | "strict_approval_mode_enabled"
-    | string;
-  readonly createdAt: string;
-  readonly existingId?: string;
-  readonly existingTitle?: string;
-  readonly existingContent: string;
-  readonly existingLocked?: boolean;
-  readonly candidateTitle?: string;
-  readonly candidateContent: string;
-  readonly projectCwd?: string;
-}
+export type { MemoryConflictDecision, MemoryConflictItem };
 
 export interface MemoryConflictInboxProps {
   readonly conflicts: readonly MemoryConflictItem[];
@@ -104,7 +87,7 @@ export function MemoryConflictInbox(props: MemoryConflictInboxProps) {
                     <If when={Boolean(item().existingTitle)}>
                       <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>{item().existingTitle ?? ""}</Text>
                     </If>
-                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, lineHeight: 20, color: palette().ink }}>{item().existingContent}</Text>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, lineHeight: 20, color: palette().ink }}>{item().existingText ?? item().existingContent ?? ""}</Text>
                   </View>
 
                   <View style={paneStyle()}>
@@ -114,7 +97,7 @@ export function MemoryConflictInbox(props: MemoryConflictInboxProps) {
                     <If when={Boolean(item().candidateTitle)}>
                       <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>{item().candidateTitle ?? ""}</Text>
                     </If>
-                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, lineHeight: 20, color: palette().ink }}>{item().candidateContent}</Text>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, lineHeight: 20, color: palette().ink }}>{item().candidateText ?? item().candidateContent ?? ""}</Text>
                   </View>
                 </View>
 

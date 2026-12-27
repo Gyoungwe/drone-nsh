@@ -1,6 +1,7 @@
 import { mockAppConfig } from "../../../mocks";
 import { effect, host, mount, signal, Text, View, windowSize } from "nsh";
 import { createDroneApp } from "../../../../src/app";
+import { createMemoryLifecycleWiring } from "../../../../src/app/memory-lifecycle-wiring";
 import { applyDroneTheme, palette } from "../../../../src/theme";
 import { isCompactWidth, PAGE } from "../../../../src/theme/page";
 import { WorkbenchShell } from "../../../../src/screens/shell";
@@ -112,6 +113,22 @@ export function KnowledgeWikiProposalsHarness(props?: { defaultPreviewProposalId
     return Math.max(0, w - (app.sidebarOpen() ? PAGE.sidebar : 0) - inspectorWidth());
   };
 
+  const memoryWiring = createMemoryLifecycleWiring({
+    lifecycle: app.memoryLifecycle,
+    getClient: app.client,
+    getKnowledgeProposals: app.knowledgeProposals,
+    getReviewingChangeSet: app.knowledgeChangeSetOpen,
+    setReviewingChangeSet: (open) => app.knowledgeChangeSetOpen.set(open),
+    getRequestedTab: app.knowledgeRequestedTab,
+    setRequestedTab: (tab) => app.knowledgeRequestedTab.set(tab),
+    onOpenKnowledgeRoute: () => app.setRoute("knowledge"),
+    onOpenNoteInKnowledge: (p) => app.knowledgeFocusPath.set(p),
+    onPreviewKnowledgeProposal: app.previewKnowledgeProposal,
+    onResolveKnowledgeProposal: app.resolveKnowledgeProposal,
+    onRefreshMemory: () => app.memoryRevision.update((n) => n + 1),
+    onRefreshKnowledge: () => app.knowledgeRevision.update((n) => n + 1),
+  });
+
   return (
     <View style={{ flex: 1, backgroundColor: palette().canvas }}>
       <If when={lastWikiResolve().length > 0}>
@@ -129,6 +146,9 @@ export function KnowledgeWikiProposalsHarness(props?: { defaultPreviewProposalId
         memoryProposals={app.memoryProposals()}
         onResolveMemoryProposal={app.resolveMemoryProposal}
         knowledgeProposals={app.knowledgeProposals()}
+        knowledgeHistory={app.memoryLifecycle.knowledgeHistory()}
+        onOpenChangeSetView={memoryWiring.openKnowledgeChangeSets}
+        onUndoKnowledgeProposal={memoryWiring.onUndoKnowledgeProposal}
         defaultPreviewProposalId={defaultPreviewProposalId}
         onPreviewKnowledgeProposal={app.previewKnowledgeProposal}
         onResolveKnowledgeProposal={app.resolveKnowledgeProposal}
@@ -155,6 +175,7 @@ export function KnowledgeWikiProposalsHarness(props?: { defaultPreviewProposalId
             knowledgeRailForced.set(true);
             app.inspectorOpen.set(true);
           }}
+          lifecycle={memoryWiring.knowledge}
           memoryRevision={app.memoryRevision()}
           knowledgeRevision={app.knowledgeRevision()}
           knowledgeFocusPath={app.knowledgeFocusPath()}

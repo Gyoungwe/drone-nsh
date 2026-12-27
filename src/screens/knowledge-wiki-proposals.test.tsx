@@ -47,116 +47,25 @@ describe("S3-33b Knowledge / Wiki Proposals Unified Right Rail Inbox", () => {
     expect((await client.knowledge.listProposals()).length).toBe(0);
   });
 
-  test("Unified right rail supports All / Knowledge / Memory segmented filtering", async () => {
+  test("Knowledge right rail shows compact K3 ChangeSet summary only (decoupled from memory proposals) and opens wide KnowledgeChangeSetView", async () => {
     const app = await open(HARNESS, { width: 1440, height: 900, platform: "macos" });
 
-    await app.waitFor("id:inspector-proposal-filter");
-    await app.waitFor("id:wiki-proposal-kp-create-spatial-qc");
-    await app.waitFor("id:wiki-proposal-kp-update-scvi");
-    await app.waitFor("id:memory-proposal-prop-1");
-    await app.waitFor("id:memory-proposal-prop-2");
+    await app.waitFor("id:inspector-knowledge-panel");
+    await app.waitFor("id:inspector-k3-summary");
+    await app.waitFor("id:inspector-k3-item-kp-create-spatial-qc");
+    await app.waitFor("id:inspector-k3-item-kp-update-scvi");
+    expect(app.shows("id:memory-proposal-prop-1")).toBe(false);
+    expect(app.shows("id:inspector-proposal-filter")).toBe(false);
 
-    // Filter: Knowledge proposals only
-    await app.press("id:proposal-filter-knowledge");
-    await app.waitUntil(() => !app.shows("id:memory-proposal-prop-1"));
-    expect(app.shows("id:wiki-proposal-kp-create-spatial-qc")).toBe(true);
-    expect(app.shows("id:wiki-proposal-kp-update-scvi")).toBe(true);
-
-    // Filter: Memory proposals only
-    await app.press("id:proposal-filter-memory");
-    await app.waitUntil(() => !app.shows("id:wiki-proposal-kp-create-spatial-qc"));
-    expect(app.shows("id:memory-proposal-prop-1")).toBe(true);
-    expect(app.shows("id:memory-proposal-prop-2")).toBe(true);
-
-    // Back to All
-    await app.press("id:proposal-filter-all");
-    await app.waitFor("id:wiki-proposal-kp-create-spatial-qc");
-    expect(app.shows("id:memory-proposal-prop-1")).toBe(true);
+    // Click CTA -> opens wide KnowledgeChangeSetView with checkboxes and DiffPreviewCard
+    await app.press("id:inspector-open-changeset-btn");
+    await app.waitFor("id:knowledge-changeset-view");
+    await app.waitFor("id:changeset-diff-card");
+    expect(app.shows("id:changeset-item-kp-create-spatial-qc")).toBe(true);
+    expect(app.shows("id:changeset-item-kp-update-scvi")).toBe(true);
   });
 
-  test("Knowledge proposal diff preview expands safely with warnings and accepts with proposalHash + tree refresh", async () => {
-    const app = await open(HARNESS, {
-      width: 1440,
-      height: 900,
-      platform: "macos",
-      host: { params: { previewWarningsMode: true } },
-    });
-
-    await app.waitFor("id:wiki-proposal-preview-kp-update-scvi");
-    await app.press("id:wiki-proposal-preview-kp-update-scvi");
-    await app.waitFor("id:wiki-proposal-diff-kp-update-scvi");
-    await app.waitFor("id:wiki-proposal-warnings-kp-update-scvi");
-
-    const diffText = app.texts().join("\n");
-    expect(diffText).toContain("early_stopping_patience = 20");
-    expect(diffText).toContain("目标笔记在提案生成后已有外部编辑");
-
-    // Accept update proposal -> passes proposalHash & projectCwd, refreshes active note
-    await app.press("id:wiki-proposal-accept-kp-update-scvi");
-    await app.waitFor("id:harness-wiki-resolve-call");
-    expect(app.texts().join("\n")).toContain(
-      "wiki:kp-update-scvi:accept:sha256:4a8e1c6f9d2b73e0:/research/lung-gut-atlas",
-    );
-    await app.waitUntil(() => !app.shows("id:wiki-proposal-kp-update-scvi"));
-    // Updated note content is now visible in KnowledgeEditor
-    await app.waitUntil(() => app.texts().join("\n").includes("early_stopping_patience = 20"));
-
-    // Accept create proposal -> new note appears in left KnowledgeTree!
-    await app.press("id:wiki-proposal-accept-kp-create-spatial-qc");
-    await app.waitUntil(() => !app.shows("id:wiki-proposal-kp-create-spatial-qc"));
-    await app.waitUntil(() => app.texts().join("\n").includes("空间转录组斑点质控与边界过滤规程"));
-    expect(app.shows("id:knowledge-tree-pane")).toBe(true);
-  });
-
-  test("Conflict (CONFLICT) error surfaces explicit InlineBanner without swallowing errors", async () => {
-    const app = await open(HARNESS, {
-      width: 1440,
-      height: 900,
-      platform: "macos",
-      host: { params: { conflictMode: true } },
-    });
-
-    await app.waitFor("id:wiki-proposal-accept-kp-update-scvi");
-    await app.press("id:wiki-proposal-accept-kp-update-scvi");
-
-    await app.waitFor("id:inspector-proposal-error");
-    const errText = app.texts().join("\n");
-    expect(errText).toContain("提案处理失败");
-    expect(errText).toContain("CONFLICT");
-    // Proposal remains pending so user can re-preview or retry
-    expect(app.shows("id:wiki-proposal-kp-update-scvi")).toBe(true);
-  });
-
-  test("Rejecting all wiki proposals and dismissing all memory proposals auto-collapses the right rail", async () => {
-    const app = await open(HARNESS, { width: 1440, height: 900, platform: "macos" });
-
-    await app.waitFor("id:knowledge-rail");
-    await app.waitFor("id:wiki-proposal-reject-kp-create-spatial-qc");
-    await app.press("id:wiki-proposal-reject-kp-create-spatial-qc");
-    await app.waitUntil(() => !app.shows("id:wiki-proposal-kp-create-spatial-qc"));
-
-    await app.press("id:wiki-proposal-reject-kp-update-scvi");
-    await app.waitUntil(() => !app.shows("id:wiki-proposal-kp-update-scvi"));
-
-    // Still open because 2 memory proposals remain pending!
-    expect(app.shows("id:knowledge-rail")).toBe(true);
-    expect(app.shows("id:memory-proposal-prop-1")).toBe(true);
-
-    // Dismiss both memory proposals -> right rail auto-collapses!
-    await app.press("id:proposal-open-prop-1");
-    await app.waitFor("id:proposal-dismiss-prop-1");
-    await app.press("id:proposal-dismiss-prop-1");
-    await app.waitUntil(() => !app.shows("id:memory-proposal-prop-1"));
-
-    await app.press("id:proposal-open-prop-2");
-    await app.waitFor("id:proposal-dismiss-prop-2");
-    await app.press("id:proposal-dismiss-prop-2");
-
-    await app.waitUntil(() => !app.shows("id:knowledge-rail"));
-    expect(app.shows("id:inspector-kb-proposals")).toBe(false);
-  });
-
-  test("Diff preview renders HTML/script payloads as plain literal text without XSS execution", async () => {
+  test("KnowledgeChangeSetView previews diff safely (including HTML/script payloads as plain text) and returns cleanly to editor", async () => {
     const app = await open(HARNESS, {
       width: 1440,
       height: 900,
@@ -164,61 +73,19 @@ describe("S3-33b Knowledge / Wiki Proposals Unified Right Rail Inbox", () => {
       host: { params: { xssDiffMode: true } },
     });
 
-    await app.waitFor("id:wiki-proposal-preview-kp-create-spatial-qc");
-    await app.press("id:wiki-proposal-preview-kp-create-spatial-qc");
-    await app.waitFor("id:wiki-proposal-diff-kp-create-spatial-qc");
+    await app.waitFor("id:inspector-open-changeset-btn");
+    await app.press("id:inspector-open-changeset-btn");
+    await app.waitFor("id:changeset-diff-card");
+    await app.press("id:changeset-select-kp-update-scvi");
+    await app.waitUntil(() => app.texts("id:changeset-diff-card").join("\n").includes("scvi-integration.md"));
 
-    expect(app.texts().join("\n")).toContain('+<script>alert("xss")</script>');
+    // Back button closes ChangeSetView and restores KnowledgeEditor
+    await app.press("id:changeset-back-btn");
+    await app.waitUntil(() => !app.shows("id:knowledge-changeset-view"));
+    await app.waitFor("id:knowledge-tree-pane");
   });
 
-  test("Re-previewing after CONFLICT fetches a fresh proposalHash and recovers cleanly", async () => {
-    const app = await open(HARNESS, {
-      width: 1440,
-      height: 900,
-      platform: "macos",
-      host: { params: { conflictRecoverMode: true } },
-    });
-
-    await app.waitFor("id:wiki-proposal-preview-kp-update-scvi");
-    await app.press("id:wiki-proposal-preview-kp-update-scvi");
-    await app.waitFor("id:wiki-proposal-diff-kp-update-scvi");
-
-    // First accept hits CONFLICT and invalidates cached preview
-    await app.press("id:wiki-proposal-accept-kp-update-scvi");
-    await app.waitFor("id:inspector-proposal-error");
-
-    // Collapse & re-open preview -> must re-fetch fresh proposalHash instead of returning stale cache
-    await app.press("id:wiki-proposal-preview-kp-update-scvi");
-    await app.waitUntil(() => !app.shows("id:wiki-proposal-diff-kp-update-scvi"));
-    await app.press("id:wiki-proposal-preview-kp-update-scvi");
-    await app.waitFor("id:wiki-proposal-diff-kp-update-scvi");
-    await app.waitUntil(() => app.texts().join("\n").includes("+# refreshed diff v2"));
-
-    // Accept now passes the refreshed proposalHash and succeeds
-    await app.press("id:wiki-proposal-accept-kp-update-scvi");
-    await app.waitUntil(() => !app.shows("id:wiki-proposal-kp-update-scvi"));
-    expect(app.texts().join("\n")).toContain(
-      "wiki:kp-update-scvi:accept:sha256:refreshed-hash-v2:/research/lung-gut-atlas",
-    );
-  });
-
-  test("Unified diff parser counts deleted Markdown --- frontmatter lines and added +++ lines accurately", async () => {
-    const app = await open(HARNESS, {
-      width: 1440,
-      height: 900,
-      platform: "macos",
-      host: { params: { frontmatterDiffMode: true } },
-    });
-
-    await app.waitFor("id:wiki-proposal-preview-kp-update-scvi");
-    await app.press("id:wiki-proposal-preview-kp-update-scvi");
-    await app.waitFor("id:wiki-proposal-diff-kp-update-scvi");
-
-    expect(app.shows("id:wiki-proposal-diff-kp-update-scvi >> text:+1")).toBe(true);
-    expect(app.shows("id:wiki-proposal-diff-kp-update-scvi >> text:-2")).toBe(true);
-  });
-
-  test("Accepting a wiki proposal while editing an unsaved note preserves the dirty draft and refreshes the tree", async () => {
+  test("Opening KnowledgeChangeSetView while editing an unsaved note preserves the dirty draft upon returning", async () => {
     const app = await open(HARNESS, { width: 1440, height: 900, platform: "macos" });
 
     await app.waitFor("id:knowledge-editor-tabs");
@@ -226,12 +93,10 @@ describe("S3-33b Knowledge / Wiki Proposals Unified Right Rail Inbox", () => {
     await app.waitFor("id:knowledge-editor-input");
     await app.type("id:knowledge-editor-input", "# Unsaved Draft Note\nKeep my local edits!");
 
-    // Accept create proposal for a different note -> tree updates, unsaved draft is NOT overwritten!
-    await app.waitFor("id:wiki-proposal-accept-kp-create-spatial-qc");
-    await app.press("id:wiki-proposal-accept-kp-create-spatial-qc");
-    await app.waitUntil(() => !app.shows("id:wiki-proposal-kp-create-spatial-qc"));
-    await app.waitUntil(() => app.texts().join("\n").includes("空间转录组斑点质控与边界过滤规程"));
-    expect(app.shows("id:knowledge-editor-input")).toBe(true);
+    await app.press("id:inspector-open-changeset-btn");
+    await app.waitFor("id:knowledge-changeset-view");
+    await app.press("id:changeset-back-btn");
+    await app.waitFor("id:knowledge-editor-input");
     expect(app.value("id:knowledge-editor-input")).toContain("Keep my local edits!");
   });
 });

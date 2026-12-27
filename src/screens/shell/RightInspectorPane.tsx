@@ -1,6 +1,6 @@
 import { effect, signal, Text, View, type JSX } from "nsh";
 import { partitionJobsByProject } from "../../app/job-project-scope";
-import type { MemoryActivityEntry, MemoryConflictDecision, MemoryConflictItem } from "../../client/memory-lifecycle-client";
+import type { KnowledgeProposalHistoryItem, MemoryActivityEntry, MemoryConflictDecision, MemoryConflictItem } from "../../client/memory-lifecycle-client";
 import type { ComputeHost, ComputeJob, ContextUsageSnapshot, KnowledgeProposal, KnowledgeProposalPreview, MemoryItem, MemoryProposal, ProjectSpace, ResolveKnowledgeProposalOptions, ResolveProposalOptions, SessionSummary, WorkspaceEntry } from "../../client/types";
 import { language } from "../../i18n";
 import { CardFrame, CloseButton, InsetScrollArea, MetaTag, SlidingTabBar, SlidingTabPanel, StatusChip, V2Button } from "../../primitives";
@@ -86,6 +86,9 @@ export interface RightInspectorPaneProps {
   recentAcceptedScope?: RecentAcceptedScope; onRecentAcceptedScopeChange?: (scope: RecentAcceptedScope) => void;
   onResolveMemoryProposal?: (id: string, action: "accept_project" | "accept_global" | "dismiss", options?: ResolveProposalOptions) => Promise<boolean> | void;
   knowledgeProposals?: readonly KnowledgeProposal[];
+  knowledgeHistory?: readonly KnowledgeProposalHistoryItem[];
+  onOpenChangeSetView?: () => void; onOpenNote?: (path: string) => void;
+  onUndoKnowledgeProposal?: (item: KnowledgeProposalHistoryItem) => Promise<{ ok: boolean; conflict?: boolean; code?: string; error?: string } | boolean> | void;
   defaultPreviewProposalId?: string;
   onPreviewKnowledgeProposal?: (id: string, projectCwd?: string) => Promise<KnowledgeProposalPreview>;
   onResolveKnowledgeProposal?: (id: string, decision: "accept" | "reject", options?: ResolveKnowledgeProposalOptions) => Promise<boolean> | void;
@@ -259,7 +262,9 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
       <If when={!activePreview() && isKnowledgeMode()}>
         <InspectorProposalsPanel
           modeKey={props.mode} memoryProposals={props.memoryProposals} onResolveMemoryProposal={props.onResolveMemoryProposal}
-          knowledgeProposals={props.knowledgeProposals} defaultPreviewProposalId={props.defaultPreviewProposalId}
+          knowledgeProposals={props.knowledgeProposals} knowledgeHistory={props.knowledgeHistory}
+          onOpenChangeSetView={props.onOpenChangeSetView} onOpenNote={props.onOpenNote}
+          onUndoKnowledgeProposal={props.onUndoKnowledgeProposal} defaultPreviewProposalId={props.defaultPreviewProposalId}
           onPreviewKnowledgeProposal={props.onPreviewKnowledgeProposal} onResolveKnowledgeProposal={props.onResolveKnowledgeProposal}
           proposalError={props.proposalError} onClearProposalError={props.onClearProposalError}
           projects={props.projects} activeProjectCwd={props.activeProjectCwd} workspacePath={props.workspacePath}

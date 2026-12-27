@@ -1,4 +1,10 @@
 import { effect, signal, Text, View } from "nsh";
+import type {
+  KnowledgeBatchResolveItem,
+  KnowledgeBatchResolveOutcome as KnowledgeBatchItemResult,
+  KnowledgeProposalHistoryItem,
+  KnowledgeProposalTier,
+} from "../../client/memory-lifecycle-client";
 import type { KnowledgeProposal, KnowledgeProposalPreview, ResolveKnowledgeProposalOptions } from "../../client/types";
 import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
@@ -6,15 +12,8 @@ import { Checkbox, InlineBanner, InsetScrollArea, MetaTag, PressableRow, Segment
 import { accentSoft, isExpandedOrLarger, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { DiffPreviewCard } from "./DiffPreviewCard";
 
-export type KnowledgeProposalTier = "K1" | "K2" | "K3";
+export type { KnowledgeBatchItemResult, KnowledgeBatchResolveItem, KnowledgeProposalHistoryItem, KnowledgeProposalTier };
 export interface KnowledgeChangeSetProposal extends KnowledgeProposal { readonly tier?: KnowledgeProposalTier; readonly batchId?: string; }
-export interface KnowledgeProposalHistoryItem {
-  readonly id: string; readonly title: string; readonly targetPath: string; readonly tier: KnowledgeProposalTier;
-  readonly status: "applied" | "reverted" | "rejected"; readonly appliedAt: string; readonly proposalHash?: string;
-  readonly afterHash?: string; readonly projectCwd?: string; readonly reversible?: boolean; readonly summary?: string;
-}
-export interface KnowledgeBatchResolveItem { readonly id: string; readonly proposalHash: string; readonly decision: "accept" | "reject"; readonly projectCwd?: string; }
-export interface KnowledgeBatchItemResult { readonly id: string; readonly ok: boolean; readonly status?: "applied" | "rejected" | "conflict" | "error"; readonly code?: string; readonly error?: string; }
 export interface KnowledgeUndoResult { readonly ok: boolean; readonly conflict?: boolean; readonly code?: string; readonly error?: string; }
 export interface KnowledgeChangeSetGroup { readonly batchId: string; readonly items: readonly KnowledgeChangeSetProposal[]; }
 
@@ -242,20 +241,20 @@ export function KnowledgeChangeSetView(props: KnowledgeChangeSetViewProps) {
                       <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>{item().title}</Text>
                     </View>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
-                      <If when={Boolean(props.onOpenNote) && !undoneIds().has(item().id)}>
-                        <V2Button testID={`changeset-history-open-${item().id}`} size="xs" variant="ghost" onPress={() => props.onOpenNote?.(item().targetPath)}>{zh() ? "打开" : "Open"}</V2Button>
+                      <If when={Boolean(props.onOpenNote) && !undoneIds().has(item().id) && Boolean(item().relPath ?? item().targetPath)}>
+                        <V2Button testID={`changeset-history-open-${item().id}`} size="xs" variant="ghost" onPress={() => props.onOpenNote?.(item().relPath ?? item().targetPath ?? "")}>{zh() ? "打开" : "Open"}</V2Button>
                       </If>
-                      <If when={item().status === "applied" && item().reversible !== false && !undoneIds().has(item().id) && Boolean(props.onUndoProposal)}>
+                      <If when={item().status !== "reverted" && item().status !== "rejected" && !item().undoneAt && item().reversible !== false && !undoneIds().has(item().id) && Boolean(props.onUndoProposal)}>
                         <V2Button testID={`changeset-history-undo-${item().id}`} size="xs" variant="secondary" disabled={undoingId() !== null} busy={undoingId() === item().id} onPress={() => void handleUndo(item())}>
                           {item().tier === "K1" ? (zh() ? "撤销删除" : "Undo Delete") : (zh() ? "一键回滚" : "Rollback")}
                         </V2Button>
                       </If>
-                      <If when={undoneIds().has(item().id) || item().status === "reverted"}>
+                      <If when={undoneIds().has(item().id) || item().status === "reverted" || Boolean(item().undoneAt)}>
                         <StatusChip tone="idle">{zh() ? "已撤销" : "Reverted"}</StatusChip>
                       </If>
                     </View>
                   </View>
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: "monospace", color: palette().inkSubtle }}>{item().targetPath}</Text>
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: "monospace", color: palette().inkSubtle }}>{item().relPath ?? item().targetPath ?? ""}</Text>
                   <If when={Boolean(historyConflicts()[item().id])}>
                     <InlineBanner testID={`changeset-history-conflict-${item().id}`} tone="warn" title={zh() ? "检测到并发修改冲突" : "Edit Conflict"}>{historyConflicts()[item().id] ?? ""}</InlineBanner>
                   </If>
