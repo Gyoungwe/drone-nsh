@@ -142,8 +142,11 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
   });
 
   effect(() => {
-    const unbind = keymap.bind({ "mod+f": () => searchOpen.set(true) });
-    return () => { if (typeof unbind === "function") unbind(); };
+    const u1 = keymap.bind({ "mod+f": () => searchOpen.set(true) });
+    const u2 = pendingDraft() || editingAnnotationId()
+      ? keymap.bind({ escape: () => { pendingDraft.set(null); editingAnnotationId.set(null); editingAnchor.set(null); } }, { when: "always" })
+      : undefined;
+    return () => { if (typeof u1 === "function") u1(); if (typeof u2 === "function") u2(); };
   });
 
   effect(() => {

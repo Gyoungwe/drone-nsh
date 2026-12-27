@@ -1,4 +1,4 @@
-import { cleanup, Clipboard, effect, signal, Text, View } from "nsh";
+import { batch, cleanup, Clipboard, effect, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import type {
   LiteratureAnnotation,
@@ -8,7 +8,7 @@ import type {
 import { language } from "../../i18n";
 import { CloseButton, UiIcon, V2Button } from "../../primitives";
 import { fieldStyle, inputFocusStyle } from "../../primitives/fields";
-import { floatingSolid, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import { floatingSolid, focusRingStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { overlayShadow } from "../../theme/overlay";
 import { ANNOTATION_COLORS, ANNOTATION_COLOR_STYLE } from "./annotations";
 import type { ReaderAnchorPoint } from "./reader-webview-annotations";
@@ -46,6 +46,7 @@ export function AnnotationFloatingBar(props: AnnotationFloatingBarProps) {
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
   let lastEditId: string | null = null;
   let lastDraftKey: string | null = null;
+  let syncSeq = 0;
 
   const isZh = () => language() === "zh";
 
@@ -54,19 +55,33 @@ export function AnnotationFloatingBar(props: AnnotationFloatingBarProps) {
     const d = props.draft;
     const editId = ann?.id ?? null;
     const draftKey = d ? `${d.kind}:${d.page}:${d.quote}` : null;
+    let nextDraft: string | undefined;
+    let nextOpen: boolean | undefined;
     if (editId !== lastEditId) {
       lastEditId = editId;
       lastDraftKey = null;
-      noteDraft.set(ann ? (ann.comment ?? ann.note ?? "") : "");
-      noteOpen.set(Boolean(ann));
+      nextDraft = ann ? (ann.comment ?? ann.note ?? "") : "";
+      nextOpen = Boolean(ann);
     } else if (!ann && draftKey !== lastDraftKey) {
       lastDraftKey = draftKey;
-      noteDraft.set("");
-      noteOpen.set(d?.kind === "note" || d?.kind === "area");
+      nextDraft = "";
+      nextOpen = d?.kind === "note" || d?.kind === "area";
     }
     if (!ann && !d) {
       lastEditId = null;
       lastDraftKey = null;
+    }
+    if (nextDraft !== undefined && nextOpen !== undefined) {
+      const seq = ++syncSeq;
+      const dVal = nextDraft;
+      const oVal = nextOpen;
+      queueMicrotask(() => {
+        if (seq !== syncSeq) return;
+        batch(() => {
+          noteDraft.set(dVal);
+          noteOpen.set(oVal);
+        });
+      });
     }
   });
   cleanup(() => { if (copyTimer) clearTimeout(copyTimer); });
@@ -152,6 +167,7 @@ export function AnnotationFloatingBar(props: AnnotationFloatingBarProps) {
                 <Button
                   testID={editing() ? `lit-ann-edit-color-${color()}` : `lit-ann-hl-${color()}`}
                   accessibilityLabel={`${lt("lit.annBarHighlight")} ${color()}${currentColor() === color() ? " active" : ""}`}
+                  focusVisibleStyle={focusRingStyle()}
                   onPress={() => {
                     const currentEditing = editing();
                     if (currentEditing) {

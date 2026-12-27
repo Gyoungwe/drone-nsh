@@ -1,19 +1,12 @@
-import { effect, Scroll, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
+import { effect, signal, View } from "nsh";
 import type { SlideNativePayloadKind } from "../../client/protocol.generated";
-import { Checkbox, EditorialModal, fieldStyle, inputFocusStyle, Select, StatusChip, V2Button } from "../../primitives";
-import { CONTROL_HEIGHT, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import { EditorialModal } from "../../primitives";
+import { SPACE } from "../../theme";
+import { NATIVE_2D_CHART_TYPES, type Native2DChartType } from "./slide-chart-labels";
+import { SlideChartDataEditor, SlideFormulaDataEditor, SlideTableDataEditor } from "./SlideNativeDataEditor";
 import { st } from "./slide-strings";
 
-/** Supported 2D category-series PowerPoint chart presets compatible with ppt-master v8.2.0 chart_data.py (zero 3D). */
-export const NATIVE_2D_CHART_TYPES = [
-  "clustered_column", "stacked_column", "bar", "stacked_bar",
-  "line", "area", "stacked_area",
-  "pie", "doughnut", "of_pie", "radar",
-  "funnel", "pareto", "waterfall", "sunburst", "treemap",
-] as const;
-
-export type Native2DChartType = (typeof NATIVE_2D_CHART_TYPES)[number];
+export { NATIVE_2D_CHART_TYPES, type Native2DChartType };
 
 const CHART_PRESET_MAP: Record<Native2DChartType, { readonly type: string; readonly grouping?: string }> = {
   clustered_column: { type: "column", grouping: "clustered" },
@@ -243,124 +236,36 @@ export function SlideNativeDataModal(props: SlideNativeDataModalProps) {
     >
       <View style={{ gap: SPACE.md }}>
         <If when={props.kind === "table"}>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
-            <Checkbox testID="slide-table-header-toggle" checked={tableHasHeader()} label={st("native.table.headerRow")} onCheckedChange={(v) => tableHasHeader.set(v)} />
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
-              <V2Button testID="slide-table-add-row" variant="secondary" size="xs" onPress={() => tableRows.set([...tableRows(), Array.from({ length: tableRows()[0]?.length ?? 3 }, () => "")])}>{st("native.table.addRow")}</V2Button>
-              <V2Button testID="slide-table-remove-row" variant="ghost" size="xs" onPress={() => tableRows().length > 1 && tableRows.set(tableRows().slice(0, -1))}>{st("native.table.removeRow")}</V2Button>
-              <V2Button testID="slide-table-add-col" variant="secondary" size="xs" onPress={() => tableRows.set(tableRows().map((r, i) => [...r, i === 0 ? `Col ${r.length + 1}` : ""]))}>{st("native.table.addCol")}</V2Button>
-              <V2Button testID="slide-table-remove-col" variant="ghost" size="xs" onPress={() => (tableRows()[0]?.length ?? 0) > 1 && tableRows.set(tableRows().map((r) => r.slice(0, -1)))}>{st("native.table.removeCol")}</V2Button>
-            </View>
-          </View>
-          <Scroll style={{ maxHeight: 280 }}>
-            <View style={{ gap: SPACE.xs }}>
-              <Each of={tableRows().map((cells, rIdx) => ({ rIdx, cells }))} key={(r) => String(r.rIdx)}>
-                {(rowItem) => (
-                  <View style={{ flexDirection: "row", gap: SPACE.xs }}>
-                    <Each of={rowItem().cells.map((val, cIdx) => ({ cIdx, val }))} key={(c) => String(c.cIdx)}>
-                      {(cell) => (
-                        <Input
-                          testID={`slide-table-cell-${rowItem().rIdx}-${cell().cIdx}`}
-                          value={cell().val}
-                          onChange={(e) => tableRows.set(tableRows().map((row, ri) => (ri === rowItem().rIdx ? row.map((c, ci) => (ci === cell().cIdx ? e.value : c)) : row)))}
-                          focusVisibleStyle={inputFocusStyle()}
-                          focusStyle={inputFocusStyle()}
-                          style={{ ...fieldStyle({ density: "compact" }), flex: 1, minWidth: 72, height: CONTROL_HEIGHT.sm, fontWeight: tableHasHeader() && rowItem().rIdx === 0 ? "600" : "400" }}
-                        />
-                      )}
-                    </Each>
-                  </View>
-                )}
-              </Each>
-            </View>
-          </Scroll>
-          <If when={!tableCheck().ok}>
-            <StatusChip testID="slide-table-status" tone="err">{st(tableCheck().errorKey!)}</StatusChip>
-          </If>
+          <SlideTableDataEditor
+            rows={tableRows()}
+            hasHeader={tableHasHeader()}
+            errorKey={tableCheck().ok ? undefined : tableCheck().errorKey}
+            onHasHeaderChange={(v) => tableHasHeader.set(v)}
+            onRowsChange={(next) => tableRows.set(next)}
+          />
         </If>
 
         <If when={props.kind === "chart"}>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.md }}>
-            <View style={{ flex: 1, minWidth: 180, gap: SPACE.xs }}>
-              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>{st("native.chart.typeLabel")}</Text>
-              <Select testID="slide-chart-type-select" label={st("native.chart.typeLabel")} value={chartType()} options={NATIVE_2D_CHART_TYPES.map((t) => ({ value: t, label: t }))} onChange={(v) => chartType.set(v as Native2DChartType)} />
-            </View>
-            <View style={{ flex: 1, minWidth: 180, gap: SPACE.xs }}>
-              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>{st("native.chart.titleLabel")}</Text>
-              <Input testID="slide-chart-title-input" value={chartTitle()} onChange={(e) => chartTitle.set(e.value)} focusVisibleStyle={inputFocusStyle()} focusStyle={inputFocusStyle()} style={fieldStyle({ density: "compact" })} />
-            </View>
-          </View>
-          <View style={{ flexDirection: "row", gap: SPACE.xs }}>
-            <V2Button testID="slide-chart-add-cat" variant="secondary" size="xs" onPress={() => { chartCategories.set([...chartCategories(), `C${chartCategories().length + 1}`]); chartSeries.set(chartSeries().map((s) => ({ ...s, values: [...s.values, "0"] }))); }}>{st("native.chart.addCategory")}</V2Button>
-            <V2Button testID="slide-chart-add-series" variant="secondary" size="xs" onPress={() => chartSeries.set([...chartSeries(), { name: `S${chartSeries().length + 1}`, values: chartCategories().map(() => "0") }])}>{st("native.chart.addSeries")}</V2Button>
-          </View>
-          <Scroll style={{ maxHeight: 220 }}>
-            <View style={{ gap: SPACE.xs }}>
-              <View style={{ flexDirection: "row", gap: SPACE.xs, alignItems: "center" }}>
-                <Text style={{ width: 96, fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkMuted }}>{st("native.chart.category")}</Text>
-                <Each of={chartSeries().map((s, sIdx) => ({ sIdx, name: s.name }))} key={(s) => String(s.sIdx)}>
-                  {(ser) => (
-                    <Input
-                      testID={`slide-chart-series-name-${ser().sIdx}`}
-                      value={ser().name}
-                      onChange={(e) => chartSeries.set(chartSeries().map((s, i) => (i === ser().sIdx ? { ...s, name: e.value } : s)))}
-                      focusVisibleStyle={inputFocusStyle()}
-                      focusStyle={inputFocusStyle()}
-                      style={{ ...fieldStyle({ density: "compact" }), flex: 1, height: CONTROL_HEIGHT.sm }}
-                    />
-                  )}
-                </Each>
-              </View>
-              <Each of={chartCategories().map((cat, cIdx) => ({ cIdx, cat }))} key={(c) => String(c.cIdx)}>
-                {(catRow) => (
-                  <View style={{ flexDirection: "row", gap: SPACE.xs }}>
-                    <Input
-                      testID={`slide-chart-cat-${catRow().cIdx}`}
-                      value={catRow().cat}
-                      onChange={(e) => chartCategories.set(chartCategories().map((c, i) => (i === catRow().cIdx ? e.value : c)))}
-                      focusVisibleStyle={inputFocusStyle()}
-                      focusStyle={inputFocusStyle()}
-                      style={{ ...fieldStyle({ density: "compact" }), width: 96, height: CONTROL_HEIGHT.sm }}
-                    />
-                    <Each of={chartSeries().map((s, sIdx) => ({ sIdx, val: s.values[catRow().cIdx] ?? "0" }))} key={(s) => String(s.sIdx)}>
-                      {(cell) => (
-                        <Input
-                          testID={`slide-chart-val-${catRow().cIdx}-${cell().sIdx}`}
-                          value={cell().val}
-                          onChange={(e) => chartSeries.set(chartSeries().map((s, i) => (i === cell().sIdx ? { ...s, values: s.values.map((old, ci) => (ci === catRow().cIdx ? e.value : old)) } : s)))}
-                          focusVisibleStyle={inputFocusStyle()}
-                          focusStyle={inputFocusStyle()}
-                          style={{ ...fieldStyle({ density: "compact" }), flex: 1, height: CONTROL_HEIGHT.sm, fontFamily: "monospace" }}
-                        />
-                      )}
-                    </Each>
-                  </View>
-                )}
-              </Each>
-            </View>
-          </Scroll>
-          <If when={!chartCheck().ok}>
-            <StatusChip testID="slide-chart-status" tone="err">{st(chartCheck().errorKey!)}</StatusChip>
-          </If>
+          <SlideChartDataEditor
+            chartType={chartType()}
+            title={chartTitle()}
+            categories={chartCategories()}
+            series={chartSeries()}
+            errorKey={chartCheck().ok ? undefined : chartCheck().errorKey}
+            onChartTypeChange={(v) => chartType.set(v)}
+            onTitleChange={(v) => chartTitle.set(v)}
+            onCategoriesChange={(next) => chartCategories.set(next)}
+            onSeriesChange={(next) => chartSeries.set(next)}
+          />
         </If>
 
         <If when={props.kind === "formula"}>
-          <View style={{ gap: SPACE.sm }}>
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>{st("native.formula.label")}</Text>
-            <Input
-              testID="slide-formula-input"
-              multiline={true}
-              value={formulaLatex()}
-              placeholder={st("native.formula.placeholder")}
-              onChange={(e) => formulaLatex.set(e.value)}
-              focusVisibleStyle={inputFocusStyle()}
-              focusStyle={inputFocusStyle()}
-              style={{ ...fieldStyle({ multiline: true }), minHeight: 96, fontFamily: "monospace", borderRadius: RADIUS.control }}
-            />
-            <StatusChip testID="slide-formula-status" tone={formulaCheck().ok ? "ok" : "err"}>
-              {formulaCheck().ok ? st("native.formula.valid") : st(formulaCheck().errorKey!)}
-            </StatusChip>
-          </View>
+          <SlideFormulaDataEditor
+            latex={formulaLatex()}
+            ok={formulaCheck().ok}
+            errorKey={formulaCheck().errorKey}
+            onLatexChange={(v) => formulaLatex.set(v)}
+          />
         </If>
       </View>
     </EditorialModal>

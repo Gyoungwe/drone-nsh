@@ -17,10 +17,16 @@ export function SquadronS330bHarness() {
   const failDocSave = signal(false);
   const failAddHost = signal(false);
   let docSaveDelayMs = 0;
+  let holdDocSave = false;
+  let pendingDocSaveResolvers: Array<() => void> = [];
 
   const origUpdateBotDoc = client.ops.updateBotDoc.bind(client.ops);
   client.ops.updateBotDoc = async (botId, kind, content) => {
-    if (docSaveDelayMs > 0) {
+    if (holdDocSave) {
+      await new Promise<void>((resolve) => {
+        pendingDocSaveResolvers.push(resolve);
+      });
+    } else if (docSaveDelayMs > 0) {
       await new Promise((resolve) => setTimeout(resolve, docSaveDelayMs));
     }
     if (failDocSave()) throw new Error("Simulated save failure");
@@ -43,6 +49,15 @@ export function SquadronS330bHarness() {
   });
   host.on("set_doc_save_delay", (ms: unknown) => {
     docSaveDelayMs = typeof ms === "number" && ms > 0 ? ms : 0;
+  });
+  host.on("hold_doc_save", () => {
+    holdDocSave = true;
+  });
+  host.on("release_doc_save", () => {
+    holdDocSave = false;
+    const list = pendingDocSaveResolvers;
+    pendingDocSaveResolvers = [];
+    for (const resolve of list) resolve();
   });
   host.on("set_fail_add_host", (flag: unknown) => {
     failAddHost.set(Boolean(flag));

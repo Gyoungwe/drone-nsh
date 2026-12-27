@@ -32,7 +32,7 @@ describe("Item #634 silky auto-update UI (T6 + T7)", () => {
     await app.press("id:drone-toast-close-drone-update-ready");
     await app.waitUntil(() => !app.shows("id:drone-toast-drone-update-ready"));
     await app.press("id:btn-push-supersede");
-    await new Promise((r) => setTimeout(r, 120));
+    await app.wait(120);
     expect(app.shows("id:drone-toast-drone-update-ready")).toBe(false);
     expect(app.texts().join("\n")).toContain("osNotif:0");
 
@@ -133,7 +133,12 @@ describe("Item #634 silky auto-update UI (T6 + T7)", () => {
     await brewApp.press("id:update-modal-brew-btn");
     await brewApp.waitFor("id:updates-progress-box");
     expect(brewApp.shows("id:update-modal-brew-btn")).toBe(true);
-    expect(brewApp.texts().join("\n")).toContain("正在升级…");
+    expect(brewApp.enabled("id:update-modal-brew-btn")).toBe(false);
+    const brewBtnLabel =
+      brewApp.texts("id:update-modal-brew-btn").join("") ||
+      brewApp.accessibility("id:update-modal-brew-btn")?.label ||
+      "";
+    expect(brewBtnLabel).toContain("正在升级…");
     expect(brewApp.texts().join("\n")).toContain("正在下载 Homebrew 安装包…");
 
     // Finish Homebrew upgrade deterministically -> primary CTA transitions smoothly to 立即重启更新
@@ -186,7 +191,7 @@ describe("Item #634 silky auto-update UI (T6 + T7)", () => {
     await app.waitFor("id:settings-updates-card");
     await app.waitFor("id:updates-preferences-row");
     await app.waitFor("id:updates-view-notes-btn");
-    await new Promise((r) => setTimeout(r, 80));
+    await app.wait(80);
     expect(app.texts().join("\n")).toContain("status:1");
 
     // Toggle auto-download switch -> persists via updates.setPreferences
@@ -202,10 +207,10 @@ describe("Item #634 silky auto-update UI (T6 + T7)", () => {
     await app.press("id:update-modal-later-btn");
     await app.waitUntil(() => !app.shows("id:software-update-modal"));
     await app.press("id:btn-toggle-conn");
-    await new Promise((r) => setTimeout(r, 40));
+    await app.wait(40);
     await app.press("id:btn-toggle-conn");
-    await app.waitUntil(() => app.texts().join("\n").includes("status:2"));
-    await new Promise((r) => setTimeout(r, 80));
+    await app.waitUntil(() => app.texts().join("\n").includes("status:2 sub:2"));
+    await app.wait(80);
     expect(app.texts().join("\n")).toContain("status:2 sub:2");
   });
 
@@ -263,13 +268,17 @@ describe("Item #634 silky auto-update UI (T6 + T7)", () => {
       skip: ((v: import("../../client").UpdateStatusSnapshot) => void) | null;
     } = { prefs: null, skip: null };
     let skipCount = 0;
+    let statusCalled = false;
     const mockClient = {
       driverKind: "custom" as const,
       connect: async () => {},
       disconnect: () => {},
       events: { subscribe: () => () => {} },
       updates: {
-        status: async () => ({ ...snapBase, preferences: { autoDownloadUpdates: true, checkInterval: "auto" as const } }),
+        status: async () => {
+          statusCalled = true;
+          return { ...snapBase, preferences: { autoDownloadUpdates: true, checkInterval: "auto" as const } };
+        },
         check: async () => { throw new Error("unused"); },
         applyHotUpdate: async () => { throw new Error("unused"); },
         upgradeHomebrew: async () => { throw new Error("unused"); },
@@ -289,7 +298,11 @@ describe("Item #634 silky auto-update UI (T6 + T7)", () => {
     } as unknown as import("../../client").DroneClient;
 
     const unbind = bindGlobalUpdatesClient(mockClient, true);
-    await new Promise((r) => setTimeout(r, 20));
+    const deadline = Date.now() + 2000;
+    while (!statusCalled && Date.now() < deadline) {
+      await Promise.resolve();
+    }
+    await Promise.resolve();
 
     // Out-of-order setPreferences: slower first request must NOT overwrite newer second request
     const p1 = setPreferences({ checkInterval: "daily" });

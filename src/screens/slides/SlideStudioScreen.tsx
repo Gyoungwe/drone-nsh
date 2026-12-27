@@ -1,4 +1,4 @@
-import { cleanup, effect, keymap, signal, untracked, View, type MouseEvent, type PressEvent } from "nsh";
+import { batch, cleanup, effect, keymap, signal, untracked, View, type MouseEvent, type PressEvent } from "nsh";
 import {
   consumePendingSlideDraft,
   pendingSlideDraft,
@@ -135,15 +135,23 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
     const draft = pendingSlideDraft();
     const rt = state.runtime();
     if (!props.active || !draft || !rt?.installed) return;
-    const consumed = consumePendingSlideDraft(draft.seq);
-    if (!consumed) return;
-    modalDraft.set(consumed);
-    if (state.activeDeckId()) {
-      editMode.set(false);
-      historyOpen.set(false);
-      state.closeDeck();
-    }
-    newDeckModalOpen.set(true);
+    const seq = draft.seq;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      batch(() => {
+        const consumed = consumePendingSlideDraft(seq);
+        if (!consumed) return;
+        modalDraft.set(consumed);
+        if (untracked(() => state.activeDeckId())) {
+          editMode.set(false);
+          historyOpen.set(false);
+          state.closeDeck();
+        }
+        newDeckModalOpen.set(true);
+      });
+    });
+    return () => { cancelled = true; };
   });
 
   const layoutTier = () => resolveSlideStudioLayout(props.stageWidth);

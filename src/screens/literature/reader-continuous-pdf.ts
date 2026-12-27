@@ -1,4 +1,5 @@
 import type { LiteratureAnnotation, LiteraturePageDimension } from "../../client";
+import { language } from "../../i18n";
 import { palette } from "../../theme";
 import { buildReaderAnnotationsRuntimeScript, safeJsonForJs } from "./reader-webview-annotations";
 
@@ -200,7 +201,7 @@ export function buildSandboxedHtmlPreview(rawContent: string, isSvg = false, opt
 export interface ContinuousPdfPage { readonly page: number; readonly html: string; }
 export interface ContinuousShellOptions {
   readonly totalPages: number; readonly pageDimensions?: readonly LiteraturePageDimension[];
-  readonly initialPage?: number; readonly zoom?: string; readonly bridgeToken?: string;
+  readonly initialPage?: number; readonly zoom?: string; readonly bridgeToken?: string; readonly lang?: "zh" | "en";
 }
 
 const CONTINUOUS_READER_CSP_META =
@@ -216,6 +217,7 @@ export function buildContinuousReaderShellHtml(options: ContinuousShellOptions):
   const total = Math.max(1, Math.floor(options.totalPages));
   const initialPage = Math.max(1, Math.min(total, Math.floor(options.initialPage ?? 1)));
   const p = palette();
+  const isZh = (options.lang ?? language()) === "zh";
   const dimMap = new Map<number, LiteraturePageDimension>();
   for (const d of options.pageDimensions ?? []) dimMap.set(d.page, d);
 
@@ -225,7 +227,7 @@ export function buildContinuousReaderShellHtml(options: ContinuousShellOptions):
     const w = dim && dim.width > 0 ? dim.width : 612;
     const h = dim && dim.height > 0 ? dim.height : 792;
     sections.push(
-      `<section id="page-${k}" data-page="${k}" class="drone-page-sec"><div class="drone-page-badge">第 ${k} / ${total} 页</div><div class="drone-page-frame" data-page="${k}" data-hydrated="0" style="aspect-ratio:${w}/${h}"><div class="drone-page-content"><div class="drone-page-skeleton"></div></div><div class="drone-ann-layer" data-page="${k}"></div></div></section>`,
+      `<section id="page-${k}" data-page="${k}" class="drone-page-sec"><div class="drone-page-badge">${isZh ? `第 ${k} / ${total} 页` : `Page ${k} / ${total}`}</div><div class="drone-page-frame" data-page="${k}" data-hydrated="0" style="aspect-ratio:${w}/${h}"><div class="drone-page-content"><div class="drone-page-skeleton"></div></div><div class="drone-ann-layer" data-page="${k}"></div></div></section>`,
     );
   }
 
@@ -244,9 +246,9 @@ export function buildContinuousReaderShellHtml(options: ContinuousShellOptions):
     ".drone-ann-hl{position:absolute;mix-blend-mode:multiply;border-radius:2px;pointer-events:auto;cursor:pointer;}",
     ".drone-ann-ul{position:absolute;border-bottom:2px solid transparent;pointer-events:auto;cursor:pointer;}",
     ".drone-ann-area{position:absolute;border:2px solid;border-radius:3px;pointer-events:auto;cursor:pointer;}",
-    ".drone-ann-pin{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:6px;border:2px solid #FAF8F3;pointer-events:auto;cursor:pointer;padding:0;}",
-    ".drone-ann-badge{position:absolute;top:-3px;right:-3px;width:6px;height:6px;border-radius:999px;border:1px solid #FAF8F3;}",
-    `.drone-area-draft{position:absolute;border:1.5px dashed ${p.primary};background:rgba(47,102,85,0.12);pointer-events:none;z-index:6;}`,
+    `.drone-ann-pin{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:6px;border:2px solid ${p.canvas};pointer-events:auto;cursor:pointer;padding:0;}`,
+    `.drone-ann-badge{position:absolute;top:-3px;right:-3px;width:6px;height:6px;border-radius:999px;border:1px solid ${p.canvas};}`,
+    `.drone-area-draft{position:absolute;border:1.5px dashed ${p.primary};background:color-mix(in srgb, ${p.primary} 12%, transparent);pointer-events:none;z-index:6;}`,
     `.drone-ann-pulse{outline:2.5px solid ${p.primary};outline-offset:2px;animation:dronePulse 1.2s ease-out;}`,
     "@keyframes dronePulse{0%{outline-offset:4px;opacity:1}50%{outline-offset:1px;opacity:.75}100%{outline-offset:2px;opacity:1}}",
     'body[data-tool="area"] .drone-page-frame{cursor:crosshair;}body[data-tool="note"] .drone-page-frame{cursor:copy;}',
@@ -379,11 +381,12 @@ export function stitchContinuousPdfHtml(
   );
   const resolvedTotal = Math.max(totalPages ?? 0, normalized.reduce((acc, item) => Math.max(acc, item.page), 0), 1);
   const safeFocus = typeof focusPage === "number" && Number.isFinite(focusPage) && focusPage >= 1 ? Math.floor(focusPage) : (normalized[0]?.page ?? 1);
+  const isZh = language() === "zh";
   const sections = normalized.map(({ page, html }) => {
     const inner = html ? sanitizeStitchedPageBody(html) : "";
     if (!inner) return "";
     const safePage = Math.max(1, Math.floor(page));
-    return `<section id="page-${safePage}" data-page="${safePage}"><div class="drone-page-badge">第 ${safePage} / ${resolvedTotal} 页</div><div class="drone-page-frame" data-page="${safePage}" data-hydrated="1">${inner}</div></section>`;
+    return `<section id="page-${safePage}" data-page="${safePage}"><div class="drone-page-badge">${isZh ? `第 ${safePage} / ${resolvedTotal} 页` : `Page ${safePage} / ${resolvedTotal}`}</div><div class="drone-page-frame" data-page="${safePage}" data-hydrated="1">${inner}</div></section>`;
   }).filter(Boolean).join("\n");
   const sectionStyle = `<style>section[data-page]{margin-bottom:16px;contain:layout style;}.drone-page-frame{position:relative;}.drone-page-badge{font:500 11px/1.4 -apple-system,BlinkMacSystemFont,sans-serif;color:${palette().inkSubtle};padding:4px 10px;margin:0 0 6px;border-bottom:1px solid ${palette().border};user-select:none;}</style>`;
   const focusScript = typeof focusPage === "number" && Number.isFinite(focusPage) && focusPage >= 1

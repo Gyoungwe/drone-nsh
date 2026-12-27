@@ -2,9 +2,19 @@ import { effect, signal, Text, View } from "nsh";
 import type { KnowledgeActivityEvent, MemoryActivityEntry } from "../../client/memory-lifecycle-client";
 import { isConflictError, normalizeKnowledgeActivityEvent } from "../../client/memory-lifecycle-client";
 import { language } from "../../i18n";
-import { motionTransition } from "../../motion";
-import { PressableRow, UiIcon } from "../../primitives";
-import { accentSoft, CONTROL_HEIGHT, focusRingStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import { UiIcon } from "../../primitives";
+import { palette, SPACE, TYPOGRAPHY } from "../../theme";
+import { stripRawConflictCode } from "../knowledge/knowledge-undo-helpers";
+import {
+  FadingUndonePill,
+  K3InlineBadge,
+  MemoryAutoCaptureDrawer,
+  PillAction,
+  pillRowStyle,
+  SingleKnowledgePill,
+  SingleMemoryPill,
+  StandaloneK3JumpBar,
+} from "./MemoryAutoCaptureDrawer";
 
 export type PillUndoOutcome = boolean | { readonly ok: boolean; readonly conflict?: boolean; readonly error?: string } | void;
 
@@ -19,38 +29,6 @@ export interface MemoryAutoCapturePillProps {
   readonly onReviewK3Changes?: () => void;
   readonly fadeOutMs?: number;
   readonly testID?: string;
-}
-
-function PillAction(props: {
-  readonly testID: string; readonly label: string; readonly active?: boolean; readonly disabled?: boolean;
-  readonly icon?: "lock" | "undo-2" | "chevron-down" | "chevron-up" | "external-link"; readonly onPress: () => void;
-}) {
-  return (
-    <PressableRow
-      testID={props.testID} disabled={props.disabled} accessibilityLabel={props.label}
-      onPress={props.onPress} focusVisibleStyle={focusRingStyle({ offset: 1 })}
-      style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs, paddingHorizontal: SPACE.smOptical, paddingVertical: SPACE.xxs, borderRadius: RADIUS.tag, backgroundColor: props.active ? accentSoft() : "transparent", ...motionTransition("colors", "micro") }}
-    >
-      <If when={Boolean(props.icon)}><UiIcon name={props.icon!} size={12} color={props.active ? palette().primary : palette().inkMuted} /></If>
-      <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "500", color: props.active ? palette().primary : palette().inkMuted }}>{props.label}</Text>
-    </PressableRow>
-  );
-}
-
-function K3InlineBadge(props: { readonly count: number; readonly zh: boolean; readonly onPress?: () => void }) {
-  return (
-    <PressableRow
-      testID="turn-k3-review-jump-bar"
-      accessibilityLabel={props.zh ? `前往知识库审阅 ${props.count} 处正文改写` : `Review ${props.count} pending knowledge rewrites`}
-      onPress={() => props.onPress?.()} focusVisibleStyle={focusRingStyle({ offset: 1 })}
-      style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs, paddingHorizontal: SPACE.smOptical, paddingVertical: SPACE.xxs, borderRadius: RADIUS.pill, backgroundColor: palette().warnSurface, ...motionTransition("colors", "micro") }}
-    >
-      <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().warn }}>
-        {props.zh ? `待审 ${props.count}` : `Review ${props.count}`}
-      </Text>
-      <UiIcon name="chevron-right" size={12} color={palette().warn} />
-    </PressableRow>
-  );
 }
 
 /** Strict single-line (28px) post-turn micro-pill for L1/L2 auto-captured memories, K1/K2 notes, and K3 badge. */
@@ -99,6 +77,12 @@ export function MemoryAutoCapturePill(props: MemoryAutoCapturePillProps) {
     if (ms <= 0) { if (!disposed) fn(); return; }
     knowFadeTimers.set(id, setTimeout(() => { knowFadeTimers.delete(id); if (!disposed) fn(); }, ms));
   };
+  const triggerUndoneBanner = () => {
+    expanded.set(false);
+    hiddenBanner.set(false);
+    fadingBanner.set(zh() ? "已撤销（原记录已恢复）" : "Undone (original record restored)");
+    scheduleBannerFade(() => { hiddenBanner.set(true); fadingBanner.set(null); });
+  };
   const isLocked = (a: MemoryActivityEntry) => lockOverrides()[a.activityId] ?? Boolean(a.locked);
   const isSupersede = (a: MemoryActivityEntry) => a.action === "supersede" || a.riskTier === "L2_AUTO_ARCHIVE";
 
@@ -118,6 +102,16 @@ export function MemoryAutoCapturePill(props: MemoryAutoCapturePillProps) {
     }
   };
 
+  const makeConflictMsg = (kind: "mem" | "know", err?: unknown, raw?: string) => {
+    const cleaned = stripRawConflictCode(raw);
+    if (cleaned) return cleaned;
+    const fallback = kind === "mem"
+      ? (zh() ? "记录已被手动修改，无法自动撤销" : "Modified externally; cannot auto-undo")
+      : (zh() ? "目标笔记已被外部修改，无法自动回滚" : "Target note modified externally; cannot undo");
+    if (err === undefined || isConflictError(err)) return fallback;
+    return err instanceof Error ? err.message : String(err);
+  };
+
   const undoMemoriesCore = async (targets: readonly MemoryActivityEntry[]): Promise<boolean> => {
     if (!targets.length) return false;
     const sharedGroupId = targets.length > 1 && targets[0]!.undoGroupId && targets.every((t) => t.undoGroupId === targets[0]!.undoGroupId)
@@ -133,10 +127,10 @@ export function MemoryAutoCapturePill(props: MemoryAutoCapturePillProps) {
         const res = parseOutcome(await props.onUndoMemory?.(call.activityId, call.groupId));
         if (disposed) return false;
         if (res.ok) { anySucceeded = true; for (const id of call.ids) nextUndone.add(id); }
-        else if (!firstError) firstError = res.error ?? (zh() ? "记录已被手动修改，无法自动撤销" : "Modified externally; cannot auto-undo");
+        else if (!firstError) firstError = makeConflictMsg("mem", undefined, res.error);
       } catch (err) {
         if (disposed) return false;
-        if (!firstError) firstError = isConflictError(err) ? (zh() ? "记录已被手动修改，无法自动撤销" : "Modified externally; cannot auto-undo") : (err instanceof Error ? err.message : String(err));
+        if (!firstError) firstError = makeConflictMsg("mem", err);
       }
     }
     if (anySucceeded) undoneMemIds.set(nextUndone);
@@ -148,13 +142,7 @@ export function MemoryAutoCapturePill(props: MemoryAutoCapturePillProps) {
     if (!targets.length || busy()) return;
     busy.set(true); memConflictErr.set(null);
     try {
-      const anySucceeded = await undoMemoriesCore(targets);
-      if (!disposed && anySucceeded && totalAuto() === 0) {
-        expanded.set(false);
-        hiddenBanner.set(false);
-        fadingBanner.set(zh() ? "已撤销（原记录已恢复）" : "Undone (original record restored)");
-        scheduleBannerFade(() => { hiddenBanner.set(true); fadingBanner.set(null); });
-      }
+      if (await undoMemoriesCore(targets) && !disposed && totalAuto() === 0) triggerUndoneBanner();
     } finally { if (!disposed) busy.set(false); }
   };
 
@@ -170,13 +158,9 @@ export function MemoryAutoCapturePill(props: MemoryAutoCapturePillProps) {
           const next = new Set(undoneKnowIds()); next.add(evt.proposalId); undoneKnowIds.set(next);
           const cleared = new Set(fadingKnowIds()); cleared.delete(evt.proposalId); fadingKnowIds.set(cleared);
         });
-      } else {
-        knowConflictErr.set(res.error ?? (zh() ? "目标笔记已被外部修改，无法自动回滚" : "Target note modified externally; cannot undo"));
-      }
+      } else knowConflictErr.set(makeConflictMsg("know", undefined, res.error));
     } catch (err) {
-      if (!disposed) {
-        knowConflictErr.set(isConflictError(err) ? (zh() ? "目标笔记已被外部修改，无法自动回滚" : "Target note modified externally; cannot undo") : (err instanceof Error ? err.message : String(err)));
-      }
+      if (!disposed) knowConflictErr.set(makeConflictMsg("know", err));
     } finally { if (!disposed) busy.set(false); }
   };
 
@@ -184,9 +168,8 @@ export function MemoryAutoCapturePill(props: MemoryAutoCapturePillProps) {
     if (busy() || totalAuto() === 0) return;
     busy.set(true); memConflictErr.set(null); knowConflictErr.set(null);
     try {
-      const mems = activeMemories();
       const knows = activeKnowledge().filter((e) => !fadingKnowIds().has(e.proposalId));
-      let anySucceeded = await undoMemoriesCore(mems);
+      let anySucceeded = await undoMemoriesCore(activeMemories());
       if (disposed) return;
       const nextUndoneKnow = new Set(undoneKnowIds());
       let knowErr: string | null = null;
@@ -195,20 +178,15 @@ export function MemoryAutoCapturePill(props: MemoryAutoCapturePillProps) {
           const res = parseOutcome(await props.onUndoKnowledge?.(evt.proposalId, evt.afterHash ?? undefined));
           if (disposed) return;
           if (res.ok) { anySucceeded = true; nextUndoneKnow.add(evt.proposalId); }
-          else if (!knowErr) knowErr = res.error ?? (zh() ? "目标笔记已被外部修改，无法自动回滚" : "Target note modified externally; cannot undo");
+          else if (!knowErr) knowErr = makeConflictMsg("know", undefined, res.error);
         } catch (err) {
           if (disposed) return;
-          if (!knowErr) knowErr = isConflictError(err) ? (zh() ? "目标笔记已被外部修改，无法自动回滚" : "Target note modified externally; cannot undo") : (err instanceof Error ? err.message : String(err));
+          if (!knowErr) knowErr = makeConflictMsg("know", err);
         }
       }
       if (nextUndoneKnow.size > undoneKnowIds().size) undoneKnowIds.set(nextUndoneKnow);
       if (knowErr) knowConflictErr.set(knowErr);
-      if (anySucceeded && totalAuto() === 0) {
-        expanded.set(false);
-        hiddenBanner.set(false);
-        fadingBanner.set(zh() ? "已撤销（原记录已恢复）" : "Undone (original record restored)");
-        scheduleBannerFade(() => { hiddenBanner.set(true); fadingBanner.set(null); });
-      }
+      if (anySucceeded && totalAuto() === 0) triggerUndoneBanner();
     } finally { if (!disposed) busy.set(false); }
   };
 
@@ -231,84 +209,38 @@ export function MemoryAutoCapturePill(props: MemoryAutoCapturePillProps) {
   const showStandaloneK3 = () => totalAuto() === 0 && !showFading() && k3Count() > 0;
   const showAnything = () => totalAuto() > 0 || showFading() || showStandaloneK3();
 
-  const pillStyle = (bg: string) => ({
-    minHeight: CONTROL_HEIGHT.xs, paddingHorizontal: SPACE.mdOptical, paddingVertical: SPACE.xs,
-    borderRadius: RADIUS.pill, borderWidth: 1, borderColor: palette().border, backgroundColor: bg,
-    flexDirection: "row" as const, alignItems: "center" as const, justifyContent: "space-between" as const, gap: SPACE.sm,
-  });
-
   return (
     <If when={showAnything()}>
       <View testID={props.testID ?? "memory-auto-capture-pill-group"} style={{ gap: SPACE.xs }}>
         <If when={showStandaloneK3()}>
-          <PressableRow
-            testID="turn-k3-review-jump-bar"
-            accessibilityLabel={zh() ? `前往知识库审阅 ${k3Count()} 处正文改写` : `Review ${k3Count()} pending knowledge rewrites`}
-            onPress={() => props.onReviewK3Changes?.()} focusVisibleStyle={focusRingStyle({ offset: 1 })}
-            style={{ ...pillStyle(palette().warnSurface), ...motionTransition("colors", "micro") }}
-          >
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flex: 1, minWidth: 0 }}>
-              <UiIcon name="file-text" size={12} color={palette().warn} />
-              <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums], numberOfLines: 1, textOverflow: "ellipsis" }}>
-                {zh() ? `知识库有 ${k3Count()} 处正文改写待审` : `${k3Count()} knowledge note rewrite(s) pending review`}
-              </Text>
-            </View>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs, flexShrink: 0 }}>
-              <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().warn }}>{zh() ? "前往知识库审阅 Diff" : "Review Diff"}</Text>
-              <UiIcon name="chevron-right" size={12} color={palette().warn} />
-            </View>
-          </PressableRow>
+          <StandaloneK3JumpBar count={k3Count()} zh={zh()} onPress={props.onReviewK3Changes} />
         </If>
 
         <If when={showFading()}>
-          <View testID="memory-pill-undone-notice" style={{ ...pillStyle(palette().surfaceSubtle), opacity: 0.72 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flex: 1, minWidth: 0 }}>
-              <UiIcon name="check" size={12} color={palette().inkSubtle} />
-              <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>{fadingBanner() ?? ""}</Text>
-            </View>
-            <If when={k3Count() > 0}><K3InlineBadge count={k3Count()} zh={zh()} onPress={props.onReviewK3Changes} /></If>
-          </View>
+          <FadingUndonePill banner={fadingBanner() ?? ""} k3Count={k3Count()} zh={zh()} onReviewK3={props.onReviewK3Changes} />
         </If>
 
         <If when={totalAuto() === 1 && activeMemories().length === 1}>
-          <View testID="memory-pill-single" style={pillStyle(palette().surfaceSubtle)}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flex: 1, minWidth: 0 }}>
-              <UiIcon name="sparkles" size={12} color={palette().primary} />
-              <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
-                {isSupersede(activeMemories()[0]!) ? (zh() ? `已更新偏好：${activeMemories()[0]!.summary}（旧版已归档）` : `Updated preference: ${activeMemories()[0]!.summary} (previous archived)`) : (zh() ? `已记住：${activeMemories()[0]!.summary}` : `Remembered: ${activeMemories()[0]!.summary}`)}
-              </Text>
-            </View>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs, flexShrink: 0 }}>
-              <If when={!isSupersede(activeMemories()[0]!)}>
-                <PillAction testID="memory-pill-lock" icon="lock" active={isLocked(activeMemories()[0]!)} disabled={lockingIds().has(activeMemories()[0]!.activityId)} label={isLocked(activeMemories()[0]!) ? (zh() ? "已加锁" : "Locked") : (zh() ? "加锁" : "Lock")} onPress={() => void handleToggleLock(activeMemories()[0]!)} />
-              </If>
-              <PillAction testID="memory-pill-undo" icon="undo-2" disabled={busy()} label={zh() ? "撤销" : "Undo"} onPress={() => void handleUndoMemories([activeMemories()[0]!])} />
-              <If when={k3Count() > 0}><K3InlineBadge count={k3Count()} zh={zh()} onPress={props.onReviewK3Changes} /></If>
-            </View>
-          </View>
+          <SingleMemoryPill
+            entry={activeMemories()[0]!} zh={zh()} busy={busy()} locked={isLocked(activeMemories()[0]!)}
+            locking={lockingIds().has(activeMemories()[0]!.activityId)} supersede={isSupersede(activeMemories()[0]!)}
+            k3Count={k3Count()} onToggleLock={() => void handleToggleLock(activeMemories()[0]!)}
+            onUndo={() => void handleUndoMemories([activeMemories()[0]!])} onReviewK3={props.onReviewK3Changes}
+          />
         </If>
 
         <If when={totalAuto() === 1 && activeKnowledge().length === 1}>
-          <View testID={`knowledge-pill-${activeKnowledge()[0]!.proposalId}`} style={pillStyle(palette().infoSurface)}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flex: 1, minWidth: 0 }}>
-              <UiIcon name={fadingKnowIds().has(activeKnowledge()[0]!.proposalId) ? "check" : "file-text"} size={12} color={palette().info} />
-              <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.xs, color: fadingKnowIds().has(activeKnowledge()[0]!.proposalId) ? palette().inkSubtle : palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
-                {knowLabel(activeKnowledge()[0]!)}
-              </Text>
-            </View>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs, flexShrink: 0 }}>
-              <If when={!fadingKnowIds().has(activeKnowledge()[0]!.proposalId)}>
-                <PillAction testID={`knowledge-pill-open-${activeKnowledge()[0]!.proposalId}`} icon="external-link" label={activeKnowledge()[0]!.action === "append" ? (zh() ? "查看增量" : "View diff") : (zh() ? "打开" : "Open")} onPress={() => props.onOpenKnowledgeNote?.(activeKnowledge()[0]!.relPath)} />
-                <PillAction testID={`knowledge-pill-undo-${activeKnowledge()[0]!.proposalId}`} icon="undo-2" disabled={busy()} label={activeKnowledge()[0]!.action === "append" ? (zh() ? "一键回滚" : "Rollback") : (zh() ? "撤销删除" : "Undo delete")} onPress={() => void handleUndoKnowledge(activeKnowledge()[0]!)} />
-              </If>
-              <If when={k3Count() > 0}><K3InlineBadge count={k3Count()} zh={zh()} onPress={props.onReviewK3Changes} /></If>
-            </View>
-          </View>
+          <SingleKnowledgePill
+            evt={activeKnowledge()[0]!} label={knowLabel(activeKnowledge()[0]!)}
+            fading={fadingKnowIds().has(activeKnowledge()[0]!.proposalId)} zh={zh()} busy={busy()}
+            k3Count={k3Count()} onOpen={() => props.onOpenKnowledgeNote?.(activeKnowledge()[0]!.relPath)}
+            onUndo={() => void handleUndoKnowledge(activeKnowledge()[0]!)} onReviewK3={props.onReviewK3Changes}
+          />
         </If>
 
         <If when={totalAuto() >= 2}>
           <View style={{ gap: SPACE.xs }}>
-            <View testID="memory-pill-multi" style={pillStyle(activeMemories().length > 0 ? palette().surfaceSubtle : palette().infoSurface)}>
+            <View testID="memory-pill-multi" style={pillRowStyle(activeMemories().length > 0 ? palette().surfaceSubtle : palette().infoSurface)}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flex: 1, minWidth: 0 }}>
                 <UiIcon name={activeMemories().length > 0 ? "sparkles" : "file-text"} size={12} color={activeMemories().length > 0 ? palette().primary : palette().info} />
                 <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums], numberOfLines: 1, textOverflow: "ellipsis" }}>
@@ -321,42 +253,14 @@ export function MemoryAutoCapturePill(props: MemoryAutoCapturePillProps) {
                 <If when={k3Count() > 0}><K3InlineBadge count={k3Count()} zh={zh()} onPress={props.onReviewK3Changes} /></If>
               </View>
             </View>
-
             <If when={expanded()}>
-              <View testID="memory-pill-expanded-list" style={{ paddingHorizontal: SPACE.md, borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surface }}>
-                <Each of={activeMemories()} key={(a) => a.activityId}>
-                  {(entry) => (
-                    <View testID={`memory-pill-item-${entry().activityId}`} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm, paddingVertical: SPACE.smOptical, borderBottomWidth: 1, borderBottomColor: palette().border }}>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flex: 1, minWidth: 0 }}>
-                        <UiIcon name="sparkles" size={12} color={palette().primary} />
-                        <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>{entry().summary}</Text>
-                      </View>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs, flexShrink: 0 }}>
-                        <If when={!isSupersede(entry())}>
-                          <PillAction testID={`memory-pill-item-lock-${entry().activityId}`} icon="lock" active={isLocked(entry())} disabled={lockingIds().has(entry().activityId)} label={isLocked(entry()) ? (zh() ? "已加锁" : "Locked") : (zh() ? "加锁" : "Lock")} onPress={() => void handleToggleLock(entry())} />
-                        </If>
-                        <PillAction testID={`memory-pill-item-undo-${entry().activityId}`} icon="undo-2" disabled={busy()} label={zh() ? "撤销" : "Undo"} onPress={() => void handleUndoMemories([entry()])} />
-                      </View>
-                    </View>
-                  )}
-                </Each>
-                <Each of={activeKnowledge()} key={(e) => e.proposalId}>
-                  {(evt) => (
-                    <View testID={`knowledge-pill-${evt().proposalId}`} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm, paddingVertical: SPACE.smOptical, borderBottomWidth: 1, borderBottomColor: palette().border }}>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flex: 1, minWidth: 0 }}>
-                        <UiIcon name={fadingKnowIds().has(evt().proposalId) ? "check" : "file-text"} size={12} color={palette().info} />
-                        <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.xs, color: fadingKnowIds().has(evt().proposalId) ? palette().inkSubtle : palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>{knowLabel(evt())}</Text>
-                      </View>
-                      <If when={!fadingKnowIds().has(evt().proposalId)}>
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs, flexShrink: 0 }}>
-                          <PillAction testID={`knowledge-pill-open-${evt().proposalId}`} icon="external-link" label={evt().action === "append" ? (zh() ? "查看增量" : "View diff") : (zh() ? "打开" : "Open")} onPress={() => props.onOpenKnowledgeNote?.(evt().relPath)} />
-                          <PillAction testID={`knowledge-pill-undo-${evt().proposalId}`} icon="undo-2" disabled={busy()} label={evt().action === "append" ? (zh() ? "一键回滚" : "Rollback") : (zh() ? "撤销删除" : "Undo delete")} onPress={() => void handleUndoKnowledge(evt())} />
-                        </View>
-                      </If>
-                    </View>
-                  )}
-                </Each>
-              </View>
+              <MemoryAutoCaptureDrawer
+                zh={zh()} busy={busy()} memories={activeMemories()} knowledge={activeKnowledge()}
+                lockingIds={lockingIds()} fadingKnowIds={fadingKnowIds()} isLocked={isLocked} isSupersede={isSupersede}
+                knowLabel={knowLabel} onToggleLock={(e) => void handleToggleLock(e)}
+                onUndoMemory={(e) => void handleUndoMemories([e])} onOpenKnowledgeNote={props.onOpenKnowledgeNote}
+                onUndoKnowledge={(evt) => void handleUndoKnowledge(evt)}
+              />
             </If>
           </View>
         </If>

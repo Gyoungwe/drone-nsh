@@ -56,7 +56,7 @@ export default function InspectorMemoryLifecycleHarness() {
         }}
         onUndoMemoryActivity={(id) => {
           log.update((l) => [...l, `undo:${id}`]);
-          if (undoConflict) return Promise.resolve({ ok: false, conflict: true, error: "记录已被手动修改，无法自动撤销" });
+          if (undoConflict) return Promise.resolve({ ok: false, conflict: true, error: "CONFLICT: 记录已被手动修改，无法自动撤销" });
           activities.update((list) => list.map((a) => (a.activityId === id ? { ...a, undoneAt: "2026-12-27T10:05:00Z" } : a)));
           return Promise.resolve(true);
         }}

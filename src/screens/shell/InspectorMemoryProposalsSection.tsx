@@ -1,4 +1,4 @@
-import { effect, signal, Text, View } from "nsh";
+import { batch, effect, signal, Text, View } from "nsh";
 import { Toggle, ToggleGroup } from "nsh/base";
 import { normalizeScopePath } from "../../app/job-project-scope";
 import { isConflictError, isPendingMemoryConflict, type MemoryActivityEntry, type MemoryConflictDecision, type MemoryConflictItem } from "../../client/memory-lifecycle-client";
@@ -9,6 +9,7 @@ import { CardFrame, InlineBanner, MetaTag, PressableRow, StatusChip, UiIcon, V2B
 import { accentSoft, focusRingStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { ProposalCard } from "../knowledge/ProposalCard";
 import { resolveProjectName } from "../knowledge/ProposalMetaSection";
+import { resolveMemoryUndoConflictMessage, stripRawConflictCode } from "../knowledge/knowledge-undo-helpers";
 import { InspectorMemoryConflictCard } from "./InspectorMemoryConflictCard";
 import {
   filterPendingMemoryProposalsForSession, isPendingMemoryProposalForSession, isSameNormalizedProjectPath,
@@ -63,11 +64,18 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
     const nextKey = scopeKey();
     if (nextKey !== lastScopeKey) {
       lastScopeKey = nextKey;
-      editingId.set(null); collapsedMap.set({}); titleDrafts.set({}); bodyDrafts.set({}); targetCwds.set({});
-      lockOverrides.set({});
-      activityError.set(null);
-      if (props.recentAcceptedScope && props.recentAcceptedScope !== "session") props.onRecentAcceptedScopeChange?.("session");
-      if (props.proposalError) props.onClearProposalError?.();
+      const shouldResetScope = Boolean(props.recentAcceptedScope && props.recentAcceptedScope !== "session");
+      const shouldClearErr = Boolean(props.proposalError);
+      queueMicrotask(() => {
+        if (disposed) return;
+        batch(() => {
+          editingId.set(null); collapsedMap.set({}); titleDrafts.set({}); bodyDrafts.set({}); targetCwds.set({});
+          lockOverrides.set({});
+          activityError.set(null);
+          if (shouldResetScope) props.onRecentAcceptedScopeChange?.("session");
+          if (shouldClearErr) props.onClearProposalError?.();
+        });
+      });
     }
   });
 
@@ -118,11 +126,19 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
       const failed = raw === false || (raw && typeof raw === "object" && "ok" in raw && (raw as { ok?: boolean }).ok === false);
       if (failed) {
         const obj = raw as { conflict?: boolean; error?: string };
-        activityError.set(obj.error || (obj.conflict ? (zh() ? "该记录已被手动修改，无法自动撤销。" : "Modified externally; cannot auto-undo.") : (zh() ? "撤销失败，请重试。" : "Undo failed.")));
+        activityError.set(
+          obj.conflict
+            ? resolveMemoryUndoConflictMessage(zh(), obj.error)
+            : (stripRawConflictCode(obj.error) || (zh() ? "撤销失败，请重试。" : "Undo failed.")),
+        );
       }
     } catch (err) {
       if (!disposed) {
-        activityError.set(isConflictError(err) ? (zh() ? "该记录已被手动修改，无法自动撤销。" : "Modified externally; cannot auto-undo.") : (err instanceof Error ? err.message : (zh() ? "撤销失败，请重试。" : "Undo failed.")));
+        activityError.set(
+          isConflictError(err)
+            ? resolveMemoryUndoConflictMessage(zh())
+            : (stripRawConflictCode(err instanceof Error ? err.message : undefined) || (zh() ? "撤销失败，请重试。" : "Undo failed.")),
+        );
       }
     } finally {
       if (!disposed) { const done = new Set(activityBusyIds()); done.delete(entry.activityId); activityBusyIds.set(done); }

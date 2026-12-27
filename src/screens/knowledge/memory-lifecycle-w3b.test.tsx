@@ -131,7 +131,9 @@ describe("Item #650 Wave 3-B: Memory Main Screen 3-Section Overhaul", () => {
     await app.waitFor("id:memory-undo-activity-act-conflict-single");
     await app.press("id:memory-undo-activity-act-conflict-single");
     await app.waitFor("id:memory-activity-conflict-banner");
-    expect(app.texts().join("\n")).toContain("CONFLICT");
+    const conflictBannerText = app.texts("id:memory-activity-conflict-banner").join(" ");
+    expect(conflictBannerText).toContain("qc_mt.md was manually edited.");
+    expect(conflictBannerText).not.toContain("CONFLICT");
 
     // Open archive history drawer, verify YAML frontmatter is stripped, and restore archived memories
     await app.press("id:memory-archive-toggle-btn");

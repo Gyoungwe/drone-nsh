@@ -284,8 +284,8 @@ export function createAppKnowledgeInspector(state: DroneAppState, sync: AppClien
       state.proposalError.set(
         isConflict
           ? language() === "zh"
-            ? "知识提案发生冲突（CONFLICT）：提案已过期或目标笔记已被外部修改，请重新预览确认后再采纳。"
-            : "Proposal conflict (CONFLICT): the proposal or target note changed externally. Preview again before accepting."
+            ? "无法采纳该改写：提案已过期或目标笔记已被外部修改，请重新预览确认后再采纳。"
+            : "Cannot apply proposal: the proposal or target note changed externally. Preview again before accepting."
           : actionError(
               err,
               "无法处理该知识提案，请检查知识库路径与写入权限后重试。",

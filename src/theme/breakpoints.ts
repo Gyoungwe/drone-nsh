@@ -76,3 +76,10 @@ export const SPLIT_PANE_GEOMETRY = {
     height: 28,
   },
 } as const;
+
+/** Sub-stage layout thresholds used by multi-pane workbench screens (in pt). */
+export const STAGE_BREAKPOINTS = {
+  compactStageMax: 620,
+  twoColumnMin: 720,
+  threeColumnMin: 1080,
+} as const;

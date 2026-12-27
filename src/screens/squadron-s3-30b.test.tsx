@@ -241,6 +241,7 @@ describe("S3-30b Squadron, Schedules & Compute Paper Light redesign", () => {
     await app.waitFor("编队与日程");
     await app.press("编队与日程");
     await app.waitFor("id:screen-squadron");
+    await app.waitFor("id:ops-bot-doc-soul");
 
     await app.press("id:ops-bot-doc-soul");
     await app.waitFor("id:inspector-botdoc-slot");
@@ -251,8 +252,8 @@ describe("S3-30b Squadron, Schedules & Compute Paper Light redesign", () => {
     await app.press("id:ops-bot-doc-memory");
     await app.waitFor("id:inspector-botdoc-unsaved-guard");
     await app.press("id:inspector-botdoc-guard-cancel");
-    expect(app.shows("id:inspector-botdoc-unsaved-guard")).toBe(false);
-    expect(app.texts().join("\n")).toContain("SOUL.md · 角色说明");
+    await app.waitUntil(() => !app.shows("id:inspector-botdoc-unsaved-guard"));
+    await app.waitUntil(() => app.texts("id:inspector-botdoc-tag").join("").includes("SOUL.md · 角色说明"));
 
     // Switching squadron tab while dirty is also guarded
     await app.press("日程");
@@ -264,7 +265,7 @@ describe("S3-30b Squadron, Schedules & Compute Paper Light redesign", () => {
     await app.press("id:ops-bot-doc-memory");
     await app.waitFor("id:inspector-botdoc-unsaved-guard");
     await app.press("id:inspector-botdoc-guard-save");
-    await app.waitUntil(() => app.texts().join("\n").includes("MEMORY.md · 长期记忆"));
+    await app.waitUntil(() => app.texts("id:inspector-botdoc-tag").join("").includes("MEMORY.md · 长期记忆"));
     expect(app.shows("id:inspector-botdoc-dirty")).toBe(false);
   });
 
@@ -278,6 +279,7 @@ describe("S3-30b Squadron, Schedules & Compute Paper Light redesign", () => {
     await app.waitFor("编队与日程");
     await app.press("编队与日程");
     await app.waitFor("id:screen-squadron");
+    await app.waitFor("id:ops-bot-doc-soul");
 
     // Open SOUL.md in coplanar right inspector -> stageWidth drops below 720 -> narrow top switcher activates
     await app.press("id:ops-bot-doc-soul");
@@ -317,7 +319,7 @@ describe("S3-30b Squadron, Schedules & Compute Paper Light redesign", () => {
     // Open SOUL.md in right inspector
     await app.press("id:ops-bot-doc-soul");
     await app.waitFor("id:inspector-botdoc-slot");
-    expect(app.texts().join("\n")).toContain("SOUL.md · 角色说明");
+    await app.waitUntil(() => app.texts("id:inspector-botdoc-tag").join("").includes("SOUL.md · 角色说明"));
 
     // Switch to Preview mode and back to Edit mode
     await app.press("id:inspector-botdoc-mode-preview");
@@ -364,32 +366,42 @@ describe("S3-30b Squadron, Schedules & Compute Paper Light redesign", () => {
     await app.press("id:ops-bot-row-beetle");
     await app.waitFor("id:ops-bot-detail-beetle");
     await app.press("id:ops-bot-doc-soul");
-    await app.waitUntil(() => app.texts().join("\n").includes("分析助手\nSOUL.md · 角色说明"));
+    await app.waitUntil(() =>
+      app.texts("id:inspector-botdoc-title").join("").includes("分析助手") &&
+      app.texts("id:inspector-botdoc-tag").join("").includes("SOUL.md · 角色说明"),
+    );
     await app.press("id:ops-bot-row-bee");
     await app.waitFor("id:ops-bot-detail-bee");
     await app.press("id:ops-bot-doc-soul");
-    await app.waitUntil(() => app.texts().join("\n").includes("主助手\nSOUL.md · 角色说明"));
+    await app.waitUntil(() =>
+      app.texts("id:inspector-botdoc-title").join("").includes("主助手") &&
+      app.texts("id:inspector-botdoc-tag").join("").includes("SOUL.md · 角色说明"),
+    );
 
     // 2. Typing while an async save is in-flight preserves the newer edits (no silent wipe)
-    await app.host.send("set_doc_save_delay", 120);
+    await app.host.send("hold_doc_save", true);
     await app.type("id:inspector-botdoc-input", "\n- batch-1");
     await app.waitFor("id:inspector-botdoc-dirty");
     await app.press("id:inspector-botdoc-save-btn");
+    await app.waitUntil(() => !app.enabled("id:inspector-botdoc-save-btn"));
     // Type additional edits while save is still in-flight
     await app.type("id:inspector-botdoc-input", "\n- batch-2-mid-save");
+    await app.host.send("release_doc_save", true);
     await app.waitFor("id:inspector-botdoc-saved");
     // Newer edits remain dirty instead of being overwritten by stale confirmed snapshot
     expect(app.shows("id:inspector-botdoc-dirty")).toBe(true);
 
     // 3. Switching to MEMORY.md while save is in-flight triggers guard and does not ghost-overwrite
+    await app.host.send("hold_doc_save", true);
     await app.press("id:inspector-botdoc-save-btn");
+    await app.waitUntil(() => !app.enabled("id:inspector-botdoc-save-btn"));
     await app.press("id:ops-bot-doc-memory");
     await app.waitFor("id:inspector-botdoc-unsaved-guard");
-    // Wait for in-flight save to finish, then click Discard/Keep or Save & continue cleanly
+    // Release in-flight save, wait for completion, then Save & continue cleanly
+    await app.host.send("release_doc_save", true);
     await app.waitFor("id:inspector-botdoc-saved");
-    await app.host.send("set_doc_save_delay", 0);
     await app.press("id:inspector-botdoc-guard-save");
-    await app.waitUntil(() => app.texts().join("\n").includes("MEMORY.md · 长期记忆"));
+    await app.waitUntil(() => app.texts("id:inspector-botdoc-tag").join("").includes("MEMORY.md · 长期记忆"));
     expect(app.shows("id:inspector-botdoc-dirty")).toBe(false);
   });
 

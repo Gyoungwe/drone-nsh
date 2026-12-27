@@ -1,9 +1,10 @@
 import { effect, signal, Text, View } from "nsh";
 import { isPendingMemoryConflict, type MemoryConflictDecision, type MemoryConflictItem } from "../../client/memory-lifecycle-client";
 import { language } from "../../i18n";
-import { StatusChip, UiIcon, V2Button } from "../../primitives";
+import { CountBadge, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
-import { computeConflictWordDiff, type ConflictDiffSpan } from "../knowledge/memory-conflict-diff";
+import { ConflictDiffSpans } from "../knowledge/ConflictDiffSpans";
+import { computeConflictWordDiff } from "../knowledge/memory-conflict-diff";
 
 export interface InspectorMemoryConflictCardProps {
   readonly conflicts?: readonly MemoryConflictItem[];
@@ -50,28 +51,6 @@ export function InspectorMemoryConflictCard(props: InspectorMemoryConflictCardPr
     }
   };
 
-  const renderDiffSpans = (spans: readonly ConflictDiffSpan[], testID: string, baseColor: string) => (
-    <View testID={testID} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline" }}>
-      <Each of={spans} key={(_, idx) => String(idx)}>
-        {(span) => (
-          <Text
-            style={{
-              fontSize: TYPOGRAPHY.fontSize.xs,
-              lineHeight: 16,
-              color: span().kind === "removed" ? palette().destructive : span().kind === "added" ? palette().ok : baseColor,
-              backgroundColor: span().kind === "removed" ? palette().destructiveSurface : span().kind === "added" ? palette().okSurface : "transparent",
-              fontWeight: span().kind === "same" ? "400" : "600",
-              borderRadius: span().kind === "same" ? RADIUS.none : RADIUS.swatch,
-              paddingHorizontal: span().kind === "same" ? SPACE.none : SPACE.xxs,
-            }}
-          >
-            {span().text}
-          </Text>
-        )}
-      </Each>
-    </View>
-  );
-
   return (
     <If when={pendingConflicts().length > 0}>
       <View
@@ -111,9 +90,7 @@ export function InspectorMemoryConflictCard(props: InspectorMemoryConflictCardPr
                 : (zh() ? "规则冲突待确认" : "Memory Rule Conflict")}
             </Text>
           </View>
-          <StatusChip testID="inspector-memory-conflict-badge" tone="warn">
-            {String(pendingConflicts().length)}
-          </StatusChip>
+          <CountBadge testID="inspector-memory-conflict-badge" tone="warn" count={pendingConflicts().length} />
         </View>
 
         <View style={{ gap: SPACE.sm }}>
@@ -139,14 +116,26 @@ export function InspectorMemoryConflictCard(props: InspectorMemoryConflictCardPr
                       ? (zh() ? `已加锁铁律：${item().existingTitle ?? ""}` : `Locked rule: ${item().existingTitle ?? ""}`)
                       : (zh() ? `现有规则：${item().existingTitle ?? ""}` : `Existing: ${item().existingTitle ?? ""}`)}
                   </Text>
-                  {renderDiffSpans(diff().existingSpans, `inspector-conflict-existing-diff-${item().conflictId}`, palette().ink)}
+                  <ConflictDiffSpans
+                    spans={diff().existingSpans}
+                    testID={`inspector-conflict-existing-diff-${item().conflictId}`}
+                    fontSize={TYPOGRAPHY.fontSize.xs}
+                    lineHeight={16}
+                    baseColor={palette().ink}
+                  />
                 </View>
 
                 <View style={{ gap: SPACE.xxs }}>
                   <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().warn }}>
                     {zh() ? `新提取候选：${item().candidateTitle ?? ""}` : `New candidate: ${item().candidateTitle ?? ""}`}
                   </Text>
-                  {renderDiffSpans(diff().candidateSpans, `inspector-conflict-candidate-diff-${item().conflictId}`, palette().inkMuted)}
+                  <ConflictDiffSpans
+                    spans={diff().candidateSpans}
+                    testID={`inspector-conflict-candidate-diff-${item().conflictId}`}
+                    fontSize={TYPOGRAPHY.fontSize.xs}
+                    lineHeight={16}
+                    baseColor={palette().inkMuted}
+                  />
                 </View>
 
                 <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.smOptical, paddingTop: SPACE.xxs }}>

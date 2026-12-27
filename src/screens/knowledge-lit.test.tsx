@@ -230,8 +230,11 @@ test("user notes keep research and project content while hiding navigation, setu
   }
   expect(visibleNote("Home.md", "Home", [], "---\nschema: drone-note/1\nclass: knowledge\n---\n")).toBe(false);
   expect(visibleNote("Inbox/a.md", "✅ Vault 重构完成报告")).toBe(false);
-  for (const tag of ["system", "checklist", "navigation", "automation", "setup", "user/system"]) {
+  for (const tag of ["checklist", "navigation", "automation", "setup", "user/system"]) {
     expect(visibleNote("Inbox/b.md", "b", [tag], "---\ntags: [" + tag + "]\n---")).toBe(true);
+  }
+  for (const tag of ["system", "template", "index"]) {
+    expect(visibleNote("Inbox/b.md", "b", [tag], "---\ntags: [" + tag + "]\n---")).toBe(false);
   }
   expect(visibleNote("Inbox/b.md", "b", ["#drone/system"])).toBe(false);
   expect(visibleNote("Inbox/b.md", "b", ["drone/navigation/auto"])).toBe(false);

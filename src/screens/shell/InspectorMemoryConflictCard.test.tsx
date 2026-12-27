@@ -49,7 +49,9 @@ describe("Item #650 W3-A InspectorMemoryConflictCard & InspectorLinksTab Decoupl
     await app.waitFor("id:inspector-auto-memory-undo-auto-1");
     await app.press("id:inspector-auto-memory-undo-auto-1");
     await app.waitFor("id:inspector-auto-memory-error");
-    expect(app.texts("id:inspector-auto-memory-error").join("")).toContain("无法自动撤销");
+    const errText = app.texts("id:inspector-auto-memory-error").join("");
+    expect(errText).toContain("无法自动撤销");
+    expect(errText).not.toContain("CONFLICT");
   });
 
   test("countInspectorLinks counts only linked assets + pending L3 conflicts", () => {

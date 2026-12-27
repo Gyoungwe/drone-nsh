@@ -270,11 +270,25 @@ export function LiteratureReaderToolbar(props: LiteratureReaderToolbarProps) {
               >
                 {lt("lit.readerSearchHits", { current: props.activeHitIndex + 1, total: props.searchHits.length })}
               </Text>
-              <V2Button testID="pdf-search-prev" variant="ghost" size="xs" accessibilityLabel="Previous hit" onPress={() => props.onStepHit(-1)}>
-                ↑
+              <V2Button
+                testID="pdf-search-prev"
+                variant="ghost"
+                size="xs"
+                iconOnly
+                accessibilityLabel={language() === "zh" ? "上一处匹配" : "Previous hit"}
+                onPress={() => props.onStepHit(-1)}
+              >
+                <UiIcon name="chevron-up" size={14} color={palette().ink} strokeWidth={1.8} />
               </V2Button>
-              <V2Button testID="pdf-search-next" variant="ghost" size="xs" accessibilityLabel="Next hit" onPress={() => props.onStepHit(1)}>
-                ↓
+              <V2Button
+                testID="pdf-search-next"
+                variant="ghost"
+                size="xs"
+                iconOnly
+                accessibilityLabel={language() === "zh" ? "下一处匹配" : "Next hit"}
+                onPress={() => props.onStepHit(1)}
+              >
+                <UiIcon name="chevron-down" size={14} color={palette().ink} strokeWidth={1.8} />
               </V2Button>
             </If>
             <CloseButton

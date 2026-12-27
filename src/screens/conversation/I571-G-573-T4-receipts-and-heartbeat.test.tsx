@@ -270,7 +270,7 @@ test("I571-G UI: pure receipt strip expands inline with MarkdownBody wide table,
   const collapsedTexts = app.texts().join("\n");
   expect(collapsedTexts).toContain("Drone Ops 工单值守");
   expect(collapsedTexts).toContain("Re: Item #567 + #568");
-  expect(collapsedTexts).toContain("›");
+  expect(app.shows(`id:subbot-receipt-chevron-${receiptId}`)).toBe(true);
 
   // 3. Click row -> expands in-place with verification badge, MarkdownBody wide table, clickable artifact, and open-child button
   await app.press(`id:msg-subagent-card-${receiptId}`);

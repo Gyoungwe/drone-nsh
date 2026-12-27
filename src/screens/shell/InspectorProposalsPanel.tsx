@@ -1,4 +1,4 @@
-import { effect, signal, Text, View } from "nsh";
+import { batch, effect, signal, Text, View } from "nsh";
 import type {
   KnowledgeProposalPreview,
   MemoryProposal,
@@ -7,8 +7,7 @@ import type {
   ResolveProposalOptions,
 } from "../../client/types";
 import { language } from "../../i18n";
-import { actionError } from "../../i18n/feedback";
-import { InlineBanner, InsetScrollArea, MetaTag, StatusChip, V2Button } from "../../primitives";
+import { CountBadge, InlineBanner, InsetScrollArea, MetaTag, StatusChip, V2Button } from "../../primitives";
 import { editorialTitleStyle, palette, SPACE, TYPOGRAPHY } from "../../theme";
 import {
   isK3PendingProposal,
@@ -17,6 +16,7 @@ import {
   type KnowledgeProposalTier,
   type KnowledgeUndoResult,
 } from "../knowledge/KnowledgeChangeSetView";
+import { knowledgeProposalTierLabel, runKnowledgeProposalUndo } from "../knowledge/knowledge-undo-helpers";
 
 export interface InspectorProposalsPanelProps {
   readonly modeKey?: string;
@@ -66,8 +66,13 @@ export function InspectorProposalsPanel(props: InspectorProposalsPanelProps) {
     const scope = props.activeProjectCwd ?? "";
     if (scope !== lastScope) {
       lastScope = scope;
-      undoneIds.set(new Set());
-      undoConflicts.set({});
+      queueMicrotask(() => {
+        if (disposed) return;
+        batch(() => {
+          undoneIds.set(new Set());
+          undoConflicts.set({});
+        });
+      });
     }
   });
 
@@ -75,43 +80,24 @@ export function InspectorProposalsPanel(props: InspectorProposalsPanelProps) {
   const recentHistory = () => (props.knowledgeHistory ?? []).slice(0, MAX_RECENT_HISTORY);
   const isEmpty = () => k3Pending().length === 0 && recentHistory().length === 0;
 
-  const tierLabel = (tier: KnowledgeProposalTier) => {
-    if (tier === "K1") return zh() ? "K1 新建" : "K1 New";
-    if (tier === "K2") return zh() ? "K2 追加" : "K2 Append";
-    return zh() ? "K3 已采纳" : "K3 Applied";
-  };
+  const tierLabel = (tier: KnowledgeProposalTier) => knowledgeProposalTierLabel(tier, zh());
 
   const handleUndo = async (item: KnowledgeProposalHistoryItem) => {
     if (!props.onUndoKnowledgeProposal || undoingId() !== null) return;
-    undoingId.set(item.id);
-    try {
-      const res = await props.onUndoKnowledgeProposal(item);
-      if (disposed) return;
-      const isConflict = typeof res === "object" && res !== null && (res.conflict || res.code === "CONFLICT");
-      const isOk = res === true || (typeof res === "object" && res !== null && res.ok);
-      if (isConflict) {
-        const msg =
-          (typeof res === "object" && res?.error) ||
-          (zh() ? "笔记已手动修改，无法自动撤销" : "Note edited since apply; undo blocked");
-        undoConflicts.set({ ...undoConflicts(), [item.id]: msg });
-      } else if (isOk) {
+    await runKnowledgeProposalUndo({
+      item,
+      onUndo: props.onUndoKnowledgeProposal,
+      isDisposed: () => disposed,
+      zh,
+      setUndoing: (id) => undoingId.set(id),
+      markUndone: (id) => {
         const next = new Set(undoneIds());
-        next.add(item.id);
+        next.add(id);
         undoneIds.set(next);
-      } else {
-        const msg = (typeof res === "object" && res?.error) || (zh() ? "撤销失败，请检查笔记状态。" : "Undo failed; check note status.");
-        undoConflicts.set({ ...undoConflicts(), [item.id]: msg });
-      }
-    } catch (err) {
-      if (!disposed) {
-        undoConflicts.set({
-          ...undoConflicts(),
-          [item.id]: actionError(err, "撤销失败，请检查笔记状态。", "Undo failed; check the note status."),
-        });
-      }
-    } finally {
-      if (!disposed) undoingId.set(null);
-    }
+      },
+      setConflict: (id, msg) => undoConflicts.set({ ...undoConflicts(), [id]: msg }),
+      variant: "inspector",
+    });
   };
 
   return (
@@ -133,17 +119,7 @@ export function InspectorProposalsPanel(props: InspectorProposalsPanelProps) {
           {zh() ? "知识库变更" : "Knowledge Changes"}
         </Text>
         <If when={k3Pending().length > 0}>
-          <Text
-            testID="inspector-k3-count"
-            style={{
-              fontSize: TYPOGRAPHY.fontSize.xs,
-              fontWeight: "600",
-              fontVariant: [...TYPOGRAPHY.tabularNums],
-              color: palette().accent,
-            }}
-          >
-            {`${k3Pending().length}`}
-          </Text>
+          <CountBadge testID="inspector-k3-count" tone="warn" count={k3Pending().length} />
         </If>
       </View>
 
@@ -168,7 +144,7 @@ export function InspectorProposalsPanel(props: InspectorProposalsPanelProps) {
       <If when={k3Pending().length > 0}>
         <View testID="inspector-k3-summary" style={{ gap: SPACE.sm, paddingBottom: SPACE.sm, borderBottomWidth: 1, borderBottomColor: palette().border }}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.xs }}>
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkMuted }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().inkMuted }}>
               {zh() ? `待审正文改写 (${k3Pending().length} 篇)` : `Pending Rewrites (${k3Pending().length})`}
             </Text>
             <MetaTag tone="warn">{zh() ? "K3 变更集" : "K3 ChangeSet"}</MetaTag>
@@ -192,9 +168,10 @@ export function InspectorProposalsPanel(props: InspectorProposalsPanelProps) {
               testID="inspector-open-changeset-btn"
               variant="primary"
               size="xs"
+              icon="chevron-right"
               onPress={props.onOpenChangeSetView}
             >
-              {zh() ? "在主屏宽幅审阅 Diff →" : "Review Wide Diff →"}
+              {zh() ? "在知识库主屏对比审阅" : "Review Changes"}
             </V2Button>
           </If>
         </View>
