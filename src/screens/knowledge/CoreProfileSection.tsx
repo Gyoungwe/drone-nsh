@@ -59,6 +59,7 @@ export function CoreProfileSection(props: CoreProfileSectionProps) {
 
   const formOpen = signal<boolean>(false);
   const editingId = signal<string | null>(null);
+  const editingLocked = signal<boolean>(false);
   const draftCategory = signal<CoreProfileCategory>("convention");
   const draftLayer = signal<"global" | "project">("global");
   const draftText = signal<string>("");
@@ -71,6 +72,7 @@ export function CoreProfileSection(props: CoreProfileSectionProps) {
 
   const openAddForm = () => {
     editingId.set(null);
+    editingLocked.set(false);
     draftCategory.set("convention");
     draftLayer.set(props.activeProjectCwd ? "project" : "global");
     draftText.set("");
@@ -81,6 +83,7 @@ export function CoreProfileSection(props: CoreProfileSectionProps) {
 
   const openEditForm = (item: CoreProfileItem) => {
     editingId.set(item.id);
+    editingLocked.set(item.locked);
     draftCategory.set(item.category);
     draftLayer.set(item.layer);
     draftText.set(item.text);
@@ -92,6 +95,7 @@ export function CoreProfileSection(props: CoreProfileSectionProps) {
   const closeForm = () => {
     formOpen.set(false);
     editingId.set(null);
+    editingLocked.set(false);
     draftText.set("");
     errorNotice.set(null);
   };
@@ -122,6 +126,7 @@ export function CoreProfileSection(props: CoreProfileSectionProps) {
         category: draftCategory(),
         text: draftText().trim(),
         locked: draftLocked(),
+        ...(editingId() && editingLocked() ? { confirmLockedOverwrite: true } : {}),
       });
       if (!disposed) closeForm();
     } catch (err) {

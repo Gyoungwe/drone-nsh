@@ -137,7 +137,7 @@ export default function MemoryW3BHarness() {
             : item,
         ),
       );
-      pushLog(`upsert:update:${input.id}:${input.text}`);
+      pushLog(`upsert:update:${input.id}:${input.text}:confirm=${String(Boolean(input.confirmLockedOverwrite))}`);
     } else {
       const next: CoreProfileItem = {
         id: `cp-${profile().length + 1}`,

@@ -3799,6 +3799,7 @@ export interface UpsertCoreProfileInput {
 	readonly category: string;
 	readonly text: string;
 	readonly locked?: boolean;
+	readonly confirmLockedOverwrite?: boolean;
 }
 
 export interface DemoteCoreProfileInput {

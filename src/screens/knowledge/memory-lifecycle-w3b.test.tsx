@@ -62,6 +62,14 @@ describe("Item #650 Wave 3-B: Memory Main Screen 3-Section Overhaul", () => {
     await app.press("id:core-profile-demote-cp-2");
     await app.waitUntil(() => app.texts().join("\n").includes("demote:cp-2"));
     expect(app.shows("id:core-profile-row-cp-2")).toBe(false);
+
+    // Edit locked rule cp-1 -> passes confirmLockedOverwrite: true
+    await app.press("id:core-profile-edit-cp-1");
+    await app.waitFor("id:core-profile-form");
+    await app.type("id:core-profile-text-input", "（更新版）");
+    await app.press("id:core-profile-save-btn");
+    await app.waitUntil(() => app.texts("id:w3b-event-log").join("").includes("upsert:update:cp-1:"));
+    expect(app.texts("id:w3b-event-log").join("")).toContain(":confirm=true");
   });
 
   test("MemoryConflictInbox renders side-by-side comparison, resolves conflict, and auto-hides at 0", async () => {
