@@ -149,7 +149,7 @@ test("Subagent handoff card opens coplanar SubagentChildView, supports sendToChi
   // Minimal 1-line subagent receipt row rendered under assistant response (summary prioritized over title)
   expect(app.shows("id:msg-subagent-card-msg-a1")).toBe(true);
   expect(app.texts().join("\n")).toContain("已核验 Xu 2021");
-  expect(app.texts().join("\n")).toContain("›");
+  expect(app.shows("id:subbot-receipt-chevron-msg-a1")).toBe(true);
 
   // Click row -> expands inline; click "打开子会话" -> coplanar SubagentChildView replaces parent message list
   await app.press("id:msg-subagent-card-msg-a1");
