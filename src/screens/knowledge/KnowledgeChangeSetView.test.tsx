@@ -1,0 +1,92 @@
+import { describe, expect, open, test } from "nsh/test";
+import {
+  groupChangeSets,
+  isK3PendingProposal,
+  type KnowledgeChangeSetProposal,
+} from "./KnowledgeChangeSetView";
+
+const HARNESS = "../../../tests/harnesses/screens/knowledge/__i650_w3c_changeset_harness__.tsx";
+
+describe("Item #650 W3-C: KnowledgeChangeSetView & KnowledgeScreenBody", () => {
+  test("groupChangeSets groups K3 pending proposals by batchId and falls back to single-item groups", () => {
+    const proposals: KnowledgeChangeSetProposal[] = [
+      { id: "a", proposalHash: "1", title: "A", targetPath: "Wiki/a.md", summary: "s", kind: "update", tier: "K3", batchId: "b1", createdAt: "", status: "pending" },
+      { id: "b", proposalHash: "2", title: "B", targetPath: "Wiki/b.md", summary: "s", kind: "update", tier: "K3", batchId: "b1", createdAt: "", status: "pending" },
+      { id: "c", proposalHash: "3", title: "C", targetPath: "Inbox/c.md", summary: "s", kind: "update", createdAt: "", status: "pending" },
+      { id: "k1", proposalHash: "4", title: "K1", targetPath: "Wiki/k1.md", summary: "s", kind: "create", tier: "K1", createdAt: "", status: "pending" },
+      { id: "done", proposalHash: "5", title: "D", targetPath: "Wiki/d.md", summary: "s", kind: "update", tier: "K3", createdAt: "", status: "applied" },
+    ];
+    expect(isK3PendingProposal(proposals[0]!)).toBe(true);
+    expect(isK3PendingProposal(proposals[2]!)).toBe(true);
+    expect(isK3PendingProposal(proposals[3]!)).toBe(false);
+    expect(isK3PendingProposal(proposals[4]!)).toBe(false);
+
+    const groups = groupChangeSets(proposals);
+    expect(groups.length).toBe(2);
+    expect(groups[0]?.batchId).toBe("b1");
+    expect(groups[0]?.items.map((i) => i.id)).toEqual(["a", "b"]);
+    expect(groups[1]?.batchId).toBe("single:c");
+    expect(groups[1]?.items.map((i) => i.id)).toEqual(["c"]);
+  });
+
+  test("auto-hides when 0 K3 pending, supports batch select/approve with partial conflict, diff preview, and history undo/conflict", async () => {
+    const app = await open(HARNESS, { width: 1200, height: 820, platform: "macos" });
+    await app.waitFor("id:w3c-changeset-harness");
+    await app.waitFor("id:knowledge-changeset-view");
+
+    // Grouped by batch-alpha + single:k3-3, initially all 3 selected
+    expect(app.shows("id:changeset-group-batch-alpha")).toBe(true);
+    expect(app.shows("id:changeset-group-single:k3-3")).toBe(true);
+    expect(app.texts("id:changeset-selected-count").join("")).toContain("已选 3 / 3 篇");
+    expect(app.shows("id:changeset-diff-card")).toBe(true);
+
+    // Uncheck k3-3 -> selected count drops to 2 / 3
+    await app.press("id:changeset-check-k3-3");
+    await app.waitUntil(() => app.texts("id:changeset-selected-count").join("").includes("已选 2 / 3 篇"));
+
+    // Batch accept selected (k3-1 succeeds, k3-2 returns CONFLICT)
+    await app.press("id:changeset-batch-accept");
+    await app.waitFor("id:changeset-conflict-k3-2");
+    expect(app.shows("id:changeset-item-k3-1")).toBe(false);
+    expect(app.texts("id:changeset-conflict-k3-2").join("")).toContain("笔记已被手动修改");
+
+    // Switch to history tab: K1 undo succeeds, K2 rollback shows CONFLICT banner
+    await app.press("id:changeset-tab-history");
+    await app.waitFor("id:changeset-history-list");
+    await app.press("id:changeset-history-undo-hist-k1");
+    await app.waitUntil(() => app.texts("id:w3c-diag").join("").includes("undo:hist-k1"));
+    await app.press("id:changeset-history-undo-hist-k2");
+    await app.waitFor("id:changeset-history-conflict-hist-k2");
+    expect(app.texts("id:changeset-history-conflict-hist-k2").join("")).toContain("用户已手动编辑");
+
+    // Empty mode: 0 K3 pending renders nothing (no nagging zero-state banner)
+    await app.press("id:w3c-mode-empty");
+    await app.waitUntil(() => !app.shows("id:knowledge-changeset-view"));
+    expect(app.shows("id:knowledge-changeset-view")).toBe(false);
+  });
+
+  test("KnowledgeScreenBody hides top bar button when K3 count === 0 (ignoring legacy mixed pendingCount) and switches cleanly to ChangeSetView when K3 > 0", async () => {
+    const app = await open(HARNESS, { width: 1200, height: 820, platform: "macos" });
+    await app.waitFor("id:w3c-changeset-harness");
+
+    // Body with 0 K3 (even though legacy pendingCount=5 is passed) -> top bar button completely hidden
+    await app.press("id:w3c-mode-body-zero");
+    await app.waitFor("id:knowledge-screen");
+    expect(app.shows("id:knowledge-k3-pending-btn")).toBe(false);
+    expect(app.shows("id:knowledge-pending")).toBe(false);
+
+    // Body with 3 K3 -> top bar button shows K3-only count and opens KnowledgeChangeSetView
+    await app.press("id:w3c-mode-body-k3");
+    await app.waitFor("id:knowledge-k3-pending-btn");
+    expect(app.texts("id:knowledge-k3-pending-btn").join("")).toContain("待审变更 (3)");
+
+    await app.press("id:knowledge-k3-pending-btn");
+    await app.waitFor("id:knowledge-changeset-view");
+    expect(app.shows("id:knowledge-vault-tab-body")).toBe(false);
+
+    // Back button returns cleanly to vault stage
+    await app.press("id:changeset-back-btn");
+    await app.waitFor("id:knowledge-vault-tab-body");
+    expect(app.shows("id:knowledge-changeset-view")).toBe(false);
+  });
+});
