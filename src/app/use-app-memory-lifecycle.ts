@@ -1,7 +1,9 @@
 import { batch, effect, signal } from "nsh";
+import { isSameProjectScope } from "./job-project-scope";
 import type { DroneClient } from "../client/types";
 import {
   createMemoryLifecycleClient, isConflictError, isKnowledgeActivityEvent, isMemoryLedgerChangedEvent,
+  isPendingMemoryConflict, normalizeKnowledgeActivityEvent,
   type CoreProfileSnapshot, type KnowledgeActivityEvent, type KnowledgeBatchResolveItem,
   type KnowledgeBatchResolveResult, type KnowledgeProposalHistoryItem, type MemoryActivityEntry,
   type MemoryArchiveEntry, type MemoryConflictDecision, type MemoryConflictItem,
@@ -46,6 +48,15 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
   let unsubscribe: (() => void) | null = null;
   let cachedClient: DroneClient | null | undefined;
   let cachedApi: MemoryLifecycleRpcApi | null = null;
+  let scopeEpoch = 0;
+  let lastTrackedCwd: string | undefined;
+  let coreSeq = 0;
+  let actSeq = 0;
+  let archSeq = 0;
+  let confSeq = 0;
+  let polSeq = 0;
+  let histSeq = 0;
+  let refreshAllSeq = 0;
 
   const getApi = (): MemoryLifecycleRpcApi => {
     if (options.apiOverride) return options.apiOverride;
@@ -60,46 +71,56 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
   const sessionId = () => options.getSessionId?.()?.trim() || undefined;
 
   const refreshCoreProfile = async () => {
-    try { const snap = await getApi().listCoreProfile({ projectCwd: projectCwd() }); if (!disposed) coreProfile.set(snap); } catch { /* Host predates Wave 2. */ }
+    const epoch = scopeEpoch; const seq = ++coreSeq;
+    try { const snap = await getApi().listCoreProfile({ projectCwd: projectCwd() }); if (!disposed && epoch === scopeEpoch && seq === coreSeq) coreProfile.set(snap); } catch { /* Host predates Wave 2. */ }
   };
   const refreshActivity = async (limit = 20) => {
-    try { const list = await getApi().listActivity({ sessionId: sessionId(), projectCwd: projectCwd(), limit }); if (!disposed) activities.set(list); } catch { /* Graceful fallback. */ }
+    const epoch = scopeEpoch; const seq = ++actSeq;
+    try { const list = await getApi().listActivity({ sessionId: sessionId(), projectCwd: projectCwd(), limit }); if (!disposed && epoch === scopeEpoch && seq === actSeq) activities.set(list); } catch { /* Graceful fallback. */ }
   };
   const refreshConflicts = async () => {
-    try { const list = await getApi().listConflicts({ projectCwd: projectCwd() }); if (!disposed) conflicts.set(list.filter((c) => c.status !== "resolved")); } catch { /* Graceful fallback. */ }
+    const epoch = scopeEpoch; const seq = ++confSeq;
+    try { const list = await getApi().listConflicts({ projectCwd: projectCwd() }); if (!disposed && epoch === scopeEpoch && seq === confSeq) conflicts.set(list.filter(isPendingMemoryConflict)); } catch { /* Graceful fallback. */ }
   };
   const refreshArchive = async (limit = 30) => {
-    try { const list = await getApi().listArchive({ projectCwd: projectCwd(), limit }); if (!disposed) archive.set(list); } catch { /* Graceful fallback. */ }
+    const epoch = scopeEpoch; const seq = ++archSeq;
+    try { const list = await getApi().listArchive({ projectCwd: projectCwd(), limit }); if (!disposed && epoch === scopeEpoch && seq === archSeq) archive.set(list); } catch { /* Graceful fallback. */ }
   };
   const refreshPolicy = async () => {
-    try { const next = await getApi().getPolicy(); if (!disposed) policy.set(next); } catch { /* Graceful fallback. */ }
+    const epoch = scopeEpoch; const seq = ++polSeq;
+    try { const next = await getApi().getPolicy(); if (!disposed && epoch === scopeEpoch && seq === polSeq) policy.set(next); } catch { /* Graceful fallback. */ }
   };
   const refreshKnowledgeHistory = async (limit = 20) => {
-    try { const list = await getApi().listProposalHistory({ projectCwd: projectCwd(), limit }); if (!disposed) knowledgeHistory.set(list); } catch { /* Graceful fallback. */ }
+    const epoch = scopeEpoch; const seq = ++histSeq;
+    try { const list = await getApi().listProposalHistory({ projectCwd: projectCwd(), limit }); if (!disposed && epoch === scopeEpoch && seq === histSeq) knowledgeHistory.set(list); } catch { /* Graceful fallback. */ }
   };
 
   const refreshAll = async () => {
     if (disposed) return;
+    const epoch = scopeEpoch;
+    const seq = ++refreshAllSeq;
     loading.set(true);
     try {
       await Promise.all([refreshCoreProfile(), refreshActivity(), refreshArchive(), refreshConflicts(), refreshPolicy(), refreshKnowledgeHistory()]);
     } finally {
-      if (!disposed) loading.set(false);
+      if (!disposed && epoch === scopeEpoch && seq === refreshAllSeq) loading.set(false);
     }
   };
 
   const upsertCoreProfile = async (input: UpsertCoreProfileInput) => {
+    const epoch = scopeEpoch;
     lastError.set(null);
     const saved = await getApi().upsertCoreProfile({ ...input, projectCwd: input.projectCwd ?? projectCwd() });
-    await refreshCoreProfile();
+    if (!disposed && epoch === scopeEpoch) await refreshCoreProfile();
     return saved;
   };
 
   const toggleLock = async (id: string, locked: boolean): Promise<boolean> => {
+    const epoch = scopeEpoch;
     lastError.set(null);
     try {
       await getApi().toggleLock({ id, locked, projectCwd: projectCwd() });
-      if (disposed) return false;
+      if (disposed || epoch !== scopeEpoch) return false;
       batch(() => {
         coreProfile.update((s) => ({
           ...s,
@@ -110,17 +131,18 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
       });
       return true;
     } catch (err) {
-      if (!disposed) lastError.set(err instanceof Error ? err.message : String(err));
+      if (!disposed && epoch === scopeEpoch) lastError.set(err instanceof Error ? err.message : String(err));
       return false;
     }
   };
 
   const undoActivity = async (input: { activityId?: string; undoGroupId?: string }): Promise<MemoryUndoOutcome> => {
+    const epoch = scopeEpoch;
     lastError.set(null);
     try {
       const res = await getApi().undoActivity(input);
       if (disposed) return { ok: false };
-      if (res.undone) {
+      if (res.undone && epoch === scopeEpoch) {
         const now = new Date().toISOString();
         activities.update((list) =>
           list.map((a) => ((input.activityId && a.activityId === input.activityId) || (input.undoGroupId && a.undoGroupId === input.undoGroupId) ? { ...a, undoneAt: now, reversible: false } : a)),
@@ -133,45 +155,49 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
       const msg = conflict
         ? (language() === "zh" ? "该记录已被手动修改，无法自动撤销。" : "Entry was modified externally; cannot auto-undo.")
         : (err instanceof Error ? err.message : String(err));
-      if (!disposed) lastError.set(msg);
+      if (!disposed && epoch === scopeEpoch) lastError.set(msg);
       return { ok: false, conflict, error: msg };
     }
   };
 
   const restoreArchive = async (archiveId: string) => {
+    const epoch = scopeEpoch;
     lastError.set(null);
     const restored = await getApi().restoreArchive({ archiveId, projectCwd: projectCwd() });
-    if (!disposed) archive.update((list) => list.filter((a) => a.archiveId !== archiveId));
+    if (!disposed && epoch === scopeEpoch) archive.update((list) => list.filter((a) => a.archiveId !== archiveId));
     return restored;
   };
 
   const resolveConflict = async (conflictId: string, decision: MemoryConflictDecision): Promise<boolean> => {
+    const epoch = scopeEpoch;
     lastError.set(null);
     try {
       const res = await getApi().resolveConflict({ conflictId, decision });
-      if (!disposed && res.resolved) {
+      if (!disposed && epoch === scopeEpoch && res.resolved) {
         conflicts.update((list) => list.filter((c) => c.conflictId !== conflictId));
         void refreshCoreProfile();
       }
       return res.resolved;
     } catch (err) {
-      if (!disposed) lastError.set(err instanceof Error ? err.message : String(err));
+      if (!disposed && epoch === scopeEpoch) lastError.set(err instanceof Error ? err.message : String(err));
       return false;
     }
   };
 
   const setPolicy = async (mode: MemoryPolicyMode) => {
+    const epoch = scopeEpoch;
     lastError.set(null);
     const next = await getApi().setPolicy({ mode });
-    if (!disposed) policy.set(next);
+    if (!disposed && epoch === scopeEpoch) policy.set(next);
     return next;
   };
 
   const undoKnowledgeProposal = async (id: string, expectedHash?: string): Promise<MemoryUndoOutcome> => {
+    const epoch = scopeEpoch;
     lastError.set(null);
     try {
       const res = await getApi().undoProposal({ id, expectedHash, projectCwd: projectCwd() });
-      if (!disposed && res.undone) {
+      if (!disposed && epoch === scopeEpoch && res.undone) {
         const now = new Date().toISOString();
         batch(() => {
           knowledgeHistory.update((list) => list.map((h) => (h.id === id ? { ...h, undoneAt: now, reversible: false } : h)));
@@ -184,15 +210,16 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
       const msg = conflict
         ? (language() === "zh" ? "目标笔记已被外部修改，无法自动回滚。" : "Target note changed externally; cannot auto-undo.")
         : (err instanceof Error ? err.message : String(err));
-      if (!disposed) lastError.set(msg);
+      if (!disposed && epoch === scopeEpoch) lastError.set(msg);
       return { ok: false, conflict, error: msg };
     }
   };
 
   const resolveKnowledgeBatch = async (items: readonly KnowledgeBatchResolveItem[]): Promise<KnowledgeBatchResolveResult> => {
+    const epoch = scopeEpoch;
     lastError.set(null);
     const result = await getApi().resolveProposalBatch(items);
-    if (!disposed) void refreshKnowledgeHistory();
+    if (!disposed && epoch === scopeEpoch) void refreshKnowledgeHistory();
     return result;
   };
 
@@ -203,12 +230,17 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
     const cwd = options.getProjectCwd?.();
     if (disposed) return;
 
+    const normalizedCwd = cwd?.trim() || undefined;
+    const epoch = ++scopeEpoch;
+    const projectChanged = lastTrackedCwd !== undefined && !isSameProjectScope(lastTrackedCwd, normalizedCwd ?? "");
+    lastTrackedCwd = normalizedCwd;
+
     unsubscribe?.();
     unsubscribe = null;
 
     if (client?.events?.subscribe) {
       unsubscribe = client.events.subscribe((event: unknown) => {
-        if (disposed) return;
+        if (disposed || epoch !== scopeEpoch) return;
         if (isMemoryLedgerChangedEvent(event)) {
           ledgerVersion.set(event.version);
           void refreshActivity();
@@ -216,16 +248,34 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
           void refreshConflicts();
           void refreshCoreProfile();
         } else if (isKnowledgeActivityEvent(event)) {
-          if (event.action === "undo") {
-            recentKnowledgeActivities.update((list) => list.filter((e) => e.proposalId !== event.proposalId));
-          } else {
-            recentKnowledgeActivities.update((list) => [event, ...list.filter((e) => e.proposalId !== event.proposalId)].slice(0, 10));
+          const norm = normalizeKnowledgeActivityEvent(event);
+          const curCwd = projectCwd();
+          const sameScope = !norm.projectCwd || !curCwd || isSameProjectScope(norm.projectCwd, curCwd);
+          if (sameScope) {
+            if (norm.action === "undo") {
+              recentKnowledgeActivities.update((list) => list.filter((e) => e.proposalId !== norm.proposalId));
+            } else if (norm.action === "create" || norm.action === "append") {
+              recentKnowledgeActivities.update((list) => [norm, ...list.filter((e) => e.proposalId !== norm.proposalId)].slice(0, 10));
+            }
           }
           void refreshKnowledgeHistory();
         }
       });
     }
-    if (sid !== undefined || cwd !== undefined) queueMicrotask(() => { if (!disposed) void refreshAll(); });
+    if (projectChanged || sid !== undefined || cwd !== undefined) {
+      queueMicrotask(() => {
+        if (disposed || epoch !== scopeEpoch) return;
+        if (projectChanged) {
+          recentKnowledgeActivities.set([]);
+          lastError.set(null);
+        }
+        if (sid !== undefined || cwd !== undefined) void refreshAll();
+      });
+    }
+    return () => {
+      unsubscribe?.();
+      unsubscribe = null;
+    };
   });
 
   const dispose = () => { disposed = true; unsubscribe?.(); unsubscribe = null; };

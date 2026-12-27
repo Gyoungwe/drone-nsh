@@ -104,4 +104,18 @@ describe("Item #650 Wave 3-B: Memory Main Screen 3-Section Overhaul", () => {
     await app.waitUntil(() => app.texts().join("\n").includes("restoreArchive:arc-1"));
     await app.waitFor("id:memory-archive-empty");
   });
+
+  test("regression: CoreProfileSection blocks adding when full and all locked with clear inline warning", async () => {
+    const app = await open(HARNESS, { width: 1200, height: 900, platform: "macos", host: { params: { fullLocked: true } } });
+    await app.waitFor("id:core-profile-capacity-pill");
+    expect(app.texts("id:core-profile-capacity-pill").join("")).toContain("2 / 2");
+
+    await app.press("id:core-profile-add-btn");
+    await app.waitFor("id:core-profile-form");
+    await app.type("id:core-profile-text-input", "新增第 3 条规则应提示满且全锁");
+    await app.press("id:core-profile-save-btn");
+    await app.waitFor("id:core-profile-error");
+    expect(app.texts("id:core-profile-error").join("")).toContain("全部已加锁");
+    expect(app.shows("id:core-profile-form")).toBe(true);
+  });
 });

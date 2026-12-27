@@ -1,4 +1,4 @@
-import { mount, signal, Text, View } from "nsh";
+import { host, mount, signal, Text, View } from "nsh";
 import { applyDroneTheme, palette } from "../../../../src/theme";
 import {
   MemoryPolicyCard,
@@ -7,6 +7,7 @@ import {
 
 export default function MemoryPolicyCardHarness() {
   applyDroneTheme();
+  const failSave = Boolean(((host.params ?? {}) as { failSave?: boolean }).failSave);
   const mode = signal<MemoryPolicyMode>("auto_reversible");
   const error = signal<string | null>(null);
   const log = signal<string[]>([]);
@@ -16,7 +17,8 @@ export default function MemoryPolicyCardHarness() {
       <MemoryPolicyCard
         mode={mode()}
         error={error()}
-        onChangeMode={(next) => {
+        onChangeMode={async (next) => {
+          if (failSave) throw new Error("RPC failed");
           mode.set(next);
           log.update((prev) => [...prev, `mode:${next}`]);
         }}

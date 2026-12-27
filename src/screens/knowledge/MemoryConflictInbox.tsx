@@ -1,7 +1,8 @@
-import { Text, View, windowSize } from "nsh";
-import type { MemoryConflictDecision, MemoryConflictItem } from "../../client/memory-lifecycle-client";
+import { effect, signal, Text, View, windowSize } from "nsh";
+import { isPendingMemoryConflict, type MemoryConflictDecision, type MemoryConflictItem } from "../../client/memory-lifecycle-client";
 import { language } from "../../i18n";
-import { MetaTag, UiIcon, V2Button } from "../../primitives";
+import { actionError } from "../../i18n/feedback";
+import { InlineBanner, MetaTag, UiIcon, V2Button } from "../../primitives";
 import { isExpandedOrLarger, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 
 export type { MemoryConflictDecision, MemoryConflictItem };
@@ -30,13 +31,33 @@ export function conflictReasonLabel(reason: string, zh: boolean): string {
  */
 export function MemoryConflictInbox(props: MemoryConflictInboxProps) {
   const isZh = () => language() === "zh";
+  const localBusyId = signal<string | null>(null);
+  const errorNotice = signal<string | null>(null);
+  let disposed = false;
+  effect(() => () => { disposed = true; });
+
+  const pendingConflicts = () => props.conflicts.filter(isPendingMemoryConflict);
   const isSideBySide = () => isExpandedOrLarger(props.stageWidth ?? windowSize().width);
+  const isBusyFor = (id: string) => props.busyConflictId === id || localBusyId() === id;
   const paneStyle = () => ({
     flex: 1, minWidth: 0, backgroundColor: palette().surfaceSubtle, borderRadius: RADIUS.control, padding: SPACE.md, gap: SPACE.xs,
   });
 
+  const handleResolve = async (conflictId: string, decision: MemoryConflictDecision) => {
+    if (isBusyFor(conflictId)) return;
+    localBusyId.set(conflictId);
+    errorNotice.set(null);
+    try {
+      await props.onResolve(conflictId, decision);
+    } catch (err) {
+      if (!disposed) errorNotice.set(actionError(err, "冲突处理失败，请重试。", "Failed to resolve conflict. Please try again."));
+    } finally {
+      if (!disposed && localBusyId() === conflictId) localBusyId.set(null);
+    }
+  };
+
   return (
-    <If when={props.conflicts.length > 0}>
+    <If when={pendingConflicts().length > 0}>
       <View
         testID={props.testID ?? "memory-conflict-inbox"}
         style={{ paddingBottom: SPACE.md, borderBottomWidth: 1, borderBottomColor: palette().border, gap: SPACE.sm }}
@@ -48,13 +69,17 @@ export function MemoryConflictInbox(props: MemoryConflictInboxProps) {
           </Text>
           <View testID="memory-conflict-count" style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xxs, borderRadius: RADIUS.pill, backgroundColor: palette().warnSurface }}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().warn }}>
-              {String(props.conflicts.length)}
+              {String(pendingConflicts().length)}
             </Text>
           </View>
         </View>
 
+        <If when={Boolean(errorNotice())}>
+          <InlineBanner testID="memory-conflict-error-banner" tone="warn" title={errorNotice() ?? ""} />
+        </If>
+
         <View style={{ gap: SPACE.md }}>
-          <Each of={props.conflicts} key={(item) => item.conflictId}>
+          <Each of={pendingConflicts()} key={(item) => item.conflictId}>
             {(item) => (
               <View
                 testID={`memory-conflict-card-${item().conflictId}`}
@@ -102,13 +127,13 @@ export function MemoryConflictInbox(props: MemoryConflictInboxProps) {
                 </View>
 
                 <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.sm }}>
-                  <V2Button testID={`memory-conflict-keep-${item().conflictId}`} variant="secondary" size="xs" disabled={props.busyConflictId === item().conflictId} onPress={() => void props.onResolve(item().conflictId, "keep_existing")}>
+                  <V2Button testID={`memory-conflict-keep-${item().conflictId}`} variant="secondary" size="xs" disabled={isBusyFor(item().conflictId)} onPress={() => void handleResolve(item().conflictId, "keep_existing")}>
                     {isZh() ? "保留原规则" : "Keep Existing"}
                   </V2Button>
-                  <V2Button testID={`memory-conflict-adopt-${item().conflictId}`} variant="primary" size="xs" disabled={props.busyConflictId === item().conflictId} busy={props.busyConflictId === item().conflictId} onPress={() => void props.onResolve(item().conflictId, "adopt_new")}>
+                  <V2Button testID={`memory-conflict-adopt-${item().conflictId}`} variant="primary" size="xs" disabled={isBusyFor(item().conflictId)} busy={isBusyFor(item().conflictId)} onPress={() => void handleResolve(item().conflictId, "adopt_new")}>
                     {isZh() ? "采纳新规则" : "Adopt New"}
                   </V2Button>
-                  <V2Button testID={`memory-conflict-both-${item().conflictId}`} variant="ghost" size="xs" disabled={props.busyConflictId === item().conflictId} onPress={() => void props.onResolve(item().conflictId, "keep_both")}>
+                  <V2Button testID={`memory-conflict-both-${item().conflictId}`} variant="ghost" size="xs" disabled={isBusyFor(item().conflictId)} onPress={() => void handleResolve(item().conflictId, "keep_both")}>
                     {isZh() ? "两者并存" : "Keep Both"}
                   </V2Button>
                 </View>

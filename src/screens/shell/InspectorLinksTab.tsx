@@ -1,5 +1,5 @@
 import { Text, View } from "nsh";
-import type { MemoryActivityEntry, MemoryConflictDecision, MemoryConflictItem } from "../../client/memory-lifecycle-client";
+import { isPendingMemoryConflict, type MemoryActivityEntry, type MemoryConflictDecision, type MemoryConflictItem } from "../../client/memory-lifecycle-client";
 import type {
   KnowledgeProposal, KnowledgeProposalPreview, MemoryItem, MemoryProposal, ProjectSpace,
   ResolveKnowledgeProposalOptions, ResolveProposalOptions,
@@ -87,7 +87,7 @@ export function countInspectorLinks(opts: Pick<
   InspectorLinksTabProps,
   "sessionId" | "linkedNotes" | "matchedMemories" | "linkedPapers" | "memoryConflicts" | "knowledgeProposals" | "memoryProposals" | "activeProjectCwd"
 >): number {
-  const pendingConflicts = (opts.memoryConflicts ?? []).filter((c) => !c.status || c.status === "pending").length;
+  const pendingConflicts = (opts.memoryConflicts ?? []).filter(isPendingMemoryConflict).length;
   return (
     (opts.linkedNotes?.length ?? 0) +
     filterMatchedMemoriesForProject(opts.matchedMemories, opts.activeProjectCwd).length +
@@ -158,7 +158,7 @@ export function InspectorLinksTab(props: InspectorLinksTabProps) {
   const notes = () => props.linkedNotes ?? [];
   const memories = () => filterMatchedMemoriesForProject(props.matchedMemories, props.activeProjectCwd);
   const papers = () => props.linkedPapers ?? [];
-  const pendingConflicts = () => (props.memoryConflicts ?? []).filter((c) => !c.status || c.status === "pending");
+  const pendingConflicts = () => (props.memoryConflicts ?? []).filter(isPendingMemoryConflict);
   const recentAuto = () => (props.recentActivities ?? []).filter((a) => !a.undoneAt);
   const pendingMemory = () => filterPendingMemoryProposalsForSession(props.memoryProposals, { sessionId: props.sessionId });
   const recentSession = () => selectScopedRecentAcceptedMemories({ sessionId: props.sessionId, activeProjectCwd: props.activeProjectCwd, scope: "session", memoryProposals: props.memoryProposals, memoryItems: props.memoryItems, sessionAcceptedIds: props.sessionAcceptedIds, serverRecentAccepted: props.recentAcceptedMemories, limit: 6 });

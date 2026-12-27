@@ -269,7 +269,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           activeTab={app.inspectorTab()} onTabChange={(tab) => app.inspectorTab.set(tab)}
           onExpandSwarmSplit={swarmActions.expandSwarmSplit} onLaunchSwarm={swarmActions.launchSwarm}
           inspectorOpen={app.inspectorOpen() && (isFocusedDockConversation(app) || ((app.route() !== "settings" || Boolean(app.customInspector())) &&
-            (app.route() !== "knowledge" || pendingProposalsCount() > 0 || knowledgeRailForced() || Boolean(app.proposalError()))))}
+            (app.route() !== "knowledge" || memoryWiring.knowledge.getK3Proposals().length > 0 || knowledgeRailForced() || Boolean(app.proposalError()))))}
           onInspectorOpenChange={setInspectorOpen} terminalOpen={terminalOpen()}
           onTerminalOpenChange={(open) => terminalOpen.set(open)}
           onDockPanelsChange={syncDockPanels} onDockPanelWidthsChange={(widths) => dockPanelWidths.set(widths)}

@@ -26,11 +26,18 @@ export default function MemoryAutoCapturePillHarness() {
       ? [makeActivity("act-1", "干实验默认跑 10.2.151.153")]
       : mode === "single-l2"
         ? [makeActivity("act-2", "图表字体默认 Arial 8pt", { riskTier: "L2_AUTO_ARCHIVE", action: "supersede" })]
+        : mode === "single-locked"
+          ? [makeActivity("act-locked", "已锁铁律测试", { locked: true })]
         : mode === "multi"
           ? [
               makeActivity("act-m1", "默认使用 Nature 配色", { undoGroupId: "grp-1" }),
               makeActivity("act-m2", "算力优先提交至 hpc-gpu", { undoGroupId: "grp-1" }),
             ]
+          : mode === "multi-ungrouped"
+            ? [
+                makeActivity("act-u1", "无分组偏好 1"),
+                makeActivity("act-u2", "无分组偏好 2"),
+              ]
           : mode === "conflict"
             ? [makeActivity("act-c1", "测试冲突条目")]
             : [];
@@ -38,8 +45,8 @@ export default function MemoryAutoCapturePillHarness() {
   const knowledgeActivities: KnowledgeActivityEvent[] =
     mode === "knowledge"
       ? [
-          { type: "knowledge_activity", action: "create", proposalId: "kp-k1", relPath: "Wiki/volcano.md", title: "Nature 火山图绘制规范", tier: "K1", afterHash: "h1", summary: "新建笔记" },
-          { type: "knowledge_activity", action: "append", proposalId: "kp-k2", relPath: "Wiki/deseq2.md", title: "DESeq2 批次校正", tier: "K2", afterHash: "h2", summary: "追加 2 条双链" },
+          { type: "knowledge_activity", action: "k1_created", id: "kp-k1", proposalId: "kp-k1", relPath: "Wiki/volcano.md", title: "Nature 火山图绘制规范", tier: "K1", afterHash: "h1", summary: "新建笔记" },
+          { type: "knowledge_activity", action: "k2_appended", id: "kp-k2", proposalId: "kp-k2", relPath: "Wiki/deseq2.md", title: "DESeq2 批次校正", tier: "K2", afterHash: "h2", summary: "追加 2 条双链" },
         ]
       : [];
 

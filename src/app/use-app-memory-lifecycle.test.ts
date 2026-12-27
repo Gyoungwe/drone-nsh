@@ -44,6 +44,21 @@ describe("Item #650 W3-A memory-lifecycle-client & use-app-memory-lifecycle", ()
       "knowledge.resolveProposalBatch:1",
     ]);
 
+    // Wire contract: resolveProposalBatch normalizes "accept" -> "approve" for Wave 2 backend
+    let batchWirePayload: unknown = null;
+    const wireApi = createMemoryLifecycleClient(async <T,>(_method: string, args: unknown[]): Promise<T> => {
+      batchWirePayload = args[0];
+      return { results: [] } as T;
+    });
+    await wireApi.resolveProposalBatch([
+      { id: "kp1", proposalHash: "h1", decision: "accept" },
+      { id: "kp2", proposalHash: "h2", decision: "reject" },
+    ]);
+    expect(batchWirePayload).toEqual([
+      { id: "kp1", proposalHash: "h1", decision: "approve" },
+      { id: "kp2", proposalHash: "h2", decision: "reject" },
+    ]);
+
     // Mock fallback mode works without invokeRaw
     const mockApi = createMemoryLifecycleClient(null);
     const saved = await mockApi.upsertCoreProfile({ layer: "global", category: "compute", text: "10.2.151.153", locked: false });
@@ -139,5 +154,82 @@ describe("Item #650 W3-A memory-lifecycle-client & use-app-memory-lifecycle", ()
       lc.dispose();
     }
     expect(listeners.size).toBe(0);
+  });
+
+  test("guards against cross-project stale refresh overwrite, filters resolvedAt conflicts, and normalizes Wave 2 knowledge_activity events", async () => {
+    const listeners = new Set<(event: unknown) => void>();
+    const fakeClient = {
+      events: {
+        subscribe: (fn: (event: unknown) => void) => {
+          listeners.add(fn);
+          return () => { listeners.delete(fn); };
+        },
+      },
+    } as unknown as DroneClient;
+
+    let resolveProjA!: (val: MemoryActivityEntry[]) => void;
+    const projAPromise = new Promise<MemoryActivityEntry[]>((r) => { resolveProjA = r; });
+
+    const baseMock = createMemoryLifecycleClient(null);
+    const apiOverride = {
+      ...baseMock,
+      listActivity: async (input?: { projectCwd?: string }) => {
+        if (input?.projectCwd === "/proj-a") return projAPromise;
+        return [{
+          v: 1 as const, activityId: "act-b", createdAt: "2026-12-27T10:00:00Z", layer: "project" as const,
+          projectCwd: "/proj-b", riskTier: "L1_AUTO" as const, origin: "auto_chat" as const, action: "add" as const,
+          summary: "Project B rule", affectedFiles: ["b.md"], archiveIds: [], revisionIds: [1], reversible: true,
+        }];
+      },
+      listConflicts: async () => [
+        { conflictId: "cf-open", createdAt: "2026-12-27T10:00:00Z", reason: "touches_locked_rule", existingText: "A", existingLocked: true, candidateText: "B" },
+        { conflictId: "cf-done", createdAt: "2026-12-27T10:00:00Z", reason: "touches_locked_rule", existingText: "A", existingLocked: true, candidateText: "B", resolvedAt: "2026-12-27T10:05:00Z" },
+      ],
+    };
+
+    const clientSig = signal<DroneClient | null>(fakeClient);
+    const cwdSig = signal<string | null>("/proj-a");
+    const lc = createAppMemoryLifecycle({ getClient: () => clientSig(), getProjectCwd: () => cwdSig(), apiOverride });
+
+    try {
+      // Emit Wave 2 k1_created event for /proj-a + foreign /proj-other (ignored)
+      for (const fn of listeners) {
+        fn({ type: "knowledge_activity", action: "k1_created", id: "kp-w2-1", relPath: "Wiki/w2.md", title: "Wave 2 Note", tier: "K1", projectCwd: "/proj-a" });
+        fn({ type: "knowledge_activity", action: "k1_created", id: "kp-foreign", relPath: "Wiki/other.md", title: "Foreign", tier: "K1", projectCwd: "/proj-other" });
+      }
+      expect(lc.recentKnowledgeActivities().map((e) => e.proposalId)).toEqual(["kp-w2-1"]);
+      expect(lc.recentKnowledgeActivities()[0]?.action).toBe("create");
+
+      // Wave 2 reverted event with `id` removes it cleanly
+      for (const fn of listeners) {
+        fn({ type: "knowledge_activity", action: "reverted", id: "kp-w2-1", relPath: "Wiki/w2.md", tier: "K1", projectCwd: "/proj-a" });
+      }
+      expect(lc.recentKnowledgeActivities().length).toBe(0);
+
+      // Re-add one for /proj-a, start slow /proj-a refresh, then switch to /proj-b
+      for (const fn of listeners) {
+        fn({ type: "knowledge_activity", action: "k2_appended", id: "kp-a2", relPath: "Wiki/a2.md", title: "A2", tier: "K2", projectCwd: "/proj-a" });
+      }
+      const slowA = lc.refreshActivity();
+      cwdSig.set("/proj-b");
+      await Promise.resolve();
+      // Switching projects clears stale project A knowledge pills
+      expect(lc.recentKnowledgeActivities().length).toBe(0);
+
+      await lc.refreshAll();
+      expect(lc.activities().map((a) => a.activityId)).toEqual(["act-b"]);
+      expect(lc.conflicts().map((c) => c.conflictId)).toEqual(["cf-open"]);
+
+      // Now resolve slow Project A response -> MUST NOT overwrite Project B state!
+      resolveProjA([{
+        v: 1, activityId: "act-stale-a", createdAt: "2026-12-27T09:00:00Z", layer: "project",
+        projectCwd: "/proj-a", riskTier: "L1_AUTO", origin: "auto_chat", action: "add",
+        summary: "Stale A", affectedFiles: ["a.md"], archiveIds: [], revisionIds: [1], reversible: true,
+      }]);
+      await slowA;
+      expect(lc.activities().map((a) => a.activityId)).toEqual(["act-b"]);
+    } finally {
+      lc.dispose();
+    }
   });
 });

@@ -1,4 +1,4 @@
-import { signal, Text, View } from "nsh";
+import { effect, signal, Text, View } from "nsh";
 import type {
   KnowledgeProposalPreview,
   MemoryProposal,
@@ -59,6 +59,17 @@ export function InspectorProposalsPanel(props: InspectorProposalsPanelProps) {
   const undoingId = signal<string | null>(null);
   const undoneIds = signal<ReadonlySet<string>>(new Set());
   const undoConflicts = signal<Readonly<Record<string, string>>>({});
+  let disposed = false;
+  let lastScope = props.activeProjectCwd ?? "";
+  effect(() => () => { disposed = true; });
+  effect(() => {
+    const scope = props.activeProjectCwd ?? "";
+    if (scope !== lastScope) {
+      lastScope = scope;
+      undoneIds.set(new Set());
+      undoConflicts.set({});
+    }
+  });
 
   const k3Pending = () => (props.knowledgeProposals ?? []).filter(isK3PendingProposal);
   const recentHistory = () => (props.knowledgeHistory ?? []).slice(0, MAX_RECENT_HISTORY);
@@ -75,6 +86,7 @@ export function InspectorProposalsPanel(props: InspectorProposalsPanelProps) {
     undoingId.set(item.id);
     try {
       const res = await props.onUndoKnowledgeProposal(item);
+      if (disposed) return;
       const isConflict = typeof res === "object" && res !== null && (res.conflict || res.code === "CONFLICT");
       const isOk = res === true || (typeof res === "object" && res !== null && res.ok);
       if (isConflict) {
@@ -86,14 +98,19 @@ export function InspectorProposalsPanel(props: InspectorProposalsPanelProps) {
         const next = new Set(undoneIds());
         next.add(item.id);
         undoneIds.set(next);
+      } else {
+        const msg = (typeof res === "object" && res?.error) || (zh() ? "撤销失败，请检查笔记状态。" : "Undo failed; check note status.");
+        undoConflicts.set({ ...undoConflicts(), [item.id]: msg });
       }
     } catch (err) {
-      undoConflicts.set({
-        ...undoConflicts(),
-        [item.id]: actionError(err, "撤销失败，请检查笔记状态。", "Undo failed; check the note status."),
-      });
+      if (!disposed) {
+        undoConflicts.set({
+          ...undoConflicts(),
+          [item.id]: actionError(err, "撤销失败，请检查笔记状态。", "Undo failed; check the note status."),
+        });
+      }
     } finally {
-      undoingId.set(null);
+      if (!disposed) undoingId.set(null);
     }
   };
 
@@ -194,7 +211,7 @@ export function InspectorProposalsPanel(props: InspectorProposalsPanelProps) {
               <View testID={`inspector-history-item-${item().id}`} style={{ paddingVertical: SPACE.sm, borderBottomWidth: 1, borderBottomColor: palette().border, gap: SPACE.xs }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
                   <MetaTag tone={item().tier === "K1" ? "accent" : "default"}>{tierLabel(item().tier)}</MetaTag>
-                  <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                  <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
                     {item().title}
                   </Text>
                 </View>
@@ -206,7 +223,7 @@ export function InspectorProposalsPanel(props: InspectorProposalsPanelProps) {
                     {undoConflicts()[item().id] ?? ""}
                   </StatusChip>
                 </If>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.xs }}>
                   <If when={Boolean(props.onOpenNote) && !undoneIds().has(item().id) && Boolean(item().relPath ?? item().targetPath)}>
                     <V2Button testID={`inspector-history-open-${item().id}`} variant="ghost" size="xs" onPress={() => props.onOpenNote?.(item().relPath ?? item().targetPath ?? "")}>
                       {zh() ? "打开" : "Open"}

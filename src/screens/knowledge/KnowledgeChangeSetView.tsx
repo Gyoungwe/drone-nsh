@@ -1,4 +1,4 @@
-import { effect, signal, Text, View } from "nsh";
+import { effect, signal, Text, untracked, View } from "nsh";
 import type {
   KnowledgeBatchResolveItem,
   KnowledgeBatchResolveOutcome as KnowledgeBatchItemResult,
@@ -66,35 +66,46 @@ export function KnowledgeChangeSetView(props: KnowledgeChangeSetViewProps) {
   const historyItems = () => props.history ?? [];
   const isWide = () => isExpandedOrLarger(props.stageWidth);
   let previewSeq = 0;
+  let seenProposalIds = new Set<string>();
+  let disposed = false;
+  effect(() => () => { disposed = true; previewSeq++; });
 
   effect(() => {
     const list = k3Items();
-    const currentActive = activeId();
-    const prevSel = selectedIds();
     const validIds = new Set(list.map((p) => p.id));
-    if (!currentActive || !validIds.has(currentActive)) activeId.set(list[0]?.id ?? null);
-    const pruned = new Set<string>();
-    for (const id of prevSel) { if (validIds.has(id)) pruned.add(id); }
-    if (pruned.size === 0 && list.length > 0 && prevSel.size === 0) {
-      for (const p of list) pruned.add(p.id);
-    }
-    if (pruned.size !== prevSel.size) selectedIds.set(pruned);
+    untracked(() => {
+      const currentActive = activeId();
+      if (!currentActive || !validIds.has(currentActive)) activeId.set(list[0]?.id ?? null);
+      const prevSel = selectedIds();
+      const nextSel = new Set<string>();
+      for (const id of prevSel) { if (validIds.has(id)) nextSel.add(id); }
+      for (const p of list) {
+        if (!seenProposalIds.has(p.id)) nextSel.add(p.id);
+      }
+      seenProposalIds = validIds;
+      const changed = nextSel.size !== prevSel.size || Array.from(nextSel).some((id) => !prevSel.has(id));
+      if (changed) selectedIds.set(nextSel);
+    });
   });
 
   effect(() => {
     const id = activeId();
     const list = k3Items();
-    const cache = previews();
     const fetcher = props.onPreviewProposal;
     if (!id || !fetcher) return;
     const item = list.find((p) => p.id === id);
-    if (!item || cache[`${item.id}:${item.proposalHash}`]) return;
+    const cacheKey = item ? `${item.id}:${item.proposalHash}` : "";
+    if (!item || untracked(() => Boolean(previews()[cacheKey]))) return;
     const seq = ++previewSeq;
-    previewLoading.set(true);
-    void fetcher(item.id, item.sourceProjectCwd)
-      .then((res) => { if (seq === previewSeq) previews.set({ ...previews(), [`${item.id}:${item.proposalHash}`]: res }); })
-      .catch(() => undefined)
-      .finally(() => { if (seq === previewSeq) previewLoading.set(false); });
+    queueMicrotask(() => {
+      if (disposed || seq !== previewSeq) return;
+      previewLoading.set(true);
+      void fetcher(item.id, item.sourceProjectCwd)
+        .then((res) => { if (!disposed && seq === previewSeq) previews.set({ ...untracked(() => previews()), [cacheKey]: res }); })
+        .catch(() => undefined)
+        .finally(() => { if (!disposed && seq === previewSeq) previewLoading.set(false); });
+    });
+    return () => { previewSeq++; };
   });
 
   const activeProposal = () => k3Items().find((p) => p.id === activeId()) ?? k3Items()[0] ?? null;
@@ -113,6 +124,7 @@ export function KnowledgeChangeSetView(props: KnowledgeChangeSetViewProps) {
     try {
       if (props.onResolveBatch) {
         const results = await props.onResolveBatch(targets.map((t) => ({ id: t.id, proposalHash: t.proposalHash, decision, projectCwd: t.sourceProjectCwd })));
+        if (disposed) return;
         const nextConflicts = { ...itemConflicts() };
         const nextSel = new Set(selectedIds());
         for (const r of results) {
@@ -122,9 +134,30 @@ export function KnowledgeChangeSetView(props: KnowledgeChangeSetViewProps) {
         itemConflicts.set(nextConflicts);
         selectedIds.set(nextSel);
       } else if (props.onResolveProposal) {
-        for (const t of targets) await props.onResolveProposal(t.id, decision, { proposalHash: t.proposalHash, projectCwd: t.sourceProjectCwd });
+        const nextConflicts = { ...itemConflicts() };
+        const nextSel = new Set(selectedIds());
+        for (const t of targets) {
+          try {
+            const res = await props.onResolveProposal(t.id, decision, { proposalHash: t.proposalHash, projectCwd: t.sourceProjectCwd });
+            if (disposed) return;
+            if (res === false) nextConflicts[t.id] = zh() ? "笔记已被修改或处理失败" : "Note changed or action failed";
+            else { delete nextConflicts[t.id]; nextSel.delete(t.id); }
+          } catch (err) {
+            if (disposed) return;
+            nextConflicts[t.id] = actionError(err, "笔记已被修改，存在冲突", "Note changed — conflict");
+          }
+        }
+        itemConflicts.set(nextConflicts);
+        selectedIds.set(nextSel);
       }
-    } finally { busy.set(false); }
+    } catch (err) {
+      if (!disposed) {
+        const msg = actionError(err, "批量处理失败，请检查笔记状态后重试。", "Batch action failed; check note state and retry.");
+        const nextConflicts = { ...itemConflicts() };
+        for (const t of targets) nextConflicts[t.id] = msg;
+        itemConflicts.set(nextConflicts);
+      }
+    } finally { if (!disposed) busy.set(false); }
   };
 
   const handleUndo = async (item: KnowledgeProposalHistoryItem) => {
@@ -132,16 +165,19 @@ export function KnowledgeChangeSetView(props: KnowledgeChangeSetViewProps) {
     undoingId.set(item.id);
     try {
       const res = await props.onUndoProposal(item);
+      if (disposed) return;
       const isConflict = typeof res === "object" && res !== null && (res.conflict || res.code === "CONFLICT");
       const isOk = res === true || (typeof res === "object" && res !== null && res.ok);
       if (isConflict) {
         historyConflicts.set({ ...historyConflicts(), [item.id]: (typeof res === "object" && res?.error) || (zh() ? "笔记在入库后被手动编辑，已取消自动回滚" : "Note edited after apply; undo blocked") });
       } else if (isOk) {
         const next = new Set(undoneIds()); next.add(item.id); undoneIds.set(next);
+      } else {
+        historyConflicts.set({ ...historyConflicts(), [item.id]: (typeof res === "object" && res?.error) || (zh() ? "回滚失败，请检查笔记状态。" : "Undo failed; check note status.") });
       }
     } catch (err) {
-      historyConflicts.set({ ...historyConflicts(), [item.id]: actionError(err, "回滚失败，请检查笔记是否已被修改。", "Undo failed; check if the note changed.") });
-    } finally { undoingId.set(null); }
+      if (!disposed) historyConflicts.set({ ...historyConflicts(), [item.id]: actionError(err, "回滚失败，请检查笔记是否已被修改。", "Undo failed; check if the note changed.") });
+    } finally { if (!disposed) undoingId.set(null); }
   };
 
   const tierLabel = (t: KnowledgeProposalTier) => t === "K1" ? (zh() ? "K1 新建" : "K1 New") : t === "K2" ? (zh() ? "K2 追加" : "K2 Append") : (zh() ? "K3 改写" : "K3 Rewrite");
@@ -238,9 +274,9 @@ export function KnowledgeChangeSetView(props: KnowledgeChangeSetViewProps) {
                   <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
                     <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
                       <MetaTag tone={item().tier === "K1" ? "accent" : "default"}>{tierLabel(item().tier)}</MetaTag>
-                      <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>{item().title}</Text>
+                      <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>{item().title}</Text>
                     </View>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs, flexShrink: 0 }}>
                       <If when={Boolean(props.onOpenNote) && !undoneIds().has(item().id) && Boolean(item().relPath ?? item().targetPath)}>
                         <V2Button testID={`changeset-history-open-${item().id}`} size="xs" variant="ghost" onPress={() => props.onOpenNote?.(item().relPath ?? item().targetPath ?? "")}>{zh() ? "打开" : "Open"}</V2Button>
                       </If>
@@ -254,7 +290,7 @@ export function KnowledgeChangeSetView(props: KnowledgeChangeSetViewProps) {
                       </If>
                     </View>
                   </View>
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: "monospace", color: palette().inkSubtle }}>{item().relPath ?? item().targetPath ?? ""}</Text>
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: "monospace", color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>{item().relPath ?? item().targetPath ?? ""}</Text>
                   <If when={Boolean(historyConflicts()[item().id])}>
                     <InlineBanner testID={`changeset-history-conflict-${item().id}`} tone="warn" title={zh() ? "检测到并发修改冲突" : "Edit Conflict"}>{historyConflicts()[item().id] ?? ""}</InlineBanner>
                   </If>

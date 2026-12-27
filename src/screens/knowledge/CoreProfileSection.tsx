@@ -1,4 +1,4 @@
-import { signal, Text, View } from "nsh";
+import { effect, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type {
   CoreProfileCategory,
@@ -6,10 +6,12 @@ import type {
   UpsertCoreProfileInput as CoreProfileUpsertInput,
 } from "../../client/memory-lifecycle-client";
 import { language } from "../../i18n";
+import { actionError } from "../../i18n/feedback";
 import {
   Checkbox,
   fieldStyle,
   FilterPillGroup,
+  InlineBanner,
   inputFocusStyle,
   MetaTag,
   Segmented,
@@ -61,6 +63,11 @@ export function CoreProfileSection(props: CoreProfileSectionProps) {
   const draftLayer = signal<"global" | "project">("global");
   const draftText = signal<string>("");
   const draftLocked = signal<boolean>(false);
+  const saving = signal<boolean>(false);
+  const rowBusyIds = signal<ReadonlySet<string>>(new Set());
+  const errorNotice = signal<string | null>(null);
+  let disposed = false;
+  effect(() => () => { disposed = true; });
 
   const openAddForm = () => {
     editingId.set(null);
@@ -68,6 +75,7 @@ export function CoreProfileSection(props: CoreProfileSectionProps) {
     draftLayer.set(props.activeProjectCwd ? "project" : "global");
     draftText.set("");
     draftLocked.set(false);
+    errorNotice.set(null);
     formOpen.set(true);
   };
 
@@ -77,6 +85,7 @@ export function CoreProfileSection(props: CoreProfileSectionProps) {
     draftLayer.set(item.layer);
     draftText.set(item.text);
     draftLocked.set(item.locked);
+    errorNotice.set(null);
     formOpen.set(true);
   };
 
@@ -84,23 +93,57 @@ export function CoreProfileSection(props: CoreProfileSectionProps) {
     formOpen.set(false);
     editingId.set(null);
     draftText.set("");
+    errorNotice.set(null);
   };
 
   const charCount = () => draftText().trim().length;
-  const canSave = () => !props.busy && charCount() > 0 && charCount() <= MAX_RULE_CHARS;
+  const allLockedAtCapacity = () => atCapacity() && props.items.every((i) => i.locked);
+  const isBusy = () => Boolean(props.busy || saving());
+  const canSave = () => !isBusy() && charCount() > 0 && charCount() <= MAX_RULE_CHARS;
 
   const handleSave = async () => {
     if (!canSave()) return;
+    if (!editingId() && allLockedAtCapacity()) {
+      errorNotice.set(
+        isZh()
+          ? `核心画像已满 ${maxTotal()} 条且全部已加锁，请先解锁或降级至少一条后再新增。`
+          : `Core profile is full (${maxTotal()}) and all rules are locked. Unlock or demote one first.`,
+      );
+      return;
+    }
     const layer = draftLayer();
-    await props.onUpsert({
-      id: editingId() ?? undefined,
-      layer,
-      projectCwd: layer === "project" ? props.activeProjectCwd : undefined,
-      category: draftCategory(),
-      text: draftText().trim(),
-      locked: draftLocked(),
-    });
-    closeForm();
+    saving.set(true);
+    errorNotice.set(null);
+    try {
+      await props.onUpsert({
+        id: editingId() ?? undefined,
+        layer,
+        projectCwd: layer === "project" ? props.activeProjectCwd : undefined,
+        category: draftCategory(),
+        text: draftText().trim(),
+        locked: draftLocked(),
+      });
+      if (!disposed) closeForm();
+    } catch (err) {
+      if (!disposed) {
+        errorNotice.set(actionError(err, "保存核心铁律失败，请检查容量或内容后重试。", "Failed to save core rule. Check capacity or text and try again."));
+      }
+    } finally {
+      if (!disposed) saving.set(false);
+    }
+  };
+
+  const runRowAction = async (id: string, fn: () => void | Promise<void>, zhFallback: string, enFallback: string) => {
+    if (isBusy() || rowBusyIds().has(id)) return;
+    errorNotice.set(null);
+    const next = new Set(rowBusyIds()); next.add(id); rowBusyIds.set(next);
+    try {
+      await fn();
+    } catch (err) {
+      if (!disposed) errorNotice.set(actionError(err, zhFallback, enFallback));
+    } finally {
+      if (!disposed) { const done = new Set(rowBusyIds()); done.delete(id); rowBusyIds.set(done); }
+    }
   };
 
   return (
@@ -129,7 +172,7 @@ export function CoreProfileSection(props: CoreProfileSectionProps) {
           </View>
         </View>
 
-        <V2Button testID="core-profile-add-btn" variant="secondary" size="xs" icon="plus" disabled={props.busy} onPress={() => (formOpen() ? closeForm() : openAddForm())}>
+        <V2Button testID="core-profile-add-btn" variant="secondary" size="xs" icon="plus" disabled={isBusy()} onPress={() => (formOpen() ? closeForm() : openAddForm())}>
           {formOpen() ? (isZh() ? "收起" : "Close") : (isZh() ? "新增铁律" : "Add Rule")}
         </V2Button>
       </View>
@@ -140,6 +183,10 @@ export function CoreProfileSection(props: CoreProfileSectionProps) {
           {isZh() ? "每次新对话 100% 自动携带；加锁铁律 AI 无权静默修改" : "Auto-carried into every new chat; locked rules cannot be silently modified by AI"}
         </Text>
       </View>
+
+      <If when={Boolean(errorNotice())}>
+        <InlineBanner testID="core-profile-error" tone="warn" title={errorNotice() ?? ""} />
+      </If>
 
       <If when={formOpen()}>
         <View testID="core-profile-form" style={{ padding: SPACE.md, borderRadius: RADIUS.control, backgroundColor: palette().surfaceSubtle, gap: SPACE.sm }}>
@@ -187,7 +234,7 @@ export function CoreProfileSection(props: CoreProfileSectionProps) {
               <V2Button testID="core-profile-cancel-btn" variant="ghost" size="xs" onPress={closeForm}>
                 {isZh() ? "取消" : "Cancel"}
               </V2Button>
-              <V2Button testID="core-profile-save-btn" variant="primary" size="xs" disabled={!canSave()} busy={props.busy} onPress={() => void handleSave()}>
+              <V2Button testID="core-profile-save-btn" variant="primary" size="xs" disabled={!canSave()} busy={isBusy()} onPress={() => void handleSave()}>
                 {editingId() ? (isZh() ? "更新铁律" : "Update") : (isZh() ? "保存铁律" : "Save")}
               </V2Button>
             </View>
@@ -206,30 +253,30 @@ export function CoreProfileSection(props: CoreProfileSectionProps) {
           {(item) => (
             <View
               testID={`core-profile-row-${item().id}`}
-              style={{ minHeight: CARBON_DENSITY.short.row, flexDirection: "row", alignItems: "center", gap: SPACE.sm, paddingVertical: SPACE.xs, borderTopWidth: 1, borderTopColor: palette().border }}
+              style={{ minHeight: CARBON_DENSITY.short.row, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.sm, paddingVertical: SPACE.xs, borderTopWidth: 1, borderTopColor: palette().border }}
             >
               <MetaTag testID={`core-profile-row-cat-${item().id}`} tone={item().category === "compute" ? "accent" : "default"}>
                 {coreProfileCategoryLabel(item().category, isZh())}
               </MetaTag>
-              <Text testID={`core-profile-row-text-${item().id}`} style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.sm, color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
+              <Text testID={`core-profile-row-text-${item().id}`} style={{ flex: 1, minWidth: 120, fontSize: TYPOGRAPHY.fontSize.sm, color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
                 {item().text}
               </Text>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs, flexShrink: 0 }}>
                 <V2Button
                   testID={`core-profile-edit-${item().id}`}
-                  variant="ghost" size="xs" icon="pencil" iconOnly={true} disabled={props.busy}
+                  variant="ghost" size="xs" icon="pencil" iconOnly={true} disabled={isBusy() || rowBusyIds().has(item().id)}
                   accessibilityLabel={isZh() ? "编辑铁律" : "Edit rule"}
                   onPress={() => openEditForm(item())}
                 />
                 <V2Button
                   testID={`core-profile-lock-${item().id}`}
-                  variant="ghost" size="xs" icon="lock" selected={item().locked} disabled={props.busy}
+                  variant="ghost" size="xs" icon="lock" selected={item().locked} disabled={isBusy() || rowBusyIds().has(item().id)}
                   accessibilityLabel={item().locked ? (isZh() ? "解锁铁律" : "Unlock rule") : (isZh() ? "加锁铁律" : "Lock rule")}
-                  onPress={() => void props.onToggleLock(item().id, !item().locked, item().projectCwd)}
+                  onPress={() => void runRowAction(item().id, () => props.onToggleLock(item().id, !item().locked, item().projectCwd), "更新加锁状态失败，请重试。", "Failed to toggle lock.")}
                 >
                   {item().locked ? (isZh() ? "已加锁" : "Locked") : (isZh() ? "加锁" : "Lock")}
                 </V2Button>
-                <V2Button testID={`core-profile-demote-${item().id}`} variant="ghost" size="xs" disabled={props.busy} onPress={() => void props.onDemote(item())}>
+                <V2Button testID={`core-profile-demote-${item().id}`} variant="ghost" size="xs" disabled={isBusy() || rowBusyIds().has(item().id)} onPress={() => void runRowAction(item().id, () => props.onDemote(item()), "降级铁律失败，请重试。", "Failed to demote rule.")}>
                   {isZh() ? "降级" : "Demote"}
                 </V2Button>
               </View>

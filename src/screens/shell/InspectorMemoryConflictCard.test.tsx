@@ -42,6 +42,14 @@ describe("Item #650 W3-A InspectorMemoryConflictCard & InspectorLinksTab Decoupl
     expect(app.shows("id:inspector-memory-conflict-card")).toBe(false);
   });
 
+  test("regression: Inspector recent auto-memory surfaces CONFLICT error inline instead of swallowing it", async () => {
+    const app = await open(HARNESS, { width: 420, height: 720, platform: "macos", host: { params: { hasConflicts: false, undoConflict: true } } });
+    await app.waitFor("id:inspector-auto-memory-undo-auto-1");
+    await app.press("id:inspector-auto-memory-undo-auto-1");
+    await app.waitFor("id:inspector-auto-memory-error");
+    expect(app.texts("id:inspector-auto-memory-error").join("")).toContain("无法自动撤销");
+  });
+
   test("countInspectorLinks counts only linked assets + pending L3 conflicts", () => {
     expect(
       countInspectorLinks({

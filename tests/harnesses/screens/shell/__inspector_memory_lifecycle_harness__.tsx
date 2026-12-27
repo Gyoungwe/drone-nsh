@@ -17,14 +17,15 @@ export default function InspectorMemoryLifecycleHarness() {
   applyDroneTheme();
   setLanguage("zh");
   const hasConflicts = Boolean(((host.params ?? {}) as { hasConflicts?: boolean }).hasConflicts);
+  const undoConflict = Boolean(((host.params ?? {}) as { undoConflict?: boolean }).undoConflict);
   const log = signal<string[]>([]);
   const conflicts = signal<MemoryConflictItem[]>(
     hasConflicts
       ? [{
-          conflictId: "cf-locked-1", kind: "locked_rule", scope: "global",
+          conflictId: "cf-locked-1", scope: "global",
           createdAt: "2026-12-27T10:00:00Z", existingTitle: "绘图字体", existingText: "图注一律 Arial 8pt",
           existingLocked: true, candidateTitle: "绘图字体", candidateText: "改用 Times 10pt",
-          reason: "touches_locked_rule", status: "pending",
+          reason: "touches_locked_rule",
         }]
       : [],
   );
@@ -55,6 +56,7 @@ export default function InspectorMemoryLifecycleHarness() {
         }}
         onUndoMemoryActivity={(id) => {
           log.update((l) => [...l, `undo:${id}`]);
+          if (undoConflict) return Promise.resolve({ ok: false, conflict: true, error: "记录已被手动修改，无法自动撤销" });
           activities.update((list) => list.map((a) => (a.activityId === id ? { ...a, undoneAt: "2026-12-27T10:05:00Z" } : a)));
           return Promise.resolve(true);
         }}

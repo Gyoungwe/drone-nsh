@@ -1,4 +1,4 @@
-import { mount, Scroll, signal, Text, View } from "nsh";
+import { host, mount, Scroll, signal, Text, View } from "nsh";
 import { applyDroneTheme, palette } from "../../../../src/theme";
 import {
   CoreProfileSection,
@@ -116,7 +116,11 @@ const INITIAL_ARCHIVE: MemoryArchiveEntry[] = [
 
 export default function MemoryW3BHarness() {
   applyDroneTheme();
-  const profile = signal<CoreProfileItem[]>(INITIAL_PROFILE);
+  const fullLocked = Boolean(((host.params ?? {}) as { fullLocked?: boolean }).fullLocked);
+  const profile = signal<CoreProfileItem[]>(
+    fullLocked ? INITIAL_PROFILE.map((p) => ({ ...p, locked: true })) : INITIAL_PROFILE,
+  );
+  const maxTotal = fullLocked ? INITIAL_PROFILE.length : 30;
   const conflicts = signal<MemoryConflictItem[]>(INITIAL_CONFLICTS);
   const activities = signal<MemoryActivityEntry[]>(INITIAL_ACTIVITIES);
   const archive = signal<MemoryArchiveEntry[]>(INITIAL_ARCHIVE);
@@ -199,7 +203,7 @@ export default function MemoryW3BHarness() {
 
       <CoreProfileSection
         items={profile()}
-        maxTotal={30}
+        maxTotal={maxTotal}
         activeProjectCwd="/research/lung-gut"
         activeProjectName="肺肠图谱"
         onUpsert={handleUpsert}

@@ -76,14 +76,14 @@ function Harness() {
   const diag = signal("ready");
   const client = createMockFixtureDriver();
 
-  const handleBatch = async (items: readonly { id: string; decision: "accept" | "reject" }[]): Promise<readonly KnowledgeBatchItemResult[]> => {
+  const handleBatch = async (items: readonly { id: string; decision: "approve" | "accept" | "reject" }[]): Promise<readonly KnowledgeBatchItemResult[]> => {
     const results: KnowledgeBatchItemResult[] = [];
     const remaining = [...proposals()];
     for (const item of items) {
-      if (item.id === "k3-2" && item.decision === "accept") {
+      if (item.id === "k3-2" && item.decision !== "reject") {
         results.push({ id: item.id, ok: false, status: "conflict", code: "CONFLICT", error: "笔记已被手动修改" });
       } else {
-        results.push({ id: item.id, ok: true, status: item.decision === "accept" ? "applied" : "rejected" });
+        results.push({ id: item.id, ok: true, status: item.decision === "reject" ? "rejected" : "applied" });
         const idx = remaining.findIndex((p) => p.id === item.id);
         if (idx >= 0) remaining.splice(idx, 1);
       }

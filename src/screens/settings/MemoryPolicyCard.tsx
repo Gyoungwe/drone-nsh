@@ -1,6 +1,6 @@
 import { effect, signal, Text, View } from "nsh";
 import type { DroneClient } from "../../client";
-import type { MemoryPolicyMode, MemoryPolicySettings } from "../../client/memory-lifecycle-client";
+import { createMemoryLifecycleClient, type MemoryPolicyMode, type MemoryPolicySettings } from "../../client/memory-lifecycle-client";
 import { language } from "../../i18n";
 import { InlineBanner, PressableRow } from "../../primitives";
 import { accentSoft, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
@@ -54,39 +54,64 @@ export function MemoryPolicyCard(props: MemoryPolicyCardProps) {
   const internalError = signal<string | null>(null);
 
   const activeMode = () => props.mode ?? internalMode();
-  const isBusy = () => props.busy ?? internalBusy();
+  const isBusy = () => Boolean(props.busy || internalBusy());
   const errorText = () => props.error ?? internalError();
+  let disposed = false;
+  effect(() => () => { disposed = true; });
+
+  const resolveBridge = (client?: DroneClient): MemoryPolicyClientBridge | null => {
+    if (!client) return null;
+    const direct = client.memory as unknown as MemoryPolicyClientBridge | undefined;
+    if (direct?.getPolicy || direct?.setPolicy) return direct;
+    const raw = client as unknown as { invokeRaw?: unknown; invoke?: unknown };
+    if (typeof raw.invokeRaw === "function" || typeof raw.invoke === "function") {
+      return createMemoryLifecycleClient(client);
+    }
+    return null;
+  };
 
   effect(() => {
     const controlled = props.mode !== undefined;
     const client = props.client;
     const connected = props.connected;
     if (controlled || !client || !connected) return;
-    const bridge = client.memory as unknown as MemoryPolicyClientBridge | undefined;
+    const bridge = resolveBridge(client);
     if (!bridge?.getPolicy) return;
     let cancelled = false;
     void bridge.getPolicy().then((res) => {
-      if (!cancelled && (res?.mode === "auto_reversible" || res?.mode === "strict_approval")) internalMode.set(res.mode);
+      if (!cancelled && !disposed && (res?.mode === "auto_reversible" || res?.mode === "strict_approval")) internalMode.set(res.mode);
     }).catch(() => {});
     return () => { cancelled = true; };
   });
 
   const handleSelect = async (next: MemoryPolicyMode) => {
     if (isBusy() || activeMode() === next) return;
-    if (props.onChangeMode) { await props.onChangeMode(next); return; }
+    internalError.set(null);
+    if (props.onChangeMode) {
+      internalBusy.set(true);
+      try {
+        await props.onChangeMode(next);
+      } catch {
+        if (!disposed) internalError.set(isZh() ? "保存记忆写入策略失败，请重试。" : "Failed to save memory policy. Try again.");
+      } finally {
+        if (!disposed) internalBusy.set(false);
+      }
+      return;
+    }
     const prev = internalMode();
     internalMode.set(next);
-    internalError.set(null);
-    const bridge = props.client?.memory as unknown as MemoryPolicyClientBridge | undefined;
+    const bridge = resolveBridge(props.client);
     if (!bridge?.setPolicy) return;
     internalBusy.set(true);
     try {
       const updated = await bridge.setPolicy({ mode: next });
-      if (updated?.mode === "auto_reversible" || updated?.mode === "strict_approval") internalMode.set(updated.mode);
+      if (!disposed && (updated?.mode === "auto_reversible" || updated?.mode === "strict_approval")) internalMode.set(updated.mode);
     } catch {
-      internalMode.set(prev);
-      internalError.set(isZh() ? "保存记忆写入策略失败，请重试。" : "Failed to save memory policy. Try again.");
-    } finally { internalBusy.set(false); }
+      if (!disposed) {
+        internalMode.set(prev);
+        internalError.set(isZh() ? "保存记忆写入策略失败，请重试。" : "Failed to save memory policy. Try again.");
+      }
+    } finally { if (!disposed) internalBusy.set(false); }
   };
 
   return (

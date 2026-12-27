@@ -1,6 +1,7 @@
-import { signal, Text, View } from "nsh";
-import type { MemoryActivityEntry, MemoryArchiveEntry } from "../../client/memory-lifecycle-client";
+import { effect, signal, Text, View } from "nsh";
+import { isConflictError, type MemoryActivityEntry, type MemoryArchiveEntry } from "../../client/memory-lifecycle-client";
 import { language } from "../../i18n";
+import { actionError } from "../../i18n/feedback";
 import { InlineBanner, MetaTag, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 
@@ -98,24 +99,49 @@ export function MemoryActivityTimeline(props: MemoryActivityTimelineProps) {
   const expanded = signal<boolean>(false);
   const archiveOpen = signal<boolean>(false);
   const conflictNotice = signal<string | null>(null);
+  const localBusyId = signal<string | null>(null);
+  let disposed = false;
+  effect(() => () => { disposed = true; });
 
   const nodes = () => groupMemoryActivities(props.activities, isZh());
   const latestBatch = () => nodes().find((n) => n.kind === "group" && n.reversible);
+  const isBusyFor = (id?: string | null) => Boolean(id && (props.busyId === id || localBusyId() === id));
 
-  const runUndo = async (fn: () => MemoryUndoResult | void | Promise<MemoryUndoResult | void>) => {
+  const runUndo = async (id: string, fn: () => MemoryUndoResult | void | Promise<MemoryUndoResult | void>) => {
+    if (isBusyFor(id)) return;
+    localBusyId.set(id);
     conflictNotice.set(null);
     try {
       const res = await fn();
+      if (disposed) return;
       if (res?.conflict) {
         conflictNotice.set(res.message || (isZh() ? "CONFLICT：文件已被手动修改，已取消自动回滚。" : "CONFLICT: File was edited since; automatic undo aborted."));
+      } else if (res && res.undone === false) {
+        conflictNotice.set(res.message || (isZh() ? "撤销操作失败，请重试。" : "Undo failed. Please try again."));
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err ?? "");
-      conflictNotice.set(
-        msg.toUpperCase().includes("CONFLICT")
-          ? (isZh() ? "CONFLICT：文件已被手动修改，无法自动撤销。" : "CONFLICT: File was edited since; cannot undo.")
-          : (isZh() ? "撤销操作失败，请重试。" : "Undo failed. Please try again."),
-      );
+      if (!disposed) {
+        conflictNotice.set(
+          isConflictError(err)
+            ? (isZh() ? "CONFLICT：文件已被手动修改，无法自动撤销。" : "CONFLICT: File was edited since; cannot undo.")
+            : actionError(err, "撤销操作失败，请重试。", "Undo failed. Please try again."),
+        );
+      }
+    } finally {
+      if (!disposed && localBusyId() === id) localBusyId.set(null);
+    }
+  };
+
+  const handleRestore = async (archiveId: string, projectCwd?: string) => {
+    if (isBusyFor(archiveId)) return;
+    localBusyId.set(archiveId);
+    conflictNotice.set(null);
+    try {
+      await props.onRestoreArchive(archiveId, projectCwd);
+    } catch (err) {
+      if (!disposed) conflictNotice.set(actionError(err, "恢复归档记忆失败，请重试。", "Failed to restore archived memory."));
+    } finally {
+      if (!disposed && localBusyId() === archiveId) localBusyId.set(null);
     }
   };
 
@@ -138,7 +164,7 @@ export function MemoryActivityTimeline(props: MemoryActivityTimelineProps) {
         </View>
         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
           <If when={Boolean(latestBatch())}>
-            <V2Button testID="memory-activity-undo-latest-batch" variant="secondary" size="xs" icon="undo-2" disabled={props.busyId === latestBatch()?.targetId} onPress={() => { const b = latestBatch(); if (b) void runUndo(() => props.onUndoGroup(b.targetId)); }}>
+            <V2Button testID="memory-activity-undo-latest-batch" variant="secondary" size="xs" icon="undo-2" disabled={isBusyFor(latestBatch()?.targetId)} onPress={() => { const b = latestBatch(); if (b) void runUndo(b.targetId, () => props.onUndoGroup(b.targetId)); }}>
               {isZh() ? "撤销整批" : "Undo Batch"}
             </V2Button>
           </If>
@@ -164,7 +190,7 @@ export function MemoryActivityTimeline(props: MemoryActivityTimelineProps) {
                   <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.sm, color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>{node().summary}</Text>
                 </View>
                 <If when={node().reversible}>
-                  <V2Button testID={node().kind === "group" ? `memory-undo-group-${node().targetId}` : `memory-undo-activity-${node().targetId}`} variant="ghost" size="xs" icon="undo-2" disabled={props.busyId === node().targetId} onPress={() => void runUndo(() => (node().kind === "group" ? props.onUndoGroup(node().targetId) : props.onUndoActivity(node().targetId)))}>
+                  <V2Button testID={node().kind === "group" ? `memory-undo-group-${node().targetId}` : `memory-undo-activity-${node().targetId}`} variant="ghost" size="xs" icon="undo-2" disabled={isBusyFor(node().targetId)} onPress={() => void runUndo(node().targetId, () => (node().kind === "group" ? props.onUndoGroup(node().targetId) : props.onUndoActivity(node().targetId)))}>
                     {node().kind === "group" ? (isZh() ? "撤销整批" : "Undo Batch") : (isZh() ? "撤销" : "Undo")}
                   </V2Button>
                 </If>
@@ -193,13 +219,13 @@ export function MemoryActivityTimeline(props: MemoryActivityTimelineProps) {
           <Each of={props.archive} key={(a) => a.archiveId}>
             {(entry) => (
               <View testID={`memory-archive-item-${entry().archiveId}`} style={{ paddingVertical: SPACE.sm, borderTopWidth: 1, borderTopColor: palette().border, gap: SPACE.xs }}>
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flex: 1, minWidth: 0 }}>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flex: 1, minWidth: 160 }}>
                     <MetaTag tone="default">{archiveReasonLabel(entry().reason, isZh())}</MetaTag>
                     <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink, flexShrink: 1, numberOfLines: 1, textOverflow: "ellipsis" }}>{entry().title || entry().originalFile}</Text>
-                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().inkSubtle }}>{entry().replacedAt.slice(0, 16).replace("T", " ")}</Text>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().inkSubtle, flexShrink: 0 }}>{entry().replacedAt.slice(0, 16).replace("T", " ")}</Text>
                   </View>
-                  <V2Button testID={`memory-archive-restore-${entry().archiveId}`} variant="secondary" size="xs" disabled={props.busyId === entry().archiveId} onPress={() => void props.onRestoreArchive(entry().archiveId, entry().projectCwd)}>
+                  <V2Button testID={`memory-archive-restore-${entry().archiveId}`} variant="secondary" size="xs" disabled={isBusyFor(entry().archiveId)} onPress={() => void handleRestore(entry().archiveId, entry().projectCwd)}>
                     {isZh() ? "恢复为活跃记忆" : "Restore"}
                   </V2Button>
                 </View>

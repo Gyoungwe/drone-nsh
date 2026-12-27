@@ -73,4 +73,21 @@ describe("Item #650 W3-A MemoryAutoCapturePill & TurnProposals", () => {
     await k3App.press("id:turn-k3-review-jump-bar");
     expect(k3App.texts("id:pill-harness-log").join("")).toContain("reviewK3");
   });
+
+  test("regression: ungrouped multi-memory undo-all undoes every entry and locked entries can be unlocked", async () => {
+    const app = await open(HARNESS, { width: 720, height: 320, platform: "macos", host: { params: { mode: "multi-ungrouped" } } });
+    await app.waitFor("id:memory-pill-multi");
+    await app.press("id:memory-pill-undo-all");
+    await app.waitFor("id:memory-pill-undone-notice");
+    const log = app.texts("id:pill-harness-log").join("");
+    expect(log).toContain("undoMem:act-u1:");
+    expect(log).toContain("undoMem:act-u2:");
+
+    const lockApp = await open(HARNESS, { width: 720, height: 320, platform: "macos", host: { params: { mode: "single-locked" } } });
+    await lockApp.waitFor("id:memory-pill-lock");
+    expect(lockApp.texts("id:memory-pill-lock").join("")).toContain("已加锁");
+    await lockApp.press("id:memory-pill-lock");
+    await lockApp.waitUntil(() => lockApp.texts("id:memory-pill-lock").join("").includes("加锁") && !lockApp.texts("id:memory-pill-lock").join("").includes("已加锁"));
+    expect(lockApp.texts("id:pill-harness-log").join("")).toContain("lock:act-locked:false");
+  });
 });

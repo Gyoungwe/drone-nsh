@@ -61,10 +61,12 @@ export interface MemoryConflictItem {
   readonly conflictId: string;
   readonly kind?: MemoryConflictKind;
   readonly scope?: "global" | "project";
+  readonly layer?: "global" | "project" | "core_profile";
   readonly projectCwd?: string;
   readonly sessionId?: string;
   readonly createdAt: string;
   readonly existingId?: string;
+  readonly existingFile?: string;
   readonly existingTitle?: string;
   readonly existingText?: string;
   readonly existingContent?: string;
@@ -74,6 +76,7 @@ export interface MemoryConflictItem {
   readonly candidateContent?: string;
   readonly reason: string;
   readonly status?: "pending" | "resolved";
+  readonly resolvedAt?: string;
 }
 
 export interface MemoryPolicySettings { readonly mode: MemoryPolicyMode; readonly k2AutoAppend?: boolean; readonly updatedAt?: string; }
@@ -119,7 +122,7 @@ export interface KnowledgeChangeSet {
 export interface KnowledgeBatchResolveItem {
   readonly id: string;
   readonly proposalHash: string;
-  readonly decision: "accept" | "reject";
+  readonly decision: "approve" | "accept" | "reject";
   readonly projectCwd?: string;
 }
 
@@ -145,16 +148,23 @@ export interface MemoryLedgerChangedEvent {
   readonly activityId?: string;
 }
 
+export type KnowledgeActivityAction =
+  | "create" | "append" | "update" | "undo"
+  | "k1_created" | "k2_appended" | "k3_staged" | "reverted" | "batch_resolved";
+
 export interface KnowledgeActivityEvent {
   readonly type: "knowledge_activity";
-  readonly action: "create" | "append" | "update" | "undo";
+  readonly action: KnowledgeActivityAction;
+  readonly id?: string;
   readonly proposalId: string;
   readonly relPath: string;
   readonly title: string;
   readonly tier: KnowledgeProposalTier;
   readonly projectCwd?: string;
-  readonly afterHash?: string;
+  readonly afterHash?: string | null;
   readonly summary: string;
+  readonly count?: number;
+  readonly succeededIds?: readonly string[];
 }
 
 export interface UpsertCoreProfileInput {
@@ -187,16 +197,43 @@ export function isMemoryLedgerChangedEvent(event: unknown): event is MemoryLedge
   return r.type === "memory_ledger_changed" && typeof r.version === "number" && typeof r.deltaSummary === "string";
 }
 
+export function isPendingMemoryConflict(c: MemoryConflictItem): boolean {
+  return (!c.status || c.status === "pending") && !c.resolvedAt;
+}
+
 export function isKnowledgeActivityEvent(event: unknown): event is KnowledgeActivityEvent {
   if (!event || typeof event !== "object") return false;
   const r = event as Record<string, unknown>;
-  return r.type === "knowledge_activity" && typeof r.proposalId === "string" && typeof r.relPath === "string";
+  if (r.type !== "knowledge_activity" || typeof r.action !== "string") return false;
+  if (r.action === "batch_resolved") return true;
+  return typeof r.proposalId === "string" || typeof r.id === "string";
+}
+
+export function normalizeKnowledgeActivityEvent(event: KnowledgeActivityEvent): KnowledgeActivityEvent {
+  const proposalId = event.proposalId || event.id || "";
+  const relPath = event.relPath ?? "";
+  const action: KnowledgeActivityAction =
+    event.action === "k1_created" ? "create"
+    : event.action === "k2_appended" ? "append"
+    : event.action === "reverted" ? "undo"
+    : event.action;
+  const title = event.title || relPath.split("/").pop()?.replace(/\.md$/i, "") || proposalId;
+  return {
+    ...event,
+    action,
+    proposalId,
+    relPath,
+    title,
+    tier: event.tier ?? (action === "create" ? "K1" : action === "append" ? "K2" : "K3"),
+    afterHash: event.afterHash ?? undefined,
+    summary: event.summary ?? title,
+  };
 }
 
 export function isConflictError(err: unknown): boolean {
   const code = (err as { code?: unknown } | null)?.code;
   const msg = err instanceof Error ? err.message : String(err ?? "");
-  return code === "CONFLICT" || /\bCONFLICT\b|hash mismatch|modified externally/i.test(msg);
+  return code === "CONFLICT" || /\bCONFLICT\b|hash mismatch|modified externally|changed or missing|refusing blind undo|overwritten/i.test(msg);
 }
 
 function resolveClientInvoke(client: DroneClient | null | undefined): RawInvokeFn | null {
@@ -251,7 +288,7 @@ function createMockMemoryLifecycleApi(): MemoryLifecycleRpcApi {
       archives = archives.filter((a) => a.archiveId !== archiveId);
       return { id: `restored_${archiveId}`, scope: found?.scope ?? "project", title: found?.title ?? archiveId, content: found?.originalContent ?? "", projectCwd: found?.projectCwd ?? projectCwd, updatedAt: Date.now() };
     },
-    listConflicts: async (input) => conflicts.filter((c) => c.status !== "resolved" && (!input?.projectCwd || !c.projectCwd || c.projectCwd === input.projectCwd)),
+    listConflicts: async (input) => conflicts.filter((c) => isPendingMemoryConflict(c) && (!input?.projectCwd || !c.projectCwd || c.projectCwd === input.projectCwd)),
     resolveConflict: async ({ conflictId }) => {
       conflicts = conflicts.map((c) => (c.conflictId === conflictId ? { ...c, status: "resolved" } : c));
       return { resolved: true };
@@ -265,7 +302,9 @@ function createMockMemoryLifecycleApi(): MemoryLifecycleRpcApi {
       history = history.map((h) => (h.id === id ? ((relPath = h.relPath), { ...h, undoneAt: now, reversible: false }) : h));
       return { undone: true, relPath };
     },
-    resolveProposalBatch: async (items) => ({ results: items.map((it) => ({ id: it.id, ok: true, status: it.decision === "accept" ? "applied" : "rejected" })) }),
+    resolveProposalBatch: async (items) => ({
+      results: items.map((it) => ({ id: it.id, ok: true, status: it.decision === "reject" ? "rejected" : "applied" })),
+    }),
   };
 }
 
@@ -286,6 +325,12 @@ export function createMemoryLifecycleClient(clientOrInvoke: DroneClient | RawInv
     setPolicy: (input) => invoke("memory.setPolicy", [input]),
     listProposalHistory: (input) => invoke("knowledge.listProposalHistory", input ? [input] : []),
     undoProposal: (input) => invoke("knowledge.undoProposal", [input]),
-    resolveProposalBatch: (items) => invoke("knowledge.resolveProposalBatch", [items]),
+    resolveProposalBatch: (items) =>
+      invoke("knowledge.resolveProposalBatch", [
+        items.map((it) => ({
+          ...it,
+          decision: it.decision === "accept" ? "approve" : it.decision,
+        })),
+      ]),
   };
 }

@@ -190,20 +190,32 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
   };
 
   const handleToggleItemLock = async (item: MemoryItem) => {
-    const next = !isItemLocked(item);
-    localLocks.update((prev) => ({ ...prev, [memoryItemKey(item)]: next }));
-    await props.onToggleLock?.(item.id, next, item.projectCwd);
+    const prev = isItemLocked(item);
+    const next = !prev;
+    const key = memoryItemKey(item);
+    localLocks.update((map) => ({ ...map, [key]: next }));
+    try {
+      await props.onToggleLock?.(item.id, next, item.projectCwd);
+    } catch (err) {
+      localLocks.update((map) => ({ ...map, [key]: prev }));
+      notice.set({ tone: "err", text: actionError(err, "更新加锁状态失败，请重试。", "Failed to toggle lock state.") });
+    }
   };
 
   const handlePromoteItem = async (item: MemoryItem) => {
-    if (props.onPromoteToCoreProfile) await props.onPromoteToCoreProfile(item);
-    else if (props.onUpsertCoreProfile) {
-      await props.onUpsertCoreProfile({
-        layer: item.scope, projectCwd: item.projectCwd, category: item.host ? "compute" : "convention",
-        text: `${item.title}：${item.content}`.slice(0, 120), locked: isItemLocked(item),
-      });
+    notice.set(null);
+    try {
+      if (props.onPromoteToCoreProfile) await props.onPromoteToCoreProfile(item);
+      else if (props.onUpsertCoreProfile) {
+        await props.onUpsertCoreProfile({
+          layer: item.scope, projectCwd: item.projectCwd, category: item.host ? "compute" : "convention",
+          text: `${item.title}：${item.content}`.slice(0, 120), locked: isItemLocked(item),
+        });
+      }
+      notice.set({ tone: "ok", text: isZh() ? `已提升「${item.title}」至核心画像` : `Promoted "${item.title}" to Core Profile` });
+    } catch (err) {
+      notice.set({ tone: "err", text: actionError(err, "提升至核心画像失败，请检查容量或稍后重试。", "Failed to promote to Core Profile.") });
     }
-    notice.set({ tone: "ok", text: isZh() ? `已提升「${item.title}」至核心画像` : `Promoted "${item.title}" to Core Profile` });
   };
 
   return (

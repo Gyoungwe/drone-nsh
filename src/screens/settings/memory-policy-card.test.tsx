@@ -25,4 +25,12 @@ describe("Item #650 Wave 3-B: Settings MemoryPolicyCard", () => {
     await app.waitUntil(() => app.texts().join("\n").includes("current:auto_reversible"));
     expect(app.texts().join("\n")).toContain("mode:strict_approval|mode:auto_reversible");
   });
+
+  test("regression: controlled onChangeMode failure displays inline error banner without switching mode", async () => {
+    const app = await open(HARNESS, { width: 760, height: 480, platform: "macos", host: { params: { failSave: true } } });
+    await app.waitFor("id:memory-policy-option-strict_approval");
+    await app.press("id:memory-policy-option-strict_approval");
+    await app.waitFor("id:memory-policy-error");
+    expect(app.texts("id:policy-harness-mode").join("")).toBe("current:auto_reversible");
+  });
 });

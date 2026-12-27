@@ -1,7 +1,7 @@
 import { effect, signal, Text, View } from "nsh";
 import { Toggle, ToggleGroup } from "nsh/base";
 import { normalizeScopePath } from "../../app/job-project-scope";
-import type { MemoryActivityEntry, MemoryConflictDecision, MemoryConflictItem } from "../../client/memory-lifecycle-client";
+import { isConflictError, isPendingMemoryConflict, type MemoryActivityEntry, type MemoryConflictDecision, type MemoryConflictItem } from "../../client/memory-lifecycle-client";
 import type { MemoryItem, MemoryProposal, ProjectSpace, ResolveProposalOptions } from "../../client/types";
 import { language } from "../../i18n";
 import { motionTransition } from "../../motion";
@@ -50,15 +50,20 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
   const bodyDrafts = signal<Record<string, string>>({});
   const targetCwds = signal<Record<string, string>>({});
   const resolvingIds = signal<ReadonlySet<string>>(new Set());
+  const activityBusyIds = signal<ReadonlySet<string>>(new Set());
+  const activityError = signal<string | null>(null);
   const localRecent = signal<{ key: string; scope: RecentAcceptedScope }>({ key: "", scope: "session" });
   const scopeKey = () => `${props.sessionId?.trim() ?? ""}|${normalizeScopePath(props.activeProjectCwd)}`;
   let lastScopeKey = scopeKey();
+  let disposed = false;
+  effect(() => () => { disposed = true; });
 
   effect(() => {
     const nextKey = scopeKey();
     if (nextKey !== lastScopeKey) {
       lastScopeKey = nextKey;
       editingId.set(null); collapsedMap.set({}); titleDrafts.set({}); bodyDrafts.set({}); targetCwds.set({});
+      activityError.set(null);
       if (props.recentAcceptedScope && props.recentAcceptedScope !== "session") props.onRecentAcceptedScopeChange?.("session");
       if (props.proposalError) props.onClearProposalError?.();
     }
@@ -76,8 +81,41 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
     props.onRecentAcceptedScopeChange?.(next);
   };
 
-  const pendingConflicts = () => (props.memoryConflicts ?? []).filter((c) => !c.status || c.status === "pending");
+  const pendingConflicts = () => (props.memoryConflicts ?? []).filter(isPendingMemoryConflict);
   const recentAuto = () => (props.recentActivities ?? []).filter((a) => !a.undoneAt).slice(0, 3);
+  const handleAutoLock = async (entry: MemoryActivityEntry) => {
+    if (!props.onToggleMemoryLock || activityBusyIds().has(entry.activityId)) return;
+    activityError.set(null);
+    const next = new Set(activityBusyIds()); next.add(entry.activityId); activityBusyIds.set(next);
+    try {
+      const ok = await props.onToggleMemoryLock(entry.activityId, !entry.locked);
+      if (!disposed && ok === false) activityError.set(zh() ? "更新加锁状态失败，请重试。" : "Failed to update lock state.");
+    } catch (err) {
+      if (!disposed) activityError.set(err instanceof Error ? err.message : (zh() ? "更新加锁状态失败，请重试。" : "Failed to update lock state."));
+    } finally {
+      if (!disposed) { const done = new Set(activityBusyIds()); done.delete(entry.activityId); activityBusyIds.set(done); }
+    }
+  };
+  const handleAutoUndo = async (entry: MemoryActivityEntry) => {
+    if (!props.onUndoMemoryActivity || activityBusyIds().has(entry.activityId)) return;
+    activityError.set(null);
+    const next = new Set(activityBusyIds()); next.add(entry.activityId); activityBusyIds.set(next);
+    try {
+      const raw = await props.onUndoMemoryActivity(entry.activityId, entry.undoGroupId);
+      if (disposed) return;
+      const failed = raw === false || (raw && typeof raw === "object" && "ok" in raw && (raw as { ok?: boolean }).ok === false);
+      if (failed) {
+        const obj = raw as { conflict?: boolean; error?: string };
+        activityError.set(obj.error || (obj.conflict ? (zh() ? "该记录已被手动修改，无法自动撤销。" : "Modified externally; cannot auto-undo.") : (zh() ? "撤销失败，请重试。" : "Undo failed.")));
+      }
+    } catch (err) {
+      if (!disposed) {
+        activityError.set(isConflictError(err) ? (zh() ? "该记录已被手动修改，无法自动撤销。" : "Modified externally; cannot auto-undo.") : (err instanceof Error ? err.message : (zh() ? "撤销失败，请重试。" : "Undo failed.")));
+      }
+    } finally {
+      if (!disposed) { const done = new Set(activityBusyIds()); done.delete(entry.activityId); activityBusyIds.set(done); }
+    }
+  };
   const pending = () => filterPendingMemoryProposalsForSession(props.memoryProposals, { sessionId: props.sessionId });
   const selectForScope = (scope: RecentAcceptedScope) =>
     selectScopedRecentAcceptedMemories({
@@ -151,10 +189,10 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
                       <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 16, color: palette().ink, numberOfLines: 2, textOverflow: "ellipsis" }}>{entry().summary}</Text>
                     </PressableRow>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs, flexShrink: 0 }}>
-                      <PressableRow testID={`inspector-auto-memory-lock-${entry().activityId}`} accessibilityLabel={entry().locked ? (zh() ? "解锁记忆" : "Unlock memory") : (zh() ? "加锁记忆" : "Lock memory")} hitSlop={4} onPress={() => void props.onToggleMemoryLock?.(entry().activityId, !entry().locked)} focusVisibleStyle={focusRingStyle({ offset: 1 })} style={{ padding: SPACE.xs, borderRadius: RADIUS.tag, backgroundColor: entry().locked ? accentSoft() : "transparent" }}>
+                      <PressableRow testID={`inspector-auto-memory-lock-${entry().activityId}`} disabled={activityBusyIds().has(entry().activityId)} accessibilityLabel={entry().locked ? (zh() ? "解锁记忆" : "Unlock memory") : (zh() ? "加锁记忆" : "Lock memory")} hitSlop={4} onPress={() => void handleAutoLock(entry())} focusVisibleStyle={focusRingStyle({ offset: 1 })} style={{ padding: SPACE.xs, borderRadius: RADIUS.tag, backgroundColor: entry().locked ? accentSoft() : "transparent" }}>
                         <UiIcon name="lock" size={12} color={entry().locked ? palette().primary : palette().inkMuted} />
                       </PressableRow>
-                      <PressableRow testID={`inspector-auto-memory-undo-${entry().activityId}`} accessibilityLabel={zh() ? "撤销该自动记忆" : "Undo auto memory"} hitSlop={4} onPress={() => void props.onUndoMemoryActivity?.(entry().activityId, entry().undoGroupId)} focusVisibleStyle={focusRingStyle({ offset: 1 })} style={{ padding: SPACE.xs, borderRadius: RADIUS.tag }}>
+                      <PressableRow testID={`inspector-auto-memory-undo-${entry().activityId}`} disabled={activityBusyIds().has(entry().activityId)} accessibilityLabel={zh() ? "撤销该自动记忆" : "Undo auto memory"} hitSlop={4} onPress={() => void handleAutoUndo(entry())} focusVisibleStyle={focusRingStyle({ offset: 1 })} style={{ padding: SPACE.xs, borderRadius: RADIUS.tag }}>
                         <UiIcon name="undo-2" size={12} color={palette().inkMuted} />
                       </PressableRow>
                     </View>
@@ -162,6 +200,9 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
                 )}
               </Each>
             </View>
+            <If when={Boolean(activityError())}>
+              <Text testID="inspector-auto-memory-error" style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().destructive }}>{activityError() ?? ""}</Text>
+            </If>
           </View>
         </If>
 

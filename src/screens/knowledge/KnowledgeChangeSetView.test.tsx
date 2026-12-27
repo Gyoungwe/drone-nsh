@@ -40,6 +40,13 @@ describe("Item #650 W3-C: KnowledgeChangeSetView & KnowledgeScreenBody", () => {
     expect(app.texts("id:changeset-selected-count").join("")).toContain("已选 3 / 3 篇");
     expect(app.shows("id:changeset-diff-card")).toBe(true);
 
+    // Uncheck "Select all" -> selection MUST stay at 0 / 3 (regression: must not snap back to 3 / 3)
+    await app.press("id:changeset-select-all");
+    await app.waitUntil(() => app.texts("id:changeset-selected-count").join("").includes("已选 0 / 3 篇"));
+    // Re-check "Select all" -> returns to 3 / 3
+    await app.press("id:changeset-select-all");
+    await app.waitUntil(() => app.texts("id:changeset-selected-count").join("").includes("已选 3 / 3 篇"));
+
     // Uncheck k3-3 -> selected count drops to 2 / 3
     await app.press("id:changeset-check-k3-3");
     await app.waitUntil(() => app.texts("id:changeset-selected-count").join("").includes("已选 2 / 3 篇"));
