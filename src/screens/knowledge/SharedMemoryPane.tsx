@@ -1,4 +1,4 @@
-import { effect, signal, Text, View, windowSize } from "nsh";
+import { effect, signal, Text, untracked, View, windowSize } from "nsh";
 import { Input } from "nsh/base";
 import type { DroneClient, MemoryItem, ProjectSpace } from "../../client";
 import type { MemoryPolicyMode } from "../../client/memory-lifecycle-client";
@@ -138,14 +138,25 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
     if (next.kind === "project") void refreshProjectScope(next.project);
   };
 
-  effect(() => { const activeClient = props.client; void props.memoryRevision; void reloadAll(activeClient); });
+  let disposed = false;
+  effect(() => () => { disposed = true; });
+  effect(() => {
+    const activeClient = props.client;
+    void props.memoryRevision;
+    queueMicrotask(() => { if (!disposed && props.client === activeClient) void reloadAll(activeClient); });
+  });
 
   const globalItems = () => allItems().filter((m) => m.scope === "global");
   const projectItems = (cwd: string) => allItems().filter((m) => m.scope === "project" && m.projectCwd === cwd);
   const scopeBaseItems = () => { const t = selectedScope(); return t.kind === "global" ? globalItems() : projectItems(t.project.cwd); };
   const availableHosts = () => collectAvailableHosts(scopeBaseItems());
 
-  effect(() => { const cur = selectedHost(); if (cur !== "all" && !availableHosts().some(([h]) => h === cur)) selectedHost.set("all"); });
+  effect(() => {
+    const cur = selectedHost();
+    if (cur !== "all" && !availableHosts().some(([h]) => h === cur)) {
+      queueMicrotask(() => { if (!disposed && untracked(() => selectedHost()) === cur) selectedHost.set("all"); });
+    }
+  });
 
   const scopedItems = () => filterScopedMemoryItems(scopeBaseItems(), selectedHost(), searchQuery());
   const activeScopeProjectCwd = () => { const s = selectedScope(); return s.kind === "project" ? s.project.cwd : undefined; };

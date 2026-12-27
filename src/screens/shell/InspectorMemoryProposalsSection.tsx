@@ -1,4 +1,4 @@
-import { effect, signal, Text, View } from "nsh";
+import { batch, effect, signal, Text, View } from "nsh";
 import { Toggle, ToggleGroup } from "nsh/base";
 import { normalizeScopePath } from "../../app/job-project-scope";
 import { isConflictError, isPendingMemoryConflict, type MemoryActivityEntry, type MemoryConflictDecision, type MemoryConflictItem } from "../../client/memory-lifecycle-client";
@@ -63,11 +63,18 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
     const nextKey = scopeKey();
     if (nextKey !== lastScopeKey) {
       lastScopeKey = nextKey;
-      editingId.set(null); collapsedMap.set({}); titleDrafts.set({}); bodyDrafts.set({}); targetCwds.set({});
-      lockOverrides.set({});
-      activityError.set(null);
-      if (props.recentAcceptedScope && props.recentAcceptedScope !== "session") props.onRecentAcceptedScopeChange?.("session");
-      if (props.proposalError) props.onClearProposalError?.();
+      const shouldResetScope = Boolean(props.recentAcceptedScope && props.recentAcceptedScope !== "session");
+      const shouldClearErr = Boolean(props.proposalError);
+      queueMicrotask(() => {
+        if (disposed) return;
+        batch(() => {
+          editingId.set(null); collapsedMap.set({}); titleDrafts.set({}); bodyDrafts.set({}); targetCwds.set({});
+          lockOverrides.set({});
+          activityError.set(null);
+          if (shouldResetScope) props.onRecentAcceptedScopeChange?.("session");
+          if (shouldClearErr) props.onClearProposalError?.();
+        });
+      });
     }
   });
 

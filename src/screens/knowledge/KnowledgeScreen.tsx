@@ -1,4 +1,4 @@
-import { Storage, computed, effect, signal, type ViewRef, windowSize } from "nsh";
+import { batch, Storage, computed, effect, signal, untracked, type ViewRef, windowSize } from "nsh";
 import type { KnowledgeScreenLifecycleBindings } from "../../app/memory-lifecycle-wiring";
 import type { DroneClient, KnowledgeDocument, KnowledgeNode, KnowledgeVaultInfo } from "../../client";
 import { language } from "../../i18n";
@@ -92,12 +92,11 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
     const nodes = treeNodes();
     const client = props.client;
     const seq = ++relationsSeq;
-    related.set({ backlinks: [], related: [] });
-    if (!doc) return;
     let cancelled = false;
-    const isStale = () => cancelled || seq !== relationsSeq || props.client !== client || activeDoc()?.path !== doc.path;
+    const isStale = () => cancelled || seq !== relationsSeq || props.client !== client || untracked(() => activeDoc()?.path) !== doc?.path;
 
     const loadRelations = async () => {
+      if (!doc) return;
       if (client.knowledge.relations) {
         try {
           const res = await client.knowledge.relations(doc.path);
@@ -108,10 +107,14 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
         }
       }
       const hits = await client.knowledge.search("[[").catch(() => [] as KnowledgeDocument[]);
-      if (!isStale()) related.set(relations(doc, nodes, hits, showHidden()));
+      if (!isStale()) related.set(relations(doc, nodes, hits, untracked(() => showHidden())));
     };
 
-    void loadRelations();
+    queueMicrotask(() => {
+      if (cancelled || seq !== relationsSeq) return;
+      related.set({ backlinks: [], related: [] });
+      if (doc) void loadRelations();
+    });
     return () => { cancelled = true; };
   });
 
@@ -223,45 +226,38 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
   effect(() => {
     if (!ready()) return;
     const activeClient = props.client;
+    const includeHidden = showHidden();
     ++readSeq;
     ++searchSeq;
     if (searchTimer !== undefined) { clearTimeout(searchTimer); searchTimer = undefined; }
-    loadingDoc.set(false);
-    noVaultBound.set(false);
-    treeNodes.set([]);
-    activeDoc.set(null);
     let cancelled = false;
-    searchQuery.set("");
-    searchResults.set([]);
-    banner.set(null);
-    tidyBanner.set(null);
-
-    void Promise.all([
-      readTree(activeClient).catch((err) => { if (isNoVaultError(err)) return null; throw err; }),
-      activeClient.knowledge.listVaults().catch(() => [] as KnowledgeVaultInfo[]),
-    ])
-      .then(async ([nodes, vaultList]) => {
-        if (cancelled) return;
-        vaults.set(vaultList);
-        if (nodes === null || (vaultList.length === 0 && nodes.length === 0)) {
-          noVaultBound.set(true);
-          treeNodes.set([]);
-          expandedIds.set([]);
-          activeDoc.set(null);
-          selectedPath.set(null);
-          return;
-        }
-        noVaultBound.set(false);
-        treeNodes.set(nodes);
-        expandedIds.set(collectTopFolderIds(nodes));
-        const firstPath = findFirstNotePath(nodes);
-        if (firstPath) await loadNote(firstPath, activeClient, true);
-        else { activeDoc.set(null); selectedPath.set(null); draftContent.set(""); props.onDiffPreviewChange?.(null); }
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        banner.set({ tone: "err", title: kt("kb.loadErrorTitle"), message: actionError(err, "请检查知识库目录和读取权限。", "Check the library folder and read permissions.") });
+    queueMicrotask(() => {
+      if (cancelled) return;
+      batch(() => {
+        loadingDoc.set(false); noVaultBound.set(false); treeNodes.set([]); activeDoc.set(null);
+        searchQuery.set(""); searchResults.set([]); banner.set(null); tidyBanner.set(null);
       });
+      void Promise.all([
+        activeClient.knowledge.tree({ includeHidden }).then((n) => (includeHidden ? n : visibleTree(n))).catch((err) => { if (isNoVaultError(err)) return null; throw err; }),
+        activeClient.knowledge.listVaults().catch(() => [] as KnowledgeVaultInfo[]),
+      ])
+        .then(async ([nodes, vaultList]) => {
+          if (cancelled) return;
+          vaults.set(vaultList);
+          if (nodes === null || (vaultList.length === 0 && nodes.length === 0)) {
+            noVaultBound.set(true); treeNodes.set([]); expandedIds.set([]); activeDoc.set(null); selectedPath.set(null);
+            return;
+          }
+          noVaultBound.set(false); treeNodes.set(nodes); expandedIds.set(collectTopFolderIds(nodes));
+          const firstPath = findFirstNotePath(nodes);
+          if (firstPath) await loadNote(firstPath, activeClient, true);
+          else { activeDoc.set(null); selectedPath.set(null); draftContent.set(""); props.onDiffPreviewChange?.(null); }
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          banner.set({ tone: "err", title: kt("kb.loadErrorTitle"), message: actionError(err, "请检查知识库目录和读取权限。", "Check the library folder and read permissions.") });
+        });
+    });
 
     return () => { cancelled = true; };
   });
@@ -311,12 +307,19 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
     );
   };
 
+  let disposed = false;
+  effect(() => () => { disposed = true; });
   const openVaultModal = () => { if (!canLeave()) return; bindVaultError.set(null); vaultModalOpen.set(true); };
   effect(() => {
     const requested = props.lifecycle?.getRequestedTab();
     if (!requested) return;
-    if (requested !== activeTab()) activeTab.set(requested);
-    props.lifecycle?.onClearRequestedTab();
+    queueMicrotask(() => {
+      if (disposed) return;
+      batch(() => {
+        if (requested !== untracked(() => activeTab())) activeTab.set(requested);
+        props.lifecycle?.onClearRequestedTab();
+      });
+    });
   });
   const effectiveStageWidth = () => props.stageWidth ?? windowSize().width;
   const canPickVaultFolder = () => Boolean(props.client.knowledge.pickVaultFolder || props.client.workspace.pickProjectFolder);

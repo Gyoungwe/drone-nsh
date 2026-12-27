@@ -8,13 +8,18 @@ import type {
 import type { KnowledgeProposal, KnowledgeProposalPreview, ResolveKnowledgeProposalOptions } from "../../client/types";
 import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
-import { Checkbox, InlineBanner, InsetScrollArea, MetaTag, PressableRow, Segmented, StatusChip, V2Button } from "../../primitives";
+import { Checkbox, InlineBanner, InsetScrollArea, MetaTag, PressableRow, SCROLL_AREA_BAR, Segmented, StatusChip, V2Button } from "../../primitives";
 import { accentSoft, isCompactWindow, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { DiffPreviewCard } from "./DiffPreviewCard";
+import {
+  knowledgeProposalTierLabel,
+  runKnowledgeProposalUndo,
+  stripRawConflictCode,
+  type KnowledgeUndoResult,
+} from "./knowledge-undo-helpers";
 
-export type { KnowledgeBatchItemResult, KnowledgeBatchResolveItem, KnowledgeProposalHistoryItem, KnowledgeProposalTier };
+export type { KnowledgeBatchItemResult, KnowledgeBatchResolveItem, KnowledgeProposalHistoryItem, KnowledgeProposalTier, KnowledgeUndoResult };
 export interface KnowledgeChangeSetProposal extends KnowledgeProposal { readonly tier?: KnowledgeProposalTier; readonly batchId?: string; }
-export interface KnowledgeUndoResult { readonly ok: boolean; readonly conflict?: boolean; readonly code?: string; readonly error?: string; }
 export interface KnowledgeChangeSetGroup { readonly batchId: string; readonly items: readonly KnowledgeChangeSetProposal[]; }
 
 export function isK3PendingProposal(proposal: KnowledgeChangeSetProposal): boolean {
@@ -133,7 +138,7 @@ export function KnowledgeChangeSetView(props: KnowledgeChangeSetViewProps) {
         const nextSel = new Set(selectedIds());
         for (const r of results) {
           if (r.ok) { delete nextConflicts[r.id]; nextSel.delete(r.id); }
-          else nextConflicts[r.id] = r.code === "CONFLICT" || r.status === "conflict" ? (r.error || (zh() ? "笔记已被修改，存在冲突" : "Note changed — conflict")) : (r.error || (zh() ? "处理失败" : "Failed"));
+          else nextConflicts[r.id] = r.code === "CONFLICT" || r.status === "conflict" ? (stripRawConflictCode(r.error) || (zh() ? "笔记已被修改，存在冲突" : "Note changed — conflict")) : (stripRawConflictCode(r.error) || (zh() ? "处理失败" : "Failed"));
         }
         itemConflicts.set(nextConflicts);
         selectedIds.set(nextSel);
@@ -166,25 +171,19 @@ export function KnowledgeChangeSetView(props: KnowledgeChangeSetViewProps) {
 
   const handleUndo = async (item: KnowledgeProposalHistoryItem) => {
     if (!props.onUndoProposal || undoingId() !== null) return;
-    undoingId.set(item.id);
-    try {
-      const res = await props.onUndoProposal(item);
-      if (disposed) return;
-      const isConflict = typeof res === "object" && res !== null && (res.conflict || res.code === "CONFLICT");
-      const isOk = res === true || (typeof res === "object" && res !== null && res.ok);
-      if (isConflict) {
-        historyConflicts.set({ ...historyConflicts(), [item.id]: (typeof res === "object" && res?.error) || (zh() ? "笔记在入库后被手动编辑，已取消自动回滚" : "Note edited after apply; undo blocked") });
-      } else if (isOk) {
-        const next = new Set(undoneIds()); next.add(item.id); undoneIds.set(next);
-      } else {
-        historyConflicts.set({ ...historyConflicts(), [item.id]: (typeof res === "object" && res?.error) || (zh() ? "回滚失败，请检查笔记状态。" : "Undo failed; check note status.") });
-      }
-    } catch (err) {
-      if (!disposed) historyConflicts.set({ ...historyConflicts(), [item.id]: actionError(err, "回滚失败，请检查笔记是否已被修改。", "Undo failed; check if the note changed.") });
-    } finally { if (!disposed) undoingId.set(null); }
+    await runKnowledgeProposalUndo({
+      item,
+      onUndo: props.onUndoProposal,
+      isDisposed: () => disposed,
+      zh,
+      setUndoing: (id) => undoingId.set(id),
+      markUndone: (id) => { const next = new Set(undoneIds()); next.add(id); undoneIds.set(next); },
+      setConflict: (id, msg) => historyConflicts.set({ ...historyConflicts(), [id]: msg }),
+      variant: "changeset",
+    });
   };
 
-  const tierLabel = (t: KnowledgeProposalTier) => t === "K1" ? (zh() ? "K1 新建" : "K1 New") : t === "K2" ? (zh() ? "K2 追加" : "K2 Append") : (zh() ? "K3 已采纳" : "K3 Applied");
+  const tierLabel = (t: KnowledgeProposalTier) => knowledgeProposalTierLabel(t, zh());
   const shouldRender = () => k3Items().length > 0 || viewMode() === "history" || historyItems().length > 0;
 
   return (
@@ -223,7 +222,7 @@ export function KnowledgeChangeSetView(props: KnowledgeChangeSetViewProps) {
 
         <If when={viewMode() === "pending" && k3Items().length > 0}>
           <View testID="changeset-split-body" style={{ flex: 1, minHeight: 0, flexDirection: isWide() ? "row" : "column", gap: SPACE.md }}>
-            <InsetScrollArea testID="changeset-file-list" style={{ width: isWide() ? 312 : "100%", flexShrink: 0 }} contentStyle={{ gap: SPACE.sm }}>
+            <InsetScrollArea testID="changeset-file-list" style={{ width: isWide() ? 312 : "100%", flexShrink: 0 }} contentStyle={{ gap: SPACE.sm, paddingRight: SCROLL_AREA_BAR.gutterRight }}>
               <Each of={groups()} key={(g) => g.batchId}>
                 {(group) => (
                   <View testID={`changeset-group-${group().batchId}`} style={{ gap: SPACE.xs }}>
@@ -280,7 +279,7 @@ export function KnowledgeChangeSetView(props: KnowledgeChangeSetViewProps) {
         </If>
 
         <If when={viewMode() === "history" && historyItems().length > 0}>
-          <InsetScrollArea testID="changeset-history-list" contentStyle={{ gap: SPACE.xs }}>
+          <InsetScrollArea testID="changeset-history-list" contentStyle={{ gap: SPACE.xs, paddingRight: SCROLL_AREA_BAR.gutterRight }}>
             <Each of={historyItems()} key={(h) => h.id}>
               {(item) => (
                 <View testID={`changeset-history-item-${item().id}`} style={{ paddingVertical: SPACE.sm, borderBottomWidth: 1, borderBottomColor: palette().border, gap: SPACE.xs }}>

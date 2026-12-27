@@ -2,9 +2,11 @@ import { effect, signal, Text, View, windowSize } from "nsh";
 import { isPendingMemoryConflict, type MemoryConflictDecision, type MemoryConflictItem } from "../../client/memory-lifecycle-client";
 import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
-import { InlineBanner, MetaTag, UiIcon, V2Button } from "../../primitives";
+import { CountBadge, InlineBanner, MetaTag, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
-import { computeConflictWordDiff, type ConflictDiffSpan } from "./memory-conflict-diff";
+import { ConflictDiffSpans } from "./ConflictDiffSpans";
+import { formatLocalShortDateTime } from "./knowledge-undo-helpers";
+import { computeConflictWordDiff } from "./memory-conflict-diff";
 
 export type { MemoryConflictDecision, MemoryConflictItem };
 
@@ -57,28 +59,6 @@ export function MemoryConflictInbox(props: MemoryConflictInboxProps) {
     }
   };
 
-  const renderDiffSpans = (spans: readonly ConflictDiffSpan[], testID: string) => (
-    <View testID={testID} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline" }}>
-      <Each of={spans} key={(_, idx) => String(idx)}>
-        {(span) => (
-          <Text
-            style={{
-              fontSize: TYPOGRAPHY.fontSize.sm,
-              lineHeight: 20,
-              color: span().kind === "removed" ? palette().destructive : span().kind === "added" ? palette().ok : palette().ink,
-              backgroundColor: span().kind === "removed" ? palette().destructiveSurface : span().kind === "added" ? palette().okSurface : "transparent",
-              fontWeight: span().kind === "same" ? "400" : "600",
-              borderRadius: span().kind === "same" ? RADIUS.none : RADIUS.swatch,
-              paddingHorizontal: span().kind === "same" ? SPACE.none : SPACE.xxs,
-            }}
-          >
-            {span().text}
-          </Text>
-        )}
-      </Each>
-    </View>
-  );
-
   return (
     <If when={pendingConflicts().length > 0}>
       <View
@@ -90,11 +70,7 @@ export function MemoryConflictInbox(props: MemoryConflictInboxProps) {
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "600", color: palette().ink }}>
             {isZh() ? "需你确认的冲突" : "Conflicts Requiring Review"}
           </Text>
-          <View testID="memory-conflict-count" style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xxs, borderRadius: RADIUS.pill, backgroundColor: palette().warnSurface }}>
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().warn }}>
-              {String(pendingConflicts().length)}
-            </Text>
-          </View>
+          <CountBadge testID="memory-conflict-count" tone="warn" count={pendingConflicts().length} />
         </View>
 
         <If when={Boolean(errorNotice())}>
@@ -118,7 +94,7 @@ export function MemoryConflictInbox(props: MemoryConflictInboxProps) {
                     {conflictReasonLabel(item().reason, isZh())}
                   </MetaTag>
                   <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().inkSubtle }}>
-                    {item().createdAt.slice(0, 16).replace("T", " ")}
+                    {formatLocalShortDateTime(item().createdAt)}
                   </Text>
                 </View>
 
@@ -140,7 +116,7 @@ export function MemoryConflictInbox(props: MemoryConflictInboxProps) {
                     <If when={Boolean(item().existingTitle)}>
                       <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>{item().existingTitle ?? ""}</Text>
                     </If>
-                    {renderDiffSpans(diff().existingSpans, `memory-conflict-existing-diff-${item().conflictId}`)}
+                    <ConflictDiffSpans spans={diff().existingSpans} testID={`memory-conflict-existing-diff-${item().conflictId}`} />
                   </View>
 
                   <View style={paneStyle()}>
@@ -150,7 +126,7 @@ export function MemoryConflictInbox(props: MemoryConflictInboxProps) {
                     <If when={Boolean(item().candidateTitle)}>
                       <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>{item().candidateTitle ?? ""}</Text>
                     </If>
-                    {renderDiffSpans(diff().candidateSpans, `memory-conflict-candidate-diff-${item().conflictId}`)}
+                    <ConflictDiffSpans spans={diff().candidateSpans} testID={`memory-conflict-candidate-diff-${item().conflictId}`} />
                   </View>
                 </View>
 

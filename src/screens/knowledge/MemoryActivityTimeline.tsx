@@ -4,6 +4,7 @@ import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
 import { InlineBanner, MetaTag, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import { formatLocalShortDateTime, resolveMemoryUndoConflictMessage } from "./knowledge-undo-helpers";
 
 export type { MemoryActivityEntry, MemoryArchiveEntry };
 
@@ -193,7 +194,7 @@ export function MemoryActivityTimeline(props: MemoryActivityTimelineProps) {
       const res = await fn();
       if (disposed) return;
       if (res?.conflict) {
-        conflictNotice.set(res.message || (isZh() ? "CONFLICT：文件已被手动修改，已取消自动回滚。" : "CONFLICT: File was edited since; automatic undo aborted."));
+        conflictNotice.set(resolveMemoryUndoConflictMessage(isZh(), res.message));
       } else if (res && res.undone === false) {
         conflictNotice.set(res.message || (isZh() ? "撤销操作失败，请重试。" : "Undo failed. Please try again."));
       }
@@ -201,7 +202,7 @@ export function MemoryActivityTimeline(props: MemoryActivityTimelineProps) {
       if (!disposed) {
         conflictNotice.set(
           isConflictError(err)
-            ? (isZh() ? "CONFLICT：文件已被手动修改，无法自动撤销。" : "CONFLICT: File was edited since; cannot undo.")
+            ? resolveMemoryUndoConflictMessage(isZh())
             : actionError(err, "撤销操作失败，请重试。", "Undo failed. Please try again."),
         );
       }
@@ -303,7 +304,7 @@ export function MemoryActivityTimeline(props: MemoryActivityTimelineProps) {
                     <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flex: 1, minWidth: 160 }}>
                       <MetaTag tone="default">{archiveReasonLabel(entry().reason, isZh())}</MetaTag>
                       <Text testID={`memory-archive-title-${entry().archiveId}`} style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink, flexShrink: 1, numberOfLines: 1, textOverflow: "ellipsis" }}>{display().title}</Text>
-                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().inkSubtle, flexShrink: 0 }}>{entry().replacedAt.slice(0, 16).replace("T", " ")}</Text>
+                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().inkSubtle, flexShrink: 0 }}>{formatLocalShortDateTime(entry().replacedAt)}</Text>
                     </View>
                     <V2Button testID={`memory-archive-restore-${entry().archiveId}`} variant="secondary" size="xs" disabled={isBusyFor(entry().archiveId)} onPress={() => void handleRestore(entry().archiveId, entry().projectCwd)}>
                       {isZh() ? "恢复为活跃记忆" : "Restore"}

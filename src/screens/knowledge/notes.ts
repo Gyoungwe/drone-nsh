@@ -4,7 +4,17 @@ import type { KnowledgeDocument, KnowledgeNode } from "../../client";
 
 const header = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)^(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/m;
 const reserved = /^(?:system|setup|automation|checklist|templates?|indexes|index|navigation|dashboard|attachments?|generated|auto-generated|系统|模板|索引|导航)(?:\/|$)/i;
-const folders = /^(?:indexes|templates?|templater|attachments?|模板|笔记模板|附件|索引|\.obsidian)$/i;
+const BARE_HIDDEN_TAGS = new Set(["system", "template", "index"]);
+const HIDDEN_FOLDERS = new Set([
+  "indexes", "templates", "template", "templater", "attachments", "attachment",
+  "_templates", "_index", "_system", "_meta", "system", "meta", "assets", "images",
+  "00-system", "00-templates", "99-templates",
+  "模板", "笔记模板", "附件", "索引", "系统",
+]);
+
+function isHiddenFolder(name: string): boolean {
+  return name.startsWith(".") || HIDDEN_FOLDERS.has(name.toLowerCase());
+}
 
 // Only inspect top-level metadata, never prose, examples or a later thematic break.
 function metadata(content: string) {
@@ -12,9 +22,11 @@ function metadata(content: string) {
   return match?.index === 0 ? match[1] ?? "" : "";
 }
 
-// Bare tags belong to the user. Only Drone owns this tag namespace.
+// Align bare system/template/index tags and drone/* namespace with backend knowledge-helpers.ts.
 function systemTag(token: string) {
-  const tag = token.replace(/^#/, "");
+  const tag = token.replace(/^#+/, "").trim();
+  if (!tag) return false;
+  if (BARE_HIDDEN_TAGS.has(tag.toLowerCase())) return true;
   return /^drone\//i.test(tag) && reserved.test(tag.slice(6));
 }
 
@@ -44,7 +56,7 @@ export function visibleNote(path: string, title: string, tags: readonly string[]
   if (internalFields(yaml) || tags.some(systemTag)) return false;
   const parts = path.replaceAll("\\", "/").split("/");
   const base = parts.pop()!.replace(/\.md$/i, "");
-  if (parts.some(p => folders.test(p))) return false;
+  if (parts.some(isHiddenFolder)) return false;
   if (!parts.length && /^home$/i.test(base) && (/^schema:/im.test(yaml) || /pi-agent-managed:start/.test(content))) return false;
   if (/<%|\{\{(?:title|date|time)\}\}/i.test(title + base)) return false;
   if (parts.some(p => /^inbox$/i.test(p))) {
@@ -62,7 +74,7 @@ export function visibleTree(nodes: readonly KnowledgeNode[], docs = new Map<stri
   const result: KnowledgeNode[] = [];
   for (const node of nodes) {
     if (node.kind === "folder") {
-      if (folders.test(node.title)) continue;
+      if (isHiddenFolder(node.title)) continue;
       const children = visibleTree(node.children ?? [], docs);
       if (children.length) result.push({ ...node, children });
     } else {

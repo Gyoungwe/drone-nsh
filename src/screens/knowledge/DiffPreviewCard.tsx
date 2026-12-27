@@ -1,8 +1,12 @@
 import { Scroll, signal, Text, View } from "nsh";
 import { DiffView } from "nsh/base";
+import { language } from "../../i18n";
 import { MetaTag, Segmented, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { kt } from "./strings";
+
+export const MAX_LINE_DIFF_LINES = 400;
+export const MAX_LINE_DIFF_CELLS = 120_000;
 
 export interface DiffLineRow {
   readonly id: string;
@@ -16,14 +20,31 @@ export interface ComputedDiff {
   readonly rows: readonly DiffLineRow[];
   readonly added: number;
   readonly removed: number;
+  readonly truncated?: boolean;
 }
 
-/** LCS-based line diff with accurate old/new line numbers. */
+/** LCS-based line diff with accurate old/new line numbers and O(mn) large-file guard. */
 export function computeLineDiff(before: string, after: string): ComputedDiff {
+  if (before === after) {
+    return { rows: [], added: 0, removed: 0, truncated: false };
+  }
   const a = before.length === 0 ? [] : before.split("\n");
   const b = after.length === 0 ? [] : after.split("\n");
   const m = a.length;
   const n = b.length;
+  if (m > MAX_LINE_DIFF_LINES || n > MAX_LINE_DIFF_LINES || m * n > MAX_LINE_DIFF_CELLS) {
+    let prefix = 0;
+    const minLen = Math.min(m, n);
+    while (prefix < minLen && a[prefix] === b[prefix]) prefix++;
+    let suffix = 0;
+    while (suffix < minLen - prefix && a[m - 1 - suffix] === b[n - 1 - suffix]) suffix++;
+    return {
+      rows: [],
+      added: Math.max(0, n - prefix - suffix),
+      removed: Math.max(0, m - prefix - suffix),
+      truncated: true,
+    };
+  }
   const dp: number[][] = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0));
   for (let i = m - 1; i >= 0; i--) {
     for (let j = n - 1; j >= 0; j--) {
@@ -59,7 +80,7 @@ export function computeLineDiff(before: string, after: string): ComputedDiff {
     rows.push({ id: `a-${seq++}`, kind: "add", oldLine: null, newLine: j + 1, text: b[j++] });
     added++;
   }
-  return { rows, added, removed };
+  return { rows, added, removed, truncated: false };
 }
 
 export interface DiffPreviewCardProps {
@@ -162,7 +183,7 @@ export function DiffPreviewCard(props: DiffPreviewCardProps) {
         </View>
       </If>
 
-      <If when={hasChanges() && mode() === "unified"}>
+      <If when={hasChanges() && mode() === "unified" && !diff().truncated}>
         <Scroll
           testID="diff-unified-scroll"
           style={{
@@ -220,7 +241,17 @@ export function DiffPreviewCard(props: DiffPreviewCardProps) {
         </Scroll>
       </If>
 
-      <If when={hasChanges() && mode() === "native"}>
+      <If when={hasChanges() && (mode() === "native" || Boolean(diff().truncated))}>
+        <If when={Boolean(diff().truncated) && mode() === "unified"}>
+          <Text
+            testID="diff-large-file-fallback"
+            style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, paddingHorizontal: SPACE.xs }}
+          >
+            {language() === "zh"
+              ? "文档较长，已自动切换至原生对比视图以保持流畅。"
+              : "Large note detected — switched to native diff view for smooth scrolling."}
+          </Text>
+        </If>
         <DiffView
           testID="diff-native-view"
           oldValue={props.before}
