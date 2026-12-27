@@ -1,72 +1,104 @@
+import type {
+  CoreProfileItem as ProtocolCoreProfileItem,
+  CoreProfileSnapshot as ProtocolCoreProfileSnapshot,
+  DemoteCoreProfileInput,
+  DemoteCoreProfileResult,
+  KnowledgeActivityEvent as ProtocolKnowledgeActivityEvent,
+  KnowledgeBatchResolveItem as ProtocolKnowledgeBatchResolveItem,
+  KnowledgeBatchResolveResult,
+  KnowledgeChangeSet,
+  KnowledgeProposalHistoryItem as ProtocolKnowledgeProposalHistoryItem,
+  KnowledgeProposalTier,
+  ListCoreProfileInput,
+  ListMemoryActivityInput,
+  ListMemoryArchiveInput,
+  ListMemoryConflictsInput,
+  MemoryActivityAction,
+  MemoryActivityEntry as ProtocolMemoryActivityEntry,
+  MemoryActivityOrigin,
+  MemoryArchiveEntry as ProtocolMemoryArchiveEntry,
+  MemoryConflictDecision,
+  MemoryConflictItem as ProtocolMemoryConflictItem,
+  MemoryLedgerChangedEvent,
+  MemoryPolicyMode,
+  MemoryPolicySettings as ProtocolMemoryPolicySettings,
+  MemoryRiskTier,
+  ResolveMemoryConflictInput,
+  ResolveMemoryConflictResult,
+  RestoreMemoryArchiveInput,
+  ToggleMemoryLockInput,
+  ToggleMemoryLockResult,
+  UndoMemoryActivityInput,
+  UndoMemoryActivityResult,
+  UpsertCoreProfileInput as ProtocolUpsertCoreProfileInput,
+} from "./protocol.generated";
 import type { DroneClient, MemoryItem } from "./types";
 
-export type MemoryRiskTier = "L1_AUTO" | "L2_AUTO_ARCHIVE" | "L3_CONFIRM";
-export type MemoryOrigin = "auto_chat" | "ask_user" | "sleep_tidy" | "tool_save" | "user_manual";
-export type CoreProfileCategory = "identity" | "writing" | "style" | "plotting" | "compute" | "convention" | "general";
-export type MemoryActivityAction = "add" | "supersede" | "consolidate" | "archive" | "promote_core" | "demote_core";
+export type {
+  DemoteCoreProfileInput,
+  DemoteCoreProfileResult,
+  KnowledgeBatchResolveResult,
+  KnowledgeChangeSet,
+  KnowledgeProposalTier,
+  ListCoreProfileInput,
+  ListMemoryActivityInput,
+  ListMemoryArchiveInput,
+  ListMemoryConflictsInput,
+  MemoryActivityAction,
+  MemoryActivityOrigin,
+  MemoryConflictDecision,
+  MemoryLedgerChangedEvent,
+  MemoryPolicyMode,
+  MemoryRiskTier,
+  ResolveMemoryConflictInput,
+  ResolveMemoryConflictResult,
+  RestoreMemoryArchiveInput,
+  ToggleMemoryLockInput,
+  ToggleMemoryLockResult,
+  UndoMemoryActivityInput,
+  UndoMemoryActivityResult,
+};
+
+export type MemoryOrigin = MemoryActivityOrigin;
+export type CoreProfileCategory = "identity" | "writing" | "style" | "plotting" | "compute" | "convention" | "general" | (string & {});
 export type MemoryArchiveReason = "superseded" | "consolidated" | "expired" | "user_forgot" | "user_undo";
 export type MemoryConflictKind = "locked_rule" | "rule_contradiction" | "bulk_archive";
-export type MemoryConflictDecision = "keep_existing" | "adopt_new" | "keep_both";
-export type MemoryPolicyMode = "auto_reversible" | "strict_approval";
-export type KnowledgeProposalTier = "K1" | "K2" | "K3";
 
-export interface CoreProfileItem {
-  readonly id: string;
-  readonly layer: "global" | "project";
+export interface CoreProfileItem extends Omit<ProtocolCoreProfileItem, "category" | "origin"> {
   readonly category: CoreProfileCategory;
-  readonly text: string;
-  readonly locked: boolean;
-  readonly origin?: MemoryOrigin;
-  readonly projectCwd?: string;
+  readonly origin?: string;
   readonly createdAt?: string;
-  readonly updatedAt: string;
 }
 
-export interface CoreProfileSnapshot { readonly global: readonly CoreProfileItem[]; readonly project: readonly CoreProfileItem[]; readonly maxTotal: number; }
+export interface CoreProfileSnapshot extends Omit<ProtocolCoreProfileSnapshot, "global" | "project"> {
+  readonly global: readonly CoreProfileItem[];
+  readonly project: readonly CoreProfileItem[];
+}
 
-export interface MemoryActivityEntry {
+export interface UpsertCoreProfileInput extends Omit<ProtocolUpsertCoreProfileInput, "category"> {
+  readonly category: CoreProfileCategory;
+}
+
+export interface MemoryActivityEntry extends Omit<ProtocolMemoryActivityEntry, "v" | "affectedFiles" | "archiveIds" | "revisionIds"> {
   readonly v?: 1;
-  readonly activityId: string;
-  readonly undoGroupId?: string;
-  readonly createdAt: string;
-  readonly sessionId?: string;
-  readonly projectCwd?: string;
-  readonly layer: "global" | "project" | "core_profile";
-  readonly riskTier: "L1_AUTO" | "L2_AUTO_ARCHIVE";
-  readonly origin: MemoryOrigin;
-  readonly action: MemoryActivityAction;
-  readonly summary: string;
   readonly affectedFiles: readonly string[];
   readonly archiveIds: readonly string[];
   readonly revisionIds: readonly number[];
-  readonly reversible: boolean;
-  readonly undoneAt?: string;
   readonly locked?: boolean;
 }
 
-export interface MemoryArchiveEntry {
-  readonly archiveId: string;
-  readonly originalFile: string;
-  readonly originalContent: string;
-  readonly title?: string;
+export interface MemoryArchiveEntry extends Omit<ProtocolMemoryArchiveEntry, "v" | "layer"> {
+  readonly v?: 1;
+  readonly layer?: "global" | "project";
   readonly scope?: "global" | "project";
-  readonly projectCwd?: string;
-  readonly replacedAt: string;
-  readonly replacedBy?: string;
-  readonly reason: MemoryArchiveReason | string;
-  readonly undoGroupId?: string;
+  readonly title?: string;
 }
 
-export interface MemoryConflictItem {
-  readonly conflictId: string;
-  readonly kind?: MemoryConflictKind;
-  readonly scope?: "global" | "project";
+export interface MemoryConflictItem extends Omit<ProtocolMemoryConflictItem, "layer" | "existingText" | "existingLocked" | "candidateText" | "candidateOrigin"> {
   readonly layer?: "global" | "project" | "core_profile";
-  readonly projectCwd?: string;
+  readonly scope?: "global" | "project";
+  readonly kind?: MemoryConflictKind;
   readonly sessionId?: string;
-  readonly createdAt: string;
-  readonly existingId?: string;
-  readonly existingFile?: string;
   readonly existingTitle?: string;
   readonly existingText?: string;
   readonly existingContent?: string;
@@ -74,26 +106,24 @@ export interface MemoryConflictItem {
   readonly candidateTitle?: string;
   readonly candidateText?: string;
   readonly candidateContent?: string;
-  readonly reason: string;
+  readonly candidateOrigin?: string;
   readonly status?: "pending" | "resolved";
-  readonly resolvedAt?: string;
 }
 
-export interface MemoryPolicySettings { readonly mode: MemoryPolicyMode; readonly k2AutoAppend?: boolean; readonly updatedAt?: string; }
+export interface MemoryPolicySettings extends ProtocolMemoryPolicySettings {
+  readonly k2AutoAppend?: boolean;
+  readonly updatedAt?: string;
+}
 
-export interface KnowledgeProposalHistoryItem {
-  readonly id: string;
+export interface KnowledgeProposalHistoryItem extends Omit<ProtocolKnowledgeProposalHistoryItem, "relPath" | "status" | "autoApplied" | "reviewedAt" | "reversible"> {
   readonly proposalId?: string;
   readonly relPath?: string;
   readonly targetPath?: string;
-  readonly title: string;
-  readonly tier: KnowledgeProposalTier;
   readonly action?: "create" | "append" | "update";
-  readonly status?: "applied" | "reverted" | "rejected";
-  readonly summary?: string;
+  readonly status?: ProtocolKnowledgeProposalHistoryItem["status"];
+  readonly autoApplied?: boolean;
+  readonly reviewedAt?: string;
   readonly proposalHash?: string;
-  readonly afterHash?: string;
-  readonly beforeHash?: string;
   readonly projectCwd?: string;
   readonly createdAt?: string;
   readonly appliedAt?: string;
@@ -101,87 +131,41 @@ export interface KnowledgeProposalHistoryItem {
   readonly reversible?: boolean;
 }
 
-export interface KnowledgeChangeSetItem {
-  readonly id: string;
-  readonly proposalHash: string;
-  readonly relPath: string;
-  readonly title: string;
-  readonly tier: KnowledgeProposalTier;
-  readonly summary?: string;
+export interface KnowledgeBatchResolveItem extends Omit<ProtocolKnowledgeBatchResolveItem, "decision"> {
+  readonly decision: ProtocolKnowledgeBatchResolveItem["decision"] | "accept";
 }
 
-export interface KnowledgeChangeSet {
-  readonly batchId: string;
-  readonly title?: string;
-  readonly summary?: string;
-  readonly projectCwd?: string;
-  readonly createdAt: string;
-  readonly items: readonly KnowledgeChangeSetItem[];
-}
+export type KnowledgeBatchResolveOutcome = KnowledgeBatchResolveResult["results"][number];
+export type KnowledgeActivityAction = ProtocolKnowledgeActivityEvent["action"] | "create" | "append" | "update" | "undo";
 
-export interface KnowledgeBatchResolveItem {
-  readonly id: string;
-  readonly proposalHash: string;
-  readonly decision: "approve" | "accept" | "reject";
-  readonly projectCwd?: string;
-}
-
-export interface KnowledgeBatchResolveOutcome {
-  readonly id: string;
-  readonly ok: boolean;
-  readonly status?: "applied" | "rejected" | "conflict" | "error";
-  readonly targetPath?: string;
-  readonly error?: string;
-  readonly code?: string;
-}
-
-export interface KnowledgeBatchResolveResult { readonly results: readonly KnowledgeBatchResolveOutcome[]; }
-export interface UndoActivityResult { readonly undone: boolean; readonly restoredFiles: readonly string[]; readonly removedFiles: readonly string[]; }
-export interface UndoProposalResult { readonly undone: boolean; readonly relPath?: string; }
-
-export interface MemoryLedgerChangedEvent {
-  readonly type: "memory_ledger_changed";
-  readonly version: number;
-  readonly scope: "global" | "project" | "core_profile";
-  readonly projectCwd?: string;
-  readonly deltaSummary: string;
-  readonly activityId?: string;
-}
-
-export type KnowledgeActivityAction =
-  | "create" | "append" | "update" | "undo"
-  | "k1_created" | "k2_appended" | "k3_staged" | "reverted" | "batch_resolved";
-
-export interface KnowledgeActivityEvent {
-  readonly type: "knowledge_activity";
+export interface KnowledgeActivityEvent extends Omit<ProtocolKnowledgeActivityEvent, "action" | "proposalId" | "relPath" | "title" | "tier" | "summary"> {
   readonly action: KnowledgeActivityAction;
-  readonly id?: string;
   readonly proposalId: string;
   readonly relPath: string;
   readonly title: string;
   readonly tier: KnowledgeProposalTier;
-  readonly projectCwd?: string;
-  readonly afterHash?: string | null;
   readonly summary: string;
-  readonly count?: number;
-  readonly succeededIds?: readonly string[];
 }
 
-export interface UpsertCoreProfileInput {
-  readonly id?: string; readonly layer: "global" | "project"; readonly projectCwd?: string;
-  readonly category: CoreProfileCategory; readonly text: string; readonly locked?: boolean;
+export interface UndoActivityResult extends Omit<UndoMemoryActivityResult, "undone" | "restoredFiles" | "removedFiles"> {
+  readonly undone: boolean;
+  readonly restoredFiles: readonly string[];
+  readonly removedFiles: readonly string[];
 }
+
+export interface UndoProposalResult { readonly undone: boolean; readonly relPath?: string; }
 
 export interface MemoryLifecycleRpcApi {
-  listCoreProfile(input?: { projectCwd?: string }): Promise<CoreProfileSnapshot>;
+  listCoreProfile(input?: ListCoreProfileInput): Promise<CoreProfileSnapshot>;
   upsertCoreProfile(input: UpsertCoreProfileInput): Promise<CoreProfileItem>;
-  toggleLock(input: { id: string; locked: boolean; projectCwd?: string }): Promise<{ id: string; locked: boolean; updatedAt: string }>;
-  listActivity(input?: { sessionId?: string; projectCwd?: string; limit?: number }): Promise<MemoryActivityEntry[]>;
-  undoActivity(input: { activityId?: string; undoGroupId?: string }): Promise<UndoActivityResult>;
-  listArchive(input?: { scope?: "global" | "project"; projectCwd?: string; limit?: number }): Promise<MemoryArchiveEntry[]>;
-  restoreArchive(input: { archiveId: string; projectCwd?: string }): Promise<MemoryItem>;
-  listConflicts(input?: { projectCwd?: string }): Promise<MemoryConflictItem[]>;
-  resolveConflict(input: { conflictId: string; decision: MemoryConflictDecision }): Promise<{ resolved: boolean }>;
+  demoteCoreProfile(input: DemoteCoreProfileInput): Promise<DemoteCoreProfileResult>;
+  toggleLock(input: ToggleMemoryLockInput): Promise<ToggleMemoryLockResult>;
+  listActivity(input?: ListMemoryActivityInput): Promise<MemoryActivityEntry[]>;
+  undoActivity(input: UndoMemoryActivityInput): Promise<UndoActivityResult>;
+  listArchive(input?: ListMemoryArchiveInput): Promise<MemoryArchiveEntry[]>;
+  restoreArchive(input: RestoreMemoryArchiveInput): Promise<MemoryItem>;
+  listConflicts(input?: ListMemoryConflictsInput): Promise<MemoryConflictItem[]>;
+  resolveConflict(input: ResolveMemoryConflictInput): Promise<{ resolved: boolean }>;
   getPolicy(): Promise<MemoryPolicySettings>;
   setPolicy(input: { mode: MemoryPolicyMode }): Promise<MemoryPolicySettings>;
   listProposalHistory(input?: { projectCwd?: string; limit?: number }): Promise<KnowledgeProposalHistoryItem[]>;
@@ -264,10 +248,16 @@ function createMockMemoryLifecycleApi(): MemoryLifecycleRpcApi {
       coreItems = [item, ...coreItems.filter((x) => x.id !== item.id)].slice(0, 30);
       return item;
     },
+    demoteCoreProfile: async ({ id, scope }) => {
+      const found = coreItems.find((i) => i.id === id);
+      coreItems = coreItems.filter((i) => i.id !== id);
+      const layer = scope ?? found?.layer ?? "global";
+      return { demoted: true, id, targetPath: `${layer}/user_demoted_${id}.md` };
+    },
     toggleLock: async ({ id, locked }) => {
       const updatedAt = new Date().toISOString();
       coreItems = coreItems.map((i) => (i.id === id ? { ...i, locked, updatedAt } : i));
-      activities = activities.map((a) => (a.activityId === id ? { ...a, locked } : a));
+      activities = activities.map((a) => ((a.targetId ?? a.activityId) === id || a.activityId === id ? { ...a, locked } : a));
       return { id, locked, updatedAt };
     },
     listActivity: async (input) => activities.filter((a) => (!input?.sessionId || a.sessionId === input.sessionId) && (!input?.projectCwd || !a.projectCwd || a.projectCwd === input.projectCwd)).slice(0, input?.limit ?? 50),
@@ -282,11 +272,11 @@ function createMockMemoryLifecycleApi(): MemoryLifecycleRpcApi {
       });
       return { undone: removed.length > 0, restoredFiles: [], removedFiles: removed };
     },
-    listArchive: async (input) => archives.filter((a) => (!input?.scope || a.scope === input.scope) && (!input?.projectCwd || a.projectCwd === input.projectCwd)).slice(0, input?.limit ?? 50),
+    listArchive: async (input) => archives.filter((a) => (!input?.scope || (a.scope ?? a.layer) === input.scope) && (!input?.projectCwd || a.projectCwd === input.projectCwd)).slice(0, input?.limit ?? 50),
     restoreArchive: async ({ archiveId, projectCwd }) => {
       const found = archives.find((a) => a.archiveId === archiveId);
       archives = archives.filter((a) => a.archiveId !== archiveId);
-      return { id: `restored_${archiveId}`, scope: found?.scope ?? "project", title: found?.title ?? archiveId, content: found?.originalContent ?? "", projectCwd: found?.projectCwd ?? projectCwd, updatedAt: Date.now() };
+      return { id: `restored_${archiveId}`, scope: found?.scope ?? found?.layer ?? "project", title: found?.title ?? archiveId, content: found?.originalContent ?? "", projectCwd: found?.projectCwd ?? projectCwd, updatedAt: Date.now() };
     },
     listConflicts: async (input) => conflicts.filter((c) => isPendingMemoryConflict(c) && (!input?.projectCwd || !c.projectCwd || c.projectCwd === input.projectCwd)),
     resolveConflict: async ({ conflictId }) => {
@@ -314,6 +304,7 @@ export function createMemoryLifecycleClient(clientOrInvoke: DroneClient | RawInv
   return {
     listCoreProfile: (input) => invoke("memory.listCoreProfile", input ? [input] : []),
     upsertCoreProfile: (input) => invoke("memory.upsertCoreProfile", [input]),
+    demoteCoreProfile: (input) => invoke("memory.demoteCoreProfile", [input]),
     toggleLock: (input) => invoke("memory.toggleLock", [input]),
     listActivity: (input) => invoke("memory.listActivity", input ? [input] : []),
     undoActivity: (input) => invoke("memory.undoActivity", [input]),

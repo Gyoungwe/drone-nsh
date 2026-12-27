@@ -151,8 +151,7 @@ export function createMemoryLifecycleWiring(deps: MemoryLifecycleWiringDeps) {
     onUpsertCoreProfile: async (input) => { await lifecycle.upsertCoreProfile(input); },
     onToggleLock: async (id, locked) => { await lifecycle.toggleLock(id, locked); },
     onDemoteCoreProfile: async (item) => {
-      await deps.getClient().memory?.upsert?.({ scope: item.layer, projectCwd: item.projectCwd, title: item.category, content: item.text });
-      await lifecycle.refreshCoreProfile();
+      await lifecycle.demoteCoreProfile({ id: item.id, scope: item.layer, projectCwd: item.projectCwd });
       deps.onRefreshMemory?.();
     },
     onPromoteToCoreProfile: async (item) => {

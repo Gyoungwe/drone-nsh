@@ -88,7 +88,7 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
     activityError.set(null);
     const next = new Set(activityBusyIds()); next.add(entry.activityId); activityBusyIds.set(next);
     try {
-      const ok = await props.onToggleMemoryLock(entry.activityId, !entry.locked);
+      const ok = await props.onToggleMemoryLock(entry.targetId ?? entry.activityId, !entry.locked);
       if (!disposed && ok === false) activityError.set(zh() ? "更新加锁状态失败，请重试。" : "Failed to update lock state.");
     } catch (err) {
       if (!disposed) activityError.set(err instanceof Error ? err.message : (zh() ? "更新加锁状态失败，请重试。" : "Failed to update lock state."));

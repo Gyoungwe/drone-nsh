@@ -4,7 +4,7 @@ import type { DroneClient } from "../client/types";
 import {
   createMemoryLifecycleClient, isConflictError, isKnowledgeActivityEvent, isMemoryLedgerChangedEvent,
   isPendingMemoryConflict, normalizeKnowledgeActivityEvent,
-  type CoreProfileSnapshot, type KnowledgeActivityEvent, type KnowledgeBatchResolveItem,
+  type CoreProfileSnapshot, type DemoteCoreProfileInput, type KnowledgeActivityEvent, type KnowledgeBatchResolveItem,
   type KnowledgeBatchResolveResult, type KnowledgeProposalHistoryItem, type MemoryActivityEntry,
   type MemoryArchiveEntry, type MemoryConflictDecision, type MemoryConflictItem,
   type MemoryLifecycleRpcApi, type MemoryPolicyMode, type MemoryPolicySettings, type UpsertCoreProfileInput,
@@ -115,6 +115,23 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
     return saved;
   };
 
+  const demoteCoreProfile = async (input: DemoteCoreProfileInput) => {
+    const epoch = scopeEpoch;
+    lastError.set(null);
+    try {
+      const res = await getApi().demoteCoreProfile({
+        id: input.id,
+        scope: input.scope,
+        projectCwd: input.projectCwd ?? projectCwd(),
+      });
+      if (!disposed && epoch === scopeEpoch) await Promise.all([refreshCoreProfile(), refreshActivity()]);
+      return res;
+    } catch (err) {
+      if (!disposed && epoch === scopeEpoch) lastError.set(err instanceof Error ? err.message : String(err));
+      throw err;
+    }
+  };
+
   const toggleLock = async (id: string, locked: boolean): Promise<boolean> => {
     const epoch = scopeEpoch;
     lastError.set(null);
@@ -127,7 +144,9 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
           global: s.global.map((i) => (i.id === id ? { ...i, locked } : i)),
           project: s.project.map((i) => (i.id === id ? { ...i, locked } : i)),
         }));
-        activities.update((list) => list.map((a) => (a.activityId === id ? { ...a, locked } : a)));
+        activities.update((list) =>
+          list.map((a) => ((a.targetId ?? a.activityId) === id || a.activityId === id ? { ...a, locked } : a)),
+        );
       });
       return true;
     } catch (err) {
@@ -283,7 +302,7 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
   return {
     coreProfile, activities, archive, conflicts, policy, knowledgeHistory, recentKnowledgeActivities,
     ledgerVersion, loading, lastError, refreshAll, refreshCoreProfile, refreshActivity, refreshArchive,
-    refreshConflicts, refreshPolicy, refreshKnowledgeHistory, upsertCoreProfile, toggleLock,
+    refreshConflicts, refreshPolicy, refreshKnowledgeHistory, upsertCoreProfile, demoteCoreProfile, toggleLock,
     undoActivity, restoreArchive, resolveConflict, setPolicy, undoKnowledgeProposal, resolveKnowledgeBatch,
     clearError: () => lastError.set(null), dispose,
   };

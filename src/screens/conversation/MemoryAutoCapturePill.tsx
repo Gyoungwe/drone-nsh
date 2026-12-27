@@ -86,7 +86,7 @@ export function MemoryAutoCapturePill(props: MemoryAutoCapturePillProps) {
     const nextBusy = new Set(lockingIds()); nextBusy.add(entry.activityId); lockingIds.set(nextBusy);
     lockOverrides.set({ ...lockOverrides(), [entry.activityId]: nextLocked });
     try {
-      const res = await props.onToggleLock?.(entry.activityId, nextLocked);
+      const res = await props.onToggleLock?.(entry.targetId ?? entry.activityId, nextLocked);
       if (!disposed && res === false) lockOverrides.set({ ...lockOverrides(), [entry.activityId]: prevLocked });
     } catch {
       if (!disposed) lockOverrides.set({ ...lockOverrides(), [entry.activityId]: prevLocked });

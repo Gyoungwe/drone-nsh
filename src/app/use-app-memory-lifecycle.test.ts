@@ -1,11 +1,12 @@
 import { signal } from "nsh";
 import { describe, expect, test } from "nsh/test";
-import { createMemoryLifecycleClient, type MemoryActivityEntry, type MemoryConflictItem } from "../client/memory-lifecycle-client";
+import { createMemoryLifecycleClient, type CoreProfileItem, type MemoryActivityEntry, type MemoryConflictItem } from "../client/memory-lifecycle-client";
 import type { DroneClient } from "../client/types";
+import { createMemoryLifecycleWiring } from "./memory-lifecycle-wiring";
 import { createAppMemoryLifecycle } from "./use-app-memory-lifecycle";
 
 describe("Item #650 W3-A memory-lifecycle-client & use-app-memory-lifecycle", () => {
-  test("createMemoryLifecycleClient dispatches all 14 RPC methods and falls back cleanly in mock mode", async () => {
+  test("createMemoryLifecycleClient dispatches all 15 RPC methods and falls back cleanly in mock mode", async () => {
     const calls: string[] = [];
     const rpcApi = createMemoryLifecycleClient(async <T,>(method: string, args: unknown[]): Promise<T> => {
       calls.push(`${method}:${args.length}`);
@@ -14,6 +15,7 @@ describe("Item #650 W3-A memory-lifecycle-client & use-app-memory-lifecycle", ()
 
     await rpcApi.listCoreProfile({ projectCwd: "/p" });
     await rpcApi.upsertCoreProfile({ layer: "global", category: "style", text: "Arial 8pt", locked: true });
+    await rpcApi.demoteCoreProfile({ id: "cp1", scope: "global", projectCwd: "/p" });
     await rpcApi.toggleLock({ id: "cp1", locked: true });
     await rpcApi.listActivity({ sessionId: "s1", limit: 10 });
     await rpcApi.undoActivity({ activityId: "a1" });
@@ -30,6 +32,7 @@ describe("Item #650 W3-A memory-lifecycle-client & use-app-memory-lifecycle", ()
     expect(calls).toEqual([
       "memory.listCoreProfile:1",
       "memory.upsertCoreProfile:1",
+      "memory.demoteCoreProfile:1",
       "memory.toggleLock:1",
       "memory.listActivity:1",
       "memory.undoActivity:1",
@@ -65,6 +68,10 @@ describe("Item #650 W3-A memory-lifecycle-client & use-app-memory-lifecycle", ()
     const snap = await mockApi.listCoreProfile();
     expect(snap.global.length).toBe(1);
     expect(snap.global[0]?.id).toBe(saved.id);
+    const demoted = await mockApi.demoteCoreProfile({ id: saved.id, scope: "global" });
+    expect(demoted.demoted).toBe(true);
+    expect(demoted.id).toBe(saved.id);
+    expect((await mockApi.listCoreProfile()).global.length).toBe(0);
     const pol = await mockApi.setPolicy({ mode: "strict_approval" });
     expect(pol.mode).toBe("strict_approval");
   });
@@ -228,6 +235,98 @@ describe("Item #650 W3-A memory-lifecycle-client & use-app-memory-lifecycle", ()
       }]);
       await slowA;
       expect(lc.activities().map((a) => a.activityId)).toEqual(["act-b"]);
+    } finally {
+      lc.dispose();
+    }
+  });
+
+  test("demoteCoreProfile calls real RPC, refreshes core/memory/activity, propagates errors, and toggleLock matches targetId", async () => {
+    let coreItems: CoreProfileItem[] = [
+      { id: "cp-1", layer: "project", category: "compute", text: "Run on 10.2.151.153", locked: false, origin: "user_manual", projectCwd: "/research/proj", updatedAt: "2026-12-27T10:00:00Z" },
+    ];
+    let activityItems: MemoryActivityEntry[] = [
+      {
+        v: 1, activityId: "act-10", targetId: "cp-1", createdAt: "2026-12-27T10:00:00Z", layer: "core_profile",
+        riskTier: "L1_AUTO", origin: "auto_chat", action: "promote_core", summary: "Promoted compute rule",
+        affectedFiles: ["core-profile.md"], archiveIds: [], revisionIds: [1], reversible: true,
+      },
+    ];
+    const demotePayloads: unknown[] = [];
+    let shouldFail = false;
+    let memoryUpsertCalled = false;
+    let memoryRefreshCount = 0;
+
+    const fakeClient = {
+      memory: {
+        upsert: async () => { memoryUpsertCalled = true; },
+      },
+    } as unknown as DroneClient;
+
+    const baseMock = createMemoryLifecycleClient(null);
+    const apiOverride = {
+      ...baseMock,
+      listCoreProfile: async () => ({ global: [], project: coreItems, maxTotal: 30 }),
+      listActivity: async () => activityItems,
+      demoteCoreProfile: async (input: { id: string; scope?: "global" | "project"; projectCwd?: string }) => {
+        demotePayloads.push(input);
+        if (shouldFail) throw new Error("DEMOTE_FAILED: locked rule");
+        coreItems = coreItems.filter((i) => i.id !== input.id);
+        activityItems = [
+          {
+            v: 1, activityId: "act-demote-1", targetId: input.id, createdAt: "2026-12-27T10:10:00Z",
+            layer: "project", riskTier: "L1_AUTO", origin: "user_manual", action: "demote_core",
+            summary: "Demoted cp-1", affectedFiles: ["user_demoted_cp-1.md"], archiveIds: [], revisionIds: [2], reversible: true,
+          },
+          ...activityItems,
+        ];
+        return { demoted: true as const, id: input.id, targetPath: "project/user_demoted_cp-1.md" };
+      },
+    };
+
+    const lc = createAppMemoryLifecycle({ getClient: () => fakeClient, getProjectCwd: () => "/research/proj", apiOverride });
+    const wiring = createMemoryLifecycleWiring({
+      lifecycle: lc,
+      getClient: () => fakeClient,
+      getKnowledgeProposals: () => [],
+      getReviewingChangeSet: () => false,
+      setReviewingChangeSet: () => {},
+      getRequestedTab: () => null,
+      setRequestedTab: () => {},
+      onOpenKnowledgeRoute: () => {},
+      onOpenNoteInKnowledge: () => {},
+      onRefreshMemory: () => { memoryRefreshCount += 1; },
+    });
+
+    try {
+      await lc.refreshAll();
+      expect(lc.coreProfile().project.length).toBe(1);
+
+      // toggleLock by targetId updates matching activity entry optimistically
+      const lockOk = await lc.toggleLock("cp-1", true);
+      expect(lockOk).toBe(true);
+      expect(lc.activities()[0]?.locked).toBe(true);
+
+      // Success path: calls memory.demoteCoreProfile (not memory.upsert), refreshes core + activity + memory
+      await wiring.knowledge.onDemoteCoreProfile(coreItems[0]!);
+      expect(memoryUpsertCalled).toBe(false);
+      expect(demotePayloads).toEqual([{ id: "cp-1", scope: "project", projectCwd: "/research/proj" }]);
+      expect(lc.coreProfile().project.length).toBe(0);
+      expect(lc.activities()[0]?.action).toBe("demote_core");
+      expect(memoryRefreshCount).toBe(1);
+
+      // Failure path: sets lastError and re-throws without swallowing or triggering memory refresh
+      shouldFail = true;
+      let caught: Error | null = null;
+      try {
+        await wiring.knowledge.onDemoteCoreProfile({
+          id: "cp-locked", layer: "global", category: "style", text: "Arial 8pt", locked: true, updatedAt: "2026-12-27T10:00:00Z",
+        });
+      } catch (err) {
+        caught = err as Error;
+      }
+      expect(caught?.message).toContain("DEMOTE_FAILED");
+      expect(lc.lastError()).toContain("DEMOTE_FAILED");
+      expect(memoryRefreshCount).toBe(1);
     } finally {
       lc.dispose();
     }

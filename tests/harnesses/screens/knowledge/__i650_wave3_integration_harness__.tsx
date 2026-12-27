@@ -76,6 +76,12 @@ export default function I650Wave3IntegrationHarness() {
       coreItems = [saved, ...coreItems.filter((i) => i.id !== saved.id)];
       return saved;
     },
+    demoteCoreProfile: async ({ id, scope }) => {
+      const found = coreItems.find((i) => i.id === id);
+      coreItems = coreItems.filter((i) => i.id !== id);
+      const layer = scope ?? found?.layer ?? "global";
+      return { demoted: true, id, targetPath: `${layer}/user_demoted_${id}.md` };
+    },
     toggleLock: async ({ id, locked }) => ({ id, locked, updatedAt: "2026-12-27T12:00:00Z" }),
     listActivity: async () => activityItems,
     undoActivity: async ({ activityId, undoGroupId }) => {
