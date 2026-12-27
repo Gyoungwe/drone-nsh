@@ -112,15 +112,22 @@ describe("Item #576-N2 Memory Proposal & Recent Accepted Strict Isolation", () =
     expect(filterPendingMemoryProposalsForSession(proposals, {})).toEqual([]);
   });
 
-  test("countInspectorLinks matches exact session-visible pending memory proposal count", () => {
+  test("countInspectorLinks counts only linked assets + L3 conflicts (excludes pending memory/knowledge proposals)", () => {
     const proposals: readonly ScopableMemoryProposal[] = [
       { id: "p-a", sourcePath: "a", sourceSessionId: "sess-a", title: "A", summary: "s", suggestedScope: "project", status: "pending" },
       { id: "p-b", sourcePath: "b", sourceSessionId: "sess-b", title: "B", summary: "s", suggestedScope: "project", status: "pending" },
       { id: "p-unscoped", sourcePath: "u", title: "U", summary: "s", suggestedScope: "global", status: "pending" },
       { id: "p-legacy", sourcePath: "l", sourceSessionId: "sess-a", legacyUnscoped: true, title: "L", summary: "s", suggestedScope: "global", status: "pending" },
     ];
-    expect(countInspectorLinks({ sessionId: "sess-a", memoryProposals: proposals })).toBe(1);
-    expect(countInspectorLinks({ sessionId: "sess-b", memoryProposals: proposals })).toBe(1);
+    expect(countInspectorLinks({ sessionId: "sess-a", memoryProposals: proposals })).toBe(0);
+    expect(countInspectorLinks({ sessionId: "sess-b", memoryProposals: proposals })).toBe(0);
+    expect(countInspectorLinks({
+      sessionId: "sess-a",
+      memoryProposals: proposals,
+      memoryConflicts: [
+        { conflictId: "cf-1", kind: "locked_rule", scope: "global", createdAt: "2026-12-27T00:00:00Z", existingTitle: "R", existingText: "A", candidateTitle: "R", candidateText: "B", reason: "locked", status: "pending" },
+      ],
+    })).toBe(1);
     expect(countInspectorLinks({ sessionId: null, memoryProposals: proposals })).toBe(0);
     expect(countInspectorLinks({ memoryProposals: proposals })).toBe(0);
   });

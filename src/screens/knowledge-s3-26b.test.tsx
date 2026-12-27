@@ -15,60 +15,26 @@ describe("S3-26b Knowledge & Memory Screen Redesign", () => {
     expect(snippet).toContain("iLISI >= 2.1");
   });
 
-  test("Plan B minimalist proposal right rail works on both tabs, selects target project, and auto-collapses when empty", async () => {
+  test("Decoupled Knowledge right rail hides legacy memory proposals and top-bar K3 button stays hidden when K3 === 0", async () => {
     const app = await open(HARNESS, { width: 1440, height: 900, platform: "macos" });
 
-    // Right rail shows ONLY proposals inbox (no outline/backlinks/related/diff cards)
-    await app.waitFor("id:inspector-kb-proposals");
+    // Right rail is Knowledge-only (no outline/backlinks/related/diff cards and zero memory proposals mixed in)
+    await app.waitFor("id:inspector-knowledge-panel");
     await app.waitFor("id:knowledge-rail");
     await app.waitFor("id:rail-resize");
     expect(app.shows("id:note-outline")).toBe(false);
     expect(app.shows("id:note-backlinks")).toBe(false);
     expect(app.shows("id:note-related")).toBe(false);
     expect(app.shows("id:inspector-kb-diff-section")).toBe(false);
+    expect(app.shows("id:inspector-memory-proposals")).toBe(false);
+    expect(app.shows("id:knowledge-k3-pending-btn")).toBe(false);
+    expect(app.shows("id:inspector-kb-proposals-empty")).toBe(true);
 
-    // Pending proposals button is visible on Vault tab AND stays visible on Shared Memory tab!
-    expect(app.shows("id:knowledge-pending")).toBe(true);
+    // Shared Memory tab renders 3-section SharedMemoryPane cleanly
     await app.press("共享记忆");
     await app.waitFor("id:shared-memory-pane");
-    expect(app.shows("id:knowledge-pending")).toBe(true);
-    expect(app.shows("id:inspector-kb-proposals")).toBe(true);
-
-    // Expand proposal 1, pick target project explicitly, and accept to project
-    await app.press("id:proposal-open-prop-1");
-    await app.waitFor("id:proposal-target-project-prop-1");
-    await app.press("id:proposal-target-project-prop-1");
-    await app.waitFor("id:proposal-target-menu-prop-1");
-    await app.press("id:proposal-target-option-prop-1-proj-2");
-    await app.press("id:proposal-accept-project-prop-1");
-
-    await app.waitFor("id:harness-resolve-call");
-    expect(app.texts().join("\n")).toContain("resolve:prop-1:accept_project:/research/virome-pipeline");
-
-    // Dismiss remaining proposal -> right rail auto-collapses when pending count reaches 0
-    await app.press("id:proposal-open-prop-2");
-    await app.waitFor("id:proposal-dismiss-prop-2");
-    await app.press("id:proposal-dismiss-prop-2");
-    await app.waitUntil(() => !app.shows("id:knowledge-rail"));
-    expect(app.shows("id:inspector-kb-proposals")).toBe(false);
-  });
-
-  test("Proposal resolve failure surfaces explicit error banner instead of swallowing errors", async () => {
-    const app = await open(HARNESS, {
-      width: 1440,
-      height: 900,
-      platform: "macos",
-      host: { params: { failProposal: true } },
-    });
-
-    await app.waitFor("id:inspector-kb-proposals");
-    await app.press("id:proposal-open-prop-1");
-    await app.waitFor("id:proposal-accept-project-prop-1");
-    await app.press("id:proposal-accept-project-prop-1");
-
-    await app.waitFor("id:inspector-proposal-error");
-    expect(app.texts().join("\n")).toContain("提案处理失败");
-    expect(app.texts().join("\n")).toContain("无法处理该记忆提案");
+    await app.waitFor("id:core-profile-section");
+    await app.waitFor("id:memory-activity-timeline");
   });
 
   test("Top-bar Outline & Relations popover shows headings, backlinks, related notes, and properties", async () => {
@@ -212,25 +178,6 @@ describe("S3-26b Knowledge & Memory Screen Redesign", () => {
     expect(text).not.toContain("STALE_BACKLINK_FROM_A");
   });
 
-  test("Plan B right rail still auto-collapses after clicking Pending Proposals shortcut and clearing all proposals", async () => {
-    const app = await open(HARNESS, { width: 1440, height: 900, platform: "macos" });
-
-    await app.waitFor("id:knowledge-pending");
-    await app.press("id:knowledge-pending");
-    await app.waitFor("id:inspector-kb-proposals");
-
-    await app.press("id:proposal-open-prop-1");
-    await app.waitFor("id:proposal-dismiss-prop-1");
-    await app.press("id:proposal-dismiss-prop-1");
-
-    await app.press("id:proposal-open-prop-2");
-    await app.waitFor("id:proposal-dismiss-prop-2");
-    await app.press("id:proposal-dismiss-prop-2");
-
-    await app.waitUntil(() => !app.shows("id:knowledge-rail"));
-    expect(app.shows("id:inspector-kb-proposals")).toBe(false);
-  });
-
   test("pickVaultFolder PRIVATE_PATH error surfaces bind error without falling back to pickProjectFolder", async () => {
     const app = await open(HARNESS, {
       width: 1440,
@@ -265,22 +212,5 @@ describe("S3-26b Knowledge & Memory Screen Redesign", () => {
 
     await app.press("id:memory-scope-project-proj-2");
     await app.waitUntil(() => app.texts().join("\n").includes("Project 2 Shared Ref ID"));
-  });
-
-  test("Default workspace proposal acceptance passes undefined projectCwd instead of empty string", async () => {
-    const app = await open(HARNESS, {
-      width: 1440,
-      height: 900,
-      platform: "macos",
-      host: { params: { defaultWorkspaceMode: true } },
-    });
-
-    await app.waitFor("id:inspector-kb-proposals");
-    await app.press("id:proposal-open-prop-1");
-    await app.waitFor("id:proposal-accept-project-prop-1");
-    await app.press("id:proposal-accept-project-prop-1");
-
-    await app.waitFor("id:harness-resolve-call");
-    expect(app.texts().join("\n")).toContain("resolve:prop-1:accept_project:UNDEFINED");
   });
 });

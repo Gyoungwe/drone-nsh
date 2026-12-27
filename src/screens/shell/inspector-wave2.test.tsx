@@ -20,8 +20,12 @@ describe("RightInspectorPane 5-tab workbench (总览 / 蜂群 / 关联 / 文件 
           { id: "mp1", sourcePath: "s", sourceSessionId: "sess-lung", title: "MP", summary: "S", suggestedScope: "project", status: "pending" },
           { id: "mp-other", sourcePath: "s2", sourceSessionId: "sess-other", title: "Other", summary: "S", suggestedScope: "project", status: "pending" },
         ],
+        memoryConflicts: [
+          { conflictId: "c1", kind: "locked_rule", scope: "global", createdAt: "2026-12-27T00:00:00Z", existingTitle: "Font", existingText: "Arial 8pt", candidateTitle: "Font", candidateText: "Times 10pt", reason: "locked", status: "pending" },
+          { conflictId: "c2", kind: "rule_contradiction", scope: "global", createdAt: "2026-12-27T00:00:00Z", existingTitle: "Done", existingText: "A", candidateTitle: "B", candidateText: "B", reason: "resolved", status: "resolved" },
+        ],
       }),
-    ).toBe(5);
+    ).toBe(4);
 
     const preview = linkTargetToPreview(
       { kind: "note", id: "n1", title: "DESeq2 手册", path: "protocols/deseq2.md", summary: "Wald test" },
@@ -84,14 +88,14 @@ describe("RightInspectorPane 5-tab workbench (总览 / 蜂群 / 关联 / 文件 
     expect(app.shows("id:inspector-swarm-header")).toBe(true);
     expect(app.shows("id:inspector-swarm-expand-split")).toBe(true);
 
-    // 3. Switch to Links tab (关联): shows pinned memory proposals, notes, memories, papers, wiki proposals
+    // 3. Switch to Links tab (关联): shows pinned memory section, notes, memories, papers (wiki proposals decoupled to Knowledge screen)
     await app.press("id:inspector-tab-links");
     await app.waitFor("id:inspector-links-tab");
     expect(app.shows("id:inspector-memory-proposals-section")).toBe(true);
     expect(app.shows("id:inspector-links-notes")).toBe(true);
     expect(app.shows("id:inspector-links-memories")).toBe(true);
     expect(app.shows("id:inspector-links-papers")).toBe(true);
-    expect(app.shows("id:inspector-links-proposals")).toBe(true);
+    expect(app.shows("id:inspector-links-proposals")).toBe(false);
 
     // Clicking a linked note opens right-pane comparison preview without leaving
     await app.press("id:inspector-link-note-note-1");

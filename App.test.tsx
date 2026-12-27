@@ -179,14 +179,16 @@ test("E2E 3: ProjectsScreen collapsible cwd migration/create/trust/archive & rig
   await app.press("id:project-archive-confirm-btn");
   await app.waitUntil(() => app.texts().join("\n").includes("已归档项目「空间代谢验证子课题」"));
 
-  // 2. KnowledgeScreen: auto-opens first note, Plan B minimalist proposal right rail, draft guard, & SharedMemoryPane sync
+  // 2. KnowledgeScreen: auto-opens first note, decoupled Knowledge-only right rail + wide K3 ChangeSetView, draft guard, & SharedMemoryPane 3-section view
   await app.press("id:sidebar-nav-knowledge");
   await app.waitFor("id:knowledge-reader-view");
-  await app.waitFor("id:inspector-kb-proposals");
+  await app.waitFor("id:inspector-knowledge-panel");
+  await app.waitFor("id:inspector-k3-summary");
   expect(app.shows("id:note-outline")).toBe(false);
   expect(app.shows("id:note-backlinks")).toBe(false);
   expect(app.shows("id:note-related")).toBe(false);
   expect(app.shows("id:inspector-kb-diff-section")).toBe(false);
+  expect(app.shows("id:inspector-memory-proposals")).toBe(false);
 
   // Top-bar Outline & Relations popover opens cleanly
   await app.press("id:knowledge-outline-popover-btn");
@@ -202,21 +204,19 @@ test("E2E 3: ProjectsScreen collapsible cwd migration/create/trust/archive & rig
   expect(app.shows("id:screen-knowledge")).toBe(true);
   expect(app.value("id:knowledge-editor-input")).toContain("NSH-8f 记忆沉淀验证通过");
 
-  // Inline refine proposal prop-1 and accept to Global so SharedMemoryPane updates immediately
-  await app.press("id:proposal-open-prop-1");
-  await app.waitFor("id:proposal-diff-prop-1");
-  await app.press("id:proposal-edit-prop-1");
-  await app.waitFor("id:proposal-title-input-prop-1");
-  await app.clear("id:proposal-title-input-prop-1");
-  await app.type("id:proposal-title-input-prop-1", "scVI 批次整合精炼结论");
-  await app.press("id:proposal-accept-global-prop-1");
-  await app.waitUntil(() => !app.shows("id:proposal-open-prop-1"));
+  // Right-rail K3 CTA opens wide KnowledgeChangeSetView cleanly
+  await app.press("id:inspector-open-changeset-btn");
+  await app.waitFor("id:knowledge-changeset-view");
+  await app.waitFor("id:changeset-diff-card");
+  await app.press("id:changeset-back-btn");
+  await app.waitUntil(() => !app.shows("id:knowledge-changeset-view"));
 
   // Reset draft before switching to Shared Memory tab (tab switch is protected by unsaved guard)
   await app.press("id:knowledge-reset-btn");
   await app.press("id:knowledge-top-tabs >> 共享记忆");
   await app.waitFor("id:shared-memory-pane");
-  await app.waitUntil(() => app.texts().join("\n").includes("scVI 批次整合精炼结论"));
+  await app.waitFor("id:core-profile-section");
+  await app.waitFor("id:memory-activity-timeline");
 });
 
 test("E2E 4: LiteratureScreen categories, DOI import, zero Zotero, hidden institution login, immersive PDF reader with 3-tab translate & Ask Dragonfly", async () => {

@@ -17,6 +17,7 @@ import { InlineBanner, InsetScrollArea } from "../../primitives";
 import { isExpandedOrLarger, palette } from "../../theme";
 import { isCompactWidth, PAGE } from "../../theme/page";
 import { AboutSection } from "./AboutSection";
+import type { MemoryPolicyMode } from "./MemoryPolicyCard";
 import { AppearanceSection } from "./AppearanceSection";
 import { formatAuthErrorMessage, hasConnectedOAuthProvider } from "./auth-helpers";
 import {
@@ -51,6 +52,8 @@ export interface ExtensionsSettingsScreenProps {
   onPreviewSkill?: (skill: SkillCatalogEntry) => void;
   onOpenGovernance?: (onChanged: () => void) => void;
   onOpenMobilePreview?: () => void;
+  memoryPolicy?: MemoryPolicyMode;
+  onChangeMemoryPolicy?: (mode: MemoryPolicyMode) => void | Promise<void>;
   activeProjectCwd?: string;
   initialUsageSelectedDate?: string | null;
   active?: boolean;
@@ -345,6 +348,8 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
           client={props.client}
           connected={props.connectionState === "connected"}
           onFastBrainChange={props.onFastBrainChange}
+          memoryPolicy={props.memoryPolicy}
+          onChangeMemoryPolicy={props.onChangeMemoryPolicy}
         />
       </If>
       </View>

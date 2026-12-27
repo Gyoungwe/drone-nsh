@@ -11,14 +11,17 @@ import { workbenchWindowRegistry } from "../screens/shell/workbench-window-regis
 import { surfaceProps } from "../theme";
 import { DockRegistryPanelContent } from "./DockPanelContent";
 import type { DroneAppController } from "./use-drone-app";
+import type { createMemoryLifecycleWiring } from "./memory-lifecycle-wiring";
 import { resolveSessionProjectCwd } from "./session-workspace-focus";
 import type { createWave2Linkage } from "./wave2-linkage";
 
 type Wave2LinkageController = ReturnType<typeof createWave2Linkage>;
+type MemoryLifecycleWiringController = ReturnType<typeof createMemoryLifecycleWiring>;
 
 export interface DockPanelRendererDeps {
   readonly app: DroneAppController;
   readonly linkage: Wave2LinkageController;
+  readonly memoryWiring?: MemoryLifecycleWiringController;
   readonly stageWidth: () => number;
   readonly literatureRevision: () => number;
   readonly pendingProposalsCount: () => number;
@@ -37,6 +40,7 @@ export interface DockPanelRendererDeps {
 export function DockSessionPanel(props: {
   readonly app: DroneAppController;
   readonly linkage: Wave2LinkageController;
+  readonly memoryWiring?: MemoryLifecycleWiringController;
   readonly sessionId: string;
   readonly testID?: string;
 }) {
@@ -99,6 +103,7 @@ export function DockSessionPanel(props: {
         onOpenAttachment={(att) => app.openAttachmentPreview(att, props.sessionId)}
         onContextUsageChange={(usage) => app.syncContextUsage(props.sessionId, usage)}
         onTodosChange={(items) => app.syncSessionTodos(props.sessionId, items)}
+        memoryTurnBindings={props.memoryWiring?.conversation}
       />
     </View>
   );
@@ -115,6 +120,7 @@ export function createDockPanelRenderer(deps: DockPanelRendererDeps): PanelRende
           testID={ctx.windowId === "main" ? undefined : `tearoff-live-session-${parsed.arg}`}
           app={deps.app}
           linkage={deps.linkage}
+          memoryWiring={deps.memoryWiring}
           sessionId={parsed.arg}
         />
       );

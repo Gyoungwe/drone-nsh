@@ -23,6 +23,7 @@ import { hasPanelRenderer } from "../screens/shell/panel-registry";
 import { collectActiveLayoutPanelKeys } from "../screens/shell/window-layout-ops";
 import { workbenchWindowRegistry } from "../screens/shell/workbench-window-registry";
 import { createAppSwarmActions, type PendingHomeDraft } from "./inspector-routing";
+import type { createMemoryLifecycleWiring } from "./memory-lifecycle-wiring";
 
 function isSessionActiveInDock(sid: string | null): boolean {
   if (!sid || !hasPanelRenderer()) return false;
@@ -139,8 +140,8 @@ export interface DroneAppMainStageProps {
   readonly onRevealKnowledge: () => void;
   readonly onRevealLiterature: () => void;
   readonly onOpenNoteInKnowledge: (notePath: string) => void;
-  readonly pendingHomeDraft?: PendingHomeDraft | null;
-  readonly onLaunchSwarm?: (prompt: string) => void;
+  readonly pendingHomeDraft?: PendingHomeDraft | null; readonly onLaunchSwarm?: (prompt: string) => void;
+  readonly memoryWiring?: ReturnType<typeof createMemoryLifecycleWiring>;
 }
 
 /** Main stage keep-alive screen router extracted from `DroneApp.tsx` to satisfy Item #509 400-line ceiling. */
@@ -271,14 +272,9 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
                 });
               }}
               onOpenAttachment={(att) => app.openAttachmentPreview(att, app.activeSessionId())}
-              onContextUsageChange={(usage) => {
-                const sid = app.activeSessionId();
-                if (sid) app.syncContextUsage(sid, usage);
-              }}
-              onTodosChange={(items) => {
-                const sid = app.activeSessionId();
-                if (sid) app.syncSessionTodos(sid, items);
-              }}
+              onContextUsageChange={(usage) => { const sid = app.activeSessionId(); if (sid) app.syncContextUsage(sid, usage); }}
+              onTodosChange={(items) => { const sid = app.activeSessionId(); if (sid) app.syncSessionTodos(sid, items); }}
+              memoryTurnBindings={props.memoryWiring?.conversation}
             />
           </View>
         </View>
@@ -286,19 +282,12 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
 
       <KeepAliveSlot testID="keepalive-knowledge" active={app.route() === "knowledge"}>
         <KnowledgeScreen
-          testID="screen-knowledge"
-          active={app.route() === "knowledge"}
-          stageWidth={props.stageWidth}
-          registerNoteGuard={app.registerNoteGuard}
-          pendingCount={props.pendingProposalsCount}
-          onShowPending={props.onForceKnowledgeRail}
-          onInspectorChange={props.onKnowledgeInspectorChange}
-          client={app.client()}
-          memoryRevision={app.memoryRevision()}
-          knowledgeRevision={app.knowledgeRevision()}
-          knowledgeFocusPath={app.knowledgeFocusPath()}
-          onOpenInConversation={app.citeKnowledgeInConversation}
-          onDiffPreviewChange={(diffText) => app.knowledgeDiffText.set(diffText)}
+          testID="screen-knowledge" active={app.route() === "knowledge"} stageWidth={props.stageWidth}
+          registerNoteGuard={app.registerNoteGuard} pendingCount={props.pendingProposalsCount}
+          onShowPending={props.onForceKnowledgeRail} onInspectorChange={props.onKnowledgeInspectorChange}
+          client={app.client()} memoryRevision={app.memoryRevision()} knowledgeRevision={app.knowledgeRevision()}
+          knowledgeFocusPath={app.knowledgeFocusPath()} onOpenInConversation={app.citeKnowledgeInConversation}
+          onDiffPreviewChange={(diffText) => app.knowledgeDiffText.set(diffText)} lifecycle={props.memoryWiring?.knowledge}
         />
       </KeepAliveSlot>
 
@@ -390,8 +379,8 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
           onQuotaChange={(q) => app.setAccountQuota(q)}
           onAccountLabelChange={(label) => app.setLoggedInAccountLabel(label)}
           onPreviewSkill={app.openSkillPreview}
-          onOpenGovernance={app.openGovernanceInspector}
-          onOpenMobilePreview={props.onOpenMobilePreview}
+          onOpenGovernance={app.openGovernanceInspector} onOpenMobilePreview={props.onOpenMobilePreview}
+          memoryPolicy={app.memoryLifecycle.policy().mode} onChangeMemoryPolicy={props.memoryWiring?.onChangeMemoryPolicy}
           activeProjectCwd={app.activeCwd()}
         />
       </KeepAliveSlot>

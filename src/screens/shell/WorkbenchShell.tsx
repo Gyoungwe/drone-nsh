@@ -255,8 +255,10 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       showLegacyMemory={props.showLegacyMemory} memoryItems={props.memoryItems} onSaveMemory={props.onSaveMemory}
       noteContext={props.noteContext} knowledgeDiffText={props.knowledgeDiffText}
       memoryProposals={props.memoryProposals} onResolveMemoryProposal={props.onResolveMemoryProposal}
+      memoryConflicts={props.memoryConflicts} onResolveMemoryConflict={props.onResolveMemoryConflict}
+      recentMemoryActivities={props.recentMemoryActivities} onToggleMemoryLock={props.onToggleMemoryLock} onUndoMemoryActivity={props.onUndoMemoryActivity} onOpenMemory={props.onOpenMemory}
       sessionAcceptedIds={props.sessionAcceptedIds} recentAcceptedMemories={props.recentAcceptedMemories} recentAcceptedScope={props.recentAcceptedScope} onRecentAcceptedScopeChange={props.onRecentAcceptedScopeChange}
-      knowledgeProposals={props.knowledgeProposals} defaultPreviewProposalId={props.defaultPreviewProposalId}
+      knowledgeProposals={props.knowledgeProposals} knowledgeHistory={props.knowledgeHistory} onOpenChangeSetView={props.onOpenChangeSetView} onOpenNote={props.onOpenNote} onUndoKnowledgeProposal={props.onUndoKnowledgeProposal} defaultPreviewProposalId={props.defaultPreviewProposalId}
       onPreviewKnowledgeProposal={props.onPreviewKnowledgeProposal} onResolveKnowledgeProposal={props.onResolveKnowledgeProposal}
       proposalError={props.proposalError} onClearProposalError={props.onClearProposalError}
       projects={props.projects} activeProjectCwd={props.activeProjectCwd}

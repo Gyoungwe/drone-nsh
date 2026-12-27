@@ -378,8 +378,8 @@ test("createDroneApp updates active session todos from stream_delta and clears o
   }
 });
 
-test("RightInspectorPane knowledge mode hides clean diff, supports inline proposal refinement, and projects/custom modes work", async () => {
-  // 1. Knowledge mode with clean diff -> Diff card hidden; proposal inline edit passes ResolveProposalOptions
+test("RightInspectorPane knowledge mode hides clean diff, decouples legacy memory proposals, and projects/custom modes work", async () => {
+  // 1. Knowledge mode is strictly Knowledge-only (Item #650 W3-C) and hides clean diff / legacy memory proposals
   const kbApp = await open(HARNESS, {
     width: 960,
     height: 760,
@@ -388,24 +388,10 @@ test("RightInspectorPane knowledge mode hides clean diff, supports inline propos
       params: { standaloneInspectorMode: "knowledge", withKnowledgeDiff: false },
     },
   });
-  expect(kbApp.shows("id:inspector-kb-proposals")).toBe(true);
+  expect(kbApp.shows("id:inspector-knowledge-panel")).toBe(true);
   expect(kbApp.shows("id:inspector-kb-diff-section")).toBe(false);
-
-
-  // Click inline refine, edit title & body, then accept to project
-  await kbApp.press("id:proposal-open-prop-1");
-  await kbApp.waitFor("id:proposal-diff-prop-1");
-  expect(kbApp.texts().join("\n")).toContain("肺肠轴单细胞多组学图谱整合");
-  await kbApp.press("id:proposal-edit-prop-1");
-  await kbApp.clear("id:proposal-title-input-prop-1");
-  await kbApp.type("id:proposal-title-input-prop-1", "scVI 潜空间终版参数");
-  await kbApp.clear("id:proposal-body-input-prop-1");
-  await kbApp.type("id:proposal-body-input-prop-1", "n_latent=30 且启用早停");
-  await kbApp.press("id:proposal-accept-project-prop-1");
-
-  const resolved = kbApp.texts().join("\n");
-  expect(resolved).toContain("resolved:prop-1:accept_project:scVI 潜空间终版参数|n_latent=30 且启用早停");
-  expect(kbApp.shows("id:proposal-open-prop-1")).toBe(false);
+  expect(kbApp.shows("id:inspector-memory-proposals")).toBe(false);
+  expect(kbApp.shows("id:inspector-kb-proposals-empty")).toBe(true);
 
   // 2. Projects mode renders single deduplicated workspace files tree (hides duplicate artifacts card when recentArtifacts omitted)
   const projApp = await open(HARNESS, {

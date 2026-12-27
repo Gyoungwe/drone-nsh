@@ -1,10 +1,6 @@
 import { Storage, computed, effect, signal, type ViewRef, windowSize } from "nsh";
-import type {
-  DroneClient,
-  KnowledgeDocument,
-  KnowledgeNode,
-  KnowledgeVaultInfo,
-} from "../../client";
+import type { KnowledgeScreenLifecycleBindings } from "../../app/memory-lifecycle-wiring";
+import type { DroneClient, KnowledgeDocument, KnowledgeNode, KnowledgeVaultInfo } from "../../client";
 import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
 import { knowledgeTabToUsageKey, trackUsageEvent } from "../../lib/usage-telemetry";
@@ -33,6 +29,7 @@ export interface KnowledgeScreenProps {
   registerNoteGuard?: (guard: () => boolean) => () => void;
   pendingCount?: number;
   onShowPending?: () => void;
+  lifecycle?: KnowledgeScreenLifecycleBindings;
   memoryRevision?: number;
   knowledgeRevision?: number;
   knowledgeFocusPath?: string | null;
@@ -315,6 +312,12 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
   };
 
   const openVaultModal = () => { if (!canLeave()) return; bindVaultError.set(null); vaultModalOpen.set(true); };
+  effect(() => {
+    const requested = props.lifecycle?.getRequestedTab();
+    if (!requested) return;
+    if (requested !== activeTab()) activeTab.set(requested);
+    props.lifecycle?.onClearRequestedTab();
+  });
   const effectiveStageWidth = () => props.stageWidth ?? windowSize().width;
   const canPickVaultFolder = () => Boolean(props.client.knowledge.pickVaultFolder || props.client.workspace.pickProjectFolder);
 
@@ -328,6 +331,19 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
         trackUsageEvent(props.client, "ui", knowledgeTabToUsageKey(next === "graph" ? "vault" : next));
       }}
       pendingCount={props.pendingCount} onShowPending={props.onShowPending}
+      k3Proposals={props.lifecycle?.getK3Proposals()} knowledgeHistory={props.lifecycle?.getKnowledgeHistory()}
+      reviewingChangeSet={props.lifecycle?.getReviewingChangeSet()} onToggleChangeSetView={props.lifecycle?.onToggleChangeSetView}
+      onPreviewKnowledgeProposal={props.lifecycle?.onPreviewKnowledgeProposal} onResolveKnowledgeProposal={props.lifecycle?.onResolveKnowledgeProposal}
+      onResolveKnowledgeProposalBatch={props.lifecycle?.onResolveKnowledgeProposalBatch} onUndoKnowledgeProposal={props.lifecycle?.onUndoKnowledgeProposal}
+      sharedMemoryProps={props.lifecycle ? {
+        coreProfile: props.lifecycle.getCoreProfile(), coreProfileMax: props.lifecycle.getCoreProfileMax(),
+        conflicts: props.lifecycle.getConflicts(), activities: props.lifecycle.getActivities(), archive: props.lifecycle.getArchive(),
+        memoryPolicy: props.lifecycle.getMemoryPolicy(), onChangeMemoryPolicy: props.lifecycle.onChangeMemoryPolicy,
+        onUpsertCoreProfile: props.lifecycle.onUpsertCoreProfile, onToggleLock: props.lifecycle.onToggleLock,
+        onDemoteCoreProfile: props.lifecycle.onDemoteCoreProfile, onPromoteToCoreProfile: props.lifecycle.onPromoteToCoreProfile,
+        onResolveConflict: props.lifecycle.onResolveConflict, onUndoActivity: props.lifecycle.onUndoActivity,
+        onUndoGroup: props.lifecycle.onUndoGroup, onRestoreArchive: props.lifecycle.onRestoreArchive,
+      } : undefined}
       activeVault={activeVault()} noVaultBound={noVaultBound()} tidyRunning={tidyRunning()}
       onOpenVaultModal={openVaultModal}
       onVaultButtonRef={(node) => { vaultButton = node; }}

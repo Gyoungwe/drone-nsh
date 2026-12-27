@@ -8,6 +8,7 @@ import { palette, TYPOGRAPHY } from "../../theme";
 
 export interface SharedMemoryItemRowProps {
   readonly item: MemoryItem;
+  readonly locked?: boolean;
   readonly editing: boolean;
   readonly confirmingDelete: boolean;
   readonly busy: boolean;
@@ -95,6 +96,7 @@ export function SharedMemoryItemRow(props: SharedMemoryItemRowProps) {
     textStats(props.editing ? props.editContent : props.item.content, "keep");
   const typeLabel = () => memoryTypeLabel(props.item.type, isZh());
   const hostValue = () => props.item.host?.trim() || "";
+  const isLocked = () => props.locked ?? Boolean(props.item.locked);
 
   return (
     <View
@@ -200,6 +202,11 @@ export function SharedMemoryItemRow(props: SharedMemoryItemRowProps) {
                   }
                 >
                   {`@${hostValue()}`}
+                </MetaTag>
+              </If>
+              <If when={isLocked()}>
+                <MetaTag testID={`memory-item-locked-${props.item.id}`} tone="warn">
+                  {isZh() ? "已加锁" : "Locked"}
                 </MetaTag>
               </If>
               <If when={Boolean(props.item.editedByUser)}>

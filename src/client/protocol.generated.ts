@@ -1663,6 +1663,24 @@ export interface NshKnowledgeRpcMethods {
 		paperId: string,
 		payload: LiteratureExcerptPayload,
 	) => Promise<LiteratureSaveExcerptResult>;
+	"knowledge.listProposalHistory": (
+		projectCwd?: string,
+		limit?: number,
+	) => Promise<KnowledgeProposalHistoryItem[]>;
+	"knowledge.undoProposal": (
+		id: string,
+		expectedHash: string,
+		projectCwd?: string,
+	) => Promise<{
+		readonly undone: true;
+		readonly id: string;
+		readonly status?: "reverted";
+		readonly relPath?: string;
+		readonly tier?: KnowledgeProposalTier;
+	}>;
+	"knowledge.resolveProposalBatch": (
+		items: readonly KnowledgeBatchResolveItem[],
+	) => Promise<KnowledgeBatchResolveResult>;
 }
 
 export interface KnowledgeRelationItem {
@@ -1678,6 +1696,8 @@ export interface KnowledgeRelations {
 	readonly related: readonly KnowledgeRelationItem[];
 }
 
+export type KnowledgeProposalTier = "K1" | "K2" | "K3";
+
 export interface KnowledgeProposal {
 	id: string;
 	proposalHash: string;
@@ -1685,6 +1705,9 @@ export interface KnowledgeProposal {
 	targetPath: string;
 	summary: string;
 	kind: "create" | "update";
+	tier?: KnowledgeProposalTier;
+	batchId?: string;
+	autoApplied?: boolean;
 	sourceProjectCwd?: string;
 	sourceProjectName?: string;
 	sourceSessionTitle?: string;
@@ -1694,11 +1717,16 @@ export interface KnowledgeProposal {
 	status: "pending" | "applied" | "rejected";
 }
 
+export type KnowledgeProposalSummary = KnowledgeProposal;
+
 export interface KnowledgeProposalPreview {
 	id: string;
 	proposalHash: string;
 	title: string;
 	targetPath: string;
+	tier?: KnowledgeProposalTier;
+	batchId?: string;
+	autoApplied?: boolean;
 	diffPreview: string;
 	proposedMarkdown: string;
 	currentMarkdown?: string;
@@ -1715,6 +1743,62 @@ export interface KnowledgeProposalResolution {
 	id: string;
 	status: "applied" | "rejected";
 	targetPath?: string;
+}
+
+export interface KnowledgeProposalHistoryItem {
+	readonly id: string;
+	readonly relPath: string;
+	readonly title: string;
+	readonly tier: KnowledgeProposalTier;
+	readonly status: "applied" | "rejected" | "reverted";
+	readonly autoApplied: boolean;
+	readonly reviewedAt: string;
+	readonly afterHash?: string | null;
+	readonly beforeHash?: string | null;
+	readonly summary?: string;
+	readonly reversible: boolean;
+	readonly batchId?: string;
+	readonly sourceProjectCwd?: string;
+}
+
+export interface KnowledgeChangeSet {
+	readonly batchId: string;
+	readonly title: string;
+	readonly createdAt: string;
+	readonly items: KnowledgeProposalSummary[];
+}
+
+export interface KnowledgeBatchResolveItem {
+	readonly id: string;
+	readonly proposalHash: string;
+	readonly decision: "approve" | "reject";
+	readonly projectCwd?: string;
+}
+
+export interface KnowledgeBatchResolveResult {
+	readonly results: Array<{
+		readonly id: string;
+		readonly ok: boolean;
+		readonly status?: string;
+		readonly targetPath?: string;
+		readonly code?: string;
+		readonly error?: string;
+	}>;
+}
+
+export interface KnowledgeActivityEvent {
+	readonly type: "knowledge_activity";
+	readonly action: "k1_created" | "k2_appended" | "k3_staged" | "reverted" | "batch_resolved";
+	readonly id?: string;
+	readonly proposalId?: string;
+	readonly relPath?: string;
+	readonly title?: string;
+	readonly tier?: KnowledgeProposalTier;
+	readonly projectCwd?: string;
+	readonly afterHash?: string | null;
+	readonly summary?: string;
+	readonly count?: number;
+	readonly succeededIds?: readonly string[];
 }
 
 // --- host-types.ts ---
@@ -2056,12 +2140,15 @@ export type DroneEvent =
 	| UpdateProgressEvent
 	| UpdateStateChangedEvent
 	| SlideDeckUpdatedEvent
-	| SlideRuntimeProgressEvent;
+	| SlideRuntimeProgressEvent
+	| MemoryLedgerChangedEvent
+	| KnowledgeActivityEvent;
 
 export interface NshRpcV0403Methods
 	extends NshAuthRpcMethods,
 		NshKnowledgeRpcMethods,
 		NshLocalEmbedRpcMethods,
+		NshMemoryLifecycleRpcMethods,
 		NshResearchLedgerRpcMethods,
 		NshSlidesRpcMethods,
 		NshUpdatesRpcMethods {
@@ -3499,6 +3586,7 @@ export interface MemoryItem {
 	type?: MemoryProposalType;
 	host?: string;
 	editedByUser?: boolean;
+	locked?: boolean;
 	updatedAt: number;
 }
 
@@ -3604,6 +3692,195 @@ export interface MemoryGroomApplyResult {
 	readonly action: MemoryGroomAction;
 	readonly affectedIds: readonly string[];
 	readonly revisionIds: readonly number[];
+}
+
+export type MemoryRiskTier = "L1_AUTO" | "L2_AUTO_ARCHIVE";
+export type MemoryActivityOrigin = "auto_chat" | "ask_user" | "sleep_tidy" | "tool_save" | "user_manual";
+export type MemoryActivityAction =
+	| "add"
+	| "supersede"
+	| "consolidate"
+	| "archive"
+	| "promote_core"
+	| "demote_core";
+export type MemoryConflictDecision = "keep_existing" | "adopt_new" | "keep_both";
+export type MemoryPolicyMode = "auto_reversible" | "strict_approval";
+
+export interface CoreProfileItem {
+	readonly id: string;
+	readonly layer: "global" | "project";
+	readonly category: string;
+	readonly text: string;
+	readonly locked: boolean;
+	readonly origin: string;
+	readonly updatedAt: string;
+	readonly projectCwd?: string;
+}
+
+export interface CoreProfileSnapshot {
+	readonly global: CoreProfileItem[];
+	readonly project: CoreProfileItem[];
+	readonly maxTotal: number;
+}
+
+export interface MemoryActivityEntry {
+	readonly v: 1;
+	readonly activityId: string;
+	readonly undoGroupId?: string;
+	readonly createdAt: string;
+	readonly sessionId?: string;
+	readonly projectCwd?: string;
+	readonly layer: "global" | "project" | "core_profile";
+	readonly riskTier: MemoryRiskTier;
+	readonly origin: MemoryActivityOrigin;
+	readonly action: MemoryActivityAction;
+	readonly summary: string;
+	readonly targetId?: string;
+	readonly affectedFiles: string[];
+	readonly archiveIds: string[];
+	readonly revisionIds: number[];
+	readonly reversible: boolean;
+	readonly locked?: boolean;
+	readonly undoneAt?: string;
+}
+
+export interface MemoryArchiveEntry {
+	readonly v: 1;
+	readonly archiveId: string;
+	readonly originalFile: string;
+	readonly originalContent: string;
+	readonly excerpt?: string;
+	readonly entrySnapshot?: Record<string, unknown>;
+	readonly replacedAt: string;
+	readonly replacedBy?: string;
+	readonly reason: string;
+	readonly undoGroupId?: string;
+	readonly layer: "global" | "project";
+	readonly projectCwd?: string;
+}
+
+export interface MemoryConflictItem {
+	readonly conflictId: string;
+	readonly createdAt: string;
+	readonly layer: "global" | "project" | "core_profile";
+	readonly projectCwd?: string;
+	readonly reason: string;
+	readonly existingId?: string;
+	readonly existingFile?: string;
+	readonly existingText: string;
+	readonly existingLocked: boolean;
+	readonly candidateText: string;
+	readonly candidateOrigin: string;
+	readonly candidateMeta?: Record<string, unknown>;
+	readonly resolvedAt?: string;
+	readonly decision?: MemoryConflictDecision;
+}
+
+export interface MemoryPolicySettings {
+	readonly mode: MemoryPolicyMode;
+}
+
+export interface MemoryLedgerChangedEvent {
+	readonly type: "memory_ledger_changed";
+	readonly version: number;
+	readonly scope: "global" | "project" | "core_profile";
+	readonly projectCwd?: string;
+	readonly deltaSummary: string;
+	readonly activityId?: string;
+}
+
+export interface ListCoreProfileInput {
+	readonly projectCwd?: string;
+}
+
+export interface UpsertCoreProfileInput {
+	readonly id?: string;
+	readonly layer: "global" | "project";
+	readonly projectCwd?: string;
+	readonly category: string;
+	readonly text: string;
+	readonly locked?: boolean;
+	readonly confirmLockedOverwrite?: boolean;
+}
+
+export interface DemoteCoreProfileInput {
+	readonly id: string;
+	readonly scope?: "global" | "project";
+	readonly projectCwd?: string;
+}
+
+export interface DemoteCoreProfileResult {
+	readonly demoted: true;
+	readonly id: string;
+	readonly targetPath?: string;
+}
+
+export interface ToggleMemoryLockInput {
+	readonly id: string;
+	readonly locked: boolean;
+	readonly projectCwd?: string;
+}
+
+export interface ToggleMemoryLockResult {
+	readonly id: string;
+	readonly locked: boolean;
+	readonly updatedAt: string;
+}
+
+export interface ListMemoryActivityInput {
+	readonly sessionId?: string;
+	readonly projectCwd?: string;
+	readonly limit?: number;
+}
+
+export interface UndoMemoryActivityInput {
+	readonly activityId?: string;
+	readonly undoGroupId?: string;
+}
+
+export interface UndoMemoryActivityResult {
+	readonly undone: true;
+	readonly restoredFiles: string[];
+	readonly removedFiles: string[];
+}
+
+export interface ListMemoryArchiveInput {
+	readonly scope?: "global" | "project";
+	readonly projectCwd?: string;
+	readonly limit?: number;
+}
+
+export interface RestoreMemoryArchiveInput {
+	readonly archiveId: string;
+	readonly projectCwd?: string;
+}
+
+export interface ListMemoryConflictsInput {
+	readonly projectCwd?: string;
+}
+
+export interface ResolveMemoryConflictInput {
+	readonly conflictId: string;
+	readonly decision: MemoryConflictDecision;
+}
+
+export interface ResolveMemoryConflictResult {
+	readonly resolved: true;
+}
+
+export interface NshMemoryLifecycleRpcMethods {
+	"memory.listCoreProfile": (input?: ListCoreProfileInput) => Promise<CoreProfileSnapshot>;
+	"memory.upsertCoreProfile": (input: UpsertCoreProfileInput) => Promise<CoreProfileItem>;
+	"memory.demoteCoreProfile": (input: DemoteCoreProfileInput) => Promise<DemoteCoreProfileResult>;
+	"memory.toggleLock": (input: ToggleMemoryLockInput) => Promise<ToggleMemoryLockResult>;
+	"memory.listActivity": (input?: ListMemoryActivityInput) => Promise<MemoryActivityEntry[]>;
+	"memory.undoActivity": (input: UndoMemoryActivityInput) => Promise<UndoMemoryActivityResult>;
+	"memory.listArchive": (input?: ListMemoryArchiveInput) => Promise<MemoryArchiveEntry[]>;
+	"memory.restoreArchive": (input: RestoreMemoryArchiveInput) => Promise<MemoryItem>;
+	"memory.listConflicts": (input?: ListMemoryConflictsInput) => Promise<MemoryConflictItem[]>;
+	"memory.resolveConflict": (input: ResolveMemoryConflictInput) => Promise<ResolveMemoryConflictResult>;
+	"memory.getPolicy": () => Promise<MemoryPolicySettings>;
+	"memory.setPolicy": (input: MemoryPolicySettings) => Promise<MemoryPolicySettings>;
 }
 
 // --- types-comments.ts ---

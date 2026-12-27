@@ -52,19 +52,6 @@ export function SharedMemoryScopeNav(props: SharedMemoryScopeNavProps) {
         onOpenChange={props.onScopeMenuOpenChange}
         trailingAction={
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <If when={Boolean(props.onOpenGroom)}>
-              <V2Button
-                testID="memory-groom-open-btn"
-                variant="secondary"
-                size="xs"
-                onPress={() => {
-                  props.onScopeMenuOpenChange(false);
-                  props.onOpenGroom?.();
-                }}
-              >
-                {isZh() ? "园艺预览" : "Groom"}
-              </V2Button>
-            </If>
             <V2Button
               testID="memory-add-btn"
               variant="primary"
