@@ -4,6 +4,7 @@ import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
 import { InlineBanner, MetaTag, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import { computeConflictWordDiff, type ConflictDiffSpan } from "./memory-conflict-diff";
 
 export type { MemoryConflictDecision, MemoryConflictItem };
 
@@ -56,6 +57,28 @@ export function MemoryConflictInbox(props: MemoryConflictInboxProps) {
     }
   };
 
+  const renderDiffSpans = (spans: readonly ConflictDiffSpan[], testID: string) => (
+    <View testID={testID} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline" }}>
+      <Each of={spans} key={(_, idx) => String(idx)}>
+        {(span) => (
+          <Text
+            style={{
+              fontSize: TYPOGRAPHY.fontSize.sm,
+              lineHeight: 20,
+              color: span().kind === "removed" ? palette().destructive : span().kind === "added" ? palette().ok : palette().ink,
+              backgroundColor: span().kind === "removed" ? palette().destructiveSurface : span().kind === "added" ? palette().okSurface : "transparent",
+              fontWeight: span().kind === "same" ? "400" : "600",
+              borderRadius: span().kind === "same" ? RADIUS.none : RADIUS.swatch,
+              paddingHorizontal: span().kind === "same" ? SPACE.none : SPACE.xxs,
+            }}
+          >
+            {span().text}
+          </Text>
+        )}
+      </Each>
+    </View>
+  );
+
   return (
     <If when={pendingConflicts().length > 0}>
       <View
@@ -80,7 +103,12 @@ export function MemoryConflictInbox(props: MemoryConflictInboxProps) {
 
         <View style={{ gap: SPACE.md }}>
           <Each of={pendingConflicts()} key={(item) => item.conflictId}>
-            {(item) => (
+            {(item) => {
+              const diff = () => computeConflictWordDiff(
+                item().existingText ?? item().existingContent ?? "",
+                item().candidateText ?? item().candidateContent ?? "",
+              );
+              return (
               <View
                 testID={`memory-conflict-card-${item().conflictId}`}
                 style={{ borderLeftWidth: 2, borderLeftColor: palette().warn, paddingLeft: SPACE.md, paddingVertical: SPACE.xs, gap: SPACE.sm }}
@@ -112,7 +140,7 @@ export function MemoryConflictInbox(props: MemoryConflictInboxProps) {
                     <If when={Boolean(item().existingTitle)}>
                       <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>{item().existingTitle ?? ""}</Text>
                     </If>
-                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, lineHeight: 20, color: palette().ink }}>{item().existingText ?? item().existingContent ?? ""}</Text>
+                    {renderDiffSpans(diff().existingSpans, `memory-conflict-existing-diff-${item().conflictId}`)}
                   </View>
 
                   <View style={paneStyle()}>
@@ -122,7 +150,7 @@ export function MemoryConflictInbox(props: MemoryConflictInboxProps) {
                     <If when={Boolean(item().candidateTitle)}>
                       <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>{item().candidateTitle ?? ""}</Text>
                     </If>
-                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, lineHeight: 20, color: palette().ink }}>{item().candidateText ?? item().candidateContent ?? ""}</Text>
+                    {renderDiffSpans(diff().candidateSpans, `memory-conflict-candidate-diff-${item().conflictId}`)}
                   </View>
                 </View>
 
@@ -138,7 +166,8 @@ export function MemoryConflictInbox(props: MemoryConflictInboxProps) {
                   </V2Button>
                 </View>
               </View>
-            )}
+              );
+            }}
           </Each>
         </View>
       </View>

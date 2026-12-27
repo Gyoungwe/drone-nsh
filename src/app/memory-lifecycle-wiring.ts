@@ -51,6 +51,8 @@ export interface KnowledgeScreenLifecycleBindings {
   readonly getConflicts: () => readonly MemoryConflictItem[];
   readonly getActivities: () => readonly MemoryActivityEntry[];
   readonly getArchive: () => readonly MemoryArchiveEntry[];
+  readonly getMemoryPolicy: () => MemoryPolicyMode;
+  readonly onChangeMemoryPolicy: (mode: MemoryPolicyMode) => Promise<void>;
   readonly onUpsertCoreProfile: (input: UpsertCoreProfileInput) => Promise<void>;
   readonly onToggleLock: (id: string, locked: boolean, projectCwd?: string) => Promise<boolean>;
   readonly onDemoteCoreProfile: (item: CoreProfileItem) => Promise<void>;
@@ -137,6 +139,8 @@ export function createMemoryLifecycleWiring(deps: MemoryLifecycleWiringDeps) {
     onReviewK3Changes: openKnowledgeChangeSets,
   };
 
+  const onChangeMemoryPolicy = async (mode: MemoryPolicyMode) => { await lifecycle.setPolicy(mode); };
+
   const knowledge: KnowledgeScreenLifecycleBindings = {
     getK3Proposals,
     getKnowledgeHistory: () => lifecycle.knowledgeHistory(),
@@ -153,6 +157,8 @@ export function createMemoryLifecycleWiring(deps: MemoryLifecycleWiringDeps) {
     getConflicts: () => lifecycle.conflicts(),
     getActivities: () => lifecycle.timelineActivities(),
     getArchive: () => lifecycle.archive(),
+    getMemoryPolicy: () => lifecycle.policy().mode,
+    onChangeMemoryPolicy,
     onUpsertCoreProfile: async (input) => { await lifecycle.upsertCoreProfile(input); },
     onToggleLock: (id, locked, projectCwd) => lifecycle.toggleLock(id, locked, projectCwd),
     onDemoteCoreProfile: async (item) => {
@@ -189,6 +195,6 @@ export function createMemoryLifecycleWiring(deps: MemoryLifecycleWiringDeps) {
     openMemoryScreen,
     onUndoMemoryActivity,
     onUndoKnowledgeProposal,
-    onChangeMemoryPolicy: async (mode: MemoryPolicyMode) => { await lifecycle.setPolicy(mode); },
+    onChangeMemoryPolicy,
   };
 }

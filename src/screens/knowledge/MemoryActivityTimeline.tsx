@@ -82,6 +82,84 @@ export function groupMemoryActivities(entries: readonly MemoryActivityEntry[], z
   return out;
 }
 
+const FRONTMATTER_KEY_RE = /(?:name|description|type|scope|layer|tags|locked|updatedAt|createdAt|id|origin)\s*:/gi;
+
+function extractFrontmatterField(header: string, key: "name" | "description"): string {
+  const re = new RegExp(`(?:^|[\\r\\n\\s])${key}\\s*:\\s*([^\\r\\n]+)`, "i");
+  const match = header.match(re);
+  if (!match?.[1]) return "";
+  let value = match[1];
+  const nextKey = value.search(/\s+(?:name|description|type|scope|layer|tags|locked|updatedAt|createdAt|id|origin)\s*:/i);
+  if (nextKey >= 0) value = value.slice(0, nextKey);
+  const sepIdx = value.indexOf("---");
+  if (sepIdx >= 0) value = value.slice(0, sepIdx);
+  return value.trim().replace(/^["']|["']$/g, "").trim();
+}
+
+function looksLikeRawFilename(value: string): boolean {
+  const s = value.trim();
+  if (!s) return true;
+  if (/\.md$/i.test(s)) return true;
+  return /^[a-z0-9-]+(?:_[a-z0-9-]+){1,}$/i.test(s);
+}
+
+/**
+ * Strip YAML frontmatter (multiline `---...---` or single-line concatenated `name:...description:...type:...---`)
+ * from an archived memory entry and return a clean human title and <= 90-char plain-text excerpt.
+ */
+export function parseArchiveEntryDisplay(
+  entry: Pick<MemoryArchiveEntry, "title" | "originalFile" | "originalContent">,
+): { readonly title: string; readonly excerpt: string } {
+  const raw = (entry.originalContent ?? "").trim();
+  let header = "";
+  let body = raw;
+
+  const fencedMulti = raw.match(/^---\s*\r?\n([\s\S]*?)\r?\n---(?:\s*\r?\n|\s*)([\s\S]*)$/);
+  const fencedInline = !fencedMulti ? raw.match(/^---\s*([\s\S]*?)---\s*([\s\S]*)$/) : null;
+  const unfencedToSep = !fencedMulti && !fencedInline
+    ? raw.match(/^((?:name|description|type|scope|layer|tags|locked|updatedAt|createdAt|id|origin)\s*:[\s\S]*?)---\s*([\s\S]*)$/i)
+    : null;
+
+  if (fencedMulti) {
+    header = fencedMulti[1] ?? "";
+    body = fencedMulti[2] ?? "";
+  } else if (fencedInline) {
+    header = fencedInline[1] ?? "";
+    body = fencedInline[2] ?? "";
+  } else if (unfencedToSep) {
+    header = unfencedToSep[1] ?? "";
+    body = unfencedToSep[2] ?? "";
+  } else if (/^(?:name|description|type)\s*:/i.test(raw)) {
+    const lines = raw.split(/\r?\n/);
+    const headerLines: string[] = [];
+    let idx = 0;
+    while (idx < lines.length && /^(?:---\s*$|(?:name|description|type|scope|layer|tags|locked|updatedAt|createdAt|id|origin)\s*:)/i.test(lines[idx]!.trim())) {
+      headerLines.push(lines[idx]!);
+      idx++;
+    }
+    header = headerLines.join("\n");
+    body = lines.slice(idx).join("\n");
+  }
+
+  const fmName = header ? extractFrontmatterField(header, "name") : "";
+  const fmDesc = header ? extractFrontmatterField(header, "description") : "";
+  const cleanedBody = body
+    .replace(/---+/g, " ")
+    .replace(FRONTMATTER_KEY_RE, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const excerptSource = cleanedBody || fmDesc.replace(/---+/g, " ").replace(/\s+/g, " ").trim();
+  const excerpt = excerptSource.length > 90 ? `${excerptSource.slice(0, 90)}…` : excerptSource;
+
+  const rawTitle = (entry.title ?? "").trim();
+  const fallbackFile = (entry.originalFile ?? "").replace(/\.md$/i, "").replace(/_/g, " ").trim();
+  const title = fmName && looksLikeRawFilename(rawTitle)
+    ? fmName
+    : (rawTitle && !looksLikeRawFilename(rawTitle) ? rawTitle : (fmName || fallbackFile || entry.originalFile));
+
+  return { title, excerpt };
+}
+
 function archiveReasonLabel(reason: string, zh: boolean): string {
   switch (reason) {
     case "superseded": return zh ? "已替代" : "Superseded";
@@ -217,21 +295,26 @@ export function MemoryActivityTimeline(props: MemoryActivityTimelineProps) {
             </Text>
           </If>
           <Each of={props.archive} key={(a) => a.archiveId}>
-            {(entry) => (
-              <View testID={`memory-archive-item-${entry().archiveId}`} style={{ paddingVertical: SPACE.sm, borderTopWidth: 1, borderTopColor: palette().border, gap: SPACE.xs }}>
-                <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flex: 1, minWidth: 160 }}>
-                    <MetaTag tone="default">{archiveReasonLabel(entry().reason, isZh())}</MetaTag>
-                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink, flexShrink: 1, numberOfLines: 1, textOverflow: "ellipsis" }}>{entry().title || entry().originalFile}</Text>
-                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().inkSubtle, flexShrink: 0 }}>{entry().replacedAt.slice(0, 16).replace("T", " ")}</Text>
+            {(entry) => {
+              const display = () => parseArchiveEntryDisplay(entry());
+              return (
+                <View testID={`memory-archive-item-${entry().archiveId}`} style={{ paddingVertical: SPACE.sm, borderTopWidth: 1, borderTopColor: palette().border, gap: SPACE.xs }}>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flex: 1, minWidth: 160 }}>
+                      <MetaTag tone="default">{archiveReasonLabel(entry().reason, isZh())}</MetaTag>
+                      <Text testID={`memory-archive-title-${entry().archiveId}`} style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink, flexShrink: 1, numberOfLines: 1, textOverflow: "ellipsis" }}>{display().title}</Text>
+                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().inkSubtle, flexShrink: 0 }}>{entry().replacedAt.slice(0, 16).replace("T", " ")}</Text>
+                    </View>
+                    <V2Button testID={`memory-archive-restore-${entry().archiveId}`} variant="secondary" size="xs" disabled={isBusyFor(entry().archiveId)} onPress={() => void handleRestore(entry().archiveId, entry().projectCwd)}>
+                      {isZh() ? "恢复为活跃记忆" : "Restore"}
+                    </V2Button>
                   </View>
-                  <V2Button testID={`memory-archive-restore-${entry().archiveId}`} variant="secondary" size="xs" disabled={isBusyFor(entry().archiveId)} onPress={() => void handleRestore(entry().archiveId, entry().projectCwd)}>
-                    {isZh() ? "恢复为活跃记忆" : "Restore"}
-                  </V2Button>
+                  <If when={display().excerpt.length > 0}>
+                    <Text testID={`memory-archive-excerpt-${entry().archiveId}`} style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 18, color: palette().inkMuted, numberOfLines: 2, textOverflow: "ellipsis" }}>{display().excerpt}</Text>
+                  </If>
                 </View>
-                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 18, color: palette().inkMuted, numberOfLines: 2, textOverflow: "ellipsis" }}>{entry().originalContent}</Text>
-              </View>
-            )}
+              );
+            }}
           </Each>
         </View>
       </If>

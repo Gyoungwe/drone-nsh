@@ -40,10 +40,12 @@ export default function MemoryAutoCapturePillHarness() {
               ]
           : mode === "conflict"
             ? [makeActivity("act-c1", "测试冲突条目")]
-            : [];
+            : mode === "mixed-with-k3"
+              ? [makeActivity("act-mix1", "热图默认采用柔和暖色调")]
+              : [];
 
   const knowledgeActivities: KnowledgeActivityEvent[] =
-    mode === "knowledge"
+    mode === "knowledge" || mode === "mixed-with-k3"
       ? [
           { type: "knowledge_activity", action: "k1_created", id: "kp-k1", proposalId: "kp-k1", relPath: "Wiki/volcano.md", title: "Nature 火山图绘制规范", tier: "K1", afterHash: "h1", summary: "新建笔记" },
           { type: "knowledge_activity", action: "k2_appended", id: "kp-k2", proposalId: "kp-k2", relPath: "Wiki/deseq2.md", title: "DESeq2 批次校正", tier: "K2", afterHash: "h2", summary: "追加 2 条双链" },
@@ -58,7 +60,7 @@ export default function MemoryAutoCapturePillHarness() {
         cwd="/research/proj"
         memoryActivities={activities}
         knowledgeActivities={knowledgeActivities}
-        pendingK3Count={mode === "k3" ? 2 : 0}
+        pendingK3Count={mode === "k3" || mode === "mixed-with-k3" ? 2 : 0}
         fadeOutMs={250}
         onToggleMemoryLock={(id, locked) => { log.update((l) => [...l, `lock:${id}:${locked}`]); }}
         onUndoMemoryActivity={(id, group) => {

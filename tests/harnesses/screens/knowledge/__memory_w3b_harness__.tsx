@@ -112,6 +112,15 @@ const INITIAL_ARCHIVE: MemoryArchiveEntry[] = [
     reason: "consolidated",
     undoGroupId: "grp-sleep-0300",
   },
+  {
+    archiveId: "arc-yaml",
+    originalFile: "feedback_archived_font.md",
+    title: "feedback_archived_font.md",
+    originalContent: "name: 绘图字号归档规范 description: 旧字号设置 type: feedback --- 科研图表字号改为 8pt，避免过小难以辨认。",
+    replacedAt: "2026-12-27T03:05:00Z",
+    replacedBy: "plotting.md",
+    reason: "superseded",
+  },
 ];
 
 export default function MemoryW3BHarness() {

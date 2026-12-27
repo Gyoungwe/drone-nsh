@@ -15,7 +15,25 @@ export interface AppMemoryLifecycleOptions {
   readonly getClient: () => DroneClient | null | undefined;
   readonly getSessionId?: () => string | null | undefined;
   readonly getProjectCwd?: () => string | null | undefined;
+  readonly debounceMs?: number;
   readonly apiOverride?: MemoryLifecycleRpcApi;
+}
+
+export type MemoryRefreshShard = "core" | "activity" | "timeline" | "archive" | "conflicts" | "policy";
+
+/** Select minimal refresh shards for a `memory_ledger_changed` event to avoid redundant RPC storms. */
+export function selectRefreshShardsForLedgerEvent(event: {
+  readonly scope?: string;
+  readonly reason?: string;
+  readonly deltaSummary?: string;
+}): readonly MemoryRefreshShard[] {
+  const tag = `${event.reason ?? ""} ${event.deltaSummary ?? ""}`.trim().toLowerCase();
+  if (/policy/.test(tag)) return ["policy"];
+  if (/toggle[_-]?lock|^(?:un)?lock\b|\block\s/.test(tag)) return ["core", "activity", "timeline"];
+  if (event.scope === "core_profile" || /core[_-]?profile|promote|demote/.test(tag)) return ["core", "activity", "timeline"];
+  if (/conflict/.test(tag)) return ["conflicts", "core", "activity", "timeline"];
+  if (/archive|restore/.test(tag)) return ["archive", "activity", "timeline"];
+  return ["core", "activity", "timeline", "archive", "conflicts"];
 }
 
 export interface MemoryUndoOutcome {
@@ -47,6 +65,8 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
 
   let disposed = false;
   let unsubscribe: (() => void) | null = null;
+  let ledgerDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+  const pendingShards = new Set<MemoryRefreshShard>();
   let cachedClient: DroneClient | null | undefined;
   let cachedApi: MemoryLifecycleRpcApi | null = null;
   let scopeEpoch = 0;
@@ -280,6 +300,34 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
     return result;
   };
 
+  const clearLedgerDebounce = () => {
+    if (ledgerDebounceTimer !== null) { clearTimeout(ledgerDebounceTimer); ledgerDebounceTimer = null; }
+    pendingShards.clear();
+  };
+
+  const flushLedgerShards = (epoch: number) => {
+    ledgerDebounceTimer = null;
+    if (disposed || epoch !== scopeEpoch || pendingShards.size === 0) { pendingShards.clear(); return; }
+    const shards = Array.from(pendingShards);
+    pendingShards.clear();
+    for (const shard of shards) {
+      if (shard === "core") void refreshCoreProfile();
+      else if (shard === "activity") void refreshActivity();
+      else if (shard === "timeline") void refreshTimelineActivity();
+      else if (shard === "archive") void refreshArchive();
+      else if (shard === "conflicts") void refreshConflicts();
+      else if (shard === "policy") void refreshPolicy();
+    }
+  };
+
+  const scheduleLedgerRefresh = (event: { readonly scope?: string; readonly reason?: string; readonly deltaSummary?: string }, epoch: number) => {
+    for (const shard of selectRefreshShardsForLedgerEvent(event)) pendingShards.add(shard);
+    const delay = options.debounceMs ?? 120;
+    if (ledgerDebounceTimer !== null) { clearTimeout(ledgerDebounceTimer); ledgerDebounceTimer = null; }
+    if (delay <= 0) { flushLedgerShards(epoch); return; }
+    ledgerDebounceTimer = setTimeout(() => flushLedgerShards(epoch), delay);
+  };
+
   effect(() => {
     // Read all reactive dependencies unconditionally BEFORE any guard (NSH reactivity rule).
     const client = options.getClient();
@@ -292,6 +340,7 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
     const projectChanged = lastTrackedCwd !== undefined && !isSameProjectScope(lastTrackedCwd, normalizedCwd ?? "");
     lastTrackedCwd = normalizedCwd;
 
+    clearLedgerDebounce();
     unsubscribe?.();
     unsubscribe = null;
 
@@ -300,11 +349,7 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
         if (disposed || epoch !== scopeEpoch) return;
         if (isMemoryLedgerChangedEvent(event)) {
           ledgerVersion.set(event.version);
-          void refreshActivity();
-          void refreshTimelineActivity();
-          void refreshArchive();
-          void refreshConflicts();
-          void refreshCoreProfile();
+          scheduleLedgerRefresh(event as { scope?: string; reason?: string; deltaSummary?: string }, epoch);
         } else if (isKnowledgeActivityEvent(event)) {
           const norm = normalizeKnowledgeActivityEvent(event);
           const curCwd = projectCwd();
@@ -332,12 +377,13 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
       });
     }
     return () => {
+      clearLedgerDebounce();
       unsubscribe?.();
       unsubscribe = null;
     };
   });
 
-  const dispose = () => { disposed = true; recentLockOverrides.clear(); unsubscribe?.(); unsubscribe = null; };
+  const dispose = () => { disposed = true; clearLedgerDebounce(); recentLockOverrides.clear(); unsubscribe?.(); unsubscribe = null; };
 
   return {
     coreProfile, activities, timelineActivities, archive, conflicts, policy, knowledgeHistory, recentKnowledgeActivities,

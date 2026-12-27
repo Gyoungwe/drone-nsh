@@ -1,9 +1,10 @@
 import { effect, signal, Text, View, windowSize } from "nsh";
 import { Input } from "nsh/base";
 import type { DroneClient, MemoryItem, ProjectSpace } from "../../client";
+import type { MemoryPolicyMode } from "../../client/memory-lifecycle-client";
 import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
-import { fieldStyle, FilterPillGroup, InlineBanner, inputFocusStyle, InsetScrollArea, SCROLL_AREA_BAR, V2Button } from "../../primitives";
+import { fieldStyle, FilterPillGroup, InlineBanner, inputFocusStyle, InsetScrollArea, SCROLL_AREA_BAR, Segmented, V2Button } from "../../primitives";
 import { editorialTitleStyle, palette, SPACE, TYPOGRAPHY } from "../../theme";
 import { CoreProfileSection, type CoreProfileItem, type CoreProfileUpsertInput } from "./CoreProfileSection";
 import {
@@ -33,6 +34,8 @@ export interface SharedMemoryPaneProps {
   conflicts?: readonly MemoryConflictItem[];
   activities?: readonly MemoryActivityEntry[];
   archive?: readonly MemoryArchiveEntry[];
+  memoryPolicy?: MemoryPolicyMode;
+  onChangeMemoryPolicy?: (mode: MemoryPolicyMode) => void | Promise<void>;
   lifecycleBusyId?: string | null;
   onUpsertCoreProfile?: (input: CoreProfileUpsertInput) => void | Promise<void>;
   onToggleLock?: (id: string, locked: boolean, projectCwd?: string) => boolean | void | Promise<boolean | void>;
@@ -60,6 +63,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
   const groomOpen = signal(false);
   const loading = signal(false);
   const busy = signal(false);
+  const policyBusy = signal(false);
   const notice = signal<{ tone: "ok" | "err"; text: string } | null>(null);
   const localLocks = signal<Record<string, boolean>>({});
   const adding = signal(false);
@@ -234,6 +238,19 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
     }
   };
 
+  const handlePolicyChange = async (next: MemoryPolicyMode) => {
+    if (!props.onChangeMemoryPolicy || policyBusy() || props.memoryPolicy === next) return;
+    policyBusy.set(true);
+    notice.set(null);
+    try {
+      await props.onChangeMemoryPolicy(next);
+    } catch (err) {
+      notice.set({ tone: "err", text: actionError(err, "切换记忆写入策略失败，请重试。", "Failed to switch memory write policy.") });
+    } finally {
+      policyBusy.set(false);
+    }
+  };
+
   return (
     <View testID={props.testID ?? "shared-memory-pane"} style={{ flex: 1, flexDirection: isWide() ? "row" : "column", gap: SPACE.md }}>
       <SharedMemoryScopeNav
@@ -245,14 +262,26 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
       />
 
       <View testID="memory-workspace" style={{ flex: 1, minWidth: 0, backgroundColor: "transparent", paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xxs, gap: SPACE.mdOptical }}>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", gap: SPACE.sm }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
           <Text testID="memory-scope-title" style={{ ...editorialTitleStyle("lg"), color: palette().ink, flex: 1, minWidth: 160 }}>{activeScopeTitle()}</Text>
-          <If when={isWide()}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
-              <V2Button testID="memory-groom-open-btn" variant="ghost" size="xs" onPress={() => groomOpen.set(true)}>{isZh() ? "记忆园艺建议（预览）" : "Groom Suggestions (Preview)"}</V2Button>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.smOptical, maxWidth: "100%" }}>
+            <If when={props.memoryPolicy !== undefined || Boolean(props.onChangeMemoryPolicy)}>
+              <Segmented<MemoryPolicyMode>
+                testID="memory-policy-segmented"
+                size="sm"
+                label={isZh() ? "记忆写入策略" : "Memory Write Policy"}
+                value={props.memoryPolicy ?? "auto_reversible"}
+                onChange={(mode) => void handlePolicyChange(mode)}
+                options={[
+                  { value: "auto_reversible", label: isZh() ? "自动生效" : "Auto", testID: "memory-policy-seg-auto" },
+                  { value: "strict_approval", label: isZh() ? "严格审批" : "Strict", testID: "memory-policy-seg-strict" },
+                ]}
+              />
+            </If>
+            <If when={isWide()}>
               <V2Button testID="memory-add-btn" variant="primary" size="xs" onPress={toggleAdding}>{adding() ? (isZh() ? "收起新增" : "Close Form") : (isZh() ? "+ 新增记忆" : "+ Add Memory")}</V2Button>
-            </View>
-          </If>
+            </If>
+          </View>
         </View>
 
         <InsetScrollArea testID="memory-items-list" style={{ flex: 1 }} contentStyle={{ gap: SPACE.md, paddingRight: SCROLL_AREA_BAR.gutterRight }}>
@@ -271,11 +300,12 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
           />
 
           <View style={{ gap: SPACE.sm, paddingBottom: SPACE.mdOptical, borderBottomWidth: 1, borderBottomColor: palette().border }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
-              <Input testID="memory-search-input" value={searchQuery()} placeholder={isZh() ? "搜索记忆标题、正文或主机…" : "Filter memory entries or host…"} onChange={(e) => searchQuery.set(e.value)} focusVisibleStyle={inputFocusStyle()} style={{ ...fieldStyle({ density: "compact" }), flex: 1 }} />
+            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.smOptical }}>
+              <Input testID="memory-search-input" value={searchQuery()} placeholder={isZh() ? "搜索记忆标题、正文或主机…" : "Filter memory entries or host…"} onChange={(e) => searchQuery.set(e.value)} focusVisibleStyle={inputFocusStyle()} style={{ ...fieldStyle({ density: "compact" }), flex: 1, minWidth: 160 }} />
               <If when={searchQuery().trim().length > 0}>
                 <V2Button testID="memory-search-clear" variant="ghost" size="xs" onPress={() => searchQuery.set("")}>{isZh() ? "清除" : "Clear"}</V2Button>
               </If>
+              <V2Button testID="memory-groom-open-btn" variant="ghost" size="xs" onPress={() => groomOpen.set(true)}>{isZh() ? "园艺预览" : "Groom Preview"}</V2Button>
             </View>
             <If when={availableHosts().length > 0}>
               <FilterPillGroup

@@ -273,6 +273,8 @@ export function KnowledgeScreenBody(props: KnowledgeScreenBodyProps) {
           conflicts={props.sharedMemoryProps?.conflicts}
           activities={props.sharedMemoryProps?.activities}
           archive={props.sharedMemoryProps?.archive}
+          memoryPolicy={props.sharedMemoryProps?.memoryPolicy}
+          onChangeMemoryPolicy={props.sharedMemoryProps?.onChangeMemoryPolicy}
           onUpsertCoreProfile={props.sharedMemoryProps?.onUpsertCoreProfile}
           onToggleLock={props.sharedMemoryProps?.onToggleLock}
           onDemoteCoreProfile={props.sharedMemoryProps?.onDemoteCoreProfile}

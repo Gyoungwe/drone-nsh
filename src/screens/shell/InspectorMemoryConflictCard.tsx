@@ -3,6 +3,7 @@ import { isPendingMemoryConflict, type MemoryConflictDecision, type MemoryConfli
 import { language } from "../../i18n";
 import { StatusChip, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import { computeConflictWordDiff, type ConflictDiffSpan } from "../knowledge/memory-conflict-diff";
 
 export interface InspectorMemoryConflictCardProps {
   readonly conflicts?: readonly MemoryConflictItem[];
@@ -48,6 +49,28 @@ export function InspectorMemoryConflictCard(props: InspectorMemoryConflictCardPr
       }
     }
   };
+
+  const renderDiffSpans = (spans: readonly ConflictDiffSpan[], testID: string, baseColor: string) => (
+    <View testID={testID} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline" }}>
+      <Each of={spans} key={(_, idx) => String(idx)}>
+        {(span) => (
+          <Text
+            style={{
+              fontSize: TYPOGRAPHY.fontSize.xs,
+              lineHeight: 16,
+              color: span().kind === "removed" ? palette().destructive : span().kind === "added" ? palette().ok : baseColor,
+              backgroundColor: span().kind === "removed" ? palette().destructiveSurface : span().kind === "added" ? palette().okSurface : "transparent",
+              fontWeight: span().kind === "same" ? "400" : "600",
+              borderRadius: span().kind === "same" ? RADIUS.none : RADIUS.swatch,
+              paddingHorizontal: span().kind === "same" ? SPACE.none : SPACE.xxs,
+            }}
+          >
+            {span().text}
+          </Text>
+        )}
+      </Each>
+    </View>
+  );
 
   return (
     <If when={pendingConflicts().length > 0}>
@@ -95,7 +118,12 @@ export function InspectorMemoryConflictCard(props: InspectorMemoryConflictCardPr
 
         <View style={{ gap: SPACE.sm }}>
           <Each of={pendingConflicts()} key={(c) => c.conflictId}>
-            {(item) => (
+            {(item) => {
+              const diff = () => computeConflictWordDiff(
+                item().existingText ?? item().existingContent ?? "",
+                item().candidateText ?? item().candidateContent ?? "",
+              );
+              return (
               <View
                 testID={`inspector-conflict-${item().conflictId}`}
                 style={{
@@ -111,18 +139,14 @@ export function InspectorMemoryConflictCard(props: InspectorMemoryConflictCardPr
                       ? (zh() ? `已加锁铁律：${item().existingTitle ?? ""}` : `Locked rule: ${item().existingTitle ?? ""}`)
                       : (zh() ? `现有规则：${item().existingTitle ?? ""}` : `Existing: ${item().existingTitle ?? ""}`)}
                   </Text>
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 16, color: palette().ink, numberOfLines: 2, textOverflow: "ellipsis" }}>
-                    {item().existingText ?? item().existingContent ?? ""}
-                  </Text>
+                  {renderDiffSpans(diff().existingSpans, `inspector-conflict-existing-diff-${item().conflictId}`, palette().ink)}
                 </View>
 
                 <View style={{ gap: SPACE.xxs }}>
                   <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().warn }}>
                     {zh() ? `新提取候选：${item().candidateTitle ?? ""}` : `New candidate: ${item().candidateTitle ?? ""}`}
                   </Text>
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 16, color: palette().inkMuted, numberOfLines: 2, textOverflow: "ellipsis" }}>
-                    {item().candidateText ?? item().candidateContent ?? ""}
-                  </Text>
+                  {renderDiffSpans(diff().candidateSpans, `inspector-conflict-candidate-diff-${item().conflictId}`, palette().inkMuted)}
                 </View>
 
                 <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.smOptical, paddingTop: SPACE.xxs }}>
@@ -148,7 +172,8 @@ export function InspectorMemoryConflictCard(props: InspectorMemoryConflictCardPr
                   </V2Button>
                 </View>
               </View>
-            )}
+              );
+            }}
           </Each>
           <If when={Boolean(resolveErr())}>
             <Text testID="inspector-conflict-error" style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().destructive }}>

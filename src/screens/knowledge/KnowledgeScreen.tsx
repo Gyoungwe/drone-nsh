@@ -338,6 +338,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
       sharedMemoryProps={props.lifecycle ? {
         coreProfile: props.lifecycle.getCoreProfile(), coreProfileMax: props.lifecycle.getCoreProfileMax(),
         conflicts: props.lifecycle.getConflicts(), activities: props.lifecycle.getActivities(), archive: props.lifecycle.getArchive(),
+        memoryPolicy: props.lifecycle.getMemoryPolicy(), onChangeMemoryPolicy: props.lifecycle.onChangeMemoryPolicy,
         onUpsertCoreProfile: props.lifecycle.onUpsertCoreProfile, onToggleLock: props.lifecycle.onToggleLock,
         onDemoteCoreProfile: props.lifecycle.onDemoteCoreProfile, onPromoteToCoreProfile: props.lifecycle.onPromoteToCoreProfile,
         onResolveConflict: props.lifecycle.onResolveConflict, onUndoActivity: props.lifecycle.onUndoActivity,

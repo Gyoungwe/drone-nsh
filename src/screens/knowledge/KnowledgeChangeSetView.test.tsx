@@ -39,6 +39,10 @@ describe("Item #650 W3-C: KnowledgeChangeSetView & KnowledgeScreenBody", () => {
     expect(app.shows("id:changeset-group-single:k3-3")).toBe(true);
     expect(app.texts("id:changeset-selected-count").join("")).toContain("已选 3 / 3 篇");
     expect(app.shows("id:changeset-diff-card")).toBe(true);
+    // Item #650 polish: left card has no duplicate per-row accept/reject buttons; Diff header states K3 reason
+    expect(app.shows("id:changeset-accept-k3-1")).toBe(false);
+    expect(app.shows("id:changeset-reject-k3-1")).toBe(false);
+    expect(app.texts("id:diff-header-subtitle").join("")).toContain("核心 Wiki 改写 · 需人工确认");
 
     // Uncheck "Select all" -> selection MUST stay at 0 / 3 (regression: must not snap back to 3 / 3)
     await app.press("id:changeset-select-all");

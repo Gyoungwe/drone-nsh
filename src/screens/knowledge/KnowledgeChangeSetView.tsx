@@ -246,10 +246,6 @@ export function KnowledgeChangeSetView(props: KnowledgeChangeSetViewProps) {
                           <If when={Boolean(itemConflicts()[item().id])}>
                             <StatusChip testID={`changeset-conflict-${item().id}`} tone="err">{itemConflicts()[item().id] ?? ""}</StatusChip>
                           </If>
-                          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
-                            <V2Button testID={`changeset-accept-${item().id}`} size="xs" variant="secondary" disabled={busy()} onPress={() => void runBatch([item()], "accept")}>{zh() ? "采纳" : "Accept"}</V2Button>
-                            <V2Button testID={`changeset-reject-${item().id}`} size="xs" variant="ghost" disabled={busy()} onPress={() => void runBatch([item()], "reject")}>{zh() ? "忽略" : "Ignore"}</V2Button>
-                          </View>
                         </View>
                       )}
                     </Each>
@@ -262,6 +258,7 @@ export function KnowledgeChangeSetView(props: KnowledgeChangeSetViewProps) {
               <If when={Boolean(activeProposal())}>
                 <DiffPreviewCard
                   testID="changeset-diff-card" path={activeProposal()?.targetPath ?? ""}
+                  subtitle={zh() ? "核心 Wiki 改写 · 需人工确认" : "Core Wiki rewrite · Confirmation required"}
                   before={activePreview()?.currentMarkdown ?? ""} after={activePreview()?.proposedMarkdown ?? activeProposal()?.diffPreview ?? ""}
                   applying={busy() || previewLoading()}
                   applyLabel={zh() ? "采纳此篇" : "Accept Note"}

@@ -3,7 +3,7 @@ import { describe, expect, test } from "nsh/test";
 import { createMemoryLifecycleClient, type CoreProfileItem, type MemoryActivityEntry, type MemoryConflictItem } from "../client/memory-lifecycle-client";
 import type { DroneClient } from "../client/types";
 import { createMemoryLifecycleWiring } from "./memory-lifecycle-wiring";
-import { createAppMemoryLifecycle } from "./use-app-memory-lifecycle";
+import { createAppMemoryLifecycle, selectRefreshShardsForLedgerEvent } from "./use-app-memory-lifecycle";
 
 describe("Item #650 W3-A memory-lifecycle-client & use-app-memory-lifecycle", () => {
   test("createMemoryLifecycleClient dispatches all 15 RPC methods and falls back cleanly in mock mode", async () => {
@@ -434,6 +434,81 @@ describe("Item #650 W3-A memory-lifecycle-client & use-app-memory-lifecycle", ()
       expect(resolvedBatches).toEqual([
         [{ id: "kp-1", status: "applied" }, { id: "kp-2", status: "rejected" }],
       ]);
+
+      // Policy wiring shares live policy state between Settings and SharedMemoryPane
+      expect(wiring.knowledge.getMemoryPolicy()).toBe("auto_reversible");
+      await wiring.knowledge.onChangeMemoryPolicy("strict_approval");
+      expect(wiring.knowledge.getMemoryPolicy()).toBe("strict_approval");
+    } finally {
+      lc.dispose();
+    }
+  });
+
+  test("Item #650 polish: debounces rapid memory_ledger_changed events (3->1) and runs targeted shard refreshes without timer leaks", async () => {
+    expect(selectRefreshShardsForLedgerEvent({ reason: "toggle_lock", deltaSummary: "lock mem-1" })).toEqual(["core", "activity", "timeline"]);
+    expect(selectRefreshShardsForLedgerEvent({ reason: "policy_changed", deltaSummary: "policy" })).toEqual(["policy"]);
+
+    const listeners = new Set<(event: unknown) => void>();
+    const fakeClient = {
+      events: {
+        subscribe: (fn: (event: unknown) => void) => {
+          listeners.add(fn);
+          return () => { listeners.delete(fn); };
+        },
+      },
+    } as unknown as DroneClient;
+
+    const counts = { core: 0, activity: 0, archive: 0, conflicts: 0, policy: 0 };
+    const baseMock = createMemoryLifecycleClient(null);
+    const apiOverride = {
+      ...baseMock,
+      listCoreProfile: async () => { counts.core += 1; return baseMock.listCoreProfile(); },
+      listActivity: async (input?: { sessionId?: string }) => { counts.activity += 1; return baseMock.listActivity(input); },
+      listArchive: async () => { counts.archive += 1; return baseMock.listArchive(); },
+      listConflicts: async () => { counts.conflicts += 1; return baseMock.listConflicts(); },
+      getPolicy: async () => { counts.policy += 1; return baseMock.getPolicy(); },
+    };
+
+    const lc = createAppMemoryLifecycle({
+      getClient: () => fakeClient,
+      debounceMs: 40,
+      apiOverride,
+    });
+
+    try {
+      // 3 rapid toggle_lock events within debounce window -> coalesced into 1 targeted refresh (no archive/policy/conflicts)
+      for (const fn of listeners) {
+        fn({ type: "memory_ledger_changed", version: 1, scope: "project", reason: "toggle_lock", deltaSummary: "lock m1" });
+        fn({ type: "memory_ledger_changed", version: 2, scope: "project", reason: "toggle_lock", deltaSummary: "lock m2" });
+        fn({ type: "memory_ledger_changed", version: 3, scope: "project", reason: "toggle_lock", deltaSummary: "lock m3" });
+      }
+      expect(lc.ledgerVersion()).toBe(3);
+      expect(counts.core).toBe(0);
+
+      await new Promise((r) => setTimeout(r, 80));
+      expect(counts.core).toBe(1);
+      expect(counts.activity).toBe(2); // 1 session + 1 timeline
+      expect(counts.archive).toBe(0);
+      expect(counts.conflicts).toBe(0);
+      expect(counts.policy).toBe(0);
+
+      // policy_changed event only refreshes policy
+      for (const fn of listeners) {
+        fn({ type: "memory_ledger_changed", version: 4, scope: "global", reason: "policy_changed", deltaSummary: "policy strict_approval" });
+      }
+      await new Promise((r) => setTimeout(r, 80));
+      expect(counts.policy).toBe(1);
+      expect(counts.core).toBe(1);
+      expect(counts.archive).toBe(0);
+
+      // Dispose cancels pending timer cleanly (no post-dispose calls)
+      for (const fn of listeners) {
+        fn({ type: "memory_ledger_changed", version: 5, scope: "global", deltaSummary: "auto_capture" });
+      }
+      lc.dispose();
+      await new Promise((r) => setTimeout(r, 80));
+      expect(counts.core).toBe(1);
+      expect(counts.archive).toBe(0);
     } finally {
       lc.dispose();
     }

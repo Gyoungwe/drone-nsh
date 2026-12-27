@@ -36,6 +36,8 @@ describe("Item #650 W3-A InspectorMemoryConflictCard & InspectorLinksTab Decoupl
     await app.waitFor("id:inspector-memory-conflict-card");
     expect(app.texts("id:inspector-memory-conflict-card").join(" ")).toContain("触碰已加锁铁律");
     expect(app.texts("id:inspector-memory-conflict-badge").join("")).toBe("1");
+    expect(app.shows("id:inspector-conflict-existing-diff-cf-locked-1")).toBe(true);
+    expect(app.shows("id:inspector-conflict-candidate-diff-cf-locked-1")).toBe(true);
 
     await app.press("id:conflict-keep-cf-locked-1");
     expect(app.texts("id:inspector-lifecycle-log").join("")).toContain("resolve:cf-locked-1:keep_existing");

@@ -64,6 +64,7 @@ export function computeLineDiff(before: string, after: string): ComputedDiff {
 
 export interface DiffPreviewCardProps {
   path: string;
+  subtitle?: string;
   before: string;
   after: string;
   applying?: boolean;
@@ -111,6 +112,11 @@ export function DiffPreviewCard(props: DiffPreviewCardProps) {
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
             {kt("kb.diffTitle")}
           </Text>
+          <If when={Boolean(props.subtitle)}>
+            <Text testID="diff-header-subtitle" style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>
+              {props.subtitle ?? ""}
+            </Text>
+          </If>
           <MetaTag>{props.path}</MetaTag>
           <Text
             testID="diff-added-count"
