@@ -44,6 +44,22 @@ describe("Item #650 W3-A InspectorMemoryConflictCard & InspectorLinksTab Decoupl
     expect(app.shows("id:inspector-memory-conflict-card")).toBe(false);
   });
 
+  test("Item #656 P1-1: blank titles omit dangling colons and long CJK/ASCII spans stay inside 296px right rail", async () => {
+    const app = await open(HARNESS, { width: 296, height: 720, platform: "macos", host: { params: { blankLongConflict: true } } });
+    await app.waitFor("id:inspector-memory-conflict-card");
+    const texts = app.texts();
+    expect(texts).toContain("已加锁铁律");
+    expect(texts).toContain("新提取候选");
+    expect(texts).not.toContain("已加锁铁律：");
+    expect(texts).not.toContain("新提取候选：");
+
+    const card = app.layout("id:inspector-memory-conflict-card")!;
+    const existingDiff = app.layout("id:inspector-conflict-existing-diff-cf-blank-long")!;
+    const candidateDiff = app.layout("id:inspector-conflict-candidate-diff-cf-blank-long")!;
+    expect(existingDiff.x + existingDiff.width).toBeLessThanOrEqual(card.x + card.width + 1);
+    expect(candidateDiff.x + candidateDiff.width).toBeLessThanOrEqual(card.x + card.width + 1);
+  });
+
   test("regression: Inspector recent auto-memory surfaces CONFLICT error inline instead of swallowing it", async () => {
     const app = await open(HARNESS, { width: 420, height: 720, platform: "macos", host: { params: { hasConflicts: false, undoConflict: true } } });
     await app.waitFor("id:inspector-auto-memory-undo-auto-1");

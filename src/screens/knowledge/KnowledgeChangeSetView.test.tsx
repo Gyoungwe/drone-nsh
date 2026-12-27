@@ -129,4 +129,31 @@ describe("Item #650 W3-C: KnowledgeChangeSetView & KnowledgeScreenBody", () => {
     await app.waitFor("id:changeset-history-list");
     expect(app.shows("id:knowledge-changeset-view")).toBe(true);
   });
+
+  test("Item #656 P1-2 + Perf #1: DiffPreviewCard computed diff reacts on proposal switch, shows truncated badge on large diff, and keeps header inside bounds at 1440/1024/390", async () => {
+    for (const vp of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }, { width: 390, height: 844 }]) {
+      const app = await open(HARNESS, { width: vp.width, height: vp.height, platform: "macos" });
+      await app.waitFor("id:changeset-diff-card");
+      await app.waitFor("id:diff-added-count");
+      if (vp.width === 390) {
+        await app.press("id:w3c-mode-narrow");
+        await app.wait(30);
+      }
+
+      const card = app.layout("id:changeset-diff-card")!;
+      const added = app.layout("id:diff-added-count")!;
+      const removed = app.layout("id:diff-removed-count")!;
+      expect(added.x + added.width).toBeLessThanOrEqual(card.x + card.width + 1);
+      expect(removed.x + removed.width).toBeLessThanOrEqual(card.x + card.width + 1);
+
+      // Switch to k3-2 (430-line large diff) -> computed() diff must reactively update to truncated badge without +N/-M
+      await app.press("id:changeset-select-k3-2");
+      await app.waitFor("id:diff-truncated-badge");
+      expect(app.texts("id:diff-truncated-badge").join("")).toContain("大文档已折叠");
+      expect(app.shows("id:diff-added-count")).toBe(false);
+      expect(app.shows("id:diff-removed-count")).toBe(false);
+      const badge = app.layout("id:diff-truncated-badge")!;
+      expect(badge.x + badge.width).toBeLessThanOrEqual(card.x + card.width + 1);
+    }
+  });
 });

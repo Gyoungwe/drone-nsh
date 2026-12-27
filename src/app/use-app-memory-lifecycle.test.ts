@@ -452,6 +452,11 @@ describe("Item #650 W3-A memory-lifecycle-client & use-app-memory-lifecycle", ()
     expect(selectRefreshShardsForLedgerEvent({ scope: "core_profile", deltaSummary: "触碰已加锁铁律：单细胞分析" })).toEqual(["conflicts", "core", "activity", "timeline"]);
     expect(selectRefreshShardsForLedgerEvent({ scope: "core_profile", deltaSummary: "已降级核心画像：算力规则" })).toEqual(["core", "activity", "timeline", "archive"]);
     expect(selectRefreshShardsForLedgerEvent({ scope: "global", deltaSummary: "归档 2 条过期记忆" })).toEqual(["archive", "activity", "timeline"]);
+    // Counterexample regressions: rule text mentioning "policy" or "lock " must not hijack conflict/core_profile routing
+    expect(selectRefreshShardsForLedgerEvent({ scope: "core_profile", deltaSummary: "检测到记忆冲突：data sharing policy" })).toEqual(["conflicts", "core", "activity", "timeline"]);
+    expect(selectRefreshShardsForLedgerEvent({ scope: "core_profile", deltaSummary: "触碰已加锁铁律：lock file format" })).toEqual(["conflicts", "core", "activity", "timeline"]);
+    expect(selectRefreshShardsForLedgerEvent({ scope: "core_profile", deltaSummary: "已降级核心画像：retry policy" })).toEqual(["core", "activity", "timeline", "archive"]);
+    expect(selectRefreshShardsForLedgerEvent({ scope: "core_profile", deltaSummary: "冲突已解决并归档旧规则" })).toEqual(["conflicts", "core", "activity", "timeline", "archive"]);
 
     const listeners = new Set<(event: unknown) => void>();
     const fakeClient = {
@@ -506,14 +511,32 @@ describe("Item #650 W3-A memory-lifecycle-client & use-app-memory-lifecycle", ()
       expect(counts.core).toBe(1);
       expect(counts.archive).toBe(0);
 
+      // Live Chinese core_profile conflict & demote events refresh conflicts and archive shards
+      for (const fn of listeners) {
+        fn({ type: "memory_ledger_changed", version: 5, scope: "core_profile", deltaSummary: "触碰已加锁铁律：data policy" });
+      }
+      await new Promise((r) => setTimeout(r, 80));
+      expect(counts.conflicts).toBe(1);
+      expect(counts.core).toBe(2);
+
+      for (const fn of listeners) {
+        fn({ type: "memory_ledger_changed", version: 6, scope: "core_profile", deltaSummary: "已降级核心画像：算力规则" });
+      }
+      await new Promise((r) => setTimeout(r, 80));
+      expect(counts.archive).toBe(1);
+
+      // demoteCoreProfile action directly refreshes archive as well
+      await lc.demoteCoreProfile({ id: "cp-1", scope: "global" });
+      expect(counts.archive).toBe(2);
+
       // Dispose cancels pending timer cleanly (no post-dispose calls)
       for (const fn of listeners) {
-        fn({ type: "memory_ledger_changed", version: 5, scope: "global", deltaSummary: "auto_capture" });
+        fn({ type: "memory_ledger_changed", version: 7, scope: "global", deltaSummary: "auto_capture" });
       }
       lc.dispose();
       await new Promise((r) => setTimeout(r, 80));
-      expect(counts.core).toBe(1);
-      expect(counts.archive).toBe(0);
+      expect(counts.core).toBe(4);
+      expect(counts.archive).toBe(2);
     } finally {
       lc.dispose();
     }

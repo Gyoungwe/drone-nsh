@@ -258,7 +258,12 @@ export function MetaTag(props: MetaTagProps) {
         testID={props.testID}
         onPress={props.onPress}
         focusVisibleStyle={focusRingStyle()}
-        style={{ flexShrink: 0, borderRadius: RADIUS.tag, ...motionTransition("transform", "micro") }}
+        style={{
+          flexShrink: props.truncate ? 1 : 0,
+          ...(props.truncate ? { minWidth: 0, maxWidth: "100%" as const } : {}),
+          borderRadius: RADIUS.tag,
+          ...motionTransition("transform", "micro"),
+        }}
         activeStyle={{ transform: [{ scale: 0.96 }] }}
       >
         {inner}

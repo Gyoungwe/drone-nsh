@@ -39,8 +39,7 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
     rt.scrollY = 0;
     rt.maxScrollY = 0;
     rt.restoreY = null;
-    queueMicrotask(() => {
-      if (cancelled) return;
+    untracked(() => {
       batch(() => {
         activeSubagent.set(null);
         sessionMeta.set(cachedSession?.meta ?? null);
@@ -121,7 +120,7 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
       .catch((err) => {
         if (cancelled) return;
         if (props.allowEmptyMissingSession && (err as { code?: string } | null)?.code === "NOT_FOUND") {
-          errorMessage.set(null);
+          if (rt.turnGen === loadTurnGen) errorMessage.set(null);
           return;
         }
         errorMessage.set(actionError(err, "未能加载对话，请重新打开。", "Reopen the conversation to try again."));
@@ -355,17 +354,21 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
   effect(() => {
     if (!isOptimisticSessionId(props.sessionId)) return;
     const opt = props.optimisticEntry;
-    messages.set(opt ? buildOptimisticMessages(opt) : []);
-    running.set(opt?.status === "initializing");
+    untracked(() => {
+      batch(() => {
+        messages.set(opt ? buildOptimisticMessages(opt) : []);
+        running.set(opt?.status === "initializing");
+      });
+    });
   });
 
   effect(() => {
     const sid = props.sessionId;
-    if (isOptimisticSessionId(sid)) { slashCommands.set([]); return; }
+    if (isOptimisticSessionId(sid)) { untracked(() => slashCommands.set([])); return; }
     const activeClient = props.client;
     const cwd = sessionMeta()?.cwd;
     if (!activeClient.sessions.listSlashCommands) {
-      slashCommands.set([]);
+      untracked(() => slashCommands.set([]));
       return;
     }
     let cancelled = false;

@@ -28,10 +28,18 @@ export function selectRefreshShardsForLedgerEvent(event: {
   readonly reason?: string;
   readonly deltaSummary?: string;
 }): readonly MemoryRefreshShard[] {
-  const tag = `${event.reason ?? ""} ${event.deltaSummary ?? ""}`.trim().toLowerCase();
-  if (/policy/.test(tag)) return ["policy"];
-  if (/toggle[_-]?lock|^(?:un)?lock\b|\block\s/.test(tag)) return ["core", "activity", "timeline"];
-  if (/conflict|冲突|铁律/.test(tag)) return ["conflicts", "core", "activity", "timeline"];
+  const reason = (event.reason ?? "").trim().toLowerCase();
+  const summary = (event.deltaSummary ?? "").trim().toLowerCase();
+  const tag = `${reason} ${summary}`.trim();
+  if (/policy/.test(reason) || (!reason && /^policy\b/.test(summary))) return ["policy"];
+  if (/conflict|冲突|铁律/.test(tag)) {
+    return /archive|restore|demote|归档|恢复|降级/.test(tag)
+      ? ["conflicts", "core", "activity", "timeline", "archive"]
+      : ["conflicts", "core", "activity", "timeline"];
+  }
+  if (/toggle[_-]?lock/.test(reason) || (!reason && /^(?:un)?lock\b/.test(summary))) {
+    return ["core", "activity", "timeline"];
+  }
   if (event.scope === "core_profile" || /core[_-]?profile|promote|demote|降级/.test(tag)) return ["core", "activity", "timeline", "archive"];
   if (/archive|restore|归档|恢复/.test(tag)) return ["archive", "activity", "timeline"];
   return ["core", "activity", "timeline", "archive", "conflicts"];

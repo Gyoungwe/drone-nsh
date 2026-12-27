@@ -132,15 +132,30 @@ function Harness() {
           history={history()}
           stageWidth={stageWidth()}
           onBack={() => diag.set("back-pressed")}
-          onPreviewProposal={async (id) => ({
-            id,
-            proposalHash: "h1",
-            title: "Preview",
-            targetPath: "Wiki/scvi-batch-correction.md",
-            diffPreview: "- old\n+ new",
-            currentMarkdown: "# Title\nold line\n",
-            proposedMarkdown: "# Title\nnew line\n",
-          })}
+          onPreviewProposal={async (id) => {
+            if (id === "k3-2") {
+              const beforeLines = Array.from({ length: 430 }, (_, idx) => `line ${idx + 1} original content`).join("\n");
+              const afterLines = Array.from({ length: 430 }, (_, idx) => (idx % 40 === 0 ? `line ${idx + 1} updated content` : `line ${idx + 1} original content`)).join("\n");
+              return {
+                id,
+                proposalHash: "h2",
+                title: "Large Preview",
+                targetPath: "Wiki/very-long-single-cell-deseq2-differential-expression-template.md",
+                diffPreview: "- old\n+ new",
+                currentMarkdown: beforeLines,
+                proposedMarkdown: afterLines,
+              };
+            }
+            return {
+              id,
+              proposalHash: "h1",
+              title: "Preview",
+              targetPath: "Wiki/scvi-batch-correction.md",
+              diffPreview: "- old\n+ new",
+              currentMarkdown: "# Title\nold line\n",
+              proposedMarkdown: "# Title\nnew line\n",
+            };
+          }}
           onResolveBatch={handleBatch}
           onUndoProposal={handleUndo}
         />

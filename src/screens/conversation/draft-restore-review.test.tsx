@@ -4,12 +4,14 @@ import { createMockFixtureDriver } from "../../../tests/mocks";
 import type { DroneAppState } from "../../app/app-helpers";
 import type { AppClientSync } from "../../app/use-app-client-sync";
 import { bindOptimisticSessionActions } from "../../app/optimistic-session";
+import { getSessionMessageLru } from "../../app/session-message-lru";
 import type { DroneClient, SessionSummary, SubagentHandoffSnapshot } from "../../client";
 import { createConversationState, type ConversationState } from "./conversation-state";
 import { createQueueActions } from "./conversation-queue-actions";
 import { createTurnActions } from "./conversation-turn-actions";
 import { clearSessionFailedDraft, consumeRestoredDraft, peekSessionFailedDraft, restoreDraftSafely } from "./draft-restore";
 import { createSubagentChildController } from "./SubagentChildView";
+import { useConversationSession } from "./use-conversation-session";
 
 // I631-W4B Opus review: counterexamples confirmed against 506d3b9 and fixed in place.
 const flush = () => new Promise((r) => setTimeout(r, 10));
@@ -195,5 +197,109 @@ describe("I631 W4-B review: draft restore counterexamples", () => {
     expect(notified.length).toBeGreaterThan(0);
     expect(sessions().find((s) => s.id === "real-bg-1")?.running).toBe(false);
     expect(peekSessionFailedDraft("real-bg-1")?.text).toBe("background question");
+  });
+
+  test("Item #656 Perf #3 counterexample: returning to a session with stashed failed draft keeps error/retry when useConversationSession is mounted", async () => {
+    clearSessionFailedDraft();
+    const deferred = makeDeferred<{ messageId: string }>();
+    const sid = signal("sess-return-A");
+    const client = makeClient({
+      send: () => deferred.promise,
+      get: async (id) => ({
+        meta: { id, title: id, cwd: "/tmp/proj", botId: "bee", updatedAt: Date.now(), messageCount: 0, running: false },
+        messages: [],
+        context: { usedTokens: 0, maxTokens: 200_000, ratio: 0 },
+      }),
+    });
+    const props = { get sessionId() { return sid(); }, client, active: true };
+    const state = createConversationState(props);
+    // Exact ConversationScreen mount order: createTurnActions BEFORE useConversationSession
+    const turn = createTurnActions(props, state);
+    useConversationSession(props, state, turn);
+    await flush();
+
+    const p = turn.dispatchPrompt("important question for A", []);
+    sid.set("sess-return-B");
+    deferred.reject(new Error("network lost"));
+    await p;
+    await flush();
+
+    expect(peekSessionFailedDraft("sess-return-A")?.text).toBe("important question for A");
+
+    // Return to sess-return-A: useConversationSession reset MUST NOT clobber applyStashedFailedDraft
+    sid.set("sess-return-A");
+    await flush();
+
+    expect(state.draft()).toBe("important question for A");
+    expect(state.errorMessage()).not.toBeNull();
+    expect(state.failedPrompt()?.text).toBe("important question for A");
+  });
+
+  test("Item #656 Perf #3 counterexample: rapid A -> B -> C switch never contaminates B's LRU cache with A's messages", async () => {
+    const sid = signal("sess-lru-A");
+    const client = makeClient({
+      get: async (id) => ({
+        meta: { id, title: `Title-${id}`, cwd: `/proj/${id}`, botId: "bee", updatedAt: Date.now(), messageCount: 1, running: false },
+        messages: [{ id: `m-${id}`, role: "assistant" as const, botId: "bee" as const, content: `secret of ${id}`, createdAt: 1 }],
+        context: { usedTokens: 100, maxTokens: 200_000, ratio: 0.0005 },
+      }),
+    });
+    const props = { get sessionId() { return sid(); }, client, active: true };
+    const state = createConversationState(props);
+    const turn = createTurnActions(props, state);
+    useConversationSession(props, state, turn);
+    await flush();
+
+    expect(state.messages().map((m) => m.id)).toEqual(["m-sess-lru-A"]);
+
+    // Synchronous rapid switch A -> B -> C before any microtask settles
+    sid.set("sess-lru-B");
+    sid.set("sess-lru-C");
+    await flush();
+
+    const lru = getSessionMessageLru(client);
+    const cachedB = lru.get("sess-lru-B");
+    expect(cachedB?.messages.some((m) => m.id === "m-sess-lru-A")).not.toBe(true);
+    expect(cachedB?.meta?.id).not.toBe("sess-lru-A");
+  });
+
+  test("Item #656 P1-5: allowEmptyMissingSession treats initial NOT_FOUND as standby without swallowing send errors or non-NOT_FOUND errors", async () => {
+    const getDeferred = makeDeferred<never>();
+    const sendDeferred = makeDeferred<never>();
+    let getMode: "not_found" | "timeout" | "deferred_not_found" = "not_found";
+    const sid = signal("slide-sess-1");
+    const client = makeClient({
+      get: () => {
+        if (getMode === "deferred_not_found") return getDeferred.promise;
+        if (getMode === "timeout") return Promise.reject(Object.assign(new Error("slow"), { code: "TIMEOUT" }));
+        return Promise.reject(Object.assign(new Error("missing"), { code: "NOT_FOUND" }));
+      },
+      send: () => sendDeferred.promise,
+    });
+    const props = { get sessionId() { return sid(); }, client, active: true, allowEmptyMissingSession: true };
+    const state = createConversationState(props);
+    const turn = createTurnActions(props, state);
+    useConversationSession(props, state, turn);
+    await flush();
+
+    // 1. Initial NOT_FOUND -> graceful standby, zero red error banner
+    expect(state.errorMessage()).toBeNull();
+
+    // 2. Non-NOT_FOUND error on initial load -> still surfaces error
+    getMode = "timeout";
+    sid.set("slide-sess-2");
+    await flush();
+    expect(state.errorMessage()).not.toBeNull();
+
+    // 3. Slow initial NOT_FOUND must NOT wipe a real send-time NOT_FOUND error from a newer turn
+    getMode = "deferred_not_found";
+    sid.set("slide-sess-3");
+    const sendPromise = turn.dispatchPrompt("generate slide", []);
+    sendDeferred.reject(Object.assign(new Error("session vanished"), { code: "NOT_FOUND" }));
+    await sendPromise;
+    expect(state.errorMessage()).not.toBeNull();
+    getDeferred.reject(Object.assign(new Error("initial missing"), { code: "NOT_FOUND" }));
+    await flush();
+    expect(state.errorMessage()).not.toBeNull();
   });
 });

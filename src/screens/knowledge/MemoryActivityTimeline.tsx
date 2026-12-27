@@ -46,7 +46,8 @@ export function formatBatchSummary(entries: readonly MemoryActivityEntry[], zh: 
   if (added > 0) parts.push(zh ? `新增 ${added} 条` : `added ${added}`);
   if (parts.length === 0) parts.push(zh ? `整理 ${entries.length} 条` : `updated ${entries.length}`);
   const label = entries[0]?.origin === "sleep_tidy" ? (zh ? "睡眠保洁" : "Sleep tidy") : (zh ? "批量整理" : "Batch update");
-  const hhmm = entries[0]?.createdAt ? formatLocalShortDateTime(entries[0].createdAt).slice(11, 16) : "";
+  const localDt = entries[0]?.createdAt ? formatLocalShortDateTime(entries[0].createdAt) : "";
+  const hhmm = /^\d{4}-\d{2}-\d{2} (\d{2}:\d{2})$/.exec(localDt)?.[1] ?? "";
   return zh ? `${hhmm ? `${hhmm} ` : ""}${label}：${parts.join("、")}` : `${hhmm ? `${hhmm} ` : ""}${label}: ${parts.join(", ")}`;
 }
 

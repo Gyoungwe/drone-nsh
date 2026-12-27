@@ -16,11 +16,22 @@ function makeAct(idx: number): MemoryActivityEntry {
 export default function InspectorMemoryLifecycleHarness() {
   applyDroneTheme();
   setLanguage("zh");
-  const hasConflicts = Boolean(((host.params ?? {}) as { hasConflicts?: boolean }).hasConflicts);
-  const undoConflict = Boolean(((host.params ?? {}) as { undoConflict?: boolean }).undoConflict);
+  const params = (host.params ?? {}) as { hasConflicts?: boolean; undoConflict?: boolean; blankLongConflict?: boolean };
+  const hasConflicts = Boolean(params.hasConflicts);
+  const undoConflict = Boolean(params.undoConflict);
+  const blankLongConflict = Boolean(params.blankLongConflict);
   const log = signal<string[]>([]);
   const conflicts = signal<MemoryConflictItem[]>(
-    hasConflicts
+    blankLongConflict
+      ? [{
+          conflictId: "cf-blank-long", scope: "global",
+          createdAt: "2026-12-27T10:00:00Z", existingTitle: "   ",
+          existingText: "差异表达铁律：单细胞差异分析按生物学重复做 pseudobulk，不可把单个细胞当独立重复 https://example.org/unbroken_token_1234567890",
+          existingLocked: true, candidateTitle: undefined,
+          candidateText: "改用单细胞 Wilcoxon 检验并忽略生物学重复分组 https://example.org/another_unbroken_token_abcdefghij",
+          reason: "touches_locked_rule",
+        }]
+      : hasConflicts
       ? [{
           conflictId: "cf-locked-1", scope: "global",
           createdAt: "2026-12-27T10:00:00Z", existingTitle: "绘图字体", existingText: "图注一律 Arial 8pt",

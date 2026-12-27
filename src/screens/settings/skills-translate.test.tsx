@@ -109,6 +109,6 @@ describe("Item #480: Translation & Summary model + Skills batch translation", ()
     await app.waitUntil(() => app.texts().join("\n").includes("翻译与轻量摘要模型"));
     const texts = app.texts().join("\n");
     expect(texts).toContain("翻译与轻量摘要模型");
-    expect(texts).toContain("同时用于文献划词翻译、技能/扩展英文简介翻译与记忆沉淀提案摘要，不影响主对话");
+    expect(texts).toContain("同时用于文献划词翻译、技能/扩展英文简介翻译与记忆变更与冲突摘要，不影响主对话");
   });
 });
