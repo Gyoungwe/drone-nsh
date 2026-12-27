@@ -3749,6 +3749,7 @@ export interface MemoryArchiveEntry {
 	readonly archiveId: string;
 	readonly originalFile: string;
 	readonly originalContent: string;
+	readonly excerpt?: string;
 	readonly entrySnapshot?: Record<string, unknown>;
 	readonly replacedAt: string;
 	readonly replacedBy?: string;
