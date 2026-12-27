@@ -3,7 +3,7 @@ import { Input } from "nsh/base";
 import type { DroneClient, MemoryItem, ProjectSpace } from "../../client";
 import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
-import { fieldStyle, FilterPillGroup, InlineBanner, inputFocusStyle, InsetScrollArea, V2Button } from "../../primitives";
+import { fieldStyle, FilterPillGroup, InlineBanner, inputFocusStyle, InsetScrollArea, SCROLL_AREA_BAR, V2Button } from "../../primitives";
 import { editorialTitleStyle, palette, SPACE, TYPOGRAPHY } from "../../theme";
 import { CoreProfileSection, type CoreProfileItem, type CoreProfileUpsertInput } from "./CoreProfileSection";
 import {
@@ -255,7 +255,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
           </If>
         </View>
 
-        <InsetScrollArea testID="memory-items-list" style={{ flex: 1 }} contentStyle={{ gap: SPACE.md }}>
+        <InsetScrollArea testID="memory-items-list" style={{ flex: 1 }} contentStyle={{ gap: SPACE.md, paddingRight: SCROLL_AREA_BAR.gutterRight }}>
           <CoreProfileSection
             items={props.coreProfile ?? []} maxTotal={props.coreProfileMax}
             activeProjectCwd={activeScopeProjectCwd()} activeProjectName={activeScopeProjectName()} busy={busy()}
