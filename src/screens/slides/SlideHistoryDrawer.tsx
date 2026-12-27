@@ -1,8 +1,9 @@
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { SlideRevisionActor, SlideRevisionDiffResult, SlideRevisionSummary } from "../../client/protocol.generated";
-import { CloseButton, EditorialSheet, EmptyState, fieldStyle, inputFocusStyle, MetaTag, PressableRow, ScrollArea, V2Button } from "../../primitives";
+import { CloseButton, EditorialSheet, EmptyState, fieldStyle, inputFocusStyle, MetaTag, PressableRow, SCROLL_AREA_BAR, ScrollArea, V2Button } from "../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import { formatSlideElementChangeLabel } from "./slide-chart-labels";
 import { st } from "./slide-strings";
 import { diffCacheKey } from "./use-slide-edit-history";
 
@@ -101,7 +102,7 @@ export function SlideHistoryDrawer(props: SlideHistoryDrawerProps) {
           </V2Button>
         </View>
 
-        <ScrollArea testID="slide-history-scroll" style={{ flex: 1, minHeight: 0 }}>
+        <ScrollArea testID="slide-history-scroll" style={{ flex: 1, minHeight: 0 }} contentStyle={{ paddingRight: SCROLL_AREA_BAR.gutterRight }}>
           <If when={orderedRevisions().length > 0} else={<EmptyState testID="slide-history-empty" title={st("history.empty")} />}>
             <View style={{ gap: SPACE.sm, paddingBottom: SPACE.md }}>
               <Each of={orderedRevisions()} key={(r) => r.revId}>
@@ -188,7 +189,7 @@ export function SlideHistoryDrawer(props: SlideHistoryDrawerProps) {
                                     <Each of={ch().elementDiffs.slice(0, 6)} key={(e) => `${e.id}:${e.change}`}>
                                       {(ed) => (
                                         <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontFamily: "monospace", color: palette().inkMuted }}>
-                                          {`${ed().id} (${ed().change})`}
+                                          {`${ed().id} (${formatSlideElementChangeLabel(ed().change)})`}
                                         </Text>
                                       )}
                                     </Each>

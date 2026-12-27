@@ -9,6 +9,7 @@ import type {
   SlideRevisionSummary,
 } from "../../client/protocol.generated";
 import { setLanguage } from "../../i18n";
+import { formatSlideElementChangeLabel } from "./slide-chart-labels";
 import { createSlideEditHistory, formatExportFilename, formatNativeObjectsSummary } from "./use-slide-edit-history";
 
 const HARNESS = "../../../tests/harnesses/screens/slides/__slide_wave2b_harness__.tsx";
@@ -363,8 +364,15 @@ describe("Slide Studio Wave 2B: useSlideEditHistory, SlideHistoryDrawer, Toolbar
     await app.waitFor("id:slide-history-detail-r0002");
     const expandedText = app.texts().join("\n");
     expect(expandedText).toContain("slide_02");
-    expect(expandedText).toContain("el_t01 (text)");
+    expect(expandedText).toContain("el_t01 (文本变更)");
+    expect(expandedText).not.toContain("el_t01 (text)");
     expect(expandedText).toContain("含备注变动");
+    expect(formatSlideElementChangeLabel("added", "zh")).toBe("新增");
+    expect(formatSlideElementChangeLabel("modified", "zh")).toBe("修改");
+    expect(formatSlideElementChangeLabel("removed", "zh")).toBe("删除");
+    expect(formatSlideElementChangeLabel("added", "en")).toBe("Added");
+    expect(formatSlideElementChangeLabel("modified", "en")).toBe("Modified");
+    expect(formatSlideElementChangeLabel("removed", "en")).toBe("Removed");
 
     await app.press("id:slide-history-rollback-slide-r0002");
     await app.press("id:slide-history-rollback-deck-r0002");

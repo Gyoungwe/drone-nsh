@@ -99,7 +99,7 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
                         style={{ paddingHorizontal: 4, paddingVertical: 1, borderRadius: RADIUS.tag }}
                         hoverStyle={{ backgroundColor: palette().surfaceHover }}
                       >
-                        <Text style={{ fontFamily: editorialSansFont(), fontSize: TYPOGRAPHY.fontSize.xs, color: palette().info }}>
+                        <Text style={{ fontFamily: editorialSansFont(), fontSize: TYPOGRAPHY.fontSize.xs, fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().info }}>
                           {authorsExpanded() ? (zh() ? "收起" : "Less") : (zh() ? `全部 ${formattedAuthors().totalCount} 位` : `All ${formattedAuthors().totalCount}`)}
                         </Text>
                       </View>
@@ -109,7 +109,7 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
 
                 <View testID="lit-detail-meta-row" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
                   <If when={Boolean(props.paper?.journal?.trim())}><Text style={metaTextStyle()}>{props.paper?.journal?.trim() ?? ""}</Text>{metaSep()}</If>
-                  <If when={hasValidPaperYear(props.paper?.year)}><Text testID="lit-detail-year" style={metaTextStyle()}>{String(props.paper?.year)}</Text>{metaSep()}</If>
+                  <If when={hasValidPaperYear(props.paper?.year)}><Text testID="lit-detail-year" style={{ ...metaTextStyle(), fontVariant: [...TYPOGRAPHY.tabularNums] }}>{String(props.paper?.year)}</Text>{metaSep()}</If>
                   <If when={Boolean(props.paper?.doi?.trim())}>
                     <View
                       role="button" testID="lit-meta-doi-copy" accessibilityLabel={lt("lit.btnCopyDoi")}
@@ -118,7 +118,7 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
                     {metaSep()}
                   </If>
                   <If when={Boolean(props.paper?.category)}><Text testID="lit-detail-category" style={metaTextStyle()}>{props.paper?.category ?? ""}</Text>{metaSep()}</If>
-                  <If when={Boolean(props.paper?.pageCount)}><Text style={metaTextStyle()}>{`p.${props.paper?.lastPage ?? 1}/${props.paper?.pageCount ?? 1}`}</Text>{metaSep()}</If>
+                  <If when={Boolean(props.paper?.pageCount)}><Text style={{ ...metaTextStyle(), fontVariant: [...TYPOGRAPHY.tabularNums] }}>{`p.${props.paper?.lastPage ?? 1}/${props.paper?.pageCount ?? 1}`}</Text>{metaSep()}</If>
                   <Text testID="lit-detail-verification" style={{ ...metaTextStyle(), color: verificationColor(), fontWeight: "500" }}>
                     {`● ${verificationLabel(props.paper?.verification ?? "pending")}`}
                   </Text>

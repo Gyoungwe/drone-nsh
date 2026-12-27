@@ -1,4 +1,6 @@
 import { describe, expect, open, test } from "nsh/test";
+import { setLanguage } from "../../i18n";
+import { applyDroneTheme, setDroneThemePreset } from "../../theme";
 import { createWebViewReadyController } from "./LazyArtifactWebView";
 import {
   computeFrameZoomStyles,
@@ -7,7 +9,7 @@ import {
   resolveFrameWidthVar,
   rewriteTextLayerVwToFrameVar,
 } from "./reader-continuous-helpers";
-import { buildContinuousReaderShellHtml } from "./reader-continuous-pdf";
+import { buildContinuousReaderShellHtml, stitchContinuousPdfHtml } from "./reader-continuous-pdf";
 
 const HARNESS = "../../../tests/harnesses/screens/literature/__wave2_defects_harness__.tsx";
 
@@ -258,5 +260,46 @@ describe("Item #646 Wave 2 real-device macOS E2E defect regressions", () => {
     recycler.scrollToPage(10);
     expect(recycler.getPage(1)).toEqual({ page: 1, hydrated: false, content: "skeleton" });
     expect(recycler.getPage(10)).toEqual({ page: 10, hydrated: true, content: "mounted" });
+  });
+
+  test("S3-C: Continuous PDF shell uses active theme colors (no hardcoded Warm Alabaster green) and localized English page badges", () => {
+    try {
+      setLanguage("en");
+      setDroneThemePreset("light-glass");
+      applyDroneTheme();
+      const glassShell = buildContinuousReaderShellHtml({ totalPages: 3, initialPage: 1, zoom: "fit" });
+      expect(glassShell).toContain("Page 1 / 3");
+      expect(glassShell).not.toContain("第 1 / 3 页");
+      expect(glassShell).not.toContain("rgba(47,102,85,0.12)");
+      expect(glassShell).toContain("color-mix(in srgb, #A65438 12%, transparent)");
+
+      const stitchedEn = stitchContinuousPdfHtml(["<p>One</p>"], "", 1, undefined, 3);
+      expect(stitchedEn).toContain("Page 1 / 3");
+      expect(stitchedEn).not.toContain("第 1 / 3 页");
+
+      setLanguage("zh");
+      setDroneThemePreset("warm-alabaster");
+      applyDroneTheme();
+      const warmShell = buildContinuousReaderShellHtml({ totalPages: 2, initialPage: 1, zoom: "fit" });
+      expect(warmShell).toContain("第 1 / 2 页");
+      expect(warmShell).toContain("color-mix(in srgb, #2F6655 12%, transparent)");
+    } finally {
+      setLanguage("zh");
+      setDroneThemePreset("warm-alabaster");
+      applyDroneTheme();
+    }
+  });
+
+  test("S3-C: Pressing Escape dismisses the open annotation floating bar", async () => {
+    const app = await open(HARNESS, { width: 1024, height: 760, platform: "macos" });
+    await app.waitUntil(() => app.texts().includes("shell:ready"), { timeout: 1500 });
+    await app.press("id:w2-add-ann");
+    await app.press("id:w2-click-first-ann");
+    await app.waitFor("id:lit-annotation-edit-popover");
+    expect(app.texts().some((t) => t.startsWith("editing:") && t.endsWith(":yellow"))).toBe(true);
+
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => app.texts().includes("editing:none:none"), { timeout: 1500 });
+    expect(app.count("id:lit-annotation-edit-popover")).toBe(0);
   });
 });

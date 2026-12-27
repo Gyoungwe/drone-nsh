@@ -10,7 +10,7 @@ import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
 import { InlineBanner, MetaTag, PressableRow, UiIcon, V2Button } from "../../primitives";
 import { fieldStyle, inputFocusStyle } from "../../primitives/fields";
-import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import { focusRingStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import {
   ANNOTATION_COLORS,
   ANNOTATION_COLOR_STYLE,
@@ -187,6 +187,7 @@ export function LiteratureAnnotationsTab(props: LiteratureAnnotationsTabProps) {
                   <Button
                     testID={`lit-ann-filter-${color()}`}
                     accessibilityLabel={`Filter ${color()}`}
+                    focusVisibleStyle={focusRingStyle()}
                     onPress={() => colorFilter.set(active() ? "all" : color())}
                     style={{
                       flexDirection: "row",
@@ -318,11 +319,11 @@ export function LiteratureAnnotationsTab(props: LiteratureAnnotationsTabProps) {
                   </View>
 
                   <If when={ann().quote.trim().length > 0}>
-                    <Button onPress={() => props.onJumpToPage(ann().page, ann().id)} style={{ alignItems: "flex-start" }}>
+                    <PressableRow onPress={() => props.onJumpToPage(ann().page, ann().id)} style={{ alignItems: "flex-start", paddingHorizontal: SPACE.xs, paddingVertical: SPACE.xxs }}>
                       <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink, lineHeight: 18, numberOfLines: 3, textOverflow: "ellipsis" }}>
                         {ann().quote}
                       </Text>
-                    </Button>
+                    </PressableRow>
                   </If>
 
                   <If when={!isEditing() && noteBody().length > 0}>

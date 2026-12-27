@@ -108,7 +108,7 @@ export function LiteratureImportModal(props: LiteratureImportModalProps) {
           >
             {zh() ? "选择文件夹" : "Select folder"}
           </V2Button>
-          <Text style={{ fontSize: 12, color: palette().inkMuted }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().inkMuted }}>
             {props.paths.length
               ? `${props.paths.length}${zh() ? " 项已选择" : " selected"}`
               : zh()
@@ -131,7 +131,7 @@ export function LiteratureImportModal(props: LiteratureImportModalProps) {
             }}
           >
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkMuted }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().inkMuted }}>
                 {lt("lit.importSelectedFiles", { count: props.paths.length })}
               </Text>
               <V2Button

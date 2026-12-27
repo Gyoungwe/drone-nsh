@@ -9,6 +9,7 @@ import {
   validateFormulaLatex,
   validateTableData,
 } from "./SlideNativeDataModal";
+import { formatSlideChartTypeLabel, SLIDE_2D_CHART_LABELS } from "./slide-chart-labels";
 import { isValidHexColor, pickSlideImagePath, SLIDE_INSERT_ITEMS } from "./SlideElementPropertyBar";
 import { staggerInsertBBox } from "./SlideCanvasStage";
 import { createMockFixtureDriver } from "../../../tests/mocks";
@@ -146,6 +147,9 @@ describe("Slide Studio Wave 2A PropertyBar, NativeDataModal, ThumbnailRail & Can
 
     await app.press("id:w2a-switch-chart");
     await app.waitFor("id:slide-chart-title-input");
+    const chartModalText = app.texts().join("\n");
+    expect(chartModalText).toContain("簇状柱形图");
+    expect(chartModalText).not.toContain("clustered_column");
     await app.press("保存");
     await app.wait(30);
     const chartLog = app.texts().join("\n");
@@ -313,5 +317,22 @@ describe("Slide Studio Wave 2A PropertyBar, NativeDataModal, ThumbnailRail & Can
     const logText = app.texts().join("\n");
     expect(logText).toContain('"bbox":{"x":140,"y":160,"w":680,"h":360}');
     expect(logText).toContain('"bbox":{"x":176,"y":196,"w":680,"h":360}');
+  });
+
+  test("S3-C: all 16 2D chart types expose localized zh/en scientific labels without raw snake_case keys", () => {
+    expect(NATIVE_2D_CHART_TYPES.length).toBe(16);
+    expect(Object.keys(SLIDE_2D_CHART_LABELS).length).toBe(16);
+    for (const chartType of NATIVE_2D_CHART_TYPES) {
+      const zhLabel = formatSlideChartTypeLabel(chartType, "zh");
+      const enLabel = formatSlideChartTypeLabel(chartType, "en");
+      expect(zhLabel.length).toBeGreaterThan(0);
+      expect(enLabel.length).toBeGreaterThan(0);
+      expect(zhLabel).not.toContain("_");
+      expect(enLabel).not.toContain("_");
+    }
+    expect(formatSlideChartTypeLabel("clustered_column", "zh")).toBe("簇状柱形图");
+    expect(formatSlideChartTypeLabel("clustered_column", "en")).toBe("Clustered Column");
+    expect(formatSlideChartTypeLabel("of_pie", "zh")).toBe("复合饼图");
+    expect(formatSlideChartTypeLabel("of_pie", "en")).toBe("Pie of Pie");
   });
 });
