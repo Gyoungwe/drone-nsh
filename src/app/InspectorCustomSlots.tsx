@@ -1,6 +1,6 @@
 import { actionError } from "../i18n/feedback";
 import { mapJobState } from "../screens/ops/job-state";
-import { effect, Scroll, signal, Text, View } from "nsh";
+import { batch, effect, Scroll, signal, Text, untracked, View } from "nsh";
 import { Input, TextView } from "nsh/base";
 import type { BotSquadronMember, ComputeJob, SkillCatalogEntry } from "../client";
 import { language } from "../i18n";
@@ -59,19 +59,22 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
 
   const applyDocTarget = (bot: BotSquadronMember, kind: "soul" | "memory") => {
     const content = docContent(bot, kind);
-    activeBot.set(bot);
-    activeKind.set(kind);
-    baseline.set(content);
-    draft.set(content);
-    savedNotice.set(null);
-    saveError.set(null);
-    pendingGuard.set(null);
+    batch(() => {
+      activeBot.set(bot);
+      activeKind.set(kind);
+      baseline.set(content);
+      draft.set(content);
+      savedNotice.set(null);
+      saveError.set(null);
+      pendingGuard.set(null);
+    });
   };
 
   let lastPropId = props.bot.id;
   let lastPropKind = props.kind;
   let lastPropSeq = props.requestSeq;
   let lastPropContent = docContent(props.bot, props.kind);
+  let propSyncGen = 0;
 
   effect(() => {
     const nextBot = props.bot;
@@ -81,17 +84,15 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
     const propTargetChanged =
       nextBot.id !== lastPropId || nextKind !== lastPropKind || nextSeq !== lastPropSeq;
     if (!propTargetChanged) {
-      if (
-        incoming !== lastPropContent &&
-        nextBot.id === activeBot().id &&
-        nextKind === activeKind()
-      ) {
+      const sameActive = untracked(() => nextBot.id === activeBot().id && nextKind === activeKind());
+      if (incoming !== lastPropContent && sameActive) {
         lastPropContent = incoming;
-        activeBot.set(nextBot);
-        if (!isDirty()) {
-          baseline.set(incoming);
-          draft.set(incoming);
-        }
+        const gen = ++propSyncGen;
+        queueMicrotask(() => batch(() => {
+          if (gen !== propSyncGen) return;
+          activeBot.set(nextBot);
+          if (!isDirty()) { baseline.set(incoming); draft.set(incoming); }
+        }));
       }
       return;
     }
@@ -99,27 +100,21 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
     lastPropKind = nextKind;
     lastPropSeq = nextSeq;
     lastPropContent = incoming;
-    if (nextBot.id === activeBot().id && nextKind === activeKind()) {
-      activeBot.set(nextBot);
-      if (pendingGuard()?.type === "switch") {
-        pendingGuard.set(null);
+    const gen = ++propSyncGen;
+    queueMicrotask(() => batch(() => {
+      if (gen !== propSyncGen) return;
+      if (nextBot.id === activeBot().id && nextKind === activeKind()) {
+        activeBot.set(nextBot);
+        if (pendingGuard()?.type === "switch") pendingGuard.set(null);
+        if (!isDirty()) { baseline.set(incoming); draft.set(incoming); }
+        return;
       }
-      if (!isDirty()) {
-        baseline.set(incoming);
-        draft.set(incoming);
+      if (saving() || isDirty()) {
+        pendingGuard.set({ type: "switch", bot: nextBot, kind: nextKind, content: incoming });
+        return;
       }
-      return;
-    }
-    if (saving() || isDirty()) {
-      pendingGuard.set({
-        type: "switch",
-        bot: nextBot,
-        kind: nextKind,
-        content: incoming,
-      });
-      return;
-    }
-    applyDocTarget(nextBot, nextKind);
+      applyDocTarget(nextBot, nextKind);
+    }));
   });
 
   effect(() =>
@@ -235,6 +230,7 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
       <SlotHeader
         closeID="inspector-botdoc-close"
         onClose={handleRequestClose}
+        titleID="inspector-botdoc-title"
         title={assistantName(isZh() ? activeBot().nameZh : activeBot().nameEn, isZh())}
         leading={
           <View
@@ -248,7 +244,7 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
             }}
           />
         }
-        tag={<MetaTag>{`${fileName()} · ${subtitleHint()}`}</MetaTag>}
+        tag={<MetaTag testID="inspector-botdoc-tag" style={{ flexShrink: 1 }}>{`${fileName()} · ${subtitleHint()}`}</MetaTag>}
       />
 
       {/* Mode toggle + dirty indicator */}

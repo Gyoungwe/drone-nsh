@@ -1,4 +1,5 @@
 import { Text, View } from "nsh";
+import { basenameOfPath } from "../../app/artifact-path-resolver";
 import type { ResearchLedgerExportBundleResult } from "../../client";
 import { language } from "../../i18n";
 import { UiIcon, V2Button } from "../../primitives";
@@ -15,11 +16,6 @@ export interface ResearchLedgerExportReceiptProps {
   readonly result: ResearchLedgerExportBundleResult | null;
   readonly error: string | null;
   readonly onOpenFolder: (zipPath: string) => void;
-}
-
-function bundleFileName(zipPath: string): string {
-  const parts = zipPath.replace(/\\/g, "/").split("/").filter(Boolean);
-  return parts[parts.length - 1] ?? zipPath;
 }
 
 export function formatExportReceiptSummary(
@@ -91,7 +87,7 @@ export function ResearchLedgerExportReceipt(props: ResearchLedgerExportReceiptPr
                 textOverflow: "ellipsis",
               }}
             >
-              {props.result ? bundleFileName(props.result.zipPath) : ""}
+              {props.result ? basenameOfPath(props.result.zipPath) : ""}
             </Text>
             <V2Button
               testID="research-ledger-open-folder-btn"

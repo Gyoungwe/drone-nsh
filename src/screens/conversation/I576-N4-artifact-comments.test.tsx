@@ -192,8 +192,8 @@ test("锚点标签、相对路径归一化与零冗余单枚聚合胶囊文案",
   const r3 = toArtifactCommentRef(makeComment({ id: "c3", relativePath: "scripts/plot.R" }));
 
   expect(formatAggregatedCommentPillLabel([], true)).toBe("");
-  expect(formatAggregatedCommentPillLabel([r1, r2], true)).toBe("💬 03_课题设计.md · 2 条批注");
-  expect(formatAggregatedCommentPillLabel([r1, r2, r3], true)).toBe("💬 2 个文件 · 3 条批注");
+  expect(formatAggregatedCommentPillLabel([r1, r2], true)).toBe("03_课题设计.md · 2 条批注");
+  expect(formatAggregatedCommentPillLabel([r1, r2, r3], true)).toBe("2 个文件 · 3 条批注");
 });
 
 test("ArtifactCommentsStore 完整管理 CRUD、reanchored 与 outdated 折叠状态", async () => {

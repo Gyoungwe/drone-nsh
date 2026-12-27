@@ -394,6 +394,7 @@ fn ensure_drone_logs_dir(dir: &Path) -> Result<PathBuf, String> {
 
 const MAX_LOCAL_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
 const MAX_DECODE_PIXELS: u64 = 48_000_000;
+const MAX_DECODE_DIMENSION_PX: u32 = 16_384;
 const IMAGE_HEADER_SNIFF_BYTES: u64 = 64 * 1024;
 
 fn parse_png_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
@@ -531,6 +532,11 @@ fn requires_raster_dimension_check(mime: &str) -> bool {
 
 fn check_image_pixel_budget(mime: &str, bytes: &[u8], require_dimensions: bool) -> Result<(), String> {
     if let Some((width, height)) = parse_image_dimensions(mime, bytes) {
+        if width > MAX_DECODE_DIMENSION_PX || height > MAX_DECODE_DIMENSION_PX {
+            return Err(format!(
+                "IMAGE_TOO_LARGE_PIXELS: {width}x{height} exceeds {MAX_DECODE_DIMENSION_PX}px single-edge limit"
+            ));
+        }
         let pixels = (width as u64)
             .checked_mul(height as u64)
             .unwrap_or(u64::MAX);
@@ -1586,6 +1592,23 @@ mod tests {
         let err = read_local_image_data_url_sync(dnl_jpg.to_str().unwrap())
             .expect_err("DNL JPEG with height=0 must fail closed");
         assert!(err.contains("IMAGE_DIMENSIONS_UNREADABLE"), "unexpected err: {err}");
+
+        // 7. Single-edge limit (16,384px) rejects ultra-wide/tall strips even when total pixels < 48MP
+        let ok_edge_png = dir.join("ok_edge.png");
+        std::fs::write(&ok_edge_png, make_png_header(MAX_DECODE_DIMENSION_PX, 100)).unwrap();
+        assert!(read_local_image_data_url_sync(ok_edge_png.to_str().unwrap()).is_ok());
+
+        let wide_strip_png = dir.join("wide_strip.png");
+        std::fs::write(&wide_strip_png, make_png_header(MAX_DECODE_DIMENSION_PX + 1, 100)).unwrap();
+        let err = read_local_image_data_url_sync(wide_strip_png.to_str().unwrap())
+            .expect_err("16385x100 PNG must be rejected by single-edge limit");
+        assert!(err.contains("IMAGE_TOO_LARGE_PIXELS"), "unexpected err: {err}");
+
+        let tall_strip_png = dir.join("tall_strip.png");
+        std::fs::write(&tall_strip_png, make_png_header(100, MAX_DECODE_DIMENSION_PX + 1)).unwrap();
+        let err = read_local_image_data_url_sync(tall_strip_png.to_str().unwrap())
+            .expect_err("100x16385 PNG must be rejected by single-edge limit");
+        assert!(err.contains("IMAGE_TOO_LARGE_PIXELS"), "unexpected err: {err}");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

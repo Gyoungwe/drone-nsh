@@ -1,15 +1,16 @@
-import { batch, effect, signal } from "nsh";
+import { effect, signal } from "nsh";
 import { isSameProjectScope } from "./job-project-scope";
+import { createMemoryLifecycleActions, type MemoryUndoOutcome } from "./memory-lifecycle-actions";
 import type { DroneClient } from "../client/types";
 import {
-  createMemoryLifecycleClient, isConflictError, isKnowledgeActivityEvent, isMemoryLedgerChangedEvent,
+  createMemoryLifecycleClient, isKnowledgeActivityEvent, isMemoryLedgerChangedEvent,
   isPendingMemoryConflict, normalizeKnowledgeActivityEvent,
-  type CoreProfileSnapshot, type DemoteCoreProfileInput, type KnowledgeActivityEvent, type KnowledgeBatchResolveItem,
-  type KnowledgeBatchResolveResult, type KnowledgeProposalHistoryItem, type MemoryActivityEntry,
-  type MemoryArchiveEntry, type MemoryConflictDecision, type MemoryConflictItem,
-  type MemoryLifecycleRpcApi, type MemoryPolicyMode, type MemoryPolicySettings, type UpsertCoreProfileInput,
+  type CoreProfileSnapshot, type KnowledgeActivityEvent, type KnowledgeProposalHistoryItem,
+  type MemoryActivityEntry, type MemoryArchiveEntry, type MemoryConflictItem,
+  type MemoryLifecycleRpcApi, type MemoryPolicySettings,
 } from "../client/memory-lifecycle-client";
-import { language } from "../i18n";
+
+export type { MemoryUndoOutcome };
 
 export interface AppMemoryLifecycleOptions {
   readonly getClient: () => DroneClient | null | undefined;
@@ -34,12 +35,6 @@ export function selectRefreshShardsForLedgerEvent(event: {
   if (/conflict/.test(tag)) return ["conflicts", "core", "activity", "timeline"];
   if (/archive|restore/.test(tag)) return ["archive", "activity", "timeline"];
   return ["core", "activity", "timeline", "archive", "conflicts"];
-}
-
-export interface MemoryUndoOutcome {
-  readonly ok: boolean;
-  readonly conflict?: boolean;
-  readonly error?: string;
 }
 
 const EMPTY_CORE: CoreProfileSnapshot = { global: [], project: [], maxTotal: 30 };
@@ -160,145 +155,26 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
     }
   };
 
-  const upsertCoreProfile = async (input: UpsertCoreProfileInput) => {
-    const epoch = scopeEpoch;
-    lastError.set(null);
-    const saved = await getApi().upsertCoreProfile({ ...input, projectCwd: input.projectCwd ?? projectCwd() });
-    if (!disposed && epoch === scopeEpoch) await refreshCoreProfile();
-    return saved;
-  };
-
-  const demoteCoreProfile = async (input: DemoteCoreProfileInput) => {
-    const epoch = scopeEpoch;
-    lastError.set(null);
-    try {
-      const res = await getApi().demoteCoreProfile({
-        id: input.id,
-        scope: input.scope,
-        projectCwd: input.projectCwd ?? projectCwd(),
-      });
-      if (!disposed && epoch === scopeEpoch) await Promise.all([refreshCoreProfile(), refreshActivity(), refreshTimelineActivity()]);
-      return res;
-    } catch (err) {
-      if (!disposed && epoch === scopeEpoch) lastError.set(err instanceof Error ? err.message : String(err));
-      throw err;
-    }
-  };
-
-  const toggleLock = async (id: string, locked: boolean, overrideProjectCwd?: string): Promise<boolean> => {
-    const epoch = scopeEpoch;
-    lastError.set(null);
-    try {
-      await getApi().toggleLock({ id, locked, projectCwd: overrideProjectCwd ?? projectCwd() });
-      if (disposed || epoch !== scopeEpoch) return false;
-      recentLockOverrides.set(id, { locked, at: Date.now() });
-      const patchLock = (list: readonly MemoryActivityEntry[]) =>
-        list.map((a) => ((a.targetId ?? a.activityId) === id || a.activityId === id ? { ...a, locked } : a));
-      batch(() => {
-        coreProfile.update((s) => ({
-          ...s,
-          global: s.global.map((i) => (i.id === id ? { ...i, locked } : i)),
-          project: s.project.map((i) => (i.id === id ? { ...i, locked } : i)),
-        }));
-        activities.update(patchLock);
-        timelineActivities.update(patchLock);
-      });
-      return true;
-    } catch (err) {
-      if (!disposed && epoch === scopeEpoch) lastError.set(err instanceof Error ? err.message : String(err));
-      return false;
-    }
-  };
-
-  const undoActivity = async (input: { activityId?: string; undoGroupId?: string }): Promise<MemoryUndoOutcome> => {
-    const epoch = scopeEpoch;
-    lastError.set(null);
-    try {
-      const res = await getApi().undoActivity(input);
-      if (disposed) return { ok: false };
-      if (res.undone && epoch === scopeEpoch) {
-        const now = new Date().toISOString();
-        const patchUndo = (list: readonly MemoryActivityEntry[]) =>
-          list.map((a) => ((input.activityId && a.activityId === input.activityId) || (input.undoGroupId && a.undoGroupId === input.undoGroupId) ? { ...a, undoneAt: now, reversible: false } : a));
-        batch(() => {
-          activities.update(patchUndo);
-          timelineActivities.update(patchUndo);
-        });
-        void refreshCoreProfile();
-      }
-      return { ok: res.undone };
-    } catch (err) {
-      const conflict = isConflictError(err);
-      const msg = conflict
-        ? (language() === "zh" ? "该记录已被手动修改，无法自动撤销。" : "Entry was modified externally; cannot auto-undo.")
-        : (err instanceof Error ? err.message : String(err));
-      if (!disposed && epoch === scopeEpoch) lastError.set(msg);
-      return { ok: false, conflict, error: msg };
-    }
-  };
-
-  const restoreArchive = async (archiveId: string, entryProjectCwd?: string) => {
-    const epoch = scopeEpoch;
-    lastError.set(null);
-    const restored = await getApi().restoreArchive({ archiveId, projectCwd: entryProjectCwd });
-    if (!disposed && epoch === scopeEpoch) archive.update((list) => list.filter((a) => a.archiveId !== archiveId));
-    return restored;
-  };
-
-  const resolveConflict = async (conflictId: string, decision: MemoryConflictDecision): Promise<boolean> => {
-    const epoch = scopeEpoch;
-    lastError.set(null);
-    try {
-      const res = await getApi().resolveConflict({ conflictId, decision });
-      if (!disposed && epoch === scopeEpoch && res.resolved) {
-        conflicts.update((list) => list.filter((c) => c.conflictId !== conflictId));
-        void refreshCoreProfile();
-      }
-      return res.resolved;
-    } catch (err) {
-      if (!disposed && epoch === scopeEpoch) lastError.set(err instanceof Error ? err.message : String(err));
-      return false;
-    }
-  };
-
-  const setPolicy = async (mode: MemoryPolicyMode) => {
-    const epoch = scopeEpoch;
-    lastError.set(null);
-    const next = await getApi().setPolicy({ mode });
-    if (!disposed && epoch === scopeEpoch) policy.set(next);
-    return next;
-  };
-
-  const undoKnowledgeProposal = async (id: string, expectedHash?: string): Promise<MemoryUndoOutcome> => {
-    const epoch = scopeEpoch;
-    lastError.set(null);
-    try {
-      const res = await getApi().undoProposal({ id, expectedHash, projectCwd: projectCwd() });
-      if (!disposed && epoch === scopeEpoch && res.undone) {
-        const now = new Date().toISOString();
-        batch(() => {
-          knowledgeHistory.update((list) => list.map((h) => (h.id === id ? { ...h, undoneAt: now, reversible: false } : h)));
-          recentKnowledgeActivities.update((list) => list.filter((e) => e.proposalId !== id));
-        });
-      }
-      return { ok: res.undone };
-    } catch (err) {
-      const conflict = isConflictError(err);
-      const msg = conflict
-        ? (language() === "zh" ? "目标笔记已被外部修改，无法自动回滚。" : "Target note changed externally; cannot auto-undo.")
-        : (err instanceof Error ? err.message : String(err));
-      if (!disposed && epoch === scopeEpoch) lastError.set(msg);
-      return { ok: false, conflict, error: msg };
-    }
-  };
-
-  const resolveKnowledgeBatch = async (items: readonly KnowledgeBatchResolveItem[]): Promise<KnowledgeBatchResolveResult> => {
-    const epoch = scopeEpoch;
-    lastError.set(null);
-    const result = await getApi().resolveProposalBatch(items);
-    if (!disposed && epoch === scopeEpoch) void refreshKnowledgeHistory();
-    return result;
-  };
+  const actions = createMemoryLifecycleActions({
+    isDisposed: () => disposed,
+    getScopeEpoch: () => scopeEpoch,
+    getApi,
+    projectCwd,
+    recentLockOverrides,
+    coreProfile,
+    activities,
+    timelineActivities,
+    archive,
+    conflicts,
+    policy,
+    knowledgeHistory,
+    recentKnowledgeActivities,
+    lastError,
+    refreshCoreProfile,
+    refreshActivity,
+    refreshTimelineActivity,
+    refreshKnowledgeHistory,
+  });
 
   const clearLedgerDebounce = () => {
     if (ledgerDebounceTimer !== null) { clearTimeout(ledgerDebounceTimer); ledgerDebounceTimer = null; }
@@ -388,8 +264,7 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
   return {
     coreProfile, activities, timelineActivities, archive, conflicts, policy, knowledgeHistory, recentKnowledgeActivities,
     ledgerVersion, loading, lastError, refreshAll, refreshCoreProfile, refreshActivity, refreshTimelineActivity, refreshArchive,
-    refreshConflicts, refreshPolicy, refreshKnowledgeHistory, upsertCoreProfile, demoteCoreProfile, toggleLock,
-    undoActivity, restoreArchive, resolveConflict, setPolicy, undoKnowledgeProposal, resolveKnowledgeBatch,
+    refreshConflicts, refreshPolicy, refreshKnowledgeHistory, ...actions,
     clearError: () => lastError.set(null), dispose,
   };
 }

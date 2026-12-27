@@ -156,12 +156,12 @@ export function formatAggregatedCommentPillLabel(
     const name = [...files][0] ?? "";
     const shortName = name.length > 22 ? `${name.slice(0, 19)}…` : name;
     return zh
-      ? `💬 ${shortName} · ${refs.length} 条批注`
-      : `💬 ${shortName} · ${refs.length} ${refs.length === 1 ? "comment" : "comments"}`;
+      ? `${shortName} · ${refs.length} 条批注`
+      : `${shortName} · ${refs.length} ${refs.length === 1 ? "comment" : "comments"}`;
   }
   return zh
-    ? `💬 ${files.size} 个文件 · ${refs.length} 条批注`
-    : `💬 ${files.size} files · ${refs.length} comments`;
+    ? `${files.size} 个文件 · ${refs.length} 条批注`
+    : `${files.size} files · ${refs.length} comments`;
 }
 
 /** Stage one or more comment refs into the target session's pill without touching draft or sibling panes. */

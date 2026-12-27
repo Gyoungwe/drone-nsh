@@ -1,11 +1,12 @@
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
+import { basenameOfPath } from "../../app/artifact-path-resolver";
 import { matchesProjectScope, normalizeScopePath } from "../../app/job-project-scope";
 import type { ScientificVerdict, SubBotReceiptArtifact, SubagentHandoffSnapshot } from "../../client";
 import { language } from "../../i18n";
-import { ActionChip, MetaTag, StatusChip, V2Button, type StatusTone } from "../../primitives";
+import { ActionChip, MetaTag, StatusChip, UiIcon, V2Button, type StatusTone } from "../../primitives";
 import { formatClock, formatDurationCompact } from "../../text";
-import { assistantInsect, type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { assistantInsect, focusRingStyle, type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { BotAvatar } from "../home/BotSelect";
 import { safePreviewLinkUrl } from "../ops/doc-preview";
 import { handoffStatusTone } from "./handoff";
@@ -77,11 +78,6 @@ export function resolveSafeReceiptArtifactPath(rawPath: string, cwd?: string, pr
   const segments = cleanRel.replace(/\\/g, "/").split("/");
   if (segments.some((s) => s === "..")) return null;
   return segments.filter((s) => s && s !== ".").join("/") || null;
-}
-
-function artifactBaseName(rawPath: string): string {
-  const parts = rawPath.replace(/\\/g, "/").split("/").filter(Boolean);
-  return parts[parts.length - 1] ?? rawPath;
 }
 
 function avatarInsect(botId?: string): InsectId {
@@ -164,6 +160,7 @@ export function SubBotReceiptRow(props: SubBotReceiptRowProps) {
         }}
         hoverStyle={{ backgroundColor: palette().surfaceSubtle }}
         activeStyle={{ backgroundColor: palette().surfaceHover }}
+        focusVisibleStyle={focusRingStyle()}
       >
         <View
           style={{
@@ -228,12 +225,9 @@ export function SubBotReceiptRow(props: SubBotReceiptRowProps) {
               {metaSummary()}
             </Text>
           </If>
-          <Text
-            testID={`subbot-receipt-chevron-${props.messageId}`}
-            style={{ fontSize: TYPOGRAPHY.fontSize.lg, color: palette().inkSubtle }}
-          >
-            {props.expanded ? "⌄" : "›"}
-          </Text>
+          <View testID={`subbot-receipt-chevron-${props.messageId}`}>
+            <UiIcon name={props.expanded ? "chevron-down" : "chevron-right"} size={14} color={palette().inkSubtle} />
+          </View>
         </View>
       </Button>
 
@@ -330,19 +324,19 @@ export function SubBotReceiptRow(props: SubBotReceiptRowProps) {
                       when={Boolean(safePath())}
                       else={
                         <MetaTag testID={`subbot-receipt-artifact-blocked-${props.messageId}-${idx()}`} tone="warn">
-                          {artifactBaseName(art().path)}
+                          {basenameOfPath(art().path)}
                         </MetaTag>
                       }
                     >
                       <ActionChip
                         testID={`subbot-receipt-artifact-${props.messageId}-${idx()}`}
-                        label={art().summary ? `${artifactBaseName(art().path)} · ${art().summary}` : art().path}
+                        label={art().summary ? `${basenameOfPath(art().path)} · ${art().summary}` : art().path}
                         onPress={() => {
                           const resolved = safePath();
                           if (!resolved) return;
                           props.onOpenAttachment?.({
                             path: resolved,
-                            name: artifactBaseName(art().path),
+                            name: basenameOfPath(art().path),
                           });
                         }}
                       />

@@ -1,4 +1,4 @@
-import { Text, View, type JSX } from "nsh";
+import { Text, View, type JSX, type ViewStyle } from "nsh";
 import { Button, Toggle, ToggleGroup } from "nsh/base";
 import { motionTransition } from "../motion";
 import { CONTROL_HEIGHT, focusRingStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../theme";
@@ -200,6 +200,7 @@ export interface MetaTagProps {
   tone?: "default" | "accent" | "warn";
   onPress?: () => void;
   testID?: string;
+  style?: ViewStyle;
   children: string;
 }
 
@@ -233,6 +234,7 @@ export function MetaTag(props: MetaTagProps) {
         paddingVertical: 2,
         alignSelf: "flex-start",
         flexShrink: 0,
+        ...props.style,
       }}
     >
       <Text
