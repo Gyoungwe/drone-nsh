@@ -19,11 +19,13 @@ export function ConflictDiffSpans(props: ConflictDiffSpansProps) {
   const lineHeight = () => props.lineHeight ?? 20;
 
   return (
-    <View testID={props.testID} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline" }}>
+    <View testID={props.testID} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", minWidth: 0, maxWidth: "100%" }}>
       <Each of={props.spans} key={(_, idx) => String(idx)}>
         {(span) => (
           <Text
             style={{
+              flexShrink: 1,
+              maxWidth: "100%",
               fontSize: fontSize(),
               lineHeight: lineHeight(),
               color:

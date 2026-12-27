@@ -74,6 +74,8 @@ export interface ConversationScreenProps {
   readonly pendingQuote?: ConversationQuotePayload | null;
   /** Item #650 live memory auto-capture pill & K3 review jump bar bindings. */
   readonly memoryTurnBindings?: ConversationMemoryBindings;
+  /** Treat initial `NOT_FOUND` on `sessions.get` as an empty standby conversation (e.g. Slide Studio). */
+  readonly allowEmptyMissingSession?: boolean;
   readonly testID?: string;
 }
 

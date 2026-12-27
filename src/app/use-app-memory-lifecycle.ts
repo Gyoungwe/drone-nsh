@@ -31,9 +31,9 @@ export function selectRefreshShardsForLedgerEvent(event: {
   const tag = `${event.reason ?? ""} ${event.deltaSummary ?? ""}`.trim().toLowerCase();
   if (/policy/.test(tag)) return ["policy"];
   if (/toggle[_-]?lock|^(?:un)?lock\b|\block\s/.test(tag)) return ["core", "activity", "timeline"];
-  if (event.scope === "core_profile" || /core[_-]?profile|promote|demote/.test(tag)) return ["core", "activity", "timeline"];
-  if (/conflict/.test(tag)) return ["conflicts", "core", "activity", "timeline"];
-  if (/archive|restore/.test(tag)) return ["archive", "activity", "timeline"];
+  if (/conflict|冲突|铁律/.test(tag)) return ["conflicts", "core", "activity", "timeline"];
+  if (event.scope === "core_profile" || /core[_-]?profile|promote|demote|降级/.test(tag)) return ["core", "activity", "timeline", "archive"];
+  if (/archive|restore|归档|恢复/.test(tag)) return ["archive", "activity", "timeline"];
   return ["core", "activity", "timeline", "archive", "conflicts"];
 }
 
@@ -173,6 +173,7 @@ export function createAppMemoryLifecycle(options: AppMemoryLifecycleOptions) {
     refreshCoreProfile,
     refreshActivity,
     refreshTimelineActivity,
+    refreshArchive,
     refreshKnowledgeHistory,
   });
 

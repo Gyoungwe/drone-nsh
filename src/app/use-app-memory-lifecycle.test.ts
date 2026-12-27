@@ -447,6 +447,11 @@ describe("Item #650 W3-A memory-lifecycle-client & use-app-memory-lifecycle", ()
   test("Item #650 polish: debounces rapid memory_ledger_changed events (3->1) and runs targeted shard refreshes without timer leaks", async () => {
     expect(selectRefreshShardsForLedgerEvent({ reason: "toggle_lock", deltaSummary: "lock mem-1" })).toEqual(["core", "activity", "timeline"]);
     expect(selectRefreshShardsForLedgerEvent({ reason: "policy_changed", deltaSummary: "policy" })).toEqual(["policy"]);
+    // Stage 3 P0-B: Chinese conflict/locked-rule summaries under scope=core_profile must refresh conflicts; demote/core_profile must refresh archive
+    expect(selectRefreshShardsForLedgerEvent({ scope: "core_profile", deltaSummary: "检测到记忆冲突：图表字体" })).toEqual(["conflicts", "core", "activity", "timeline"]);
+    expect(selectRefreshShardsForLedgerEvent({ scope: "core_profile", deltaSummary: "触碰已加锁铁律：单细胞分析" })).toEqual(["conflicts", "core", "activity", "timeline"]);
+    expect(selectRefreshShardsForLedgerEvent({ scope: "core_profile", deltaSummary: "已降级核心画像：算力规则" })).toEqual(["core", "activity", "timeline", "archive"]);
+    expect(selectRefreshShardsForLedgerEvent({ scope: "global", deltaSummary: "归档 2 条过期记忆" })).toEqual(["archive", "activity", "timeline"]);
 
     const listeners = new Set<(event: unknown) => void>();
     const fakeClient = {

@@ -1,5 +1,6 @@
 import { describe, expect, open, test } from "nsh/test";
 import { coreProfileCategoryLabel } from "./CoreProfileSection";
+import { formatLocalShortDateTime } from "./knowledge-undo-helpers";
 import { formatBatchSummary, groupMemoryActivities, parseArchiveEntryDisplay, type MemoryActivityEntry } from "./MemoryActivityTimeline";
 import { computeConflictWordDiff } from "./memory-conflict-diff";
 import { conflictReasonLabel } from "./MemoryConflictInbox";
@@ -35,7 +36,8 @@ describe("Item #650 Wave 3-B: Memory Main Screen 3-Section Overhaul", () => {
     expect(grouped[0]!.kind).toBe("group");
     expect(grouped[0]!.targetId).toBe("g1");
     expect(grouped[1]!.kind).toBe("single");
-    expect(formatBatchSummary(entries.slice(0, 2), true)).toContain("03:00 睡眠保洁：合并 1 条、归档 1 条");
+    const expectedHhmm = formatLocalShortDateTime("2026-12-27T03:00:00Z").slice(11, 16);
+    expect(formatBatchSummary(entries.slice(0, 2), true)).toContain(`${expectedHhmm} 睡眠保洁：合并 1 条、归档 1 条`);
 
     // Archive YAML frontmatter cleaning (multiline & single-line concatenated)
     const multiYaml = parseArchiveEntryDisplay({
@@ -119,7 +121,8 @@ describe("Item #650 Wave 3-B: Memory Main Screen 3-Section Overhaul", () => {
 
     await app.waitFor("id:memory-activity-timeline");
     await app.waitFor("id:memory-activity-undo-latest-batch");
-    expect(app.texts().join("\n")).toContain("03:00 睡眠保洁：合并 1 条、归档 1 条");
+    const expectedHhmm = formatLocalShortDateTime("2026-12-27T03:00:00Z").slice(11, 16);
+    expect(app.texts().join("\n")).toContain(`${expectedHhmm} 睡眠保洁：合并 1 条、归档 1 条`);
 
     // Batch undo from top bar
     await app.press("id:memory-activity-undo-latest-batch");
