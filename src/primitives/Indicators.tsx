@@ -198,6 +198,7 @@ export function ActionChip(props: ActionChipProps) {
 export interface MetaTagProps {
   framed?: boolean;
   tone?: "default" | "accent" | "warn";
+  truncate?: boolean;
   onPress?: () => void;
   testID?: string;
   style?: ViewStyle;
@@ -233,7 +234,8 @@ export function MetaTag(props: MetaTagProps) {
         paddingHorizontal: 6,
         paddingVertical: 2,
         alignSelf: "flex-start",
-        flexShrink: 0,
+        flexShrink: props.truncate ? 1 : 0,
+        ...(props.truncate ? { minWidth: 0, maxWidth: "100%" as const } : {}),
         ...props.style,
       }}
     >
@@ -242,6 +244,7 @@ export function MetaTag(props: MetaTagProps) {
           fontSize: TYPOGRAPHY.fontSize.xs,
           fontVariant: [...TYPOGRAPHY.tabularNums],
           color: textColor(),
+          ...(props.truncate ? { flexShrink: 1, maxWidth: "100%" as const, numberOfLines: 1, textOverflow: "ellipsis" as const } : {}),
         }}
       >
         {props.children}
@@ -255,7 +258,12 @@ export function MetaTag(props: MetaTagProps) {
         testID={props.testID}
         onPress={props.onPress}
         focusVisibleStyle={focusRingStyle()}
-        style={{ flexShrink: 0, borderRadius: RADIUS.tag, ...motionTransition("transform", "micro") }}
+        style={{
+          flexShrink: props.truncate ? 1 : 0,
+          ...(props.truncate ? { minWidth: 0, maxWidth: "100%" as const } : {}),
+          borderRadius: RADIUS.tag,
+          ...motionTransition("transform", "micro"),
+        }}
         activeStyle={{ transform: [{ scale: 0.96 }] }}
       >
         {inner}

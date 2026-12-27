@@ -1,5 +1,6 @@
 import { describe, expect, open, test } from "nsh/test";
 import { coreProfileCategoryLabel } from "./CoreProfileSection";
+import { formatLocalShortDateTime } from "./knowledge-undo-helpers";
 import { formatBatchSummary, groupMemoryActivities, parseArchiveEntryDisplay, type MemoryActivityEntry } from "./MemoryActivityTimeline";
 import { computeConflictWordDiff } from "./memory-conflict-diff";
 import { conflictReasonLabel } from "./MemoryConflictInbox";
@@ -35,7 +36,13 @@ describe("Item #650 Wave 3-B: Memory Main Screen 3-Section Overhaul", () => {
     expect(grouped[0]!.kind).toBe("group");
     expect(grouped[0]!.targetId).toBe("g1");
     expect(grouped[1]!.kind).toBe("single");
-    expect(formatBatchSummary(entries.slice(0, 2), true)).toContain("03:00 睡眠保洁：合并 1 条、归档 1 条");
+    const expectedHhmm = formatLocalShortDateTime("2026-12-27T03:00:00Z").slice(11, 16);
+    expect(formatBatchSummary(entries.slice(0, 2), true)).toContain(`${expectedHhmm} 睡眠保洁：合并 1 条、归档 1 条`);
+    // Invalid date string safely omits time prefix without throwing or showing "Invalid Date" / garbage slice
+    const badDateSummary = formatBatchSummary([{ ...entries[0]!, createdAt: "not-a-valid-date-string" }], true);
+    expect(badDateSummary).toBe("睡眠保洁：合并 1 条");
+    expect(badDateSummary).not.toContain("Invalid Date");
+    expect(badDateSummary).not.toContain("-date");
 
     // Archive YAML frontmatter cleaning (multiline & single-line concatenated)
     const multiYaml = parseArchiveEntryDisplay({
@@ -119,15 +126,20 @@ describe("Item #650 Wave 3-B: Memory Main Screen 3-Section Overhaul", () => {
 
     await app.waitFor("id:memory-activity-timeline");
     await app.waitFor("id:memory-activity-undo-latest-batch");
-    expect(app.texts().join("\n")).toContain("03:00 睡眠保洁：合并 1 条、归档 1 条");
+    const expectedHhmm = formatLocalShortDateTime("2026-12-27T03:00:00Z").slice(11, 16);
+    expect(app.texts().join("\n")).toContain(`${expectedHhmm} 睡眠保洁：合并 1 条、归档 1 条`);
 
     // Batch undo from top bar
     await app.press("id:memory-activity-undo-latest-batch");
     await app.waitUntil(() => app.texts().join("\n").includes("undoGroup:grp-sleep-0300"));
     await app.waitUntil(() => !app.shows("id:memory-activity-undo-latest-batch"));
 
-    // Expand timeline and trigger single undo that returns CONFLICT
+    // Expand timeline and verify user_manual badge + single undo CONFLICT
     await app.press("id:memory-activity-toggle-btn");
+    await app.waitFor("id:memory-activity-node-act-manual-single");
+    const manualNodeText = app.texts("id:memory-activity-node-act-manual-single").join(" ");
+    expect(manualNodeText).toContain("手动操作");
+    expect(manualNodeText).not.toContain("自动记住");
     await app.waitFor("id:memory-undo-activity-act-conflict-single");
     await app.press("id:memory-undo-activity-act-conflict-single");
     await app.waitFor("id:memory-activity-conflict-banner");

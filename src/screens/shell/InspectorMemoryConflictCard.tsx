@@ -110,11 +110,15 @@ export function InspectorMemoryConflictCard(props: InspectorMemoryConflictCardPr
                   gap: SPACE.smOptical,
                 }}
               >
-                <View style={{ gap: SPACE.xxs }}>
+                <View style={{ gap: SPACE.xxs, minWidth: 0 }}>
                   <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().inkMuted }}>
-                    {isLockedRule(item())
-                      ? (zh() ? `已加锁铁律：${item().existingTitle ?? ""}` : `Locked rule: ${item().existingTitle ?? ""}`)
-                      : (zh() ? `现有规则：${item().existingTitle ?? ""}` : `Existing: ${item().existingTitle ?? ""}`)}
+                    {(() => {
+                      const title = item().existingTitle?.trim();
+                      if (isLockedRule(item())) {
+                        return zh() ? (title ? `已加锁铁律：${title}` : "已加锁铁律") : (title ? `Locked rule: ${title}` : "Locked rule");
+                      }
+                      return zh() ? (title ? `现有规则：${title}` : "现有规则") : (title ? `Existing: ${title}` : "Existing");
+                    })()}
                   </Text>
                   <ConflictDiffSpans
                     spans={diff().existingSpans}
@@ -125,9 +129,12 @@ export function InspectorMemoryConflictCard(props: InspectorMemoryConflictCardPr
                   />
                 </View>
 
-                <View style={{ gap: SPACE.xxs }}>
+                <View style={{ gap: SPACE.xxs, minWidth: 0 }}>
                   <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().warn }}>
-                    {zh() ? `新提取候选：${item().candidateTitle ?? ""}` : `New candidate: ${item().candidateTitle ?? ""}`}
+                    {(() => {
+                      const title = item().candidateTitle?.trim();
+                      return zh() ? (title ? `新提取候选：${title}` : "新提取候选") : (title ? `New candidate: ${title}` : "New candidate");
+                    })()}
                   </Text>
                   <ConflictDiffSpans
                     spans={diff().candidateSpans}

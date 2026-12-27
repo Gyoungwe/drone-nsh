@@ -99,6 +99,20 @@ const INITIAL_ACTIVITIES: MemoryActivityEntry[] = [
     revisionIds: [13],
     reversible: true,
   },
+  {
+    v: 1,
+    activityId: "act-manual-single",
+    createdAt: "2026-12-27T11:00:00Z",
+    layer: "global",
+    riskTier: "L1_AUTO",
+    origin: "user_manual",
+    action: "demote_core",
+    summary: "已降级核心画像：算力规则",
+    affectedFiles: ["user_demoted_cp.md"],
+    archiveIds: ["arc-1"],
+    revisionIds: [14],
+    reversible: false,
+  },
 ];
 
 const INITIAL_ARCHIVE: MemoryArchiveEntry[] = [

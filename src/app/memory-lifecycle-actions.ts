@@ -42,6 +42,7 @@ export interface MemoryLifecycleActionContext {
   readonly refreshCoreProfile: () => Promise<void>;
   readonly refreshActivity: (limit?: number) => Promise<void>;
   readonly refreshTimelineActivity: (limit?: number) => Promise<void>;
+  readonly refreshArchive: (limit?: number) => Promise<void>;
   readonly refreshKnowledgeHistory: (limit?: number) => Promise<void>;
 }
 
@@ -66,7 +67,7 @@ export function createMemoryLifecycleActions(ctx: MemoryLifecycleActionContext) 
         projectCwd: input.projectCwd ?? ctx.projectCwd(),
       });
       if (isCurrent(epoch)) {
-        await Promise.all([ctx.refreshCoreProfile(), ctx.refreshActivity(), ctx.refreshTimelineActivity()]);
+        await Promise.all([ctx.refreshCoreProfile(), ctx.refreshActivity(), ctx.refreshTimelineActivity(), ctx.refreshArchive()]);
       }
       return res;
     } catch (err) {

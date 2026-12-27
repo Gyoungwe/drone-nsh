@@ -1,4 +1,4 @@
-import { batch, effect } from "nsh";
+import { batch, effect, untracked } from "nsh";
 import { buildOptimisticMessages, isOptimisticSessionId } from "../../app/optimistic-session";
 import { getSessionMessageLru, mergeSessionMessages } from "../../app/session-message-lru";
 import type { ChatMessage, DroneEvent } from "../../client";
@@ -33,37 +33,43 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
     rt.lastSentPrompt = null;
 
     const lru = getSessionMessageLru(activeClient);
-    const cachedSession = !isOptimisticSessionId(sid) ? lru.get(sid) : undefined;
-    batch(() => {
-      activeSubagent.set(null);
-      sessionMeta.set(cachedSession?.meta ?? null);
-      slashCommands.set([]);
-      messages.set(cachedSession?.messages ?? []);
-      running.set(Boolean(cachedSession?.meta?.running));
-      contextUsage.set(cachedSession?.context ?? { usedTokens: 0, maxTokens: initialMaxTokens, ratio: 0 });
-      mentions.set([]);
-      files.recovery.set(false);
-      files.blocked.set(false);
-      attachments.set(props.initialAttachments??[]);
-      rt.scrollY = 0;
-      rt.maxScrollY = 0;
-      rt.restoreY = null;
-      awayFromBottom.set(false);
-      streamingMessageId.set(null);
-      pendingQueue.set([]);
-      queueLimitNotice.set(false);
-      stressBadge.set(null);
-      activeStage.set(null);
-      reviews.reset();
-      thinking.set(undefined);
-      modelChoice.set(undefined);
-      errorMessage.set(null);
-      failedPrompt.set(null);
-      batchMetrics.set({ receivedChunks: 0, flushedBatches: 0, avgBatchSize: 0, maxBatchSize: 0, pendingBuffers: 0 });
+    const isOptimistic = isOptimisticSessionId(sid);
+    const cachedSession = !isOptimistic ? lru.get(sid) : undefined;
+    const initAttachments = untracked(() => props.initialAttachments ?? []);
+    rt.scrollY = 0;
+    rt.maxScrollY = 0;
+    rt.restoreY = null;
+    untracked(() => {
+      batch(() => {
+        activeSubagent.set(null);
+        sessionMeta.set(cachedSession?.meta ?? null);
+        slashCommands.set([]);
+        if (!isOptimistic) {
+          messages.set(cachedSession?.messages ?? []);
+          running.set(Boolean(cachedSession?.meta?.running));
+        }
+        contextUsage.set(cachedSession?.context ?? { usedTokens: 0, maxTokens: initialMaxTokens, ratio: 0 });
+        mentions.set([]);
+        files.recovery.set(false);
+        files.blocked.set(false);
+        attachments.set(initAttachments);
+        awayFromBottom.set(false);
+        streamingMessageId.set(null);
+        pendingQueue.set([]);
+        queueLimitNotice.set(false);
+        stressBadge.set(null);
+        activeStage.set(null);
+        reviews.reset();
+        thinking.set(undefined);
+        modelChoice.set(undefined);
+        errorMessage.set(null);
+        failedPrompt.set(null);
+        batchMetrics.set({ receivedChunks: 0, flushedBatches: 0, avgBatchSize: 0, maxBatchSize: 0, pendingBuffers: 0 });
+      });
     });
     if (cachedSession?.todos) props.onTodosChange?.(cachedSession.todos);
 
-    if (isOptimisticSessionId(sid)) return;
+    if (isOptimistic) return;
 
     const cleanupBatches: FlushedStreamBatch[] = [];
     const batcher = new StreamDeltaBatcher({
@@ -113,6 +119,10 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
       })
       .catch((err) => {
         if (cancelled) return;
+        if (props.allowEmptyMissingSession && (err as { code?: string } | null)?.code === "NOT_FOUND") {
+          if (rt.turnGen === loadTurnGen) errorMessage.set(null);
+          return;
+        }
         errorMessage.set(actionError(err, "未能加载对话，请重新打开。", "Reopen the conversation to try again."));
       });
 
@@ -344,17 +354,21 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
   effect(() => {
     if (!isOptimisticSessionId(props.sessionId)) return;
     const opt = props.optimisticEntry;
-    messages.set(opt ? buildOptimisticMessages(opt) : []);
-    running.set(opt?.status === "initializing");
+    untracked(() => {
+      batch(() => {
+        messages.set(opt ? buildOptimisticMessages(opt) : []);
+        running.set(opt?.status === "initializing");
+      });
+    });
   });
 
   effect(() => {
     const sid = props.sessionId;
-    if (isOptimisticSessionId(sid)) { slashCommands.set([]); return; }
+    if (isOptimisticSessionId(sid)) { untracked(() => slashCommands.set([])); return; }
     const activeClient = props.client;
     const cwd = sessionMeta()?.cwd;
     if (!activeClient.sessions.listSlashCommands) {
-      slashCommands.set([]);
+      untracked(() => slashCommands.set([]));
       return;
     }
     let cancelled = false;

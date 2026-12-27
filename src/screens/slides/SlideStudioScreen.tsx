@@ -303,6 +303,7 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
                 testID="slide-studio-conversation"
                 client={props.client}
                 sessionId={activeSnap()!.deck.sessionId}
+                allowEmptyMissingSession={true}
                 project={activeSnap()!.deck.projectName ?? activeSnap()!.deck.title}
                 workspacePath={activeSnap()!.deck.workspaceCwd}
                 active={props.active}

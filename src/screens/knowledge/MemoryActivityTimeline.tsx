@@ -46,7 +46,8 @@ export function formatBatchSummary(entries: readonly MemoryActivityEntry[], zh: 
   if (added > 0) parts.push(zh ? `新增 ${added} 条` : `added ${added}`);
   if (parts.length === 0) parts.push(zh ? `整理 ${entries.length} 条` : `updated ${entries.length}`);
   const label = entries[0]?.origin === "sleep_tidy" ? (zh ? "睡眠保洁" : "Sleep tidy") : (zh ? "批量整理" : "Batch update");
-  const hhmm = entries[0]?.createdAt ? entries[0].createdAt.slice(11, 16) : "";
+  const localDt = entries[0]?.createdAt ? formatLocalShortDateTime(entries[0].createdAt) : "";
+  const hhmm = /^\d{4}-\d{2}-\d{2} (\d{2}:\d{2})$/.exec(localDt)?.[1] ?? "";
   return zh ? `${hhmm ? `${hhmm} ` : ""}${label}：${parts.join("、")}` : `${hhmm ? `${hhmm} ` : ""}${label}: ${parts.join(", ")}`;
 }
 
@@ -264,7 +265,13 @@ export function MemoryActivityTimeline(props: MemoryActivityTimelineProps) {
               <View testID={`memory-activity-node-${node().key}`} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm, paddingVertical: SPACE.sm, borderTopWidth: 1, borderTopColor: palette().border }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flex: 1, minWidth: 0 }}>
                   <MetaTag tone={node().kind === "group" ? "accent" : "default"}>
-                    {node().kind === "group" ? (isZh() ? "整批整理" : "Batch") : (node().origin === "sleep_tidy" ? (isZh() ? "睡眠保洁" : "Sleep") : (isZh() ? "自动记住" : "Auto"))}
+                    {node().kind === "group"
+                      ? (isZh() ? "整批整理" : "Batch")
+                      : node().origin === "sleep_tidy"
+                        ? (isZh() ? "睡眠保洁" : "Sleep")
+                        : node().origin === "user_manual"
+                          ? (isZh() ? "手动操作" : "Manual")
+                          : (isZh() ? "自动记住" : "Auto")}
                   </MetaTag>
                   <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.sm, color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>{node().summary}</Text>
                 </View>

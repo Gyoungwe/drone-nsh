@@ -104,10 +104,10 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   });
 
   const windowRouting = useDroneWindowRouting({
-    openSessionInMain: (id) => openSessionInDockOrRoute(app, id, isPhoneViewport()),
-    openNoteInMain: (relPath) => { if (relPath) app.knowledgeFocusPath.set(relPath); focusStageRoute(app, "knowledge", isPhoneViewport()); },
+    openSessionInMain: (id) => openSessionInDockOrRoute(app, id, !isExpandedOrLarger(windowSize().width)),
+    openNoteInMain: (relPath) => { if (relPath) app.knowledgeFocusPath.set(relPath); focusStageRoute(app, "knowledge", !isExpandedOrLarger(windowSize().width)); },
     onFocusNoteInMainDock: (relPath) => { if (relPath) app.knowledgeFocusPath.set(relPath); },
-    openPaperInMain: () => focusStageRoute(app, "literature", isPhoneViewport()),
+    openPaperInMain: () => focusStageRoute(app, "literature", !isExpandedOrLarger(windowSize().width)),
     openTerminalInMain: () => terminalOpen.set(true),
     onSelectInspectorLinkFallback: linkage.handleSelectInspectorLink,
     onRefreshLiterature: () => literatureRevision.update((n) => n + 1),
@@ -142,7 +142,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
     getReviewingChangeSet: app.knowledgeChangeSetOpen,
     setReviewingChangeSet: (open) => { app.knowledgeChangeSetOpen.set(open); if (open) knowledgeRailForced.set(false); },
     getRequestedTab: app.knowledgeRequestedTab, setRequestedTab: (tab) => app.knowledgeRequestedTab.set(tab),
-    onOpenKnowledgeRoute: () => focusStageRoute(app, "knowledge", isPhoneViewport()),
+    onOpenKnowledgeRoute: () => focusStageRoute(app, "knowledge", !isExpandedOrLarger(windowSize().width)),
     onOpenNoteInKnowledge: (p) => { windowRouting.revealNote(p); },
     onPreviewKnowledgeProposal: app.previewKnowledgeProposal, onResolveKnowledgeProposal: app.resolveKnowledgeProposal,
     onRefreshMemory: () => app.memoryRevision.update((n) => n + 1), onRefreshKnowledge: () => app.knowledgeRevision.update((n) => n + 1),

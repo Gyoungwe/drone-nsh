@@ -159,8 +159,8 @@ export function HomeLaunchCards(props: HomeLaunchCardsProps) {
         >
           {pendingCount() > 0
             ? (isZh()
-              ? `有 ${pendingCount()} 条知识与记忆沉淀提案等待确认`
-              : `${pendingCount()} knowledge & memory proposals ready to review`)
+              ? `有 ${pendingCount()} 篇知识库正文改写待审阅`
+              : `${pendingCount()} knowledge base rewrites awaiting review`)
             : (isZh()
               ? "浏览研究笔记、实验方案与共享记忆手册"
               : "Browse research notes, protocols, and shared memory")}

@@ -1,4 +1,4 @@
-import { Scroll, signal, Text, View } from "nsh";
+import { computed, Scroll, signal, Text, View } from "nsh";
 import { DiffView } from "nsh/base";
 import { language } from "../../i18n";
 import { MetaTag, Segmented, V2Button } from "../../primitives";
@@ -101,8 +101,8 @@ type DiffRenderMode = "unified" | "native";
 /** Semantic line-numbered Diff preview card with optional native `<DiffView>` split mode. */
 export function DiffPreviewCard(props: DiffPreviewCardProps) {
   const mode = signal<DiffRenderMode>("unified");
-  const diff = () => computeLineDiff(props.before, props.after);
-  const hasChanges = () => diff().added > 0 || diff().removed > 0;
+  const diff = computed(() => computeLineDiff(props.before, props.after));
+  const hasChanges = computed(() => Boolean(diff().truncated) || diff().added > 0 || diff().removed > 0);
 
   return (
     <View
@@ -129,38 +129,47 @@ export function DiffPreviewCard(props: DiffPreviewCardProps) {
           borderBottomColor: palette().border,
         }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
+        <View style={{ flex: 1, minWidth: 0, maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink, flexShrink: 0 }}>
             {kt("kb.diffTitle")}
           </Text>
           <If when={Boolean(props.subtitle)}>
-            <Text testID="diff-header-subtitle" style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>
+            <Text testID="diff-header-subtitle" style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}>
               {props.subtitle ?? ""}
             </Text>
           </If>
-          <MetaTag>{props.path}</MetaTag>
-          <Text
-            testID="diff-added-count"
-            style={{
-              fontSize: TYPOGRAPHY.fontSize.xs,
-              fontWeight: "600",
-              fontVariant: [...TYPOGRAPHY.tabularNums],
-              color: palette().ok,
-            }}
-          >
-            {kt("kb.diffAdded", { count: diff().added })}
-          </Text>
-          <Text
-            testID="diff-removed-count"
-            style={{
-              fontSize: TYPOGRAPHY.fontSize.xs,
-              fontWeight: "600",
-              fontVariant: [...TYPOGRAPHY.tabularNums],
-              color: palette().destructive,
-            }}
-          >
-            {kt("kb.diffRemoved", { count: diff().removed })}
-          </Text>
+          <MetaTag truncate>{props.path}</MetaTag>
+          <If when={Boolean(diff().truncated)}>
+            <MetaTag testID="diff-truncated-badge" tone="warn">
+              {language() === "zh" ? "大文档已折叠" : "Large diff"}
+            </MetaTag>
+          </If>
+          <If when={!diff().truncated}>
+            <Text
+              testID="diff-added-count"
+              style={{
+                fontSize: TYPOGRAPHY.fontSize.xs,
+                fontWeight: "600",
+                fontVariant: [...TYPOGRAPHY.tabularNums],
+                color: palette().ok,
+                flexShrink: 0,
+              }}
+            >
+              {kt("kb.diffAdded", { count: diff().added })}
+            </Text>
+            <Text
+              testID="diff-removed-count"
+              style={{
+                fontSize: TYPOGRAPHY.fontSize.xs,
+                fontWeight: "600",
+                fontVariant: [...TYPOGRAPHY.tabularNums],
+                color: palette().destructive,
+                flexShrink: 0,
+              }}
+            >
+              {kt("kb.diffRemoved", { count: diff().removed })}
+            </Text>
+          </If>
         </View>
 
         <Segmented<DiffRenderMode>
