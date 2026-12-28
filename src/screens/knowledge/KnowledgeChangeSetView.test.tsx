@@ -101,12 +101,16 @@ describe("Item #650 W3-C: KnowledgeChangeSetView & KnowledgeScreenBody", () => {
     expect(app.shows("id:knowledge-changeset-view")).toBe(false);
   });
 
-  test("Stage 2A regressions: single diff prefix, K3 apply/reject labels, compact 390px segmented labels, K3 Applied badge & stay on history at 0 pending", async () => {
+  test("Stage 2A regressions: default rendered Markdown diff, single diff prefix in raw mode, K3 apply/reject labels, compact 390px segmented labels, K3 Applied badge & stay on history at 0 pending", async () => {
     const app = await open(HARNESS, { width: 1200, height: 820, platform: "macos" });
     await app.waitFor("id:changeset-diff-card");
-    await app.waitFor("id:diff-unified-scroll");
+    // Item #669: default mode is Rich Markdown Diff ("渲染对比")
+    await app.waitFor("id:diff-rendered-scroll");
+    expect(app.shows("id:diff-unified-scroll")).toBe(false);
 
-    // P1-4: single prefix in unified diff (no "- -" or "+ +") and K3-specific button labels
+    // Switch to Raw Diff ("原始 Diff") -> P1-4: single prefix in unified diff (no "- -" or "+ +")
+    await app.press("id:diff-mode-raw");
+    await app.waitFor("id:diff-unified-scroll");
     const diffText = app.texts("id:diff-unified-scroll").join("\n");
     expect(diffText).not.toContain("- -");
     expect(diffText).not.toContain("+ +");

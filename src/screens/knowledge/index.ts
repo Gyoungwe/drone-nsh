@@ -6,6 +6,21 @@ export {
   type DiffPreviewCardProps,
 } from "./DiffPreviewCard";
 export {
+  buildMarkdownDiffModel,
+  looksLikeUnifiedDiff,
+  MAX_MD_DIFF_BYTES,
+  MAX_MD_DIFF_LINES,
+  parseUnifiedDiffRows,
+  parseUnifiedDiffToMarkdownBlocks,
+  type MarkdownDiffBlock,
+  type MarkdownDiffBlockKind,
+  type MarkdownDiffModel,
+} from "./kb-diff-markdown-model";
+export {
+  KbMarkdownDiffView,
+  type KbMarkdownDiffViewProps,
+} from "./KbMarkdownDiffView";
+export {
   KnowledgeEditor,
   type KnowledgeBannerState,
   type KnowledgeEditorMode,
