@@ -2624,17 +2624,6 @@ export type SidecarStatusChangedEvent = PluginRpcScopeRef & {
 	readonly sessionId?: string;
 	readonly pluginKey?: string;
 };
-export type SidecarReviewSnippetEvent = {
-	readonly type: "sidecar.reviewSnippet";
-	readonly instanceId: string;
-	readonly pluginKey?: string;
-	readonly viewId?: PluginViewerKind;
-	readonly sessionId?: string;
-	readonly text: string;
-	readonly locator: string;
-	readonly recordId?: string;
-	readonly sourceId?: string;
-};
 export interface NshPluginsRpcMethods {
 	"plugins.catalog": (input?: PluginsCatalogInput) => Promise<PluginsCatalogResult>;
 	"plugins.list": (input?: PluginsListInput) => Promise<PluginsListResult>;
@@ -2926,8 +2915,7 @@ export type DroneEvent =
 	| RemoteBindingUpdatedEvent
 	| PluginsChangedEvent
 	| AccountsChangedEvent
-	| SidecarStatusChangedEvent
-	| SidecarReviewSnippetEvent;
+	| SidecarStatusChangedEvent;
 
 export interface NshRpcV0403Methods
 	extends NshAuthRpcMethods,
