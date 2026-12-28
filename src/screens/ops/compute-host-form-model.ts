@@ -11,6 +11,26 @@ import type { SelectOption } from "../../primitives";
 
 export const CUSTOM_IDENTITY_VALUE = "__custom__";
 
+const HOST_ALIAS_RE = /^[a-zA-Z0-9._-]{1,64}$/;
+
+export function isValidHostAlias(raw: string | undefined): boolean {
+  const s = (raw ?? "").trim();
+  return Boolean(s && s !== "." && s !== ".." && !s.startsWith("-") && s.toLowerCase() !== "local" && HOST_ALIAS_RE.test(s));
+}
+
+function hasControlOrSpace(raw: string): boolean {
+  for (let i = 0; i < raw.length; i += 1) {
+    const c = raw.charCodeAt(i);
+    if (c <= 0x20 || c === 0x7f) return true;
+  }
+  return false;
+}
+
+function sanitizeHostAlias(candidate: string): string {
+  const cleaned = candidate.trim().replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^[-.]+|[-.]+$/g, "").slice(0, 64);
+  return isValidHostAlias(cleaned) ? cleaned : "compute-host";
+}
+
 export interface ComputeHostFormDraft {
   readonly alias: string;
   readonly label: string;
@@ -91,8 +111,9 @@ export function createEditHostDraft(
     (host.passwordSet ? "password" : host.identityFile ? "key" : "ssh-config");
   const existingKey = host.identityFile?.trim() ?? "";
   const matchesDiscovered = existingKey !== "" && discoveredKeys.some((k) => k.path === existingKey);
+  const rawAlias = host.alias?.trim() || (isValidHostAlias(host.address) ? host.address.trim() : "");
   return {
-    alias: host.alias?.trim() ?? "",
+    alias: rawAlias,
     label: host.label ?? "",
     hostname,
     port,
@@ -183,27 +204,31 @@ export function parsePortNumber(rawPort: string): number | null {
 }
 
 export function isHostDraftSubmittable(draft: ComputeHostFormDraft): boolean {
+  const host = draft.hostname.trim();
+  const user = draft.username.trim();
   return Boolean(
     draft.label.trim() &&
-      draft.hostname.trim() &&
+      host &&
+      host.toLowerCase() !== "local" &&
+      !host.startsWith("-") &&
+      !hasControlOrSpace(host) &&
+      (!user || (!user.startsWith("-") && !user.includes("@") && !hasControlOrSpace(user))) &&
       parsePortNumber(draft.port) !== null,
   );
 }
 
-function deriveAddress(draft: ComputeHostFormDraft, port: number): string {
-  const alias = draft.alias.trim();
-  if (draft.authType === "ssh-config" && alias) return alias;
-  const host = draft.hostname.trim();
-  const user = draft.username.trim();
-  const base = user ? `${user}@${host}` : host;
-  return port !== 22 ? `${base}:${port}` : base;
+function deriveAddress(draft: ComputeHostFormDraft, fallbackAlias?: string): string {
+  if (isValidHostAlias(draft.alias)) return draft.alias.trim();
+  if (isValidHostAlias(fallbackAlias)) return fallbackAlias!.trim();
+  if (isValidHostAlias(draft.hostname)) return draft.hostname.trim();
+  return sanitizeHostAlias(draft.hostname || draft.label);
 }
 
 export function buildAddHostInput(draft: ComputeHostFormDraft): AddComputeHostInput {
   const port = parsePortNumber(draft.port) ?? 22;
   const hostname = draft.hostname.trim();
   const username = draft.username.trim() || undefined;
-  const alias = draft.alias.trim() || undefined;
+  const alias = isValidHostAlias(draft.alias) ? draft.alias.trim() : undefined;
   const identityFile = resolveIdentityFile(draft);
   const defaultRemoteDir = draft.defaultRemoteDir.trim() || undefined;
   const password = draft.authType === "password" && draft.password ? draft.password : undefined;
@@ -212,7 +237,7 @@ export function buildAddHostInput(draft: ComputeHostFormDraft): AddComputeHostIn
   return {
     ...(alias ? { alias } : {}),
     label: draft.label.trim(),
-    address: deriveAddress(draft, port),
+    address: deriveAddress(draft),
     hostname,
     port,
     ...(username ? { username } : {}),
@@ -232,22 +257,26 @@ export function buildUpdateHostPatch(
   const port = parsePortNumber(draft.port) ?? 22;
   const hostname = draft.hostname.trim();
   const username = draft.username.trim() || undefined;
-  const alias = draft.alias.trim() || undefined;
+  const preservedAlias =
+    (isValidHostAlias(originalHost.alias) ? originalHost.alias!.trim() : undefined) ??
+    (isValidHostAlias(originalHost.address) ? originalHost.address.trim() : undefined) ??
+    (isValidHostAlias(originalHost.id) ? originalHost.id.trim() : undefined);
+  const address = deriveAddress(draft, preservedAlias);
   const identityFile = resolveIdentityFile(draft);
   const defaultRemoteDir = draft.defaultRemoteDir.trim() || undefined;
 
   const patch: Record<string, unknown> = {
     label: draft.label.trim(),
-    address: deriveAddress(draft, port),
+    address,
     hostname,
     port,
-    username,
     authType: draft.authType,
-    identityFile,
-    defaultRemoteDir,
     scheduler: draft.scheduler,
   };
-  if (alias) patch.alias = alias;
+  if (isValidHostAlias(draft.alias)) patch.alias = draft.alias.trim();
+  if (username) patch.username = username;
+  if (identityFile) patch.identityFile = identityFile;
+  if (defaultRemoteDir) patch.defaultRemoteDir = defaultRemoteDir;
 
   if (draft.authType === "password") {
     if (draft.password.length > 0) {

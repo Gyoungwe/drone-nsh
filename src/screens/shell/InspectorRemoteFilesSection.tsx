@@ -1,5 +1,5 @@
 import { signal, Text, View } from "nsh";
-import type { ComputeHost, DroneClient, ProjectSpace, WorkspaceEntry } from "../../client";
+import type { ComputeHost, DroneClient, ProjectSpace, PullRemoteFileResult, WorkspaceEntry } from "../../client";
 import { language } from "../../i18n";
 import { InlineBanner, MetaTag, PopoverCard, PressableRow, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
@@ -8,6 +8,13 @@ import { FileSection } from "./InspectorWorkspaceTree";
 import { RemoteDirBindModal } from "./RemoteDirBindModal";
 import { createRemoteFilesController } from "./use-remote-files-controller";
 
+export interface RemotePreviewRequest {
+  readonly hostId: string;
+  readonly hostLabel: string;
+  readonly entry: WorkspaceEntry;
+  readonly projectDir?: string;
+}
+
 export interface InspectorRemoteFilesSectionProps {
   readonly client?: DroneClient;
   readonly computeHosts?: readonly ComputeHost[];
@@ -15,7 +22,9 @@ export interface InspectorRemoteFilesSectionProps {
   readonly projectDir?: string;
   readonly onOpenGlobalCompute?: () => void;
   readonly onMentionFile?: (entry: WorkspaceEntry) => void;
+  readonly onOpenRemoteFile?: (req: RemotePreviewRequest) => void;
   readonly onOpenRemotePreview?: (state: ArtifactPreviewState) => void;
+  readonly onPulledToLocal?: (result: PullRemoteFileResult) => void;
 }
 
 export function InspectorRemoteFilesSection(props: InspectorRemoteFilesSectionProps) {
@@ -27,7 +36,9 @@ export function InspectorRemoteFilesSection(props: InspectorRemoteFilesSectionPr
     getProjects: () => props.projects,
     getProjectDir: () => props.projectDir,
     onMentionFile: props.onMentionFile,
+    onOpenRemoteFile: props.onOpenRemoteFile,
     onOpenRemotePreview: props.onOpenRemotePreview,
+    onPulledToLocal: props.onPulledToLocal,
   });
   const sectionTitle = () => (zh() ? "远程主机目录" : "Remote Host Directory");
 
@@ -190,7 +201,7 @@ export function InspectorRemoteFilesSection(props: InspectorRemoteFilesSectionPr
                   <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.dense, color: palette().ink }}>
                     {ctrl.dirError() ?? ""}
                   </Text>
-                  <V2Button testID="inspector-remote-retry-btn" variant="ghost" size="xs" onPress={ctrl.triggerRefresh}>
+                  <V2Button testID="inspector-remote-retry-btn" variant="ghost" size="xs" onPress={ctrl.triggerRetry}>
                     {zh() ? "重试" : "Retry"}
                   </V2Button>
                 </View>

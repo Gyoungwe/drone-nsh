@@ -72,7 +72,7 @@ export interface LocalSshDiscoveryResult {
 export interface RemoteDirEntry {
   readonly name: string;
   readonly path: string;
-  readonly kind: "file" | "dir" | "symlink";
+  readonly kind: "file" | "dir" | "symlink" | "other";
   readonly size?: number;
   readonly mtimeMs?: number;
 }
@@ -311,7 +311,20 @@ export function safeProjectSlug(name: string | undefined): string {
     .replace(/[^a-z0-9._-]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 64);
-  return slug || "project";
+  return !slug || slug === "." || slug === ".." ? "project" : slug;
+}
+
+const localFilesChangedListeners = new Set<(projectDir: string) => void>();
+
+export function notifyLocalWorkspaceFilesChanged(projectDir: string): void {
+  const norm = normPath(projectDir);
+  if (!norm) return;
+  for (const fn of [...localFilesChangedListeners]) { try { fn(norm); } catch { /* isolate listener */ } }
+}
+
+export function subscribeLocalWorkspaceFilesChanged(handler: (projectDir: string) => void): () => void {
+  localFilesChangedListeners.add(handler);
+  return () => { localFilesChangedListeners.delete(handler); };
 }
 
 export function suggestRemoteProjectDir(

@@ -59,6 +59,7 @@ export function ArtifactPreviewHeaderBar(props: ArtifactPreviewHeaderBarProps) {
     clearFeedbackTimers();
     untracked(() => {
       revealError.set(false);
+      pullingLocal.set(false);
     });
     cleanup(() => {
       actionSeq += 1;
@@ -197,7 +198,7 @@ export function ArtifactPreviewHeaderBar(props: ArtifactPreviewHeaderBarProps) {
               {`${Math.round((props.textZoomScale ?? 1) * 100)}%`}
             </V2Button>
           </If>
-          <If when={props.isImage && Boolean(props.path)}>
+          <If when={!props.readOnly && props.isImage && Boolean(props.path)}>
             <CopyActionButton
               testID="artifact-preview-copy-image"
               variant="secondary"
@@ -252,8 +253,9 @@ export function ArtifactPreviewHeaderBar(props: ArtifactPreviewHeaderBarProps) {
               disabled={pullingLocal()}
               onPress={() => {
                 if (pullingLocal() || !props.onPullToLocal) return;
+                const seq = actionSeq;
                 pullingLocal.set(true);
-                void Promise.resolve(props.onPullToLocal()).finally(() => pullingLocal.set(false));
+                void Promise.resolve(props.onPullToLocal()).finally(() => { if (seq === actionSeq) pullingLocal.set(false); });
               }}
             >
               {isZh() ? "拉取到本地" : "Pull to Local"}

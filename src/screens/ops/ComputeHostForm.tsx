@@ -1,4 +1,4 @@
-import { effect, signal, Text, View } from "nsh";
+import { effect, linkedSignal, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
 import {
   discoverLocalSsh,
@@ -54,15 +54,22 @@ function FieldLabel(props: { readonly text: string; readonly required?: boolean 
 
 export function ComputeHostForm(props: ComputeHostFormProps) {
   let alive = true;
-  effect(() => () => { alive = false; });
   const zh = () => language() === "zh";
 
   const discoveredHosts = signal<readonly DiscoveredSshHost[]>([]);
   const discoveredKeys = signal<readonly DiscoveredSshKey[]>([]);
-  const draft = signal<ComputeHostFormDraft>(
-    props.mode === "edit" && props.host ? createEditHostDraft(props.host) : createEmptyHostDraft("slurm"),
-  );
+  const draft = linkedSignal<ComputeHostFormDraft>(() => {
+    const mode = props.mode;
+    const host = props.host;
+    void host?.id;
+    return mode === "edit" && host ? createEditHostDraft(host, untracked(discoveredKeys)) : createEmptyHostDraft("slurm");
+  });
   const patchDraft = (patch: Partial<ComputeHostFormDraft>) => draft.set({ ...draft(), ...patch });
+  const wipeSecrets = () => {
+    const cur = untracked(draft);
+    if (cur.password || cur.passphrase) draft.set({ ...cur, password: "", passphrase: "" });
+  };
+  effect(() => () => { alive = false; wipeSecrets(); });
 
   effect(() => {
     void discoverLocalSsh(props.ops).then((res) => {
@@ -71,7 +78,8 @@ export function ComputeHostForm(props: ComputeHostFormProps) {
       discoveredKeys.set(res.keys);
       if (props.mode === "edit" && props.host?.identityFile) {
         const keyPath = props.host.identityFile.trim();
-        if (draft().identitySelect === CUSTOM_IDENTITY_VALUE && res.keys.some((k) => k.path === keyPath)) {
+        const cur = untracked(draft);
+        if (cur.identitySelect === CUSTOM_IDENTITY_VALUE && cur.customIdentityFile.trim() === keyPath && res.keys.some((k) => k.path === keyPath)) {
           patchDraft({ identitySelect: keyPath, customIdentityFile: "" });
         }
       }
@@ -96,8 +104,9 @@ export function ComputeHostForm(props: ComputeHostFormProps) {
       testID={props.testID ?? (props.mode === "add" ? "ops-host-add-form" : `ops-host-edit-form-${props.host?.id ?? ""}`)}
       style={{
         borderRadius: props.mode === "add" ? RADIUS.overlay : RADIUS.control,
-        borderWidth: 1,
-        borderColor: palette().borderStrong,
+        ...(props.mode === "add"
+          ? { borderWidth: 1, borderColor: palette().borderStrong }
+          : { borderTopWidth: 1, borderTopColor: palette().border }),
         backgroundColor: props.mode === "add" ? palette().surface : palette().canvas,
         padding: SPACE.md,
         gap: SPACE.md,
@@ -206,7 +215,7 @@ export function ComputeHostForm(props: ComputeHostFormProps) {
               { value: "password", label: zh() ? "密码" : "Password" },
               { value: "ssh-config", label: zh() ? "本机 SSH 配置" : "SSH Config" },
             ]}
-            onChange={(v) => patchDraft({ authType: v })}
+            onChange={(v) => patchDraft({ authType: v, password: "", clearPassword: false, passphrase: "", clearPassphrase: false })}
           />
         </View>
 
@@ -301,7 +310,7 @@ export function ComputeHostForm(props: ComputeHostFormProps) {
       </View>
 
       <View style={{ flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: SPACE.smOptical, flexWrap: "wrap", paddingTop: SPACE.xs }}>
-        <V2Button testID={props.mode === "add" ? "ops-host-add-cancel" : `ops-host-edit-cancel-${props.host?.id ?? ""}`} variant="ghost" size="xs" onPress={props.onCancel}>
+        <V2Button testID={props.mode === "add" ? "ops-host-add-cancel" : `ops-host-edit-cancel-${props.host?.id ?? ""}`} variant="ghost" size="xs" onPress={() => { wipeSecrets(); props.onCancel(); }}>
           {zh() ? "取消" : "Cancel"}
         </V2Button>
         <V2Button testID={props.mode === "add" ? "ops-host-add-submit" : `ops-host-edit-save-${props.host?.id ?? ""}`} variant="secondary" size="xs" busy={props.busy} disabled={!canSubmit()} onPress={() => submit(false)}>

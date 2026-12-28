@@ -26,6 +26,9 @@ export function I668InspectorRemoteFilesHarness() {
     readonly scenario?: "stateA" | "stateB" | "stateC" | "offline";
   };
   const scenario = params.scenario ?? "stateC";
+  const activeCwd = signal("/local/lung-atlas");
+  const offlineRecovered = signal(false);
+  const listCalls = signal(0);
 
   const baseClient = createMockFixtureDriver();
   const listeners = new Set<(event: DroneEvent) => void>();
@@ -72,6 +75,8 @@ export function I668InspectorRemoteFilesHarness() {
     { name: "results", path: "/data/projects/lung-atlas/results", kind: "dir" },
     { name: "summary.md", path: "/data/projects/lung-atlas/summary.md", kind: "file", size: 512 },
     { name: "umap.png", path: "/data/projects/lung-atlas/umap.png", kind: "file", size: 1200 },
+    { name: "huge.png", path: "/data/projects/lung-atlas/huge.png", kind: "file", size: 2_000_000 },
+    { name: "analysis.py", path: "/data/projects/lung-atlas/analysis.py", kind: "file", size: 120 },
   ];
   const subEntries: RemoteDirEntry[] = [
     { name: "metrics.tsv", path: "/data/projects/lung-atlas/results/metrics.tsv", kind: "file", size: 240 },
@@ -103,7 +108,8 @@ export function I668InspectorRemoteFilesHarness() {
     },
     compute: {
       listRemoteDir: async ({ hostId, path }) => {
-        if (scenario === "offline") throw new Error("SSH connection refused");
+        listCalls.set(listCalls() + 1);
+        if (scenario === "offline" && !offlineRecovered()) throw new Error("SSH connection refused");
         const resolved = path ?? "/data/projects/lung-atlas";
         if (resolved.endsWith("/results")) {
           return { hostId, path: resolved, exists: true, entries: subEntries, truncated: false };
@@ -111,6 +117,17 @@ export function I668InspectorRemoteFilesHarness() {
         return { hostId, path: resolved, exists: true, entries: rootEntries, truncated: false };
       },
       readRemoteFile: async ({ hostId, path }) => {
+        if (path.endsWith("huge.png")) {
+          return {
+            hostId,
+            path,
+            content: "",
+            bytes: 524_288,
+            totalBytes: 2_000_000,
+            truncated: true,
+            binary: true,
+          };
+        }
         if (path.endsWith(".png")) {
           return {
             hostId,
@@ -121,6 +138,17 @@ export function I668InspectorRemoteFilesHarness() {
             totalBytes: 68,
             truncated: false,
             binary: true,
+          };
+        }
+        if (path.endsWith(".py")) {
+          return {
+            hostId,
+            path,
+            content: "def run():\n    return 42\n",
+            bytes: 25,
+            totalBytes: 25,
+            truncated: false,
+            binary: false,
           };
         }
         return {
@@ -160,17 +188,24 @@ export function I668InspectorRemoteFilesHarness() {
         <V2Button testID="harness-emit-auto-bind" variant="secondary" size="xs" onPress={emitAutoBinding}>
           Emit Auto Bind
         </V2Button>
+        <V2Button testID="harness-switch-unregistered" variant="secondary" size="xs" onPress={() => activeCwd.set("/local/other-unregistered")}>
+          Switch Unregistered
+        </V2Button>
+        <V2Button testID="harness-recover-offline" variant="secondary" size="xs" onPress={() => offlineRecovered.set(true)}>
+          Recover Host
+        </V2Button>
         <Text testID="harness-open-compute-count">{String(openedGlobalCompute())}</Text>
         <Text testID="harness-pulled-paths">{pulledPaths().join(",")}</Text>
         <Text testID="harness-last-bound">{lastBound()}</Text>
+        <Text testID="harness-list-calls">{String(listCalls())}</Text>
       </View>
       <View style={{ flex: 1 }}>
         <RightInspectorPane
           mode="conversation"
           defaultTab="files"
           workspaceFiles={[{ name: "local_notes.md", path: "local_notes.md", kind: "file", size: 128 }]}
-          workspacePath="/local/lung-atlas"
-          activeProjectCwd="/local/lung-atlas"
+          workspacePath={activeCwd()}
+          activeProjectCwd={activeCwd()}
           projects={projects()}
           computeHosts={hosts}
           client={client}

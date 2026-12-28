@@ -9,6 +9,8 @@ import {
   CUSTOM_IDENTITY_VALUE,
   filterDiscoverableSshHosts,
   formatHostCompactMeta,
+  isHostDraftSubmittable,
+  isValidHostAlias,
 } from "./compute-host-form-model";
 
 const HARNESS = "../../../tests/harnesses/screens/ops/__i668_compute_host_form_harness__.tsx";
@@ -145,5 +147,77 @@ describe("I668 ComputeHostForm model & UI", () => {
     await app.press("id:ops-host-add-toggle");
     await app.waitFor("id:ops-host-add-form");
     expect(app.shows("id:ops-host-ssh-import-section")).toBe(false);
+  });
+
+  test("contract & security: address obeys backend HOST_ADDRESS_RE, preserves alias on edit, rejects local, and wipes secret on auth switch", async () => {
+    // 1. Manual add with username + non-22 port must emit backend-valid address (no '@' or ':')
+    const manualDraft = {
+      ...createEmptyHostDraft("ssh"),
+      label: "Lab GPU",
+      hostname: "gpu01.lab.edu",
+      port: "2222",
+      username: "alice",
+      authType: "password" as const,
+      password: "s3cr3t-value",
+    };
+    const manualAdd = buildAddHostInput(manualDraft);
+    expect(isValidHostAlias(manualAdd.address)).toBe(true);
+    expect(manualAdd.address).toBe("gpu01.lab.edu");
+    expect(manualAdd.hostname).toBe("gpu01.lab.edu");
+    expect(manualAdd.port).toBe(2222);
+    expect(manualAdd.username).toBe("alice");
+    expect(manualAdd.password).toBe("s3cr3t-value");
+
+    // 2. Backend ComputeHost omits `alias` and puts alias in `address`: edit must preserve it and never send '@' or rename id
+    const backendShapedHost: ComputeHostExtended = {
+      id: "bio-gpu",
+      label: "Bio GPU",
+      address: "bio-gpu",
+      hostname: "10.0.0.12",
+      port: 2202,
+      username: "bio",
+      authType: "key",
+      identityFile: "~/.ssh/id_ed25519",
+      passphraseSet: true,
+      scheduler: "slurm",
+      online: true,
+      cpuUsage: 0,
+      memUsage: 0,
+    };
+    const editDraft = createEditHostDraft(backendShapedHost);
+    expect(editDraft.alias).toBe("bio-gpu");
+    expect(editDraft.passphrase).toBe("");
+    const patch = buildUpdateHostPatch({ ...editDraft, hostname: "10.0.0.99" }, backendShapedHost);
+    expect(patch.address).toBe("bio-gpu");
+    expect(patch.hostname).toBe("10.0.0.99");
+    expect("passphrase" in patch).toBe(false);
+    expect("clearPassphrase" in patch).toBe(false);
+
+    const clearPassPatch = buildUpdateHostPatch({ ...editDraft, clearPassphrase: true }, backendShapedHost);
+    expect(clearPassPatch.clearPassphrase).toBe(true);
+    expect("passphrase" in clearPassPatch).toBe(false);
+
+    // 3. Rejects reserved "local" hostname and whitespace in hostname/username
+    expect(isHostDraftSubmittable({ ...manualDraft, hostname: "local" })).toBe(false);
+    expect(isHostDraftSubmittable({ ...manualDraft, hostname: "bad host" })).toBe(false);
+    expect(isHostDraftSubmittable({ ...manualDraft, username: "alice@bad" })).toBe(false);
+
+    // 4. UI: switching auth mode wipes typed password so it cannot leak if switched back and submitted
+    const app = await open(HARNESS, { width: 1020, height: 820, host: {} });
+    await app.press("id:ops-host-add-toggle");
+    await app.waitFor("id:ops-host-add-form");
+    await app.type("id:ops-host-label-input", "Wipe Test");
+    await app.type("id:ops-host-address-input", "wipe.lab.edu");
+    await app.press("密码");
+    await app.waitFor("id:ops-host-add-password");
+    await app.type("id:ops-host-add-password", "ephemeral-secret");
+    await app.press("SSH 密钥");
+    await app.press("密码");
+    await app.waitFor("id:ops-host-add-password");
+    await app.press("id:ops-host-add-submit");
+    await app.waitUntil(() => app.texts("id:harness-last-add").join("").includes("Wipe Test"));
+    const submitted = JSON.parse(app.texts("id:harness-last-add").join(""));
+    expect(submitted.password).toBeUndefined();
+    expect(submitted.address).toBe("wipe.lab.edu");
   });
 });

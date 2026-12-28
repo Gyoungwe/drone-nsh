@@ -70,7 +70,12 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
   let textViewRef: TextViewRef | undefined; let plainTextViewRef: TextViewRef | undefined;
   let lastJumpSeq = 0; let lastSubmittedSyncSeq = 0; let zoomCmdSeq = 0; let focusSeq = 0; let artifactGen = 0;
 
-  const fmt = () => detectArtifactFormat((props.artifact.path.startsWith("data:") ? props.artifact.title : props.artifact.path) || props.artifact.title);
+  const fmt = () => {
+    const { dataUrl, path, title } = props.artifact;
+    const dataSrc = dataUrl?.startsWith("data:image/") ? dataUrl : path.startsWith("data:") ? path : null;
+    if (dataSrc) { const t = detectArtifactFormat(title); return t.kind === "image" ? t : detectArtifactFormat(dataSrc); }
+    return detectArtifactFormat(path || title);
+  };
   const previewMaxHeight = () => computeArtifactPreviewHeight(windowSize().height);
   const effectiveClient = () => props.client ?? activeCommentsRuntime().client;
   const effectiveCwd = () => props.projectCwd ?? activeCommentsRuntime().projectCwd;
@@ -78,7 +83,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
   const relativePath = () => resolveRelativeArtifactPath(effectiveCwd(), props.artifact.path || props.artifact.title);
 
   const imageNav = createArtifactImageNavigation({
-    getPath: () => props.artifact.path || "", isImage: () => fmt().kind === "image",
+    getPath: () => props.artifact.path || "", isImage: () => !props.artifact.readOnly && fmt().kind === "image",
     getExplicitSiblings: () => props.siblingImages, getClient: effectiveClient,
     getSessionId: effectiveSessionId, getCwd: effectiveCwd, onNavigate: (next) => props.onNavigateArtifact?.(next),
   });
@@ -124,7 +129,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
   const zoomTextOut = () => textZoom.set(stepTextZoom(textZoom(), "out"));
   const zoomTextReset = () => textZoom.set(1);
 
-  const openSelectionComment = (sel: MarkdownSelectionDraft) => { const anchor = buildMarkdownQuoteAnchor(sel, activeTextPlain()); if (!anchor) return; startNewAnchor(anchor, sel.bounds?.y, sel.bounds?.height); mdSelection.set(null); };
+  const openSelectionComment = (sel: MarkdownSelectionDraft) => { const anchor = buildMarkdownQuoteAnchor(sel, activeTextPlain()); if (anchor) { startNewAnchor(anchor, sel.bounds?.y, sel.bounds?.height); mdSelection.set(null); } };
   const quoteSelectionToComposer = (sel: MarkdownSelectionDraft, fromCode = false) => {
     const targetSid = effectiveSessionId()?.trim() ?? "";
     if (!targetSid) { droneToast.push({ title: isZh() ? "当前无活跃会话，无法引用" : "No active session to quote into", tone: "info", kind: "info" }); return; }
@@ -140,10 +145,8 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
     const hasSelection = Boolean(mdSelection()?.text.trim() || codeSelection()?.text.trim());
     const bindings: Record<string, () => void> = {
       c: () => dispatchQuickAnnotateShortcut({
-        kind: fmt().kind, viewMode: viewMode(), showSourceView: showSourceView(),
-        isCodeEditable: isCodeEditable(), isTabularData: isTabularData(),
-        hasSelection, pdfPage: pdfPage(),
-        activeCodeLine: activeCodeLine(), lastTableSelection: lastTableSelection(),
+        kind: fmt().kind, viewMode: viewMode(), showSourceView: showSourceView(), isCodeEditable: isCodeEditable(), isTabularData: isTabularData(),
+        hasSelection, pdfPage: pdfPage(), activeCodeLine: activeCodeLine(), lastTableSelection: lastTableSelection(),
         onToggleVisualAnnotate: () => annotateMode.set(!annotateMode()),
         onCommentSelection: () => {
           const s = mdSelection(); if (s?.text.trim()) { openSelectionComment(s); return; }
@@ -159,17 +162,9 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
         onCommentPdfPage: (page) => startNewAnchor({ kind: "page", page }),
       }),
     };
-    if (hasSelection) {
-      bindings["mod+l"] = () => {
-        const md = mdSelection(); if (md?.text.trim()) { quoteSelectionToComposer(md, false); return; }
-        const cs = codeSelection(); if (cs?.text.trim()) quoteSelectionToComposer(cs, true);
-      };
-    }
+    if (hasSelection) bindings["mod+l"] = () => { const md = mdSelection(); if (md?.text.trim()) { quoteSelectionToComposer(md, false); return; } const cs = codeSelection(); if (cs?.text.trim()) quoteSelectionToComposer(cs, true); };
     if (annotateMode()) bindings.escape = () => annotateMode.set(false);
-    if (isTextZoomable()) {
-      bindings["mod+plus"] = zoomTextIn; bindings["mod+="] = zoomTextIn;
-      bindings["mod+minus"] = zoomTextOut; bindings["mod+0"] = zoomTextReset;
-    }
+    if (isTextZoomable()) { bindings["mod+plus"] = zoomTextIn; bindings["mod+="] = zoomTextIn; bindings["mod+minus"] = zoomTextOut; bindings["mod+0"] = zoomTextReset; }
     return keymap.bind(bindings, { when: "notEditing" });
   });
 
@@ -235,8 +230,8 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
   const handleOpenExternal = () => { if (!props.artifact.readOnly && props.artifact.path) void openLocalAttachment(props.artifact.path, { activeCwd: effectiveCwd() }); };
   const handleRevealInFolder = () => { const fn = effectiveClient()?.workspace?.revealInFolder; if (!props.artifact.readOnly && props.artifact.path && typeof fn === "function") void fn({ path: props.artifact.path, cwd: effectiveCwd() }).catch(() => {}); };
   const openContextMenu = (extra: Partial<ArtifactContextMenuOptions>, at?: Point) => {
-    const gen = artifactGen;
-    openArtifactContextMenu({ kind: fmt().kind, path: props.artifact.path || "", zh: isZh(), client: effectiveClient(), projectCwd: effectiveCwd(), viewMode: viewMode(), isStale: () => gen !== artifactGen, onCopyContent: canCopyText() ? () => { void handleCopy(); } : undefined, onOpenExternal: props.artifact.path ? handleOpenExternal : undefined, onRevealInFolder: handleRevealInFolder, ...extra }, at);
+    const gen = artifactGen, ro = Boolean(props.artifact.readOnly);
+    openArtifactContextMenu({ kind: fmt().kind, path: props.artifact.path || "", readOnly: ro, zh: isZh(), client: effectiveClient(), projectCwd: effectiveCwd(), viewMode: viewMode(), isStale: () => gen !== artifactGen, onCopyContent: canCopyText() ? () => { void handleCopy(); } : undefined, onOpenExternal: !ro && props.artifact.path ? handleOpenExternal : undefined, onRevealInFolder: !ro ? handleRevealInFolder : undefined, ...extra }, at);
   };
   const badgeText = () => buildPreviewBadgeText({ fmt: fmt(), isZh: isZh(), isContentReady: isContentReady(), parsedTable: parsedTable(), pdfPage: pdfPage(), pdfPageCount: pdfPageCount() });
   const commentAction = () => buildPreviewCommentAction({
@@ -298,7 +293,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
             markdown={renderedMarkdown()} plainText={markdownPlainText()} maxHeight={previewMaxHeight()} fontScale={textZoom()}
             searchMatches={markdownMatches().matches} currentSearchMatch={activeMatchIndex()} selection={mdSelection()}
             comments={commentsStore.comments()} activeCommentId={activeCommentId()} hasPendingDraft={pendingAnchor() !== null} pendingTopY={floatingTopY()}
-            viewMode={viewMode()} hasPath={Boolean(props.artifact.path)}
+            viewMode={viewMode()} hasPath={Boolean(props.artifact.path)} readOnly={props.artifact.readOnly}
             onTextViewRef={(r) => { textViewRef = r; }} onSelectionChange={(sel) => mdSelection.set(sel)}
             onAddSelectionComment={openSelectionComment} onQuoteSelection={(sel) => quoteSelectionToComposer(sel, false)}
             onSelectCommentCluster={handleSelectCluster} onAddFullComment={() => startNewAnchor({ kind: "block" })}
@@ -328,7 +323,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
           <View testID="artifact-preview-code" style={{ width: "100%" }}>
             <ArtifactCodeEditor
               path={props.artifact.path || props.artifact.title} content={fmt().kind === "json" ? (formattedJson()?.formatted ?? "") : (props.artifact.content ?? "")}
-              language={fmt().language} height={previewMaxHeight()} fontScale={textZoom()} comments={commentsStore.comments()} selection={codeSelection()}
+              language={fmt().language} readOnly={props.artifact.readOnly} height={previewMaxHeight()} fontScale={textZoom()} comments={commentsStore.comments()} selection={codeSelection()}
               activeCommentId={activeCommentId()} activeCommentLine={activeCodeLine()} hasPendingDraft={pendingAnchor() !== null} pendingTopY={floatingTopY()}
               onRequestNewAnchor={(anchor, topY) => startNewAnchor(anchor, topY)} onSelectCommentCluster={handleSelectCluster}
               onQuoteSelection={(sel) => quoteSelectionToComposer(sel, true)} onSelectionChange={(sel) => codeSelection.set(sel)}
@@ -338,10 +333,10 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
           </View>
         </If>
 
-        <If when={isContentReady() && fmt().kind === "image"}>
+        <If when={isContentReady() && fmt().kind === "image" && (!props.artifact.readOnly || Boolean(props.artifact.dataUrl))}>
           <ArtifactImagePreview
             path={props.artifact.dataUrl || props.artifact.path} title={props.artifact.title} maxHeight={previewMaxHeight()} client={effectiveClient()} projectCwd={effectiveCwd()} annotateMode={annotateMode()} comments={commentsStore.comments()} activeCommentId={activeCommentId()}
-            zoomCommand={imageZoomCmd()} focusRequest={imageFocusReq()} onOpenExternal={props.artifact.path ? handleOpenExternal : undefined} onDimensionsChange={(dims) => imageDimensions.set(dims)}
+            zoomCommand={imageZoomCmd()} focusRequest={imageFocusReq()} onOpenExternal={!props.artifact.readOnly && props.artifact.path ? handleOpenExternal : undefined} onDimensionsChange={(dims) => imageDimensions.set(dims)}
             onCreateAnchor={(anchor) => { startNewAnchor(anchor, imgAnchorY(anchor.y), 22); annotateMode.set(false); }}
             onSelectComment={(c) => { annotateMode.set(false); handleJumpToComment(c, true, imgAnchorY(c.anchor.y), 22, true); }}
             onCommentContextMenu={(comment, e) => openContextMenu({ kind: "image", hitComment: comment, ...imageZoomMenuActions, onEditComment: (c) => openEditComment(c, [c], imgAnchorY(c.anchor.y), 22), onSendCommentToAssistant: (c) => submitComments([c]), onDeleteComment: (c) => { void commentsStore.deleteComment(c.id); }, onAddPinAtPoint: () => annotateMode.set(true) }, e.pagePosition)}
@@ -349,7 +344,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
           />
         </If>
 
-        <If when={isContentReady() && fmt().kind === "pdf"}>
+        <If when={isContentReady() && fmt().kind === "pdf" && !props.artifact.readOnly}>
           <View style={{ width: "100%", position: "relative" }}>
             <ArtifactPdfPreview
               path={props.artifact.path} title={props.artifact.title} maxHeight={previewMaxHeight()} targetPage={pdfPage()} zoomScale={pdfZoom()} onOpenExternal={handleOpenExternal}
@@ -373,10 +368,10 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
           </View>
         </If>
 
-        <If when={isContentReady() && fmt().kind === "binary"}>
+        <If when={isContentReady() && (fmt().kind === "binary" || (Boolean(props.artifact.readOnly) && ((fmt().kind === "image" && !props.artifact.dataUrl) || fmt().kind === "pdf")))}>
           <View testID="artifact-preview-binary-card" onContextMenu={(e) => openContextMenu({ kind: "binary" }, e.pagePosition)} style={{ width: "100%", borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surfaceSubtle, padding: 14, gap: 8 }}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>{props.artifact.title}</Text>
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, lineHeight: 18 }}>{isZh() ? (fmt().descriptionZh ?? "二进制数据文件，不支持纯文本直接展示。") : (fmt().descriptionEn ?? "Binary file. Open with the system default application.")}</Text>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, lineHeight: 18 }}>{props.artifact.readOnly && props.artifact.content ? props.artifact.content : (isZh() ? (fmt().descriptionZh ?? "二进制数据文件，不支持纯文本直接展示。") : (fmt().descriptionEn ?? "Binary file. Open with the system default application."))}</Text>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: "monospace", color: palette().inkSubtle }}>{props.artifact.path}</Text>
             <View style={{ flexDirection: "row", paddingTop: 4 }}><V2Button testID="artifact-preview-binary-open-btn" variant="primary" size="xs" onPress={() => { if (props.artifact.readOnly && props.artifact.onPullToLocal) void props.artifact.onPullToLocal(); else handleOpenExternal(); }}>{props.artifact.readOnly && props.artifact.onPullToLocal ? (isZh() ? "拉取到本地" : "Pull to Local") : (isZh() ? "用系统默认应用打开" : "Open with Default App")}</V2Button></View>
           </View>

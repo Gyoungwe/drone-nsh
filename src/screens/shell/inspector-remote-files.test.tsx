@@ -1,12 +1,16 @@
 import { describe, expect, open, test } from "nsh/test";
+import { buildArtifactContextMenuItems, buildMarkdownTextViewContextMenu } from "../../app/artifact-context-menu";
 import {
   applyRemoteBindingUpdatedEvent,
   isRemoteBindingUpdatedEvent,
   safeProjectSlug,
+  subscribeLocalWorkspaceFilesChanged,
   suggestRemoteProjectDir,
   type ComputeHostExtended,
+  type DroneClient,
   type ProjectSpaceWithRemoteBinding,
 } from "../../client";
+import { pullRemoteEntryToLocal } from "./remote-preview-loader";
 
 const HARNESS = "../../../tests/harnesses/screens/shell/__i668_inspector_remote_files_harness__.tsx";
 
@@ -92,9 +96,10 @@ describe("I668 InspectorRemoteFilesSection states, realtime sync & readonly prev
     await app.press("id:inspector-remote-file-toggle-results");
     await app.waitFor("id:inspector-remote-file-metrics.tsv");
 
-    // Click markdown file -> readonly ArtifactPreviewSlot with Pull to Local button
+    // Click markdown file -> readonly ArtifactPreviewSlot finishes loading (does not stall on unmount) with Pull to Local button
     await app.press("id:inspector-remote-file-summary.md");
     await app.waitFor("id:inspector-remote-preview-slot");
+    await app.waitFor("id:artifact-preview-markdown");
     await app.waitFor("id:artifact-preview-pull-local");
     expect(app.shows("id:artifact-preview-open-external")).toBe(false);
     expect(app.shows("id:artifact-preview-reveal-folder")).toBe(false);
@@ -112,11 +117,77 @@ describe("I668 InspectorRemoteFilesSection states, realtime sync & readonly prev
     expect(app.texts("id:artifact-preview-image-meta").join("")).toContain("PNG");
   });
 
-  test("Offline host degrades gracefully with warn InlineBanner and retry button", async () => {
+  test("Offline host degrades gracefully with warn InlineBanner and retry probes recovery", async () => {
     const app = await open(HARNESS, { width: 820, height: 760, host: { params: { scenario: "offline" } } });
     await app.waitFor("id:inspector-remote-state-c");
     await app.waitFor("id:inspector-remote-error-banner");
     expect(app.texts("id:inspector-remote-error-banner").join(" ")).toContain("离线");
     expect(app.shows("id:inspector-remote-retry-btn")).toBe(true);
+
+    // Recover backend and click Retry -> must actively probe listRemoteDir and load files
+    await app.press("id:harness-recover-offline");
+    await app.press("id:inspector-remote-retry-btn");
+    await app.waitFor("id:inspector-remote-file-summary.md");
+    expect(Number(app.texts("id:harness-list-calls").join(""))).toBeGreaterThanOrEqual(1);
+  });
+
+  test("security & isolation: readonly menus hide local open/reveal, pull refreshes local tree, code/oversized-image stay readonly, project switch clears state", async () => {
+    // 1. Traversal slug guard
+    expect(safeProjectSlug(".")).toBe("project");
+    expect(safeProjectSlug("..")).toBe("project");
+
+    // 2. Context menus in readOnly mode MUST NOT expose local openExternal / revealInFolder / local copyImage
+    const roMdItems = buildArtifactContextMenuItems({ kind: "markdown", path: "/data/summary.md", readOnly: true, zh: true });
+    const roMdLabels = roMdItems.map((i) => ("label" in i ? i.label : "")).join("|");
+    expect(roMdLabels).not.toContain("用系统默认应用打开");
+    expect(roMdLabels).not.toContain("在访达中显示");
+
+    const roImgItems = buildArtifactContextMenuItems({ kind: "image", path: "/data/umap.png", readOnly: true, zh: true });
+    const roImgLabels = roImgItems.map((i) => ("label" in i ? i.label : "")).join("|");
+    expect(roImgLabels).not.toContain("复制图片");
+    expect(roImgLabels).not.toContain("用系统默认应用打开");
+
+    const tvItems = buildMarkdownTextViewContextMenu(true, "rendered", true, true);
+    expect(tvItems.some((i) => i.id === "openExternal" || i.id === "revealInFolder")).toBe(false);
+    expect(tvItems.some((i) => i.id === "copyPath")).toBe(true);
+
+    // 3. Pulling a remote file notifies local workspace file tree subscribers
+    const refreshedDirs: string[] = [];
+    const unsub = subscribeLocalWorkspaceFilesChanged((dir) => refreshedDirs.push(dir));
+    try {
+      const fakeClient = {
+        compute: {
+          pullRemoteFile: async () => ({ localPath: "/local/p1/a.tsv", bytes: 12 }),
+        },
+      } as unknown as DroneClient;
+      const ok = await pullRemoteEntryToLocal({
+        client: fakeClient,
+        hostId: "hpc-1",
+        entry: { name: "a.tsv", path: "/remote/a.tsv", kind: "file" },
+        projectDir: "/local/p1/",
+      });
+      expect(ok).toBe(true);
+      expect(refreshedDirs).toEqual(["/local/p1"]);
+    } finally {
+      unsub();
+    }
+
+    // 4. UI: remote code file is readonly (no save btn), oversized remote image renders binary pull card, switching to unregistered project clears State C
+    const app = await open(HARNESS, { width: 820, height: 760, host: { params: { scenario: "stateC" } } });
+    await app.waitFor("id:inspector-remote-file-analysis.py");
+    await app.press("id:inspector-remote-file-analysis.py");
+    await app.waitFor("id:artifact-code-editor");
+    expect(app.shows("id:artifact-code-save-btn")).toBe(false);
+    await app.press("id:inspector-artifact-back");
+
+    await app.waitFor("id:inspector-remote-file-huge.png");
+    await app.press("id:inspector-remote-file-huge.png");
+    await app.waitFor("id:artifact-preview-binary-card");
+    expect(app.shows("id:artifact-preview-copy-image")).toBe(false);
+    await app.press("id:inspector-artifact-back");
+
+    await app.press("id:harness-switch-unregistered");
+    await app.waitFor("id:inspector-remote-state-b");
+    expect(app.shows("id:inspector-remote-file-summary.md")).toBe(false);
   });
 });

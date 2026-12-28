@@ -1,7 +1,10 @@
 import {
+  isRemoteMethodNotFound,
+  notifyLocalWorkspaceFilesChanged,
   pullRemoteFile,
   readRemoteFile,
   type DroneClient,
+  type PullRemoteFileResult,
   type ReadRemoteFileResult,
   type RemoteDirEntry,
   type WorkspaceEntry,
@@ -52,7 +55,7 @@ export function buildRemotePreviewState(opts: {
     title: entry.name,
     path: entry.path,
     kind: fileExtensionKind(entry.name),
-    subtitle: `${hostLabel} · ${entry.path}${suffix}`,
+    subtitle: `${hostLabel}${suffix}`,
     content,
     dataUrl: result?.dataUrl,
     readOnly: true,
@@ -67,6 +70,7 @@ export async function pullRemoteEntryToLocal(opts: {
   readonly hostId: string;
   readonly entry: WorkspaceEntry;
   readonly projectDir: string;
+  readonly onPulledToLocal?: (result: PullRemoteFileResult) => void;
 }): Promise<boolean> {
   const zh = language() === "zh";
   if (!opts.projectDir.trim()) {
@@ -82,6 +86,8 @@ export async function pullRemoteEntryToLocal(opts: {
       remotePath: opts.entry.path,
       projectDir: opts.projectDir,
     });
+    notifyLocalWorkspaceFilesChanged(opts.projectDir);
+    opts.onPulledToLocal?.(res);
     droneToast.push({
       title: zh ? "已拉取到本地项目目录" : "Pulled to local project",
       description: `${res.localPath} (${formatBytes(res.bytes)})`,
@@ -89,9 +95,12 @@ export async function pullRemoteEntryToLocal(opts: {
     });
     return true;
   } catch (err) {
+    const desc = isRemoteMethodNotFound(err)
+      ? (zh ? "当前后台版本暂不支持拉取远程文件，请更新工作台后重试。" : "This backend version does not support pulling remote files yet.")
+      : actionError(err, "请检查主机连接或远程文件权限。", "Check host connection and file permissions.");
     droneToast.push({
       title: zh ? "拉取远程文件失败" : "Failed to pull remote file",
-      description: actionError(err, "请检查主机连接或远程文件权限。", "Check host connection and file permissions."),
+      description: desc,
       tone: "error",
     });
     return false;
@@ -145,11 +154,13 @@ export async function loadRemoteArtifactPreview(opts: {
         hostLabel,
         entry,
         loading: false,
-        error: actionError(
-          err,
-          "无法读取远程文件，请检查主机连接或稍后重试。",
-          "Could not read remote file. Check host connection and retry.",
-        ),
+        error: isRemoteMethodNotFound(err)
+          ? (language() === "zh" ? "当前后台版本暂不支持在线预览远程文件，请更新工作台后重试。" : "This backend version does not support remote file previews yet.")
+          : actionError(
+              err,
+              "无法读取远程文件，请检查主机连接或稍后重试。",
+              "Could not read remote file. Check host connection and retry.",
+            ),
         onPullToLocal,
       }),
     );

@@ -7,7 +7,7 @@ import {
   type SessionTodoItem,
 } from "../client";
 import { isKnowledgeActivityEvent } from "../client/memory-lifecycle-client";
-import { applyRemoteBindingUpdatedEvent, isRemoteBindingUpdatedEvent } from "../client/remote-workspace-client";
+import { applyRemoteBindingUpdatedEvent, isRemoteBindingUpdatedEvent, subscribeLocalWorkspaceFilesChanged } from "../client/remote-workspace-client";
 import { taskLabel } from "../i18n/feedback";
 import { classifyFailure, mapSessionTodos, type DroneAppState } from "./app-helpers";
 import { createAuthAndModelSync } from "./auth-sync";
@@ -86,12 +86,11 @@ export function createAppClientSync(state: DroneAppState) {
   };
 
   const refreshWorkspaceFiles = (cwd: string, activeClient: DroneClient) =>
-    refreshIfCurrent(
-      activeClient,
-      () => (cwd.trim() ? activeClient.workspace.listFiles(cwd) : Promise.resolve([])),
-      (entries) => state.workspaceFiles.set(entries),
-      () => state.activeCwd() === cwd,
-    );
+    refreshIfCurrent(activeClient, () => (cwd.trim() ? activeClient.workspace.listFiles(cwd) : Promise.resolve([])), (entries) => state.workspaceFiles.set(entries), () => state.activeCwd() === cwd);
+  const unsubLocalPull = subscribeLocalWorkspaceFilesChanged((dir) => {
+    const cur = state.activeCwd();
+    if (!disposed && cur.trim() && cur.trim().replace(/\\/g, "/").replace(/\/+$/, "") === dir) void refreshWorkspaceFiles(cur, state.client());
+  });
 
   const inspectorSessionId = () => state.focusedSessionId?.() ?? state.activeSessionId();
 
@@ -353,6 +352,7 @@ export function createAppClientSync(state: DroneAppState) {
 
   const dispose = () => {
     disposed = true;
+    unsubLocalPull();
     cancelRetry();
     ++connectSeq;
     runningTracker.reset();
