@@ -88,6 +88,8 @@ const KIND_ALIASES: Readonly<Record<string, FirstClassPanelKind>> = {
   sidecar: "sidecar",
 };
 
+const OPAQUE_SIDECAR_ARG_RE = /^[A-Za-z0-9._-]{1,64}$/;
+
 /** Parse `kind` or `kind:<arg>` panel keys; returns `null` for keys outside the registry (e.g. `stage`). */
 export function parsePanelKey(key: string): ParsedPanelKey | null {
   const sep = key.indexOf(":");
@@ -95,7 +97,8 @@ export function parsePanelKey(key: string): ParsedPanelKey | null {
   const kind = KIND_ALIASES[head];
   if (!kind) return null;
   const arg = sep < 0 ? "" : key.slice(sep + 1).trim();
-  if (kind === "session" || kind === "artifact" || kind === "sidecar") return arg ? { kind, arg } : null;
+  if (kind === "sidecar") return OPAQUE_SIDECAR_ARG_RE.test(arg) ? { kind, arg } : null;
+  if (kind === "session" || kind === "artifact") return arg ? { kind, arg } : null;
   return arg ? { kind, arg } : { kind };
 }
 

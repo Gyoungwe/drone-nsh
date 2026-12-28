@@ -46,8 +46,15 @@ export function mapCatalogPack(
   installed: PluginInstalledSummaryDto | undefined,
   prev: SciencePackDetail | undefined,
 ): SciencePackDetail {
+  const fallbackViews: PackUiView[] = pack.viewCount > 0
+    ? [pack.packId === "compute"
+      ? { id: "dataset", name: "Curated Dataset Viewer", owner: pack.packId }
+      : { id: "citations", name: "Citations Viewer", owner: pack.packId }]
+    : [];
   return {
     id: pack.packId || pack.pluginKey,
+    pluginKey: pack.pluginKey,
+    requiresAccount: pack.requiresAccount,
     icon: pack.iconIndex,
     name: pack.name,
     category: pack.category,
@@ -63,7 +70,7 @@ export function mapCatalogPack(
     providers: prev?.providers ?? [],
     servers: prev?.servers ?? [],
     permissions: prev?.permissions ?? [],
-    views: prev?.views ?? (pack.viewCount > 0 ? [{ id: "citations", name: "Citations Viewer", owner: pack.packId }] : []),
+    views: prev?.views ?? fallbackViews,
   };
 }
 
@@ -82,6 +89,8 @@ export function mergeDetailIntoPack(base: SciencePackDetail | undefined, detail:
   }));
   return {
     id,
+    pluginKey: detail.pluginKey,
+    requiresAccount: detail.providers.some((p) => p.required),
     icon: base?.icon ?? 0,
     name: detail.name,
     category: detail.category,

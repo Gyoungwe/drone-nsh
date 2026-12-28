@@ -23,9 +23,9 @@ export function PluginTabs(props: PackProps) {
             <View style={grow} /><Text style={note()}>{expanded() === command().name ? "−" : "＋"}</Text>
           </PressableRow>
           <If when={expanded() === command().name}>
-            <Text style={note()}>{local(props.pack.prompts[i()]!)}</Text>
+            <Text style={note()}>{local(props.pack.prompts[i()] ?? command().task)}</Text>
             <View style={wrap}><Text style={note()}>{props.pack.sources}</Text>
-              <V2Button disabled={disabled()} onPress={() => hub.launch(local(props.pack.prompts[i()]!), props.pack.views[0]!.id)}>{copy("try")}</V2Button>
+              <V2Button disabled={disabled()} onPress={() => hub.launch(local(props.pack.prompts[i()] ?? command().task), props.pack.views[0]?.id)}>{copy("try")}</V2Button>
             </View>
           </If>
         </View>}

@@ -18,6 +18,8 @@ export interface CitationAuditClaim { id: string; status: Localized; page: numbe
 export interface DatasetCurationRow { field: Localized; unit: Localized; missing: string; status: Localized; page: string }
 export interface SciencePackSummary {
   id: string;
+  pluginKey?: string;
+  requiresAccount?: boolean;
   icon: number;
   name: Localized;
   category: Localized;

@@ -77,6 +77,72 @@ export function createWebViewReadyController(notify: () => void) {
   };
 }
 
+const MAX_SIDECAR_RAW_MESSAGE_LEN = 16_384;
+const MAX_SIDECAR_SNIPPET_LEN = 4_000;
+const MAX_SIDECAR_LOCATOR_LEN = 120;
+const ANSI_ESCAPE_RE = /\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1B]*(?:\x07|\x1B\\)|[@-Z\\-_])/g;
+const CONTROL_CHARS_RE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
+const SIDECAR_OPAQUE_ID_RE = /^[A-Za-z0-9._-]{1,64}$/;
+const SIDECAR_ORIGIN_RE = /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})$/;
+const SIDECAR_URL_SECRET_PARAM_RE = /(?:^|[?&#;])(?:bootstrap_?ticket|ticket|csrf(?:_?token|token)?|token|auth|secret)=/i;
+const SIDECAR_NOTICE_URL_RE = /\bhttps?:\/\/[^\s"'<>]+/gi;
+const SIDECAR_NOTICE_SECRET_KV_RE = /\b((?:bootstrap_?ticket|ticket|csrf(?:_?token|token)?|token|auth|secret)=)[^\s&'"<>#]+/gi;
+
+export function isOpaqueSidecarId(raw: string | undefined | null): boolean {
+  return typeof raw === "string" && SIDECAR_OPAQUE_ID_RE.test(raw);
+}
+
+/** Strictly extracts `http://127.0.0.1:<port>` origin from a loopback URL; returns `null` otherwise. */
+export function extractLoopbackOrigin(rawUrl: string | undefined | null): string | null {
+  if (typeof rawUrl !== "string") return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || /[\s\x00-\x1F\x7F]/.test(trimmed)) return null;
+  const match = trimmed.match(/^(http:\/\/127\.0\.0\.1:([1-9]\d{0,4}))(?:\/|$)/);
+  if (!match) return null;
+  const port = Number(match[2]);
+  return Number.isInteger(port) && port >= 1 && port <= 65535 ? match[1]! : null;
+}
+
+/** Validates that `url` and `origin` match an exact single-port `http://127.0.0.1:<port>` loopback origin with no leaked secrets in URL. */
+export function validateSidecarEndpoint(
+  rawUrl: string | undefined | null,
+  rawOrigin: string | undefined | null,
+  secrets: readonly (string | undefined)[] = [],
+): { readonly url: string; readonly origin: string } | null {
+  if (typeof rawUrl !== "string" || typeof rawOrigin !== "string") return null;
+  const url = rawUrl.trim();
+  const origin = rawOrigin.trim();
+  const originMatch = origin.match(SIDECAR_ORIGIN_RE);
+  if (!originMatch) return null;
+  const port = Number(originMatch[1]);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+  const extracted = extractLoopbackOrigin(url);
+  if (!extracted || extracted !== origin) return null;
+  const qIdx = url.indexOf("?");
+  const hIdx = url.indexOf("#");
+  const suffixStart = qIdx >= 0 && hIdx >= 0 ? Math.min(qIdx, hIdx) : Math.max(qIdx, hIdx);
+  if (suffixStart >= 0 && SIDECAR_URL_SECRET_PARAM_RE.test(url.slice(suffixStart))) return null;
+  for (const s of secrets) {
+    if (s && s.length >= 4 && url.includes(s)) return null;
+  }
+  return { url, origin };
+}
+
+/** Strips URL query/hash, redacts secret parameters/literals and control chars from WebView navigation warnings. */
+export function sanitizeSidecarNotice(raw: string, secrets: readonly (string | undefined)[] = []): string {
+  let clean = raw
+    .replace(ANSI_ESCAPE_RE, "")
+    .replace(CONTROL_CHARS_RE, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(SIDECAR_NOTICE_URL_RE, (u) => u.replace(/[?#].*$/, ""))
+    .replace(SIDECAR_NOTICE_SECRET_KV_RE, "$1[REDACTED]");
+  for (const s of secrets) {
+    if (s && s.length >= 4) clean = clean.split(s).join("[REDACTED]");
+  }
+  return clean.length > 300 ? `${clean.slice(0, 297)}...` : clean;
+}
+
 /** True when a WebView error comes from blocking an unauthorized external/cross-port navigation. */
 export function isSidecarBlockedNavError(err: unknown): boolean {
   if (!err || typeof err !== "object") {
@@ -90,20 +156,30 @@ export function isSidecarBlockedNavError(err: unknown): boolean {
 }
 
 export type SidecarInboundMessage =
-  | { readonly type: "sidecar:ready" }
+  | { readonly type: "sidecar:ready"; readonly instanceId?: string }
   | { readonly type: "sidecar:review_snippet"; readonly text: string; readonly locator?: string };
 
 export function parseSidecarInboundMessage(raw: string): SidecarInboundMessage | null {
+  if (typeof raw !== "string" || raw.length === 0 || raw.length > MAX_SIDECAR_RAW_MESSAGE_LEN) return null;
   const parsed = tryParseBridgePayload(raw);
-  if (!parsed || typeof parsed !== "object") return null;
-  const rec = parsed as { readonly type?: unknown; readonly text?: unknown; readonly locator?: unknown };
-  if (rec.type === "sidecar:ready") return { type: "sidecar:ready" };
-  if ((rec.type === "sidecar:review_snippet" || rec.type === "sidecar:send-message") && typeof rec.text === "string" && rec.text.trim()) {
-    return {
-      type: "sidecar:review_snippet",
-      text: rec.text.trim(),
-      locator: typeof rec.locator === "string" && rec.locator.trim() ? rec.locator.trim() : undefined,
-    };
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const rec = parsed as { readonly type?: unknown; readonly text?: unknown; readonly locator?: unknown; readonly instanceId?: unknown };
+  if (rec.type === "sidecar:ready") {
+    if (rec.instanceId !== undefined && (typeof rec.instanceId !== "string" || !isOpaqueSidecarId(rec.instanceId))) {
+      return null;
+    }
+    return rec.instanceId ? { type: "sidecar:ready", instanceId: rec.instanceId } : { type: "sidecar:ready" };
+  }
+  if ((rec.type === "sidecar:review_snippet" || rec.type === "sidecar:send-message") && typeof rec.text === "string") {
+    const cleanText = rec.text.replace(ANSI_ESCAPE_RE, "").replace(CONTROL_CHARS_RE, "").trim();
+    if (!cleanText) return null;
+    const text = cleanText.length > MAX_SIDECAR_SNIPPET_LEN ? cleanText.slice(0, MAX_SIDECAR_SNIPPET_LEN) : cleanText;
+    let locator: string | undefined;
+    if (typeof rec.locator === "string") {
+      const cleanLoc = rec.locator.replace(ANSI_ESCAPE_RE, "").replace(CONTROL_CHARS_RE, "").replace(/\s+/g, " ").trim();
+      if (cleanLoc) locator = cleanLoc.length > MAX_SIDECAR_LOCATOR_LEN ? cleanLoc.slice(0, MAX_SIDECAR_LOCATOR_LEN) : cleanLoc;
+    }
+    return { type: "sidecar:review_snippet", text, locator };
   }
   return null;
 }

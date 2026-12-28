@@ -1,10 +1,11 @@
-import { effect, signal, Text, View } from "nsh";
+import { cleanup, effect, signal, Text, View } from "nsh";
 import { language } from "../i18n";
 import { InlineBanner, MetaTag, StatusChip, V2Button } from "../primitives";
 import { LazyArtifactWebView } from "../screens/literature/LazyArtifactWebView";
+import { panelKeyFor } from "../screens/shell/panel-registry";
 import { workbenchWindowRegistry } from "../screens/shell/workbench-window-registry";
 import { droneThemePreset, palette, SPACE, TYPOGRAPHY } from "../theme";
-import { closeSidecarInDock, getSidecarRecord, openSidecarInDock } from "./sidecar-layout";
+import { closeSidecarInDock, consumeSidecarBootstrapTicket, getSidecarRecord, openSidecarInDock } from "./sidecar-layout";
 import type { DroneAppController } from "./use-drone-app";
 
 export interface SidecarDockPanelProps {
@@ -20,6 +21,21 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
   const restarting = signal(false);
   const record = () => getSidecarRecord(props.instanceId);
 
+  // Stop sidecar when the panel is closed via Dock tab `×` or window close (preserve during tear-off/re-dock).
+  effect(() => {
+    const id = props.instanceId;
+    const panelKey = panelKeyFor("sidecar", id);
+    cleanup(() => {
+      if (!workbenchWindowRegistry.ownerOf(panelKey) && !workbenchWindowRegistry.isPanelRelocating(panelKey)) {
+        void closeSidecarInDock({
+          registry: workbenchWindowRegistry,
+          client: props.app.client(),
+          instanceId: id,
+        });
+      }
+    });
+  });
+
   // Sync live status from host if the panel was restored from persisted layout without an in-memory ticket.
   const staleRestored = signal(false);
   effect(() => {
@@ -28,15 +44,7 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
     if (!api) { staleRestored.set(true); return; }
     let cancelled = false;
     void api.sidecarStatus({ instanceId: props.instanceId }).then(
-      (list) => {
-        if (cancelled) return;
-        const found = list.find((s) => s.instanceId === props.instanceId);
-        if (!found || found.state === "stopped" || found.state === "failed") {
-          staleRestored.set(true);
-        } else {
-          staleRestored.set(true);
-        }
-      },
+      () => { if (!cancelled) staleRestored.set(true); },
       () => { if (!cancelled) staleRestored.set(true); },
     );
     return () => { cancelled = true; };
@@ -201,6 +209,7 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
             themeMode: themeMode(),
             onReviewSnippet: props.onReviewSnippet,
             onBlockedNavigation: (detail) => blockedNotice.set(detail),
+            onBootstrapConsumed: () => consumeSidecarBootstrapTicket(props.instanceId),
           }}
           onClose={handleClose}
           testID={`sidecar-webview-${props.instanceId}`}

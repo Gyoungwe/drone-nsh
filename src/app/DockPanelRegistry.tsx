@@ -11,6 +11,7 @@ import { workbenchWindowRegistry } from "../screens/shell/workbench-window-regis
 import { surfaceProps } from "../theme";
 import { DockRegistryPanelContent } from "./DockPanelContent";
 import { SidecarDockPanel } from "./SidecarDockPanel";
+import { pruneCrossProjectSidecarPanels } from "./sidecar-layout";
 import type { DroneAppController } from "./use-drone-app";
 import type { createMemoryLifecycleWiring } from "./memory-lifecycle-wiring";
 import { resolveSessionProjectCwd } from "./session-workspace-focus";
@@ -134,7 +135,7 @@ export function createDockPanelRenderer(deps: DockPanelRendererDeps): PanelRende
           app={deps.app}
           onReviewSnippet={({ text, locator }) => {
             const label = locator ? `[${locator}] ${text}` : text;
-            deps.linkage.pendingQuote.set({ text: label, source: "sidecar" } as never);
+            deps.linkage.quoteToChat({ text: label });
           }}
         />
       );
@@ -148,6 +149,7 @@ export function registerDroneDockPanels(deps: DockPanelRendererDeps): () => void
   const unregister = registerPanelRenderer(createDockPanelRenderer(deps));
   deps.app.setProjectSwitchHook((nextCwd, options) => {
     pruneCrossProjectSessionTabs(workbenchWindowRegistry, nextCwd, deps.app.sessions(), deps.app.projects(), options);
+    pruneCrossProjectSidecarPanels({ registry: workbenchWindowRegistry, client: deps.app.client(), targetCwd: nextCwd });
   });
   deps.app.setNewSessionRevealHook({
     revealStage: (sessionId) => {

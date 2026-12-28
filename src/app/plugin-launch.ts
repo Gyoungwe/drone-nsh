@@ -70,6 +70,10 @@ export function createPluginPromptLauncher(options?: { readonly dedupeWindowMs?:
       deps.openAccountTab?.(req.pluginKey);
       return { status: "missing_account", launchId };
     }
+    const promptText = req.promptText.trim();
+    if (!promptText) {
+      return { status: "failed", launchId, error: "Empty prompt" };
+    }
 
     const now = Date.now();
     const prev = launches.get(launchId);
@@ -85,21 +89,22 @@ export function createPluginPromptLauncher(options?: { readonly dedupeWindowMs?:
     launches.set(launchId, entry);
 
     try {
-      // Retry reuses an already-created session rather than creating a duplicate one.
+      // Retry after partial failure reuses the already-created session rather than creating an orphan.
       let sessionId = entry.sessionId;
       if (sessionId) {
         deps.openSession?.(sessionId);
       } else {
         const created = await deps.createNewSession({
           cwd,
-          initialPrompt: req.promptText,
-          title: buildSessionTitle(req.packName, req.promptText),
+          initialPrompt: promptText,
+          title: buildSessionTitle(req.packName, promptText),
         });
         const createdId = typeof created === "string" ? created : created && typeof created === "object" ? created.id : undefined;
-        if (createdId?.trim()) {
-          sessionId = createdId.trim();
-          entry.sessionId = sessionId;
+        if (!createdId?.trim()) {
+          return { status: "failed", launchId, error: "Session creation did not complete" };
         }
+        sessionId = createdId.trim();
+        entry.sessionId = sessionId;
       }
       if (req.viewerId && deps.openSidecarView) {
         await deps.openSidecarView({
@@ -109,13 +114,15 @@ export function createPluginPromptLauncher(options?: { readonly dedupeWindowMs?:
           sessionId,
         });
       }
-      entry.inFlight = false;
+      // Clear retry-session binding after full completion so later launches create fresh sessions.
+      entry.sessionId = undefined;
       entry.completedAt = Date.now();
       return { status: "launched", launchId, sessionId };
     } catch (err) {
-      entry.inFlight = false;
       const error = err instanceof Error ? err.message : String(err);
       return { status: "failed", launchId, error, sessionId: entry.sessionId };
+    } finally {
+      entry.inFlight = false;
     }
   };
 

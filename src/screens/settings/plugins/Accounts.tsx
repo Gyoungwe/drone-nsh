@@ -1,4 +1,4 @@
-import { signal, Text, View } from "nsh";
+import { cleanup, effect, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
 import { EditorialModal, fieldStyle, InlineBanner, inputFocusStyle, InsetScrollArea, V2Button } from "../../../primitives";
 import { CARBON_DENSITY, palette, SPACE } from "../../../theme";
@@ -30,6 +30,20 @@ function Provider(props: PackProps & { service: PackProviderAccount }) {
   const adding = signal(false);
   const secretValue = signal("");
   const help = signal(false);
+  let lastPackId = props.pack.id;
+  effect(() => {
+    const packChanged = props.pack.id !== lastPackId;
+    lastPackId = props.pack.id;
+    const shouldClear = packChanged || hub.tab() !== "accounts" || hub.view() !== "installed" || paused() || hub.disconnected();
+    if (shouldClear) {
+      if (untracked(() => secretValue() !== "")) secretValue.set("");
+      if (untracked(() => adding())) adding.set(false);
+    }
+    cleanup(() => {
+      if (untracked(() => secretValue() !== "")) secretValue.set("");
+      if (untracked(() => adding())) adding.set(false);
+    });
+  });
   const add = () => {
     const raw = secretValue().trim();
     const isEmail = props.service.method === "email";

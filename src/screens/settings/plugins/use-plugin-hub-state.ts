@@ -57,8 +57,14 @@ export function usePluginHubState(
     index().find(p => p.id === selected()) ?? index()[0];
   const grant = (id: string, provider: string) => data().grants[id + "/" + provider];
   const paused = (p: SciencePackDetail) => p.providers.some(s => grant(p.id, s.provider)?.paused);
-  const missingRequiredAccount = (p: SciencePackDetail) =>
-    p.providers.some(s => s.required && (!grant(p.id, s.provider)?.accountId || grant(p.id, s.provider)?.paused));
+  const missingRequiredAccount = (p: SciencePackDetail) => {
+    if (p.providers.length > 0) {
+      return p.providers.some(s => s.required && (!grant(p.id, s.provider)?.accountId || grant(p.id, s.provider)?.paused));
+    }
+    if (!p.requiresAccount) return false;
+    const prefix = `${p.id}/`;
+    return !Object.entries(data().grants).some(([k, g]) => k.startsWith(prefix) && Boolean(g.accountId) && !g.paused);
+  };
   const go = (next: HubView) => {
     menu.set(null);
     session.set(null);
@@ -79,7 +85,7 @@ export function usePluginHubState(
     source.dispatch(id, action);
     if (action.type === "install" && !action.installed && id === selected()) detail.set(false);
   };
-  const launch = (message: string, viewer: Viewer) => {
+  const launch = (message: string, viewer?: Viewer) => {
     const pack = current();
     if (!pack?.installed) return;
     if (source.isRpc && launchOptions?.onLaunchPrompt) {
@@ -95,7 +101,7 @@ export function usePluginHubState(
       });
       return;
     }
-    if (!session()) session.set({ message, viewer });
+    if (!session()) session.set({ message, viewer: viewer ?? "citations" });
   };
   const openView = (viewer: Viewer) => {
     const pack = current();

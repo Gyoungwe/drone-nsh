@@ -25,6 +25,8 @@ test("registry describes all 12 first-class panels (incl. 资源库 and 交互�
   expect(parsePanelKey("session:abc")).toEqual({ kind: "session", arg: "abc" });
   expect(parsePanelKey("sidecar:opaque-1")).toEqual({ kind: "sidecar", arg: "opaque-1" });
   expect(parsePanelKey("sidecar:")).toBe(null);
+  expect(parsePanelKey("sidecar:opaque-1?ticket=secret")).toBe(null);
+  expect(parsePanelKey("sidecar:http://127.0.0.1:8080/bootstrap")).toBe(null);
   expect(firstClassPanelLabel("sidecar:opaque-1", true)).toBe("交互视图 · opaque-1");
   expect(parsePanelKey("swarm:plan-1")).toEqual({ kind: "swarm", arg: "plan-1" });
   expect(parsePanelKey("research-plan")).toEqual({ kind: "swarm" });

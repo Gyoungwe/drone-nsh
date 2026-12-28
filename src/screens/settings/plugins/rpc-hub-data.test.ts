@@ -7,6 +7,7 @@ import type {
   PluginsListResult,
 } from "../../../client/protocol.generated";
 import { createRpcPluginHubDataSource } from "./rpc-hub-data";
+import { usePluginHubState } from "./use-plugin-hub-state";
 
 function makeStubClient(overrides?: {
   catalog?: () => Promise<PluginsCatalogResult>;
@@ -211,5 +212,81 @@ test("rpc hub epoch guard discards stale late refresh responses", async () => {
   });
   await new Promise((r) => setTimeout(r, 10));
   expect(source.snapshot().packs.map((p) => p.id)).toEqual(["compute"]);
+  source.dispose?.();
+});
+
+test("rpc hub invalidates in-flight refresh on disconnect, clears grants on timeout error, and removes revoked grants on detail reload", async () => {
+  let resolveSlow!: (v: PluginsCatalogResult) => void;
+  let catalogCall = 0;
+  let detailRevoked = false;
+  const { client, emit } = makeStubClient({
+    catalog: () => {
+      catalogCall++;
+      if (catalogCall === 2) return new Promise((r) => { resolveSlow = r; });
+      if (catalogCall === 3) return Promise.reject(new Error("Pipe invoke timeout: plugins.catalog"));
+      return Promise.resolve({
+        catalogRevision: "rev-1",
+        packs: [{
+          packId: "genomics", pluginKey: "builtin:genomics", sourceKey: "builtin",
+          name: ["基因", "Genomics"], category: ["基因", "Genomics"], description: ["变异", "Variants"],
+          version: "1.0.0", license: "Apache-2.0", iconIndex: 1, sourcesSummary: "ClinVar",
+          prompts: [["检查变异", "Check variants"]], commands: [],
+          skillCount: 1, mcpCount: 0, viewCount: 0, requiresAccount: true, installed: true, installId: "inst-lit",
+        }],
+      });
+    },
+    getDetail: async () => ({
+      packId: "genomics", pluginKey: "builtin:genomics", sourceKey: "builtin", installId: "inst-lit",
+      name: ["基因", "Genomics"], category: ["基因", "Genomics"], description: ["变异", "Variants"],
+      version: "1.0.0", license: "Apache-2.0", sourcesSummary: "ClinVar",
+      availability: { installed: true, enabledInProject: true, accountStatus: "ready", health: "healthy" },
+      prompts: [["检查变异", "Check variants"]], commands: [],
+      providers: [{ provider: "NCBI", domains: ["eutils.ncbi.nlm.nih.gov"], method: "api_key", delivery: "env", envKeys: ["NCBI_API_KEY"], required: true }],
+      accounts: [],
+      grants: detailRevoked
+        ? [{ grantId: "gr-1", accountId: "acc-1", provider: "NCBI", consumerKind: "plugin", consumerId: "inst-lit", scope: "project", domains: ["eutils.ncbi.nlm.nih.gov"], domainsHash: "h", delivery: "env", envKeys: ["NCBI_API_KEY"], revision: "r2", status: "revoked", grantedAt: "2026-12-28T00:00:00Z" }]
+        : [],
+      skills: [], mcpServers: [], permissions: [], views: [],
+    }),
+  });
+
+  const source = createRpcPluginHubDataSource(client, "/workspace/proj-a");
+  await new Promise((r) => setTimeout(r, 10));
+  expect(source.snapshot().grants["genomics/NCBI"]?.accountId).toBe("acc-1");
+
+  // Trigger slow refresh #2, then disconnect before it resolves -> late resolution must NOT restore grants.
+  const slowP = source.refresh?.();
+  emit({ type: "connection_state", state: "disconnected" });
+  resolveSlow({ catalogRevision: "rev-late", packs: [] });
+  await slowP;
+  expect(source.disconnected?.()).toBe(true);
+  expect(Object.keys(source.snapshot().grants).length).toBe(0);
+
+  // Timeout error on refresh #3 keeps grants empty (fail-closed) and surfaces error.
+  await source.refresh?.();
+  expect(Object.keys(source.snapshot().grants).length).toBe(0);
+  expect(source.error?.()).toContain("timeout");
+
+  // Reconnect (#4) restores grant, then loadDetail with revoked grant deletes stale grant entry.
+  emit({ type: "connection_state", state: "connected" });
+  await new Promise((r) => setTimeout(r, 10));
+  expect(source.snapshot().grants["genomics/NCBI"]?.accountId).toBe("acc-1");
+  detailRevoked = true;
+  await source.loadDetail?.("genomics");
+  expect(source.snapshot().grants["genomics/NCBI"]).toBe(undefined);
+
+  // Pack with 0 views and missing required account gates cleanly without throwing.
+  let capturedMissing: boolean | undefined;
+  let capturedViewer: string | undefined = "unset";
+  const hub = usePluginHubState("installed", source, {
+    onLaunchPrompt: (req) => {
+      capturedMissing = req.requiredAccountMissing;
+      capturedViewer = req.viewer;
+    },
+  });
+  hub.open("genomics");
+  hub.launch("检查变异", undefined);
+  expect(capturedMissing).toBe(true);
+  expect(capturedViewer).toBe(undefined);
   source.dispose?.();
 });

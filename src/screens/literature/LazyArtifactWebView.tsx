@@ -6,7 +6,8 @@ import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { workbenchWindowRegistry } from "../shell/workbench-window-registry";
 import {
   buildHighlightScript, createWebViewReadyController, decoratePreviewHtml, isLocalPdf,
-  isSidecarBlockedNavError, parseSidecarInboundMessage, tryParseBridgePayload,
+  isOpaqueSidecarId, isSidecarBlockedNavError, parseSidecarInboundMessage, sanitizeSidecarNotice,
+  tryParseBridgePayload, validateSidecarEndpoint,
   type ArtifactPreviewKind, type SidecarThemeTokens,
 } from "./lazy-webview-html";
 import { parseWebViewMessage } from "./reader-pdf-perf";
@@ -24,6 +25,7 @@ export interface SidecarWebViewConfig {
   readonly themeMode: "warm" | "glass";
   readonly onReviewSnippet?: (payload: { readonly text: string; readonly locator?: string }) => void;
   readonly onBlockedNavigation?: (detail: string) => void;
+  readonly onBootstrapConsumed?: () => void;
 }
 
 export interface LazyArtifactWebViewHandle {
@@ -77,9 +79,22 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
   let bootstrappedKey: string | undefined;
   const pickerToken = `pk_${Math.random().toString(36).slice(2)}_${Date.now().toString(36)}`;
 
-  const isSidecar = () => props.kind === "sidecar" && Boolean(props.sidecar?.url && props.sidecar?.origin);
+  const validatedSidecar = () => {
+    if (props.kind !== "sidecar" || !props.sidecar) return null;
+    const sc = props.sidecar;
+    if (!isOpaqueSidecarId(sc.instanceId)) return null;
+    const endpoint = validateSidecarEndpoint(sc.url, sc.origin, [sc.bootstrapTicket, sc.csrfToken]);
+    if (!endpoint) return null;
+    return { ...sc, url: endpoint.url, origin: endpoint.origin };
+  };
+  const isSidecarMode = () => props.kind === "sidecar";
+  const isSidecar = () => validatedSidecar() !== null;
+  const sidecarConfigError = () =>
+    isSidecarMode() && props.open && !isSidecar() && !props.loading
+      ? "Invalid sidecar loopback origin"
+      : null;
   const handle: LazyArtifactWebViewHandle = {
-    injectJavaScript: (js: string) => { if (!isSidecar() && js) webViewRef?.injectJavaScript(js); },
+    injectJavaScript: (js: string) => { if (!isSidecarMode() && js) webViewRef?.injectJavaScript(js); },
     postMessage: (data: string) => { if (data) webViewRef?.postMessage(data); },
   };
   const readyCtrl = createWebViewReadyController(() => props.onReady?.(handle));
@@ -112,37 +127,42 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
   };
 
   effect(() => {
+    const sc = validatedSidecar();
     const key = props.open
-      ? (isSidecar() ? `sidecar:${props.sidecar!.instanceId}:${props.sidecar!.url}` : `artifact:${props.pdfHtml ?? ""}`)
+      ? (sc ? `sidecar:${sc.instanceId}:${sc.url}` : `artifact:${props.pdfHtml ?? ""}`)
       : "closed";
     if (key === prevKey) return;
     const isInitial = prevKey === undefined;
     prevKey = key;
     readyCtrl.reset(); lastInjectedExtraBridgeJs = undefined; bootstrappedKey = undefined;
     if (!isInitial) queueMicrotask(() => { if (prevKey === key) { loadState.set("loading"); webError.set(null); } });
-    if (props.open && !isSidecar() && props.pdfHtml) scheduleInlineReady(key);
+    if (props.open && !isSidecarMode() && props.pdfHtml) scheduleInlineReady(key);
     else clearReadyTimer();
-    cleanup(clearReadyTimer);
+    cleanup(() => {
+      clearReadyTimer();
+      bootstrappedKey = undefined;
+    });
   });
 
   effect(() => {
     const active = Boolean(props.elementPickerActive);
-    const enabled = !isSidecar() && props.kind === "html" && Boolean(props.enableElementPicker);
+    const enabled = !isSidecarMode() && props.kind === "html" && Boolean(props.enableElementPicker);
     void palette();
     if (enabled && canMountWebView()) webViewRef?.injectJavaScript(buildPickerJs(active));
   });
 
   effect(() => {
     const extra = props.extraBridgeJs;
-    if (isSidecar() || !extra || extra === lastInjectedExtraBridgeJs || !canMountWebView() || loadState() !== "ready") return;
+    if (isSidecarMode() || !extra || extra === lastInjectedExtraBridgeJs || !canMountWebView() || loadState() !== "ready") return;
     lastInjectedExtraBridgeJs = extra;
     webViewRef?.injectJavaScript(extra);
   });
 
   // Push allowlisted theme tokens to sidecar over postMessage (never ref.evaluate).
   effect(() => {
-    if (!isSidecar() || !canMountWebView() || loadState() !== "ready" || !props.sidecar) return;
-    webViewRef?.postMessage(JSON.stringify({ type: "sidecar:theme", theme: buildSidecarTheme(props.sidecar.themeMode) }));
+    const sc = validatedSidecar();
+    if (!sc || !canMountWebView() || loadState() !== "ready") return;
+    webViewRef?.postMessage(JSON.stringify({ type: "sidecar:theme", theme: buildSidecarTheme(sc.themeMode) }));
   });
 
   const kindLabel = (): string =>
@@ -172,18 +192,26 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
   };
 
   const handleSidecarMessage = (raw: string) => {
-    const sc = props.sidecar;
+    const sc = validatedSidecar();
     if (!sc) return;
     const msg = parseSidecarInboundMessage(raw);
     if (!msg) return;
     if (msg.type === "sidecar:ready") {
+      if (msg.instanceId && msg.instanceId !== sc.instanceId) return;
       if (loadState() === "loading") { clearReadyTimer(); loadState.set("ready"); }
-      const tokenKey = `${sc.instanceId}:${sc.bootstrapTicket}`;
-      if (bootstrappedKey !== tokenKey) {
-        bootstrappedKey = tokenKey;
-        webViewRef?.postMessage(JSON.stringify({
-          type: "sidecar:bootstrap", ticket: sc.bootstrapTicket, csrfToken: sc.csrfToken, theme: buildSidecarTheme(sc.themeMode),
-        }));
+      const targetRef = webViewRef;
+      if (!targetRef) return;
+      const instanceKey = `${sc.instanceId}:${sc.url}`;
+      if (bootstrappedKey !== instanceKey) {
+        bootstrappedKey = instanceKey;
+        if (sc.bootstrapTicket) {
+          targetRef.postMessage(JSON.stringify({
+            type: "sidecar:bootstrap", ticket: sc.bootstrapTicket, csrfToken: sc.csrfToken, theme: buildSidecarTheme(sc.themeMode),
+          }));
+          sc.onBootstrapConsumed?.();
+        } else {
+          targetRef.postMessage(JSON.stringify({ type: "sidecar:theme", theme: buildSidecarTheme(sc.themeMode) }));
+        }
       }
     } else if (msg.type === "sidecar:review_snippet") {
       sc.onReviewSnippet?.({ text: msg.text, locator: msg.locator });
@@ -232,14 +260,14 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
           <If when={Boolean(props.loading) || (canMountWebView() && loadState() === "loading")}>
             <HorizonStreamBar active={true} progress={0.45} height={2} />
           </If>
-          <If when={Boolean(props.error || webError())}>
+          <If when={Boolean(props.error || webError() || sidecarConfigError())}>
             <View style={{ padding: SPACE.md }}>
               <InlineBanner tone="err" title={lt("lit.previewError")} actions={props.onRetry ? (
                 <V2Button variant="secondary" size="xs" testID="lazy-webview-retry" onPress={() => { loadState.set("loading"); webError.set(null); props.onRetry?.(); }}>
                   {lt("lit.previewRetry")}
                 </V2Button>
               ) : undefined}>
-                {props.error ?? webError() ?? ""}
+                {props.error ?? webError() ?? sidecarConfigError() ?? ""}
               </InlineBanner>
             </View>
           </If>
@@ -253,13 +281,13 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
               <WebView
                 ref={(r) => { webViewRef = r; }}
                 testID={props.testID ?? "lazy-artifact-webview"}
-                src={isSidecar() ? props.sidecar?.url : undefined}
-                allowOrigin={isSidecar() ? props.sidecar?.origin : undefined}
+                src={validatedSidecar()?.url}
+                allowOrigin={validatedSidecar()?.origin}
                 html={decoratedHtml()}
                 injectedJavaScript={initialInjectedJs()}
                 onMessage={(event) => {
                   if (typeof event.data !== "string") return;
-                  if (isSidecar()) { handleSidecarMessage(event.data); return; }
+                  if (isSidecarMode()) { handleSidecarMessage(event.data); return; }
                   if (!props.pdfHtml) return;
                   if (loadState() === "loading") { clearReadyTimer(); loadState.set("ready"); }
                   if (props.kind === "html" && props.enableElementPicker) {
@@ -277,13 +305,14 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
                   else props.onPassage?.(parsed.text);
                 }}
                 incognito={true}
-                zoomable={!isSidecar()}
+                zoomable={!isSidecarMode()}
                 onLoadStart={() => { loadState.set("loading"); webError.set(null); scheduleInlineReady(prevKey); }}
                 onLoad={() => { clearReadyTimer(); loadState.set("ready"); syncBridgesAndReady("load"); }}
                 onError={(e) => {
-                  if (isSidecar() && isSidecarBlockedNavError(e)) {
-                    const msg = typeof e === "object" && e && "message" in e ? String((e as { message?: unknown }).message ?? "") : String(e ?? "");
-                    props.sidecar?.onBlockedNavigation?.(msg);
+                  if (isSidecarMode() && isSidecarBlockedNavError(e)) {
+                    const rawMsg = typeof e === "object" && e && "message" in e ? String((e as { message?: unknown }).message ?? "") : String(e ?? "");
+                    const sc = props.sidecar;
+                    sc?.onBlockedNavigation?.(sanitizeSidecarNotice(rawMsg, [sc.bootstrapTicket, sc.csrfToken]));
                     return;
                   }
                   clearReadyTimer();

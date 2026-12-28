@@ -2599,6 +2599,8 @@ export type PluginsSidecarStatusDto = {
 	readonly panelKey: string;
 	readonly state: PluginSidecarState;
 	readonly url?: string;
+	readonly bootstrapTicket?: string;
+	readonly csrfToken?: string;
 	readonly error?: string;
 };
 export type PluginRpcScopeRef = {

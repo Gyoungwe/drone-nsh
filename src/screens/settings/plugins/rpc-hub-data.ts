@@ -35,6 +35,7 @@ export function createRpcPluginHubDataSource(
   let refreshEpoch = 0;
   let detailEpoch = 0;
   let activeDetailPackId: string | null = null;
+  let lastRefreshCwd: string | undefined;
   let disposed = false;
 
   const resolveCwd = () => {
@@ -42,18 +43,42 @@ export function createRpcPluginHubDataSource(
     return raw?.trim() || undefined;
   };
 
-  const applyDisconnect = () => {
-    disconnected.set(true);
-    // Never treat stale cached grants as active authorization after disconnect.
-    snapshot.update((prev) => ({ ...prev, grants: {} }));
+  const clearAllGrants = () => {
+    for (const meta of metaByPackId.values()) meta.grantsByProvider.clear();
+    snapshot.update((prev) => (Object.keys(prev.grants).length === 0 ? prev : { ...prev, grants: {} }));
   };
 
-  const handleError = (err: unknown) => {
+  const clearPackGrants = (packId: string) => {
+    metaByPackId.get(packId)?.grantsByProvider.clear();
+    const prefix = `${packId}/`;
+    snapshot.update((prev) => {
+      const nextGrants = { ...prev.grants };
+      let changed = false;
+      for (const k of Object.keys(nextGrants)) {
+        if (k.startsWith(prefix)) { delete nextGrants[k]; changed = true; }
+      }
+      return changed ? { ...prev, grants: nextGrants } : prev;
+    });
+  };
+
+  const applyDisconnect = () => {
+    // Invalidate any in-flight refresh/detail requests so stale responses cannot restore grants.
+    refreshEpoch += 1;
+    detailEpoch += 1;
+    loading.set(false);
+    disconnected.set(true);
+    clearAllGrants();
+  };
+
+  const handleError = (err: unknown, packIdForGrantReset?: string) => {
     if (isMethodMissingError(err)) {
       unsupported.set(true);
       error.set(null);
       return;
     }
+    // Fail-closed on timeout/RPC errors: never present stale cached grants as active authorization.
+    if (packIdForGrantReset) clearPackGrants(packIdForGrantReset);
+    else clearAllGrants();
     error.set(errorMessage(err));
   };
 
@@ -89,13 +114,18 @@ export function createRpcPluginHubDataSource(
         const packs = existing ? prev.packs.map((p) => (p.id === packId ? merged : p)) : [...prev.packs, merged];
         const accounts = { ...prev.accounts };
         for (const a of detail.accounts) {
-          const list = (accounts[a.provider] ??= []);
+          const list = [...(accounts[a.provider] ?? [])];
           if (!list.some((item) => item.id === a.accountId)) {
             const label = a.maskedHint ? `${a.label} · ${a.maskedHint}` : a.label;
             list.push({ id: a.accountId, label: [label, label] });
           }
+          accounts[a.provider] = list;
         }
         const grants = { ...prev.grants };
+        const prefix = `${packId}/`;
+        for (const k of Object.keys(grants)) {
+          if (k.startsWith(prefix)) delete grants[k];
+        }
         nextMeta.grantsByProvider.clear();
         for (const g of detail.grants) {
           if (g.status === "revoked") continue;
@@ -108,7 +138,7 @@ export function createRpcPluginHubDataSource(
         return { ...prev, packs, accounts, grants };
       });
     } catch (err) {
-      if (!disposed && epoch === detailEpoch) handleError(err);
+      if (!disposed && epoch === detailEpoch) handleError(err, packId);
     }
   };
 
@@ -116,9 +146,15 @@ export function createRpcPluginHubDataSource(
     const api = client.plugins;
     if (!api || disposed) return;
     const epoch = ++refreshEpoch;
+    // Invalidate prior in-flight detail fetches so they cannot overwrite fresher refresh state.
+    detailEpoch += 1;
+    const cwd = resolveCwd();
+    if (cwd !== lastRefreshCwd) {
+      lastRefreshCwd = cwd;
+      clearAllGrants();
+    }
     loading.set(true);
     try {
-      const cwd = resolveCwd();
       const [catalogRes, listRes, accountsRes] = await Promise.all([
         api.catalog(),
         api.list({ cwd, includeDisabled: true }),
@@ -166,15 +202,15 @@ export function createRpcPluginHubDataSource(
       await fn();
       if (disposed) return;
       await refresh();
-      if (packId) await loadDetail(packId);
+      if (packId && activeDetailPackId === packId) await loadDetail(packId);
     } catch (err) {
-      if (!disposed) handleError(err);
+      if (!disposed) handleError(err, packId ?? undefined);
     }
   };
 
   const dispatch = (packId: string, action: PackAction) => {
     const api = client.plugins;
-    if (!api || disposed) return;
+    if (!api || disposed || action.type === "pause") return;
     const meta = metaByPackId.get(packId);
     const pluginKey = meta?.pluginKey ?? packId;
     const installId = meta?.installId;

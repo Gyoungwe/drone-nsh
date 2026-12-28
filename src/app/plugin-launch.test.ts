@@ -149,3 +149,40 @@ test("retry after sidecar failure reuses existing session without creating a dup
   expect(createCalls).toBe(1);
   expect(openedSessions).toEqual(["sess-reuse-1"]);
 });
+
+test("failed or undefined createNewSession returns failed without opening sidecar, and fresh launch after dedupe window creates new session", async () => {
+  const launcher = createPluginPromptLauncher({ dedupeWindowMs: 5 });
+  let sidecarCalls = 0;
+  let seq = 0;
+
+  const failedRes = await launcher.launch(
+    { launchId: "fail-undef", pluginKey: "builtin:literature", packName: "科研文献", promptText: "核对引用", cwd: "/proj/a", viewerId: "citations" },
+    {
+      createNewSession: async () => undefined,
+      openSidecarView: async () => { sidecarCalls++; },
+    },
+  );
+  expect(failedRes.status).toBe("failed");
+  expect(sidecarCalls).toBe(0);
+
+  // Lock must be released after failure so immediate retry succeeds.
+  const ok1 = await launcher.launch(
+    { launchId: "fail-undef", pluginKey: "builtin:literature", packName: "科研文献", promptText: "核对引用", cwd: "/proj/a", viewerId: "citations" },
+    {
+      createNewSession: async () => `sess-${++seq}`,
+      openSidecarView: async () => { sidecarCalls++; },
+    },
+  );
+  expect(ok1.status).toBe("launched");
+  if (ok1.status === "launched") expect(ok1.sessionId).toBe("sess-1");
+  expect(sidecarCalls).toBe(1);
+
+  // After dedupe window expires, launching again creates a fresh session rather than pinning old sessionId forever.
+  await new Promise((r) => setTimeout(r, 15));
+  const ok2 = await launcher.launch(
+    { launchId: "fail-undef", pluginKey: "builtin:literature", packName: "科研文献", promptText: "核对引用", cwd: "/proj/a" },
+    { createNewSession: async () => `sess-${++seq}` },
+  );
+  expect(ok2.status).toBe("launched");
+  if (ok2.status === "launched") expect(ok2.sessionId).toBe("sess-2");
+});

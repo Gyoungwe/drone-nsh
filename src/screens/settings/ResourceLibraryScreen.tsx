@@ -27,7 +27,7 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
     onLaunchPrompt: ({ pack, message, viewer, requiredAccountMissing, openAccountTab }) => {
       if (!props.onLaunchPluginPrompt) return;
       void Promise.resolve(props.onLaunchPluginPrompt({
-        pluginKey: pack.id,
+        pluginKey: pack.pluginKey ?? pack.id,
         packName: local(pack.name),
         promptText: message,
         cwd: props.activeProjectCwd,
@@ -42,7 +42,7 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
       });
     },
     onOpenSidecar: ({ pack, viewer }) => {
-      void props.onOpenSidecar?.({ pluginKey: pack.id, viewId: viewer, cwd: props.activeProjectCwd });
+      void props.onOpenSidecar?.({ pluginKey: pack.pluginKey ?? pack.id, viewId: viewer, cwd: props.activeProjectCwd });
     },
   });
   effect(() => {
