@@ -15,6 +15,17 @@ export function clampProgressPct(pct?: number): number {
   return Math.max(0, Math.min(100, Math.round(pct)));
 }
 
+export function isTestResultHealthy(res: ComputerUseTestResult | null): boolean {
+  if (!res || !res.ok || res.errorCode) return false;
+  const { accessibility, screenRecording } = res.permissions;
+  return (
+    accessibility !== "denied" &&
+    accessibility !== "unknown" &&
+    screenRecording !== "denied" &&
+    screenRecording !== "unknown"
+  );
+}
+
 export function ComputerUseEngineBadge(props: { readonly status: ComputerUseStatusSnapshot }) {
   const spec = () => {
     const s = props.status;
@@ -22,7 +33,7 @@ export function ComputerUseEngineBadge(props: { readonly status: ComputerUseStat
       return { tone: "default" as const, text: computerUseT("badgeUnsupported"), bg: palette().surfaceSubtle, border: palette().border };
     }
     if (s.installState === "downloading") {
-      return { tone: "info" as const, text: computerUseT("badgeDownloading", { pct: clampProgressPct(s.progressPct) }), bg: palette().infoSurface, border: palette().info };
+      return { tone: "info" as const, text: computerUseT("badgeDownloading"), bg: palette().infoSurface, border: palette().info };
     }
     if (s.installState === "verifying") {
       return { tone: "info" as const, text: computerUseT("badgeVerifying"), bg: palette().infoSurface, border: palette().info };
@@ -83,7 +94,6 @@ export function ComputerUseProgressRow(props: {
           </View>
         </View>
       </If>
-
       <If when={isError()}>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
           <Text testID="settings-computer-use-error-text" style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().destructive, flex: 1 }}>
@@ -104,9 +114,16 @@ function PermissionLightRow(props: {
   readonly label: string;
   readonly state: ComputerUsePermissionState;
   readonly highlight?: boolean;
+  readonly actionsDisabled?: boolean;
   readonly onGrant: () => void;
 }) {
   const granted = () => props.state === "granted";
+  const unknown = () => props.state === "unknown";
+  const dotColor = () => (granted() ? palette().ok : unknown() ? palette().idle : palette().warn);
+  const stateColor = () => (granted() ? palette().ok : unknown() ? palette().inkMuted : palette().warn);
+  const stateText = () =>
+    granted() ? computerUseT("permGranted") : unknown() ? computerUseT("permUnknown") : computerUseT("permDenied");
+
   return (
     <View
       testID={props.testID}
@@ -124,15 +141,15 @@ function PermissionLightRow(props: {
       <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flex: 1, minWidth: 0 }}>
         <View
           testID={`${props.testID}-dot`}
-          style={{ width: SPACE.sm, height: SPACE.sm, borderRadius: RADIUS.pill, backgroundColor: granted() ? palette().ok : palette().warn, flexShrink: 0 }}
+          style={{ width: SPACE.sm, height: SPACE.sm, borderRadius: RADIUS.pill, backgroundColor: dotColor(), flexShrink: 0 }}
         />
         <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "500", color: palette().ink }}>{props.label}</Text>
-        <Text testID={`${props.testID}-state`} style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: granted() ? palette().ok : palette().warn }}>
-          {granted() ? computerUseT("permGranted") : computerUseT("permDenied")}
+        <Text testID={`${props.testID}-state`} style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: stateColor() }}>
+          {stateText()}
         </Text>
       </View>
-      <If when={!granted()}>
-        <V2Button testID={props.grantTestID} size="xs" variant="secondary" onPress={props.onGrant}>
+      <If when={props.state === "denied"}>
+        <V2Button testID={props.grantTestID} size="xs" variant="secondary" disabled={props.actionsDisabled} onPress={props.onGrant}>
           {computerUseT("grantBtn")}
         </V2Button>
       </If>
@@ -144,6 +161,7 @@ export function ComputerUsePermissionsSection(props: {
   readonly status: ComputerUseStatusSnapshot;
   readonly highlightedTarget?: ComputerUsePermissionTarget | null;
   readonly refreshing?: boolean;
+  readonly actionsDisabled?: boolean;
   readonly onGrant: (target: ComputerUsePermissionTarget) => void;
   readonly onRefresh: () => void;
 }) {
@@ -157,6 +175,7 @@ export function ComputerUsePermissionsSection(props: {
             label={computerUseT("permAccessibility")}
             state={props.status.permissions.accessibility}
             highlight={props.highlightedTarget === "accessibility"}
+            actionsDisabled={props.actionsDisabled}
             onGrant={() => props.onGrant("accessibility")}
           />
           <PermissionLightRow
@@ -165,13 +184,14 @@ export function ComputerUsePermissionsSection(props: {
             label={computerUseT("permScreenRecording")}
             state={props.status.permissions.screenRecording}
             highlight={props.highlightedTarget === "screen-recording"}
+            actionsDisabled={props.actionsDisabled}
             onGrant={() => props.onGrant("screen-recording")}
           />
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm, paddingTop: SPACE.xs }}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, flex: 1 }}>
               {computerUseT("macosFocusRecheckHint")}
             </Text>
-            <V2Button testID="settings-computer-use-refresh-perms" size="xs" variant="ghost" disabled={props.refreshing} onPress={props.onRefresh}>
+            <V2Button testID="settings-computer-use-refresh-perms" size="xs" variant="ghost" disabled={props.refreshing || props.actionsDisabled} onPress={props.onRefresh}>
               {computerUseT("refreshPermsBtn")}
             </V2Button>
           </View>
@@ -200,10 +220,11 @@ export function ComputerUseFooterSection(props: {
   readonly testResult: ComputerUseTestResult | null;
   readonly onTest: () => void;
 }) {
+  const healthy = () => isTestResultHealthy(props.testResult);
   const receiptText = () => {
     const res = props.testResult;
     if (!res) return "";
-    if (!res.ok) return res.message || computerUseT("testFailGeneric");
+    if (!healthy()) return res.message || computerUseT("testFailGeneric");
     const ms = Math.max(0, Math.round(res.latencyMs));
     return typeof res.appCount === "number" && Number.isFinite(res.appCount)
       ? computerUseT("testOkWithApps", { apps: res.appCount, ms })
@@ -220,8 +241,8 @@ export function ComputerUseFooterSection(props: {
       </View>
       <If when={props.testResult !== null}>
         <View testID="settings-computer-use-test-result" style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm }}>
-          <View style={{ width: SPACE.sm, height: SPACE.sm, borderRadius: RADIUS.pill, backgroundColor: props.testResult?.ok ? palette().ok : palette().warn, flexShrink: 0 }} />
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: props.testResult?.ok ? palette().ok : palette().warn, fontVariant: [...TYPOGRAPHY.tabularNums], flex: 1 }}>
+          <View style={{ width: SPACE.sm, height: SPACE.sm, borderRadius: RADIUS.pill, backgroundColor: healthy() ? palette().ok : palette().warn, flexShrink: 0 }} />
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: healthy() ? palette().ok : palette().warn, fontVariant: [...TYPOGRAPHY.tabularNums], flex: 1 }}>
             {receiptText()}
           </Text>
         </View>

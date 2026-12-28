@@ -7,7 +7,10 @@ import type {
 } from "../../../../src/client";
 import { setLanguage, type Language } from "../../../../src/i18n";
 import { V2Button } from "../../../../src/primitives";
-import { ComputerUseSettingsCard } from "../../../../src/screens/settings/ComputerUseSettingsCard";
+import {
+  ComputerUseSettingsCard,
+  requestComputerUseSettingsHighlight,
+} from "../../../../src/screens/settings/ComputerUseSettingsCard";
 import { workbenchWindowRegistry } from "../../../../src/screens/shell/workbench-window-registry";
 import { applyDroneTheme, palette, SPACE } from "../../../../src/theme";
 import { createMockFixtureDriver } from "../../../mocks";
@@ -21,7 +24,7 @@ function baseStatus(patch: Partial<ComputerUseStatusSnapshot> = {}): ComputerUse
     supported: true,
     binaryVersion: "1.4.1",
     binarySource: "bundled",
-    downloadSizeBytes: 2_673_868,
+    downloadSizeBytes: 2_556_171,
     installState: "ready",
     permissions: { accessibility: "granted", screenRecording: "granted" },
     ...patch,
@@ -31,7 +34,15 @@ function baseStatus(patch: Partial<ComputerUseStatusSnapshot> = {}): ComputerUse
 export default function ComputerUseCardHarness() {
   applyDroneTheme();
   const params = (host.params ?? {}) as {
-    mode?: "bundled-ready" | "missing-download" | "macos-perms-focus" | "windows-uipi" | "mcp-override";
+    mode?:
+      | "bundled-ready"
+      | "missing-download"
+      | "macos-perms-focus"
+      | "macos-unknown"
+      | "load-fail-retry"
+      | "req-seq-race"
+      | "windows-uipi"
+      | "mcp-override";
     language?: Language;
   };
   setLanguage(params.language ?? "zh");
@@ -62,28 +73,38 @@ export default function ComputerUseCardHarness() {
           permissions: { accessibility: "denied", screenRecording: "denied" },
         })
       : mode === "macos-perms-focus"
-        ? baseStatus({
-            permissions: { accessibility: "granted", screenRecording: "denied" },
-          })
-        : mode === "windows-uipi"
-          ? baseStatus({
-              platform: "win32",
-              arch: "x64",
-              permissions: { accessibility: "not-applicable", screenRecording: "not-applicable" },
-              uipiNote: true,
-            })
-          : mode === "mcp-override"
-            ? baseStatus({ overriddenByUserMcpJson: true })
-            : baseStatus();
+        ? baseStatus({ permissions: { accessibility: "granted", screenRecording: "denied" } })
+        : mode === "macos-unknown"
+          ? baseStatus({ permissions: { accessibility: "unknown", screenRecording: "unknown" } })
+          : mode === "windows-uipi"
+            ? baseStatus({
+                platform: "win32",
+                arch: "x64",
+                permissions: { accessibility: "not-applicable", screenRecording: "not-applicable" },
+                uipiNote: true,
+              })
+            : mode === "mcp-override"
+              ? baseStatus({ overriddenByUserMcpJson: true })
+              : baseStatus();
 
   const statusCalls = signal(0);
   const installCalls = signal(0);
   const grantLog = signal<string[]>([]);
   const testMode = signal<"ok" | "fail">("ok");
   let resolveInstall: ((snap: ComputerUseStatusSnapshot) => void) | null = null;
+  let resolveSlowStatus: ((snap: ComputerUseStatusSnapshot) => void) | null = null;
 
   client.settings.getComputerUseStatus = async () => {
-    statusCalls.set(statusCalls() + 1);
+    const n = statusCalls() + 1;
+    statusCalls.set(n);
+    if (mode === "load-fail-retry" && n === 1) {
+      throw new Error("Host unavailable");
+    }
+    if (mode === "req-seq-race" && n === 2) {
+      return new Promise<ComputerUseStatusSnapshot>((resolve) => {
+        resolveSlowStatus = resolve;
+      });
+    }
     return current;
   };
   client.settings.setComputerUseEnabled = async (enabled: boolean) => {
@@ -174,22 +195,32 @@ export default function ComputerUseCardHarness() {
           size="xs"
           variant="ghost"
           onPress={() => {
-            current = {
-              ...current,
-              permissions: { accessibility: "granted", screenRecording: "granted" },
-            };
+            current = { ...current, permissions: { accessibility: "granted", screenRecording: "granted" } };
             workbenchWindowRegistry.markWindowFocused("main", true);
           }}
         >
           grant-and-focus
         </V2Button>
+        <V2Button testID="harness-set-test-fail" size="xs" variant="ghost" onPress={() => testMode.set("fail")}>
+          set-test-fail
+        </V2Button>
         <V2Button
-          testID="harness-set-test-fail"
+          testID="harness-resolve-stale-status"
           size="xs"
           variant="ghost"
-          onPress={() => testMode.set("fail")}
+          onPress={() => {
+            resolveSlowStatus?.(baseStatus({ enabled: true, effectiveEnabled: true }));
+          }}
         >
-          set-test-fail
+          resolve-stale-status
+        </V2Button>
+        <V2Button
+          testID="harness-request-install-focus"
+          size="xs"
+          variant="ghost"
+          onPress={() => requestComputerUseSettingsHighlight("install")}
+        >
+          focus-install
         </V2Button>
       </View>
     </View>

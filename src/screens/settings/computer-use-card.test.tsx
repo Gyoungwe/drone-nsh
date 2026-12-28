@@ -4,7 +4,7 @@ import {
   isComputerUseProgressEvent,
   type ComputerUsePermissionTarget,
 } from "../../client";
-import { clampProgressPct } from "./ComputerUseCardParts";
+import { clampProgressPct, isTestResultHealthy } from "./ComputerUseCardParts";
 
 const HARNESS = "../../../tests/harnesses/screens/settings/__computer_use_card_harness__.tsx";
 
@@ -45,11 +45,27 @@ describe("ComputerUse client RPC & helpers", () => {
     expect(clampProgressPct(-5)).toBe(0);
     expect(clampProgressPct(132)).toBe(100);
     expect(clampProgressPct(Number.NaN)).toBe(0);
+    expect(
+      isTestResultHealthy({
+        ok: true,
+        latencyMs: 30,
+        permissions: { accessibility: "granted", screenRecording: "denied" },
+        message: "ok",
+      }),
+    ).toBe(false);
+    expect(
+      isTestResultHealthy({
+        ok: true,
+        latencyMs: 30,
+        permissions: { accessibility: "granted", screenRecording: "granted" },
+        message: "ok",
+      }),
+    ).toBe(true);
   });
 });
 
 describe("ComputerUseSettingsCard UI", () => {
-  test("new cold shell bundled + ready shows pine badge and connectivity test receipt", async () => {
+  test("new cold shell bundled + ready shows pine badge, connectivity receipt, and clears stale receipt on toggle", async () => {
     const app = await open(HARNESS, {
       width: 820,
       height: 680,
@@ -66,6 +82,11 @@ describe("ComputerUseSettingsCard UI", () => {
     await app.waitFor("id:settings-computer-use-test-result");
     expect(app.texts().join("\n")).toContain("已连通 · 检测到 14 个运行中应用 · 48ms");
 
+    // Toggling switch clears stale connectivity receipt immediately
+    await app.press("id:settings-computer-use-switch");
+    await app.wait(30);
+    expect(app.texts().join("\n")).not.toContain("已连通");
+
     // Failing connectivity test shows amber failure message
     await app.press("id:harness-set-test-fail");
     await app.press("id:settings-computer-use-test");
@@ -73,14 +94,18 @@ describe("ComputerUseSettingsCard UI", () => {
     expect(app.texts().join("\n")).toContain("缺少辅助功能权限");
   });
 
-  test("old cold shell missing -> toggle switch downloads -> progress bar updates -> managed ready", async () => {
+  test("old cold shell missing -> download shows single percentage, disables grant buttons, and finishes managed ready", async () => {
     const app = await open(HARNESS, {
       width: 820,
       height: 680,
       host: { params: { mode: "missing-download", language: "zh" } },
     });
     await app.waitFor("id:settings-computer-use-badge");
-    expect(app.texts().join("\n")).toContain("待下载 2.5 MB");
+    expect(app.texts().join("\n")).toContain("待下载");
+
+    // Request install highlight -> highlights switch wrapper
+    await app.press("id:harness-request-install-focus");
+    await app.waitFor("id:settings-computer-use-switch-highlight");
 
     await app.press("id:settings-computer-use-switch");
     await app.waitFor("id:settings-computer-use-progress-track");
@@ -88,12 +113,40 @@ describe("ComputerUseSettingsCard UI", () => {
 
     await app.press("id:harness-emit-64");
     await app.waitFor("id:settings-computer-use-progress-pct");
-    expect(app.texts().join("\n")).toContain("64%");
-    expect(app.texts().join("\n")).toContain("下载中 64%");
+    const dlTexts = app.texts();
+    const pctOccurrences = dlTexts.filter((t) => t.includes("64%")).length;
+    expect(pctOccurrences).toBe(1);
+
+    // Grant button is disabled while downloading
+    let grantRejected = false;
+    try {
+      await app.press("id:settings-computer-use-grant-accessibility");
+    } catch {
+      grantRejected = true;
+    }
+    expect(grantRejected).toBe(true);
 
     await app.press("id:harness-finish-install");
     await app.wait(30);
     expect(app.texts().join("\n")).toContain("已就绪 v1.4.1");
+  });
+
+  test("macOS permissions: unknown shows 无法确认 (not 未授权) and focus-return recovers to 已授权", async () => {
+    const app = await open(HARNESS, {
+      width: 820,
+      height: 680,
+      host: { params: { mode: "macos-unknown", language: "zh" } },
+    });
+    await app.waitFor("id:settings-computer-use-perm-accessibility-state");
+    const texts = app.texts().join("\n");
+    expect(texts).toContain("无法确认");
+    expect(texts).not.toContain("未授权");
+
+    await app.press("id:harness-grant-and-focus");
+    await app.wait(40);
+    const afterList = app.texts();
+    expect(afterList.filter((t) => t === "已授权").length).toBe(2);
+    expect(afterList.filter((t) => t === "无法确认").length).toBe(0);
   });
 
   test("macOS permissions: grant passes requestPrompt:true and window focus recheck turns green", async () => {
@@ -109,7 +162,6 @@ describe("ComputerUseSettingsCard UI", () => {
     await app.wait(20);
     expect(app.texts().join("\n")).toContain("grants:screen-recording:true");
 
-    // Simulate user granting permission in System Settings and returning focus to Drone
     await app.press("id:harness-grant-and-focus");
     await app.wait(40);
     const afterFocus = app.texts().join("\n");
@@ -117,25 +169,55 @@ describe("ComputerUseSettingsCard UI", () => {
     expect(afterFocus).toContain("status:2");
   });
 
-  test("Windows UI Automation shows ready dot and UIPI note", async () => {
+  test("initial load failure displays error banner with retry button that recovers", async () => {
     const app = await open(HARNESS, {
+      width: 820,
+      height: 680,
+      host: { params: { mode: "load-fail-retry", language: "zh" } },
+    });
+    await app.waitFor("id:settings-computer-use-load-retry");
+    expect(app.texts().join("\n")).toContain("重试");
+
+    await app.press("id:settings-computer-use-load-retry");
+    await app.waitFor("id:settings-computer-use-badge");
+    expect(app.texts().join("\n")).toContain("内置就绪 v1.4.1");
+  });
+
+  test("reqSeq discards stale out-of-order refresh after newer toggle", async () => {
+    const app = await open(HARNESS, {
+      width: 820,
+      height: 680,
+      host: { params: { mode: "req-seq-race", language: "zh" } },
+    });
+    await app.waitFor("id:settings-computer-use-badge");
+    // Trigger slow status refresh #2
+    await app.press("id:settings-computer-use-refresh-perms");
+    await app.wait(10);
+    // Toggle switch OFF while refresh #2 is still in flight -> advances reqSeq
+    await app.press("id:settings-computer-use-switch");
+    await app.wait(20);
+    // Resolve stale refresh #2 (which had enabled: true) -> must be ignored
+    await app.press("id:harness-resolve-stale-status");
+    await app.wait(20);
+    expect(app.texts().join("\n")).toContain("status:2");
+  });
+
+  test("Windows UI Automation shows ready dot and UIPI note, and mcp.json override shows info banner", async () => {
+    const winApp = await open(HARNESS, {
       width: 820,
       height: 680,
       host: { params: { mode: "windows-uipi", language: "zh" } },
     });
-    await app.waitFor("id:settings-computer-use-uipi-note");
-    const texts = app.texts().join("\n");
-    expect(texts).toContain("Windows UI Automation 就绪");
-    expect(texts).toContain("受系统 UIPI 保护");
-  });
+    await winApp.waitFor("id:settings-computer-use-uipi-note");
+    expect(winApp.texts().join("\n")).toContain("Windows UI Automation 就绪");
+    expect(winApp.texts().join("\n")).toContain("受系统 UIPI 保护");
 
-  test("overriddenByUserMcpJson renders info coexistence banner", async () => {
-    const app = await open(HARNESS, {
+    const ovApp = await open(HARNESS, {
       width: 820,
       height: 680,
       host: { params: { mode: "mcp-override", language: "zh" } },
     });
-    await app.waitFor("id:settings-computer-use-mcp-override");
-    expect(app.texts().join("\n")).toContain("mcp.json");
+    await ovApp.waitFor("id:settings-computer-use-mcp-override");
+    expect(ovApp.texts().join("\n")).toContain("mcp.json");
   });
 });

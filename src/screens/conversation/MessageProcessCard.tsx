@@ -312,7 +312,7 @@ export function MessageProcessCard(props: MessageProcessCardProps) {
                         </Text>
                       </View>
                     </If>
-                    <If when={step().kind === "tool" && Boolean(stripComputerUseBannerMarkers(step().detail ?? ""))}>
+                    <If when={step().kind === "tool" && Boolean(stripComputerUseBannerMarkers(step().detail ?? "", Boolean(step().computerUseAction)))}>
                       <View
                         style={{
                           backgroundColor: palette().surfaceSubtle,
@@ -329,7 +329,7 @@ export function MessageProcessCard(props: MessageProcessCardProps) {
                             color: palette().inkSubtle,
                           }}
                         >
-                          {stripComputerUseBannerMarkers(step().detail ?? "")}
+                          {stripComputerUseBannerMarkers(step().detail ?? "", Boolean(step().computerUseAction))}
                         </Text>
                       </View>
                     </If>

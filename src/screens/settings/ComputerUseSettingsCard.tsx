@@ -1,4 +1,4 @@
-import { cleanup, signal, Text, View } from "nsh";
+import { cleanup, signal, Text, View, type ViewRef } from "nsh";
 import {
   isComputerUseProgressEvent,
   type ComputerUsePermissionTarget,
@@ -6,8 +6,10 @@ import {
   type ComputerUseTestResult,
   type DroneClient,
 } from "../../client";
-import { InlineBanner, Switch } from "../../primitives";
-import { palette, SPACE, TYPOGRAPHY } from "../../theme";
+import type { ComputerUseAction } from "../../client/protocol.generated";
+import { motionReduced } from "../../motion";
+import { InlineBanner, Switch, V2Button } from "../../primitives";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { workbenchWindowRegistry } from "../shell/workbench-window-registry";
 import {
   ComputerUseEngineBadge,
@@ -22,19 +24,21 @@ import { computerUseT } from "./strings-computer-use";
 export interface ComputerUseSettingsCardProps {
   readonly client: DroneClient;
   readonly initialStatus?: ComputerUseStatusSnapshot | null;
-  readonly highlightedTarget?: ComputerUsePermissionTarget | null;
+  readonly highlightedTarget?: ComputerUseAction | null;
   readonly testID?: string;
 }
 
-const FOCUS_RECHECK_DEBOUNCE_MS = 600;
-const pendingFocusTarget = signal<ComputerUsePermissionTarget | null>(null);
+let pendingFocusTarget: ComputerUseAction | null = null;
+const focusListeners = new Set<(target: ComputerUseAction) => void>();
 
-/** Requests highlighting a specific permission row when jumping from chat guidance. */
-export function requestComputerUseSettingsHighlight(target: ComputerUsePermissionTarget | null): void {
-  pendingFocusTarget.set(target);
+/** Requests one-shot scroll + highlight of a permission row or the main switch when jumping from chat. */
+export function requestComputerUseSettingsHighlight(target: ComputerUseAction | null): void {
+  pendingFocusTarget = target;
+  if (!target) return;
+  for (const listener of [...focusListeners]) listener(target);
 }
 
-function hasMissingMacPermission(s: ComputerUseStatusSnapshot | null): boolean {
+function hasPendingMacPermission(s: ComputerUseStatusSnapshot | null): boolean {
   return Boolean(
     s && s.platform === "darwin" &&
       (s.permissions.accessibility !== "granted" || s.permissions.screenRecording !== "granted"),
@@ -55,50 +59,75 @@ export function ComputerUseSettingsCard(props: ComputerUseSettingsCardProps) {
   const testing = signal(false);
   const testResult = signal<ComputerUseTestResult | null>(null);
   const inlineError = signal<string | null>(null);
-  const localHighlight = signal<ComputerUsePermissionTarget | null>(props.highlightedTarget ?? null);
-  const activeHighlight = () => localHighlight() ?? pendingFocusTarget();
+  const loadFailed = signal(false);
+  const activeFocus = signal<ComputerUseAction | null>(props.highlightedTarget ?? null);
 
+  let cardRef: ViewRef | null = null;
   let disposed = false;
-  let lastFocusRecheckAt = 0;
+  let reqSeq = 0;
+  let inFlightRefresh: Promise<void> | null = null;
 
-  const refreshStatus = async (silent = false) => {
+  const revealCard = () => {
+    setTimeout(() => {
+      if (!disposed) cardRef?.reveal({ vertical: "center", animated: !motionReduced() });
+    }, 0);
+  };
+
+  const consumeFocusTarget = (target: ComputerUseAction) => {
+    if (disposed) return;
+    activeFocus.set(target);
+    if (pendingFocusTarget === target) pendingFocusTarget = null;
+    revealCard();
+  };
+
+  if (pendingFocusTarget) consumeFocusTarget(pendingFocusTarget);
+  focusListeners.add(consumeFocusTarget);
+
+  const refreshStatus = (silent = false): Promise<void> => {
     const getStatus = props.client.settings.getComputerUseStatus;
-    if (!getStatus) return;
+    if (!getStatus) return Promise.resolve();
+    if (inFlightRefresh) return inFlightRefresh;
+    const seq = ++reqSeq;
     if (!silent) refreshingPerms.set(true);
-    try {
-      const next = await getStatus();
-      if (disposed) return;
-      status.set(next);
-      if (!silent) inlineError.set(null);
-      if (!hasMissingMacPermission(next)) {
-        localHighlight.set(null);
-        pendingFocusTarget.set(null);
-      }
-    } catch (err) {
-      if (!disposed && !silent) {
+    const task = (async () => {
+      try {
+        const next = await getStatus();
+        if (disposed || seq !== reqSeq) return;
+        status.set(next);
+        loadFailed.set(false);
+        inlineError.set(null);
+        if (!hasPendingMacPermission(next) && activeFocus() !== "install") activeFocus.set(null);
+      } catch (err) {
+        if (disposed || seq !== reqSeq) return;
+        if (status() === null) loadFailed.set(true);
         inlineError.set(extractErrorMessage(err, computerUseT("loadErrorFallback"), computerUseT("loadErrorFallback")));
+      } finally {
+        if (!disposed && !silent) refreshingPerms.set(false);
       }
-    } finally {
-      if (!disposed && !silent) refreshingPerms.set(false);
-    }
+    })();
+    inFlightRefresh = task;
+    void task.finally(() => {
+      if (inFlightRefresh === task) inFlightRefresh = null;
+    });
+    return task;
   };
 
   if (!props.initialStatus) void refreshStatus(true);
 
   const unsubEvents = props.client.events.subscribe((event) => {
     if (disposed || !isComputerUseProgressEvent(event)) return;
+    reqSeq++;
+    testResult.set(null);
     status.set(event.status);
+    loadFailed.set(false);
     if (event.status.installState === "ready") inlineError.set(null);
   });
 
   const triggerFocusRecheck = () => {
     if (disposed) return;
     const cur = status();
-    if (!hasMissingMacPermission(cur)) return;
+    if (!hasPendingMacPermission(cur)) return;
     if (cur?.installState === "downloading" || cur?.installState === "verifying") return;
-    const now = Date.now();
-    if (now - lastFocusRecheckAt < FOCUS_RECHECK_DEBOUNCE_MS) return;
-    lastFocusRecheckAt = now;
     void refreshStatus(true);
   };
 
@@ -114,56 +143,57 @@ export function ComputerUseSettingsCard(props: ComputerUseSettingsCardProps) {
 
   cleanup(() => {
     disposed = true;
+    focusListeners.delete(consumeFocusTarget);
     unsubEvents();
     unsubFocus();
     win?.removeEventListener?.("focus", onWinFocus);
     doc?.removeEventListener?.("visibilitychange", onDocVis);
   });
 
-  const handleInstall = async () => {
-    const installFn = props.client.settings.installComputerUseBinary;
-    if (!installFn) return;
+  const runMutation = async (fn: () => Promise<ComputerUseStatusSnapshot>, fallbackKey: "downloadErrorFallback" | "toggleErrorFallback") => {
+    const seq = ++reqSeq;
     inlineError.set(null);
+    testResult.set(null);
     busy.set(true);
-    const cur = status();
-    if (cur) status.set({ ...cur, installState: "downloading", progressPct: cur.progressPct ?? 0, error: undefined });
     try {
-      const next = await installFn();
-      if (!disposed) status.set(next);
+      const next = await fn();
+      if (!disposed && seq === reqSeq) {
+        status.set(next);
+        if (next.effectiveEnabled && activeFocus() === "install") activeFocus.set(null);
+      }
     } catch (err) {
-      if (!disposed) inlineError.set(extractErrorMessage(err, computerUseT("downloadErrorFallback"), computerUseT("downloadErrorFallback")));
+      if (!disposed && seq === reqSeq) {
+        inlineError.set(extractErrorMessage(err, computerUseT(fallbackKey), computerUseT(fallbackKey)));
+      }
     } finally {
-      if (!disposed) busy.set(false);
+      if (!disposed && seq === reqSeq) busy.set(false);
     }
   };
 
-  const handleToggle = async (nextEnabled: boolean) => {
+  const handleInstall = () => {
+    const installFn = props.client.settings.installComputerUseBinary;
+    if (!installFn) return;
+    const cur = status();
+    if (cur) status.set({ ...cur, installState: "downloading", progressPct: cur.progressPct ?? 0, error: undefined });
+    void runMutation(() => installFn(), "downloadErrorFallback");
+  };
+
+  const handleToggle = (nextEnabled: boolean) => {
     const cur = status();
     if (!cur || !cur.supported) return;
-    inlineError.set(null);
-    if (nextEnabled && needsBinaryDownload(cur)) {
-      await handleInstall();
-      return;
-    }
+    if (nextEnabled && needsBinaryDownload(cur)) { handleInstall(); return; }
     const setEnabled = props.client.settings.setComputerUseEnabled;
-    if (!setEnabled) return;
-    busy.set(true);
-    try {
-      const next = await setEnabled(nextEnabled);
-      if (!disposed) status.set(next);
-    } catch (err) {
-      if (!disposed) inlineError.set(extractErrorMessage(err, computerUseT("toggleErrorFallback"), computerUseT("toggleErrorFallback")));
-    } finally {
-      if (!disposed) busy.set(false);
-    }
+    if (setEnabled) void runMutation(() => setEnabled(nextEnabled), "toggleErrorFallback");
   };
 
   const handleCancelDownload = async () => {
     const cancelFn = props.client.settings.cancelComputerUseDownload;
     if (!cancelFn) return;
+    const seq = ++reqSeq;
+    testResult.set(null);
     try {
       const next = await cancelFn();
-      if (!disposed) status.set(next);
+      if (!disposed && seq === reqSeq) status.set(next);
     } catch { /* Host emits updated status. */ }
   };
 
@@ -181,66 +211,94 @@ export function ComputerUseSettingsCard(props: ComputerUseSettingsCardProps) {
   const handleTest = async () => {
     const testFn = props.client.settings.testComputerUse;
     if (!testFn) return;
+    const seq = ++reqSeq;
     inlineError.set(null);
     testing.set(true);
     try {
       const res = await testFn();
-      if (disposed) return;
+      if (disposed || seq !== reqSeq) return;
       testResult.set(res);
       const cur = status();
       if (cur) status.set({ ...cur, permissions: res.permissions });
-      localHighlight.set(res.errorCode === "ax_not_granted" ? "accessibility" : res.errorCode === "sc_not_granted" ? "screen-recording" : null);
+      activeFocus.set(res.errorCode === "ax_not_granted" ? "accessibility" : res.errorCode === "sc_not_granted" ? "screen-recording" : null);
     } catch (err) {
-      if (!disposed) inlineError.set(extractErrorMessage(err, computerUseT("testFailGeneric"), computerUseT("testFailGeneric")));
+      if (!disposed && seq === reqSeq) inlineError.set(extractErrorMessage(err, computerUseT("testFailGeneric"), computerUseT("testFailGeneric")));
     } finally {
-      if (!disposed) testing.set(false);
+      if (!disposed && seq === reqSeq) testing.set(false);
     }
   };
 
   const isBusyDownload = () => status()?.installState === "downloading" || status()?.installState === "verifying";
+  const permHighlight = (): ComputerUsePermissionTarget | null => {
+    const f = activeFocus();
+    return f === "accessibility" || f === "screen-recording" ? f : null;
+  };
 
   return (
-    <SettingsSectionCard
-      testID={props.testID ?? "settings-section-computer-use"}
-      title={computerUseT("cardTitle")}
-      subtitle={computerUseT("cardSubtitle")}
-      trailing={
-        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm }}>
-          <If when={status() !== null}><ComputerUseEngineBadge status={status()!} /></If>
-          <Switch
-            testID="settings-computer-use-switch"
-            checked={Boolean(status()?.effectiveEnabled)}
-            disabled={!status() || !status()?.supported || busy() || isBusyDownload()}
-            onCheckedChange={(next) => void handleToggle(next)}
-            accessibilityLabel={computerUseT("switchLabel")}
+    <View ref={(node) => { cardRef = node; }}>
+      <SettingsSectionCard
+        testID={props.testID ?? "settings-section-computer-use"}
+        title={computerUseT("cardTitle")}
+        subtitle={computerUseT("cardSubtitle")}
+        trailing={
+          <View
+            testID={activeFocus() === "install" ? "settings-computer-use-switch-highlight" : undefined}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: SPACE.sm,
+              paddingHorizontal: activeFocus() === "install" ? SPACE.sm : SPACE.none,
+              paddingVertical: activeFocus() === "install" ? SPACE.xs : SPACE.none,
+              borderRadius: activeFocus() === "install" ? RADIUS.control : RADIUS.none,
+              backgroundColor: activeFocus() === "install" ? palette().warnSurface : "transparent",
+            }}
+          >
+            <If when={status() !== null}><ComputerUseEngineBadge status={status()!} /></If>
+            <Switch
+              testID="settings-computer-use-switch"
+              checked={Boolean(status()?.effectiveEnabled)}
+              disabled={!status() || !status()?.supported || busy() || isBusyDownload()}
+              onCheckedChange={handleToggle}
+              accessibilityLabel={computerUseT("switchLabel")}
+            />
+          </View>
+        }
+      >
+        <If when={inlineError() !== null}>
+          <InlineBanner
+            testID={loadFailed() ? "settings-computer-use-load-error" : "settings-computer-use-error"}
+            tone="err"
+            title={inlineError()!}
+            actions={loadFailed() ? (
+              <V2Button testID="settings-computer-use-load-retry" size="xs" variant="secondary" onPress={() => void refreshStatus(false)}>
+                {computerUseT("retryLoadBtn")}
+              </V2Button>
+            ) : undefined}
           />
-        </View>
-      }
-    >
-      <If when={inlineError() !== null}>
-        <InlineBanner testID="settings-computer-use-error" tone="err" title={inlineError()!} />
-      </If>
-      <If when={Boolean(status()?.overriddenByUserMcpJson)}>
-        <InlineBanner testID="settings-computer-use-mcp-override" tone="info">{computerUseT("mcpOverrideBanner")}</InlineBanner>
-      </If>
-      <If when={status() !== null && (isBusyDownload() || status()?.installState === "error" || status()?.binarySource === "corrupted")}>
-        <ComputerUseProgressRow status={status()!} onCancel={() => void handleCancelDownload()} onRetry={() => void handleInstall()} />
-      </If>
-      <If when={status() !== null && (status()!.platform === "darwin" || status()!.platform === "win32")}>
-        <ComputerUsePermissionsSection
-          status={status()!}
-          highlightedTarget={activeHighlight()}
-          refreshing={refreshingPerms()}
-          onGrant={(t) => void handleGrant(t)}
-          onRefresh={() => void refreshStatus(false)}
-        />
-      </If>
-      <If when={status() !== null}>
-        <ComputerUseFooterSection testing={testing()} disabled={!status()?.supported || isBusyDownload()} testResult={testResult()} onTest={() => void handleTest()} />
-      </If>
-      <If when={status() === null}>
-        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>{computerUseT("safetySummary")}</Text>
-      </If>
-    </SettingsSectionCard>
+        </If>
+        <If when={Boolean(status()?.overriddenByUserMcpJson)}>
+          <InlineBanner testID="settings-computer-use-mcp-override" tone="info">{computerUseT("mcpOverrideBanner")}</InlineBanner>
+        </If>
+        <If when={status() !== null && (isBusyDownload() || status()?.installState === "error" || status()?.binarySource === "corrupted")}>
+          <ComputerUseProgressRow status={status()!} onCancel={() => void handleCancelDownload()} onRetry={handleInstall} />
+        </If>
+        <If when={status() !== null && (status()!.platform === "darwin" || status()!.platform === "win32")}>
+          <ComputerUsePermissionsSection
+            status={status()!}
+            highlightedTarget={permHighlight()}
+            refreshing={refreshingPerms()}
+            actionsDisabled={busy() || isBusyDownload()}
+            onGrant={(t) => void handleGrant(t)}
+            onRefresh={() => void refreshStatus(false)}
+          />
+        </If>
+        <If when={status() !== null}>
+          <ComputerUseFooterSection testing={testing()} disabled={!status()?.supported || isBusyDownload()} testResult={testResult()} onTest={() => void handleTest()} />
+        </If>
+        <If when={status() === null && !loadFailed()}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>{computerUseT("safetySummary")}</Text>
+        </If>
+      </SettingsSectionCard>
+    </View>
   );
 }

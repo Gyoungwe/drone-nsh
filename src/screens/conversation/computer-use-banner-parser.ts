@@ -1,6 +1,7 @@
 import type { ProcessTraceStep } from "../../client";
+import type { ComputerUseAction } from "../../client/protocol.generated";
 
-export type ComputerUseBannerAction = "accessibility" | "screen-recording" | "install";
+export type ComputerUseBannerAction = ComputerUseAction;
 
 export interface ComputerUseBannerParseResult {
   readonly action: ComputerUseBannerAction | null;
@@ -20,6 +21,16 @@ const ALLOWED_ACTIONS: ReadonlySet<ComputerUseBannerAction> = new Set([
 const VALID_MARKER_RE =
   /\[drone:computer-use-action=open-settings:(accessibility|screen-recording|install)\]/g;
 
+const RAW_ERROR_CODE_PREFIX_RE =
+  /^(?:ax_not_granted|sc_not_granted|COMPUTER_USE_BINARY_MISSING)\s*[:：-]?\s*/i;
+
+export function normalizeComputerUseAction(value: unknown): ComputerUseBannerAction | null {
+  if (typeof value !== "string") return null;
+  return ALLOWED_ACTIONS.has(value as ComputerUseBannerAction)
+    ? (value as ComputerUseBannerAction)
+    : null;
+}
+
 /**
  * Parses an allowlisted computer-use guidance marker from text and strips all valid
  * markers from the returned `cleanedText` so raw internal tags never appear in chat UI.
@@ -28,8 +39,9 @@ export function parseComputerUseBanner(text: string): ComputerUseBannerParseResu
   if (!text) return { action: null, cleanedText: "" };
   let firstAction: ComputerUseBannerAction | null = null;
   const stripped = text.replace(VALID_MARKER_RE, (_full, rawAction: string) => {
-    if (firstAction === null && ALLOWED_ACTIONS.has(rawAction as ComputerUseBannerAction)) {
-      firstAction = rawAction as ComputerUseBannerAction;
+    const normalized = normalizeComputerUseAction(rawAction);
+    if (firstAction === null && normalized !== null) {
+      firstAction = normalized;
     }
     return "";
   });
@@ -43,28 +55,38 @@ export function parseComputerUseBanner(text: string): ComputerUseBannerParseResu
   return { action: firstAction, cleanedText };
 }
 
-/** Strips allowlisted computer-use guidance markers without changing non-matching text. */
-export function stripComputerUseBannerMarkers(text: string): string {
-  return parseComputerUseBanner(text).cleanedText;
+/** Strips allowlisted computer-use guidance markers and optional internal error code prefixes. */
+export function stripComputerUseBannerMarkers(text: string, hasStructuredAction = false): string {
+  const parsed = parseComputerUseBanner(text);
+  const cleaned = parsed.cleanedText;
+  if (hasStructuredAction || parsed.action !== null) {
+    return cleaned.replace(RAW_ERROR_CODE_PREFIX_RE, "").trim();
+  }
+  return cleaned;
 }
 
-/** Extracts the first allowlisted computer-use guidance action from message text and tool steps. */
+/**
+ * Extracts a deduplicated allowlisted computer-use guidance action for a message.
+ * Priority:
+ * 1. Trusted structured `step.computerUseAction` from live `tool_stage` or history replay.
+ * 2. Explicit allowlisted marker in error tool step detail or message content.
+ * Never infers permissions from successful snapshots or arbitrary prose.
+ */
 export function extractComputerUseBannerAction(
   content: string,
   steps?: readonly ProcessTraceStep[],
 ): ComputerUseBannerAction | null {
-  const fromContent = parseComputerUseBanner(content).action;
-  if (fromContent) return fromContent;
-  if (!steps || steps.length === 0) return null;
-  for (const step of steps) {
-    if (step.detail) {
-      const fromDetail = parseComputerUseBanner(step.detail).action;
-      if (fromDetail) return fromDetail;
+  if (steps && steps.length > 0) {
+    for (const step of steps) {
+      const structured = normalizeComputerUseAction(step.computerUseAction);
+      if (structured) return structured;
     }
-    if (step.label) {
-      const fromLabel = parseComputerUseBanner(step.label).action;
-      if (fromLabel) return fromLabel;
+    for (const step of steps) {
+      if (step.status === "error" && step.detail) {
+        const fromDetail = parseComputerUseBanner(step.detail).action;
+        if (fromDetail) return fromDetail;
+      }
     }
   }
-  return null;
+  return parseComputerUseBanner(content).action;
 }

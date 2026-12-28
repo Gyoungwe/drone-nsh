@@ -53,7 +53,7 @@ function guidanceCopy(action: ComputerUseBannerAction, zh: boolean): { title: st
 export function ComputerUseGuidanceBanner(props: ComputerUseGuidanceBannerProps) {
   const copy = () => guidanceCopy(props.action, language() === "zh");
   const handlePress = () => {
-    requestComputerUseSettingsHighlight(props.action === "install" ? null : props.action);
+    requestComputerUseSettingsHighlight(props.action);
     props.onOpenSettings?.(props.action);
   };
 
