@@ -4,7 +4,7 @@ import { catalog } from "./catalog";
 import type {
   Account, Grant, PackMcpServer, PackProviderAccount, PackUiView, PluginHubDataSource,
   PluginHubState, SciencePackDetail,
-} from "./types";
+} from "../../../src/screens/settings/plugins/types";
 
 const ncbi = ["eutils.ncbi.nlm.nih.gov", "api.ncbi.nlm.nih.gov", "pmc.ncbi.nlm.nih.gov"];
 function service(provider: string, domains: string[], required = false,

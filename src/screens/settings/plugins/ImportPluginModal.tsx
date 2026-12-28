@@ -1,11 +1,41 @@
 import { cleanup, effect, Text, View } from "nsh";
 import { Input } from "nsh/base";
+import type { PluginPreviewRiskDto } from "../../../client/protocol.generated";
+import { language } from "../../../i18n";
 import { EditorialModal, fieldStyle, InlineBanner, inputFocusStyle, MetaTag, V2Button } from "../../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../../theme";
 import { grow, note, row, rule, type, wrap } from "./HubParts";
 import { createImportModalController } from "./plugin-modal-controllers";
 import { copy, local } from "./strings-plugins";
 import type { HubProps } from "./use-plugin-hub-state";
+
+function formatRiskCodeLabel(code: string): string {
+  switch (code) {
+    case "EXECUTABLE_SCRIPT":
+    case "HAS_EXECUTABLE_SCRIPTS":
+      return copy("riskCodeExecutable");
+    case "WRITE_PERMISSION":
+      return copy("riskCodeWrite");
+    case "EXTERNAL_DOMAINS":
+      return copy("riskCodeDomains");
+    case "SCIENCE_SKILLS_OFFLINE":
+      return copy("riskCodeOffline");
+    default:
+      return language() === "zh" ? copy("riskCodeSecurity") : code;
+  }
+}
+
+function formatRiskMessage(risk: PluginPreviewRiskDto): string {
+  if (language() !== "zh") return risk.message;
+  if (risk.code === "EXECUTABLE_SCRIPT" || risk.code === "HAS_EXECUTABLE_SCRIPTS") {
+    const scriptPath = risk.path?.trim() || risk.message.match(/script\s+([^\s;:,]+)/i)?.[1];
+    return scriptPath ? `包含可执行脚本（${scriptPath}），安装前请确认来源可信。` : copy("riskMsgExecutable");
+  }
+  if (risk.code === "WRITE_PERMISSION") return copy("riskMsgWrite");
+  if (risk.code === "EXTERNAL_DOMAINS") return copy("riskMsgDomains");
+  if (risk.code === "SCIENCE_SKILLS_OFFLINE") return copy("offlineInstallBlocked");
+  return risk.message;
+}
 
 export function ImportPluginModal(props: HubProps) {
   const hub = props.hub;
@@ -147,9 +177,9 @@ export function ImportPluginModal(props: HubProps) {
                   <Each of={ctrl.preview()!.risks}>{(risk) => (
                     <View style={wrap}>
                       <MetaTag tone={risk().severity === "info" ? "default" : "warn"}>
-                        {risk().code}
+                        {formatRiskCodeLabel(risk().code)}
                       </MetaTag>
-                      <Text style={{ ...type("xs"), flex: 1 }}>{risk().message}</Text>
+                      <Text style={{ ...type("xs"), flex: 1 }}>{formatRiskMessage(risk())}</Text>
                     </View>
                   )}</Each>
                   <If when={ctrl.preview()!.writePermissions.length > 0}>

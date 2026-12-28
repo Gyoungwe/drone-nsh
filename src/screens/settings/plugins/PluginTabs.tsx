@@ -1,18 +1,43 @@
 import { cleanup, effect, Scroll, signal, Text, View } from "nsh";
+import { language } from "../../../i18n";
 import { EditorialModal, InlineBanner, MetaTag, PressableRow, Switch, V2Button } from "../../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../../theme";
 import { InspectorToolChip } from "../ResourceInspectorParts";
-import { Badge, grow, HUB_LAYOUT, Mark, note, row, rule, type, wrap } from "./HubParts";
+import { Badge, grow, HUB_LAYOUT, Mark, note, resolvePromptViewer, row, rule, type, wrap } from "./HubParts";
 import { createSkillDocController } from "./plugin-modal-controllers";
 import { copy, local } from "./strings-plugins";
 import type { PackSkillItem } from "./types";
 import type { PackProps } from "./use-plugin-hub-state";
 
+const CJK_RE = /[\u4E00-\u9FFF]/;
+
+function humanizeSkillId(id: string): string {
+  return id.split(/[_-]+/).filter(Boolean).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+}
+
 function formatSkillLabel(skill: PackSkillItem): string {
+  if (language() === "en") {
+    const en = skill.nameEn?.trim();
+    if (en) return en;
+    const rawName = skill.name?.trim();
+    if (rawName && rawName !== skill.id && !CJK_RE.test(rawName)) return rawName;
+    if (skill.id === "uv") return copy("environmentManager");
+    return humanizeSkillId(skill.id);
+  }
   const rawName = skill.name?.trim();
   if (rawName && rawName !== skill.id) return rawName;
   if (skill.id === "uv") return copy("environmentManager");
   return rawName || skill.id;
+}
+
+function formatSkillDesc(skill: PackSkillItem): string {
+  if (language() === "en") {
+    const en = (skill.descriptionEn || skill.summaryEn || "").trim();
+    if (en) return en;
+    const raw = (skill.description || skill.summary || "").trim();
+    return raw && !CJK_RE.test(raw) ? raw : "";
+  }
+  return (skill.description || skill.summary || "").trim();
 }
 
 export function PluginTabs(props: PackProps) {
@@ -51,7 +76,10 @@ export function PluginTabs(props: PackProps) {
           <If when={expanded() === command().name}>
             <Text style={note()}>{local(props.pack.prompts[i()] ?? command().task)}</Text>
             <View style={wrap}><Text style={note()}>{props.pack.sources}</Text>
-              <V2Button disabled={disabled()} onPress={() => hub.launch(local(props.pack.prompts[i()] ?? command().task), props.pack.views[0]?.id)}>{copy("try")}</V2Button>
+              <V2Button disabled={disabled()} onPress={() => {
+                const msg = local(props.pack.prompts[i()] ?? command().task);
+                hub.launch(msg, resolvePromptViewer(props.pack, msg));
+              }}>{copy("try")}</V2Button>
             </View>
           </If>
         </View>}
@@ -65,7 +93,7 @@ export function PluginTabs(props: PackProps) {
     <If when={hub.tab() === "skills"}>
       <If when={!props.pack.skills.length}><Text style={note()}>{copy("thisPackUsesConnectorsOnly")}</Text></If>
       <Each of={props.pack.skills} key={s => s.id}>{s => {
-        const desc = () => (s().description || s().summary || "").trim();
+        const desc = () => formatSkillDesc(s());
         const busy = () => hub.isBusy(`skill:${props.pack.id}:${s().id}`);
         return <View style={{ ...row, ...rule() }}>
           <View style={{ flex: 1, minWidth: 0, gap: SPACE.xs }}>

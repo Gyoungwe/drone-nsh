@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import type { PluginPreviewResult } from "../../../client/protocol.generated";
-import { mockHubData } from "./demo-hub-data";
+import { mockHubData } from "../../../../tests/fixtures/plugins/demo-hub-data";
 import { createImportModalController, createSkillDocController } from "./plugin-modal-controllers";
 import {
   formatSafeDriftDiff,

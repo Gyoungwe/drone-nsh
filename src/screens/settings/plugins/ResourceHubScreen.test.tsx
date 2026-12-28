@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import { mockHubData } from "./demo-hub-data";
+import { mockHubData } from "../../../../tests/fixtures/plugins/demo-hub-data";
 import { copy } from "./strings-plugins";
 import { gridColumns, usePluginHubState } from "./use-plugin-hub-state";
 

@@ -12,6 +12,13 @@ export function DiscoveryGrid(props: HubProps & { acpCount?: number }) {
   const columns = () => gridColumns(available());
   const clear = () => { hub.category.set(""); hub.free.set(false); hub.interactive.set(false); hub.query.set(""); };
   const featured = () => !hub.query() && !hub.free() && !hub.interactive() && !hub.category();
+  const litPack = () => hub.data().packs.find(p => p.id === "literature");
+  const heroStatusText = () => {
+    const lit = litPack();
+    if (lit?.installed) return copy("heroLitReady");
+    const count = lit?.skills.length || lit?.skillCount || 5;
+    return `${count}${copy("heroLitSkillsSuffix")}`;
+  };
   return <InsetScrollArea testID="discovery" contentStyle={{ padding: hub.inset(), gap: SPACE.xl }}>
     <View style={{ ...wrap, minHeight: 44, rowGap: SPACE.lg }}>
       <FilterPill active={!hub.category()} label={copy("all")} onPress={clear} />
@@ -29,8 +36,8 @@ export function DiscoveryGrid(props: HubProps & { acpCount?: number }) {
           <Text style={type("xs", palette().primary, true)}>{copy("featuredTaskExample")}</Text>
           <Text style={{ ...editorialTitleStyle(hub.compact() ? "lg" : "title"), color: palette().ink }}>{copy("checkEveryCitationInYourManuscript")}</Text>
         </View>
-        <View style={{ padding: SPACE.md, backgroundColor: palette().canvas, borderRadius: RADIUS.control }}>
-          <Text style={type("sm", palette().inkMuted, true)}>{copy("claim07PartialP14")}</Text>
+        <View style={{ paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm, backgroundColor: palette().canvas, borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border }}>
+          <Text testID="hero-status-pill" style={type("xs", palette().inkMuted, true)}>{heroStatusText()}</Text>
         </View>
         <V2Button variant="primary" testID="featured-task" touchSlop onPress={() => hub.open("literature")}>{copy("exploreLiterature")}</V2Button>
       </View>
@@ -44,13 +51,8 @@ export function DiscoveryGrid(props: HubProps & { acpCount?: number }) {
           <Text style={note()}>{copy("advancedComponents")}</Text>
           <Each of={["skill", "mcp", "extensions", "acp"] as const}>{id =>
             <View testID={id() === "skill" ? "settings-tab-skills" : undefined}>
-              <V2Button variant="ghost" size="sm" touchSlop testID={"resources-tab-" + id()} onPress={() => resourceLibraryTab.set(id())}>
-                <View style={row}>
-                  <Text style={type("xs", palette().inkMuted, true)}>{{ skill: "Skill", mcp: "MCP", extensions: copy("extensions"), acp: "ACP" }[id()]}</Text>
-                  <If when={id() === "acp" && props.acpCount !== undefined}>
-                    <Text style={type("xs", palette().primary, true)}>{props.acpCount}</Text>
-                  </If>
-                </View>
+              <V2Button variant="secondary" size="xs" touchSlop testID={"resources-tab-" + id()} onPress={() => resourceLibraryTab.set(id())}>
+                {{ skill: "Skill", mcp: "MCP", extensions: copy("extensions"), acp: "ACP" }[id()]}
               </V2Button>
             </View>}
           </Each>

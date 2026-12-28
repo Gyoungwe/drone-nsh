@@ -93,6 +93,21 @@ export function stats(pack: PackProps["pack"]) {
   return [`${skillCount} Skill`, `${mcpCount} MCP`, `${viewCount}${copy("ui")}`].join(" · ");
 }
 
+const DATASET_PROMPT_RE = /数据|表格|试验|不良事件|靶点|药物|对比|csv|tsv|vcf|dataset|trial|fda|adverse|table|cohort/i;
+const CITATION_PROMPT_RE = /引文|文献|稿件|论文|引用|预印本|citation|manuscript|paper|literature|preprint|bibtex/i;
+
+export function resolvePromptViewer(pack: PackProps["pack"], promptText: string) {
+  if (!pack.views.length) return undefined;
+  if (pack.views.length === 1) return pack.views[0]!.id;
+  if (DATASET_PROMPT_RE.test(promptText) && !CITATION_PROMPT_RE.test(promptText)) {
+    return pack.views.find(v => v.id === "dataset")?.id ?? pack.views[0]!.id;
+  }
+  if (CITATION_PROMPT_RE.test(promptText)) {
+    return pack.views.find(v => v.id === "citations")?.id ?? pack.views[0]!.id;
+  }
+  return pack.views[0]!.id;
+}
+
 export function FilterPill(props: { label: string; active: boolean; onPress: () => void; testID?: string }) {
   return <PressableRow selected={props.active} testID={props.testID} accessibilityLabel={props.label} onPress={props.onPress}
     hitSlop={{ top: SPACE.sm, bottom: SPACE.sm }} radius={RADIUS.pill} style={{ minHeight: 28, paddingHorizontal: SPACE.mdOptical,

@@ -222,7 +222,7 @@ export function createRpcPluginHubDataSource(
       const res = await api.accounts.connect({
         provider: input.provider,
         label: input.label,
-        method: req?.method ?? (input.method === "key" ? "api_key" : input.method),
+        method: input.method === "key" && input.secret ? "api_key" : (req?.method ?? (input.method === "key" ? "api_key" : input.method)),
         secret: input.secret,
         email: input.email,
         consumerKind: "plugin",

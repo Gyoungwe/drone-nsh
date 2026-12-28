@@ -24,8 +24,11 @@ export interface PackProviderAccount {
 export interface PackSkillItem {
   id: string;
   name?: string;
+  nameEn?: string;
   description?: string;
+  descriptionEn?: string;
   summary?: string;
+  summaryEn?: string;
   enabled: boolean;
   hasScripts?: boolean;
   readableDoc?: boolean;

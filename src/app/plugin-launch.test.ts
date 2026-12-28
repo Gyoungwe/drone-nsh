@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import { createPluginPromptLauncher } from "./plugin-launch";
-import { catalog } from "../screens/settings/plugins/catalog";
+import { catalog } from "../../tests/fixtures/plugins/catalog";
 
 test("18 catalog prompts each launch exactly once with initialPrompt and no credentials", async () => {
   const launcher = createPluginPromptLauncher({ dedupeWindowMs: 500 });

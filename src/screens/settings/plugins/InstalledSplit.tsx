@@ -3,7 +3,7 @@ import { InsetScrollArea, PressableRow, SlidingTabBar, UiIcon, V2Button } from "
 import { editorialTitleStyle, palette, RADIUS, SPACE, SPLIT_PANE_GEOMETRY } from "../../../theme";
 import { ResourceIndexRow } from "../ResourceIndexRow";
 import { PluginTabAccounts } from "./Accounts";
-import { grow, HUB_LAYOUT, Install, Mark, note, row, stats, type, wrap } from "./HubParts";
+import { grow, HUB_LAYOUT, Install, Mark, note, resolvePromptViewer, row, stats, type, wrap } from "./HubParts";
 import { PluginTabs } from "./PluginTabs";
 import { copy, local } from "./strings-plugins";
 import type { DetailTab, SciencePackDetail } from "./types";
@@ -106,7 +106,7 @@ function PluginPromptStrip(props: PackProps) {
     </Text>
     <View style={{ flexDirection: stack() ? "column" : "row", gap: SPACE.md }}>
       <Each of={props.pack.prompts}>{(prompt, i) =>
-        <PressableRow testID={"prompt-" + i()} disabled={!props.pack.installed} onPress={() => hub.launch(local(prompt()), props.pack.views[0]?.id)}
+        <PressableRow testID={"prompt-" + i()} disabled={!props.pack.installed} onPress={() => hub.launch(local(prompt()), resolvePromptViewer(props.pack, local(prompt())))}
           style={{ flex: stack() ? undefined : 1, padding: SPACE.lg, gap: SPACE.sm, borderRadius: RADIUS.avatar, backgroundColor: palette().surface }}>
           <View style={{ ...row, justifyContent: "space-between" }}>
             <Text style={type("xs", palette().primary, true)}>{"0" + (i() + 1)}</Text>

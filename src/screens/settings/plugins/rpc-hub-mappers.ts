@@ -68,7 +68,10 @@ function formatSourceLabel(
   sourceKey: string | undefined,
   revision: string | undefined,
   packId?: string,
+  sourceDisplay?: string,
 ): string {
+  const cleanDisplay = sourceDisplay?.trim();
+  if (cleanDisplay) return cleanDisplay;
   const cleanKey = (sourceKey ?? "").trim();
   const shortRev = revision?.trim() ? revision.trim().slice(0, 8) : "";
   const isBuiltin = !cleanKey || cleanKey === "builtin" || cleanKey.startsWith("drone-builtin://");
@@ -79,7 +82,7 @@ function formatSourceLabel(
       cleanKey === "drone-builtin://connectors" ||
       cleanKey === "drone-builtin://workspace";
     if (isConnectors) return "MIT · Zotero / GitHub";
-    return shortRev ? `science-skills @ ${shortRev}` : "science-skills @ 370f8f33";
+    return shortRev ? `science-skills @ ${shortRev}` : "science-skills";
   }
   return shortRev ? `${cleanKey} @ ${shortRev}` : cleanKey;
 }
@@ -90,6 +93,9 @@ export function mapCatalogPack(
   prev: SciencePackDetail | undefined,
 ): SciencePackDetail {
   const packId = pack.packId || pack.pluginKey;
+  const sourceDisplay =
+    (installed as (PluginInstalledSummaryDto & { readonly sourceDisplay?: string }) | undefined)?.sourceDisplay ??
+    (pack as PluginCatalogPackDto & { readonly sourceDisplay?: string }).sourceDisplay;
   return {
     id: packId,
     pluginKey: pack.pluginKey,
@@ -98,7 +104,7 @@ export function mapCatalogPack(
     skillCount: installed?.skillCount ?? pack.skillCount,
     mcpCount: installed?.mcpCount ?? pack.mcpCount,
     viewCount: installed?.viewCount ?? pack.viewCount,
-    sourceLabel: formatSourceLabel(installed?.sourceKey ?? pack.sourceKey, installed?.revision, packId),
+    sourceLabel: formatSourceLabel(installed?.sourceKey ?? pack.sourceKey, installed?.revision, packId, sourceDisplay),
     icon: pack.iconIndex,
     name: pack.name,
     category: pack.category,
@@ -143,7 +149,12 @@ export function mergeDetailIntoPack(base: SciencePackDetail | undefined, detail:
     skillCount: detail.skills.length,
     mcpCount: detail.mcpServers.length,
     viewCount: detail.views.length,
-    sourceLabel: formatSourceLabel(detail.sourceKey, detail.revision, id),
+    sourceLabel: formatSourceLabel(
+      detail.sourceKey,
+      detail.revision,
+      id,
+      (detail as PluginDetailDto & { readonly sourceDisplay?: string }).sourceDisplay,
+    ),
     icon: base?.icon ?? 0,
     name: detail.name,
     category: detail.category,
@@ -155,15 +166,21 @@ export function mergeDetailIntoPack(base: SciencePackDetail | undefined, detail:
     recent: base?.recent ?? false,
     prompts: [...detail.prompts],
     commands: detail.commands.map((c) => ({ name: c.name, task: c.task })),
-    skills: detail.skills.map((s) => ({
-      id: s.id,
-      name: s.name,
-      description: s.description,
-      summary: s.summary,
-      enabled: s.enabled,
-      hasScripts: s.hasScripts,
-      readableDoc: s.readableDoc,
-    })),
+    skills: detail.skills.map((s) => {
+      const ext = s as typeof s & { readonly nameEn?: string; readonly descriptionEn?: string; readonly summaryEn?: string };
+      return {
+        id: s.id,
+        name: s.name,
+        nameEn: ext.nameEn,
+        description: s.description,
+        descriptionEn: ext.descriptionEn,
+        summary: s.summary,
+        summaryEn: ext.summaryEn,
+        enabled: s.enabled,
+        hasScripts: s.hasScripts,
+        readableDoc: s.readableDoc,
+      };
+    }),
     providers: detail.providers.map((p) => ({
       provider: p.provider,
       displayName: p.displayName,

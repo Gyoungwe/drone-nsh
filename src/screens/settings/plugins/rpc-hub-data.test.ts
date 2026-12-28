@@ -8,7 +8,7 @@ import type {
 } from "../../../client/protocol.generated";
 import { createRpcPluginHubDataSource } from "./rpc-hub-data";
 import { mapCatalogPack, mergeDetailIntoPack } from "./rpc-hub-mappers";
-import { stats } from "./HubParts";
+import { resolvePromptViewer, stats } from "./HubParts";
 import { copy } from "./strings-plugins";
 import { usePluginHubState } from "./use-plugin-hub-state";
 
@@ -597,9 +597,28 @@ test("Opus R2 P2: built-in drone-builtin:// sourceKey formats human-readable lab
     requiresAccount: false,
     installed: true,
   };
-  expect(mapCatalogPack(basePack, undefined, undefined).sourceLabel).toBe("science-skills @ 370f8f33");
+  expect(mapCatalogPack(basePack, undefined, undefined).sourceLabel).toBe("science-skills");
+  expect(mapCatalogPack(basePack, {
+    installId: "inst-1", pluginKey: "builtin:literature", sourceKey: "drone-builtin://literature", sourceKind: "builtin_pack",
+    name: basePack.name, category: basePack.category, description: basePack.description, version: "1.0.0", license: "Apache-2.0",
+    revision: "370f8f33aabb", scope: "project", enabled: true, installedAt: "", updatedAt: "",
+    availability: { installed: true, enabledInProject: true, accountStatus: "not_required", health: "healthy" },
+    skillCount: 5, mcpCount: 1, viewCount: 1,
+  }, undefined).sourceLabel).toBe("science-skills @ 370f8f33");
   expect(mapCatalogPack({ ...basePack, packId: "connectors", sourceKey: "drone-builtin://connectors" }, undefined, undefined).sourceLabel)
     .toBe("MIT · Zotero / GitHub");
   expect(mapCatalogPack({ ...basePack, packId: "ext", pluginKey: "github:acme/bio", sourceKey: "github:acme/bio" }, undefined, undefined).sourceLabel)
     .toBe("github:acme/bio");
+
+  // Clinical pack with both citations and dataset views routes dataset/trial prompts to dataset and paper prompts to citations.
+  const clinicalPack = {
+    ...mapCatalogPack(basePack, undefined, undefined),
+    id: "clinical",
+    views: [
+      { id: "citations", name: "Citations Viewer", owner: "literature" },
+      { id: "dataset", name: "Curated Dataset Viewer", owner: "compute" },
+    ],
+  };
+  expect(resolvePromptViewer(clinicalPack, "比对临床试验终点与 FDA 不良事件报告")).toBe("dataset");
+  expect(resolvePromptViewer(clinicalPack, "核对这篇临床综述稿件中的全部参考文献引文")).toBe("citations");
 });
