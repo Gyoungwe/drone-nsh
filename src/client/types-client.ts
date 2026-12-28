@@ -41,6 +41,7 @@ export type {
   RemoveSkillRepoInput, RemoveSkillRepoResult, RemoveSkillScopedInput,
 };
 import type { LocalEmbedActionOptions } from "./local-embed-client";
+import type { AddComputeHostInput, ComputeRemoteRpcApi, SetProjectRemoteBindingInput, UpdateComputeHostPatch } from "./remote-workspace-client";
 import type {
   AddMcpServerInput, LocalLayaStatusView, LocalLayaUpdateCheckResult, McpToolInfo,
   OpsClearFinishedJobsResult, OpsDeleteJobResult, SkillRepoUpdateCheckResult, SkillRepoUpdateResult,
@@ -220,9 +221,11 @@ export interface DroneClient {
     updateProject(id: string, patch: { name?: string; cwd?: string; goals?: readonly ProjectGoal[]; trusted?: boolean; background?: string; archived?: boolean }): Promise<ProjectSpace>;
     archiveProject(id: string): Promise<void>;
     listHosts(): Promise<ComputeHost[]>;
-    addHost(input: { label: string; address: string; scheduler: "slurm" | "ssh" }): Promise<ComputeHost>;
-    updateHost?(id: string, patch: { label?: string; address?: string; scheduler?: "slurm" | "ssh" }): Promise<ComputeHost>;
+    addHost(input: AddComputeHostInput): Promise<ComputeHost>;
+    updateHost?(id: string, patch: UpdateComputeHostPatch): Promise<ComputeHost>;
     deleteHost?(id: string): Promise<void>;
+    setProjectRemoteBinding?(projectId: string, binding: SetProjectRemoteBindingInput | null): Promise<ProjectSpace>;
+    discoverLocalSsh?: ComputeRemoteRpcApi["discoverLocalSsh"];
     testHost(id: string, fingerprint?: string): Promise<{ ok: boolean; latencyMs: number; message: string; direct?: boolean; fingerprint?: string; address?: string; changed?: boolean }>;
     prepareDirect(id: string, input: DirectInput): Promise<DirectReview>;
     reviewDirect(id: string, allow: boolean, options?: OpsReviewDirectOptions): Promise<ComputeJob | void>;
@@ -352,6 +355,7 @@ export interface DroneClient {
   readonly rsi?: DroneRsiClient;
   readonly slides?: DroneSlidesClient;
   readonly researchLedger?: ResearchLedgerRpcApi;
+  readonly compute?: Partial<ComputeRemoteRpcApi>;
 
   readonly events: {
     subscribe(onEvent: (event: DroneEvent) => void): () => void;

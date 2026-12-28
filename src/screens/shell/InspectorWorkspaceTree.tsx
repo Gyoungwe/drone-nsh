@@ -51,6 +51,9 @@ export function createInspectorFileTree(opts: {
   readonly onListSubdir?: (subPath: string) => Promise<WorkspaceEntry[]>;
   readonly onMentionFile?: (entry: WorkspaceEntry) => void;
   readonly onCopyPath?: (entry: WorkspaceEntry) => void;
+  readonly onPullFile?: (entry: WorkspaceEntry) => void;
+  readonly remoteMode?: boolean;
+  readonly idPrefix?: string;
 }): InspectorFileTreeController {
   // Lazy directory tree expansion cache (auto-cleared on workspacePath switch with monotonic epoch guard)
   const expandedDirs = signal<Record<string, boolean>>({});
@@ -162,6 +165,26 @@ export function createInspectorFileTree(opts: {
       },
     });
     const cwd = opts.getWorkspacePath();
+    if (opts.remoteMode) {
+      if (entry.kind !== "dir" && opts.onPullFile) {
+        primary.push({
+          id: "pull-local",
+          label: zh() ? "拉取到本地项目目录" : "Pull to local project",
+          onSelect: () => opts.onPullFile?.(entry),
+        });
+      }
+      const secondary: ContextMenuItemSpec[] = [
+        {
+          id: "copy-remote-path",
+          label: zh() ? "复制远程路径" : "Copy Remote Path",
+          onSelect: () => {
+            if (opts.onCopyPath) opts.onCopyPath(entry);
+            else copyArtifactPathWithToast(entry.path, "absolute", undefined, zh());
+          },
+        },
+      ];
+      return [primary, secondary];
+    }
     const secondary: ContextMenuItemSpec[] = [
       {
         id: "copy-relative-path",
@@ -193,10 +216,11 @@ export function createInspectorFileTree(opts: {
     expandable = true,
   ) => {
     const count = () => hiddenCount(entries, expandable);
+    const prefix = opts.idPrefix ?? "inspector";
     return (
       <If when={expandable && count() > 0}>
         <View
-          testID="inspector-hidden-files-inline"
+          testID={`${prefix}-hidden-files-inline`}
           style={{
             flexDirection: "row",
             alignItems: "center",
@@ -208,7 +232,7 @@ export function createInspectorFileTree(opts: {
             {shellStr("inspector.hiddenFilesShort")}
           </Text>
           <Text
-            testID="inspector-hidden-files-count"
+            testID={`${prefix}-hidden-files-count`}
             style={{
               fontSize: 11,
               fontWeight: "500",
@@ -219,7 +243,7 @@ export function createInspectorFileTree(opts: {
             {`(${count()})`}
           </Text>
           <Switch
-            testID="inspector-toggle-hidden-files"
+            testID={`${prefix}-toggle-hidden-files`}
             accessibilityLabel={shellStr("inspector.showHiddenFiles")}
             checked={showHiddenFiles()}
             onCheckedChange={(checked) => showHiddenFiles.set(checked)}

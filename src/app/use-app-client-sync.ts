@@ -7,6 +7,7 @@ import {
   type SessionTodoItem,
 } from "../client";
 import { isKnowledgeActivityEvent } from "../client/memory-lifecycle-client";
+import { applyRemoteBindingUpdatedEvent, isRemoteBindingUpdatedEvent } from "../client/remote-workspace-client";
 import { taskLabel } from "../i18n/feedback";
 import { classifyFailure, mapSessionTodos, type DroneAppState } from "./app-helpers";
 import { createAuthAndModelSync } from "./auth-sync";
@@ -266,6 +267,7 @@ export function createAppClientSync(state: DroneAppState) {
         break;
       default:
         if (isKnowledgeActivityEvent(event)) void refreshKnowledgeProposals(activeClient);
+        else if (isRemoteBindingUpdatedEvent(event)) state.projects.update((list) => applyRemoteBindingUpdatedEvent(list, event));
         break;
     }
   };

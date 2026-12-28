@@ -70,7 +70,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
   let textViewRef: TextViewRef | undefined; let plainTextViewRef: TextViewRef | undefined;
   let lastJumpSeq = 0; let lastSubmittedSyncSeq = 0; let zoomCmdSeq = 0; let focusSeq = 0; let artifactGen = 0;
 
-  const fmt = () => detectArtifactFormat(props.artifact.path || props.artifact.title);
+  const fmt = () => detectArtifactFormat((props.artifact.path.startsWith("data:") ? props.artifact.title : props.artifact.path) || props.artifact.title);
   const previewMaxHeight = () => computeArtifactPreviewHeight(windowSize().height);
   const effectiveClient = () => props.client ?? activeCommentsRuntime().client;
   const effectiveCwd = () => props.projectCwd ?? activeCommentsRuntime().projectCwd;
@@ -232,8 +232,8 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
 
   const canCopyText = () => !fmt().skipTextRead && isContentReady() && typeof props.artifact.content === "string";
   const handleCopy = async (): Promise<boolean> => { try { return (await Clipboard.writeText(props.artifact.content ?? "")) !== "failed"; } catch { return false; } };
-  const handleOpenExternal = () => { if (props.artifact.path) void openLocalAttachment(props.artifact.path, { activeCwd: effectiveCwd() }); };
-  const handleRevealInFolder = () => { const fn = effectiveClient()?.workspace?.revealInFolder; if (props.artifact.path && typeof fn === "function") void fn({ path: props.artifact.path, cwd: effectiveCwd() }).catch(() => {}); };
+  const handleOpenExternal = () => { if (!props.artifact.readOnly && props.artifact.path) void openLocalAttachment(props.artifact.path, { activeCwd: effectiveCwd() }); };
+  const handleRevealInFolder = () => { const fn = effectiveClient()?.workspace?.revealInFolder; if (!props.artifact.readOnly && props.artifact.path && typeof fn === "function") void fn({ path: props.artifact.path, cwd: effectiveCwd() }).catch(() => {}); };
   const openContextMenu = (extra: Partial<ArtifactContextMenuOptions>, at?: Point) => {
     const gen = artifactGen;
     openArtifactContextMenu({ kind: fmt().kind, path: props.artifact.path || "", zh: isZh(), client: effectiveClient(), projectCwd: effectiveCwd(), viewMode: viewMode(), isStale: () => gen !== artifactGen, onCopyContent: canCopyText() ? () => { void handleCopy(); } : undefined, onOpenExternal: props.artifact.path ? handleOpenExternal : undefined, onRevealInFolder: handleRevealInFolder, ...extra }, at);
@@ -262,7 +262,8 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
         client={effectiveClient()} projectCwd={effectiveCwd()} canCopyText={canCopyText()} onCopyText={handleCopy}
         supportsSourceToggle={fmt().supportsSourceToggle && isContentReady()} viewMode={viewMode()}
         onToggleViewMode={() => { mdSelection.set(null); codeSelection.set(null); viewMode.set(viewMode() === "rendered" ? "source" : "rendered"); }}
-        onOpenExternal={props.artifact.path ? handleOpenExternal : undefined}
+        onOpenExternal={!props.artifact.readOnly && props.artifact.path ? handleOpenExternal : undefined}
+        readOnly={props.artifact.readOnly} onPullToLocal={props.artifact.onPullToLocal}
         commentButtonLabel={commentAction()?.label} commentButtonTestID={commentAction()?.testID} commentButtonActive={commentAction()?.active} onAddComment={commentAction()?.onPress}
         textZoomScale={isTextZoomable() ? textZoom() : undefined} onResetTextZoom={zoomTextReset}
       />
@@ -331,7 +332,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
               activeCommentId={activeCommentId()} activeCommentLine={activeCodeLine()} hasPendingDraft={pendingAnchor() !== null} pendingTopY={floatingTopY()}
               onRequestNewAnchor={(anchor, topY) => startNewAnchor(anchor, topY)} onSelectCommentCluster={handleSelectCluster}
               onQuoteSelection={(sel) => quoteSelectionToComposer(sel, true)} onSelectionChange={(sel) => codeSelection.set(sel)}
-              onSave={props.onSaveFile && props.artifact.path ? async (next) => { await props.onSaveFile?.(props.artifact.path, next); await commentsStore.reanchorComments(); } : undefined}
+              onSave={!props.artifact.readOnly && props.onSaveFile && props.artifact.path ? async (next) => { await props.onSaveFile?.(props.artifact.path, next); await commentsStore.reanchorComments(); } : undefined}
               onCodeContextMenu={(info) => openContextMenu({ kind: fmt().kind === "json" ? "json" : "code", codeLine: info.line1, onCopySelection: info.copySelection, onAddCodeLineComment: triggerCodeLineComment, ...textZoomMenuActions }, info.pagePosition)}
             />
           </View>
@@ -339,7 +340,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
 
         <If when={isContentReady() && fmt().kind === "image"}>
           <ArtifactImagePreview
-            path={props.artifact.path} title={props.artifact.title} maxHeight={previewMaxHeight()} client={effectiveClient()} projectCwd={effectiveCwd()} annotateMode={annotateMode()} comments={commentsStore.comments()} activeCommentId={activeCommentId()}
+            path={props.artifact.dataUrl || props.artifact.path} title={props.artifact.title} maxHeight={previewMaxHeight()} client={effectiveClient()} projectCwd={effectiveCwd()} annotateMode={annotateMode()} comments={commentsStore.comments()} activeCommentId={activeCommentId()}
             zoomCommand={imageZoomCmd()} focusRequest={imageFocusReq()} onOpenExternal={props.artifact.path ? handleOpenExternal : undefined} onDimensionsChange={(dims) => imageDimensions.set(dims)}
             onCreateAnchor={(anchor) => { startNewAnchor(anchor, imgAnchorY(anchor.y), 22); annotateMode.set(false); }}
             onSelectComment={(c) => { annotateMode.set(false); handleJumpToComment(c, true, imgAnchorY(c.anchor.y), 22, true); }}
@@ -377,7 +378,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>{props.artifact.title}</Text>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, lineHeight: 18 }}>{isZh() ? (fmt().descriptionZh ?? "二进制数据文件，不支持纯文本直接展示。") : (fmt().descriptionEn ?? "Binary file. Open with the system default application.")}</Text>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: "monospace", color: palette().inkSubtle }}>{props.artifact.path}</Text>
-            <View style={{ flexDirection: "row", paddingTop: 4 }}><V2Button testID="artifact-preview-binary-open-btn" variant="primary" size="xs" onPress={handleOpenExternal}>{isZh() ? "用系统默认应用打开" : "Open with Default App"}</V2Button></View>
+            <View style={{ flexDirection: "row", paddingTop: 4 }}><V2Button testID="artifact-preview-binary-open-btn" variant="primary" size="xs" onPress={() => { if (props.artifact.readOnly && props.artifact.onPullToLocal) void props.artifact.onPullToLocal(); else handleOpenExternal(); }}>{props.artifact.readOnly && props.artifact.onPullToLocal ? (isZh() ? "拉取到本地" : "Pull to Local") : (isZh() ? "用系统默认应用打开" : "Open with Default App")}</V2Button></View>
           </View>
         </If>
 

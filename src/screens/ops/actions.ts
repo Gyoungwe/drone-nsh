@@ -1,5 +1,5 @@
 import type { Signal } from "nsh";
-import type { BotSquadronMember, ComputeHost, ComputeJob, DroneClient, ScheduleEntry } from "../../client";
+import type { AddComputeHostInput, BotSquadronMember, ComputeHost, ComputeJob, DroneClient, ScheduleEntry, UpdateComputeHostPatch } from "../../client";
 import type {
   CalendarItem,
   CreateCalendarItemInput,
@@ -148,11 +148,7 @@ export function createOpsActions(props: { client: DroneClient; epoch?: () => num
     }
   };
 
-  const handleAddHost = async (input: {
-    label: string;
-    address: string;
-    scheduler: "slurm" | "ssh";
-  }) => {
+  const handleAddHost = async (input: AddComputeHostInput) => {
     const { client, isCurrent } = begin();
     const created = await client.ops.addHost(input);
     if (isCurrent()) hosts.update((rows) => [...rows, created]);
@@ -161,7 +157,7 @@ export function createOpsActions(props: { client: DroneClient; epoch?: () => num
 
   const handleUpdateHost = async (
     hostId: string,
-    patch: { label?: string; address?: string; scheduler?: "slurm" | "ssh" },
+    patch: UpdateComputeHostPatch,
   ) => {
     const { client, isCurrent } = begin();
     if (!client.ops.updateHost) {
