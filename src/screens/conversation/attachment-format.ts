@@ -4,7 +4,7 @@
  * and user-bubble attachment parsing).
  */
 
-import { pathBasename } from "../../lib/format";
+import { formatBytes, pathBasename } from "../../lib/format";
 import { splitGraphemes } from "../../primitives/graphemes";
 
 const COMMON_FILE_EXTENSIONS =
@@ -210,4 +210,32 @@ export function parseUserMessageAttachments(
     text: body.trim(),
     attachments,
   };
+}
+
+/**
+ * Extracts a lowercase ASCII file extension (without leading dot) from a filename or path.
+ * Returns `""` for extensionless files (e.g. `Makefile`, `README`) or dotfiles (e.g. `.gitignore`).
+ */
+export function extractFileExtension(nameOrPath: string): string {
+  const base = fileBasename(nameOrPath).trim();
+  const dotIdx = base.lastIndexOf(".");
+  if (dotIdx <= 0 || dotIdx >= base.length - 1) return "";
+  const ext = base.slice(dotIdx + 1);
+  if (ext.length > 10 || !/^[A-Za-z0-9]+$/.test(ext)) return "";
+  return ext.toLowerCase();
+}
+
+/**
+ * Formats the secondary metadata line for a document attachment card:
+ * - Valid positive finite `sizeBytes`: `"PDF · 2.4 MB"` / `"FILE · 12.4 KB"`
+ * - Missing, `0`, negative, or `NaN` `sizeBytes`: `"PDF"` / `"FILE"` (never `"0 B"`, `"NaN"`, or `"undefined"`).
+ */
+export function formatAttachmentMetaLine(nameOrPath: string, sizeBytes?: number): string {
+  const ext = extractFileExtension(nameOrPath);
+  const extLabel = ext ? ext.toUpperCase() : "FILE";
+  if (typeof sizeBytes === "number" && Number.isFinite(sizeBytes) && sizeBytes > 0) {
+    const formatted = formatBytes(sizeBytes);
+    if (formatted) return `${extLabel} · ${formatted}`;
+  }
+  return extLabel;
 }

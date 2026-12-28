@@ -220,6 +220,7 @@ export class RustPipeDriver implements DroneClient {
     readFile: (...args) => this.invoke("workspace.readFile", args),
     readImageThumbnail: (input, cwd) =>
       this.invoke("workspace.readImageThumbnail", cwd !== undefined ? [input, cwd] : [input]),
+    readAttachmentThumbnail: (input) => this.invoke("workspace.readAttachmentThumbnail", [input]),
     revealInFolder: (input, cwd) =>
       this.invoke("workspace.revealInFolder", cwd !== undefined ? [input, cwd] : [input]),
     copyImage: (input, cwd) =>

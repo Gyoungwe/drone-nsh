@@ -1,4 +1,4 @@
-import { Image, Scroll, Text, View } from "nsh";
+import { Scroll, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import {
   artifactBasename,
@@ -11,12 +11,12 @@ import { resolveWorkspaceFilePath } from "../projects/project-helpers";
 import { homeStr } from "../home/strings";
 import { language } from "../../i18n";
 import { BotSelect } from "../home/BotSelect";
-import { CloseButton, fieldStyle, inputFocusStyle, InlineBanner, PressableRow, Select, UiIcon, V2Button } from "../../primitives";
+import { fieldStyle, inputFocusStyle, InlineBanner, Select, V2Button } from "../../primitives";
 import { palette, RADIUS } from "../../theme";
-import { abbreviateFileName } from "./attachment-format";
+import { AttachmentCardTray } from "./AttachmentCardTray";
 import { CommentRefChip } from "./CommentRefChip";
 import { ComposerModelSelect } from "./ComposerModelSelect";
-import { classifyAttachmentKind, isImageAttachment } from "./files";
+import { classifyAttachmentKind } from "./files";
 import { MentionChipsStrip, MentionPickerPopover } from "./MentionPickerPopover";
 import { MAX_PENDING_QUEUE } from "./PendingQueueBar";
 import { ct } from "./strings";
@@ -65,31 +65,16 @@ export function ConversationComposer(props: ConversationComposerProps) {
           <Text style={{ fontSize: 12, fontWeight: "500", color: palette().chips.paper.fg }}>{drop.hintText()}</Text>
         </View>
       </If>
-      {/* Lightweight attachment preview strip (abbreviated hyperlink pills) */}
+      {/* 56px equal-height attachment card tray */}
       <If when={props.attachments.length > 0}>
-        <View testID="composer-attachments" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-          <Each of={props.attachments} key={(att) => att.id}>
-            {(att) => (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                <If when={isImageAttachment(att())}>
-                  <Image src={"file://" + encodeURI(att().path)} style={{ width: 44, height: 44, borderRadius: RADIUS.tag }} />
-                </If>
-                <PressableRow
-                  testID={`attachment-chip-${att().id}`}
-                  radius={RADIUS.pill}
-                  onPress={() => handleAttachmentPress(att())}
-                  style={{ height: 26, paddingHorizontal: 10, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().infoSurface, flexDirection: "row", alignItems: "center", gap: 5 }}
-                >
-                  <UiIcon name={isImageAttachment(att()) ? "image" : "file-text"} size={11} color={palette().info} strokeWidth={1.7} />
-                  <Text style={{ fontSize: 11, fontWeight: "500", color: palette().info, textDecorationLine: "underline" }}>{abbreviateFileName(att().name)}</Text>
-                </PressableRow>
-                <If when={Boolean(props.onRemoveAttachment)}>
-                  <CloseButton testID={`attachment-remove-${att().id}`} accessibilityLabel={`移除 ${att().name}`} onPress={() => props.onRemoveAttachment?.(att().id)} />
-                </If>
-              </View>
-            )}
-          </Each>
-        </View>
+        <AttachmentCardTray
+          attachments={props.attachments}
+          client={props.client}
+          sessionId={props.sessionId}
+          cwd={props.workspacePath ?? props.searchCwd}
+          onRemove={props.onRemoveAttachment}
+          onPreviewAttachment={handleAttachmentPress}
+        />
       </If>
 
       <If when={props.draft.startsWith("/") && commands().length > 0}>

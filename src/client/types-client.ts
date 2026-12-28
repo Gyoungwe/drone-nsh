@@ -150,6 +150,9 @@ export interface DroneClient {
       input: import("./protocol.generated").WorkspaceReadImageThumbnailInput | string,
       cwd?: string,
     ): Promise<import("./protocol.generated").WorkspaceImageThumbnail>;
+    readAttachmentThumbnail?(
+      input: import("./protocol.generated").WorkspaceReadAttachmentThumbnailInput,
+    ): Promise<import("./protocol.generated").WorkspaceReadAttachmentThumbnailResult>;
     revealInFolder?(
       input: import("./protocol.generated").WorkspacePathInput | string,
       cwd?: string,

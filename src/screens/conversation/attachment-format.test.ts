@@ -4,6 +4,8 @@ import {
   abbreviateFileName,
   decodeFileUri,
   extractDroppedFilePaths,
+  extractFileExtension,
+  formatAttachmentMetaLine,
   parseUserMessageAttachments,
 } from "./attachment-format";
 
@@ -136,4 +138,18 @@ test("abbreviateFileName never tears emoji clusters and keeps shared-prefix vers
   expect(draft).not.toBe(approved);
   expect(draft.endsWith(".tsv")).toBe(true);
   expect(approved.endsWith(".tsv")).toBe(true);
+});
+
+test("extractFileExtension and formatAttachmentMetaLine handle valid sizes, zero/NaN/negative/undefined sizes, and extensionless files", () => {
+  expect(extractFileExtension("Nature_2026.PDF")).toBe("pdf");
+  expect(extractFileExtension("/tmp/atlas_v2.h5ad")).toBe("h5ad");
+  expect(extractFileExtension("Makefile")).toBe("");
+  expect(extractFileExtension(".gitignore")).toBe("");
+
+  expect(formatAttachmentMetaLine("Nature_2026.pdf", 2_516_582)).toBe("PDF · 2.4 MB");
+  expect(formatAttachmentMetaLine("Makefile", 12_698)).toBe("FILE · 12.4 KB");
+  expect(formatAttachmentMetaLine("Makefile", undefined)).toBe("FILE");
+  expect(formatAttachmentMetaLine("report.pdf", 0)).toBe("PDF");
+  expect(formatAttachmentMetaLine("report.pdf", -1)).toBe("PDF");
+  expect(formatAttachmentMetaLine("report.pdf", Number.NaN)).toBe("PDF");
 });

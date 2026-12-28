@@ -1,23 +1,22 @@
 import { cleanup, effect, Image, keymap, signal, Text, untracked, View } from "nsh";
-import { resolveLocalImageSrc } from "../../app/ArtifactImagePreview";
-import { basenameOfPath, resolveReadableArtifactPath } from "../../app/artifact-path-resolver";
+import { basenameOfPath } from "../../app/artifact-path-resolver";
 import type { ChatInlineImage, DroneClient } from "../../client";
 import { language } from "../../i18n";
-import { EditorialModal, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { EditorialModal, UiIcon, V2Button } from "../../primitives";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import { LIGHTBOX_THUMB_MAX_WIDTH, resolveAttachmentThumbnailSrc } from "./attachment-card-model";
 
 export interface ImageLightboxModalProps {
   readonly open: boolean;
   readonly images: readonly ChatInlineImage[];
   readonly activeIndex: number;
   readonly client?: DroneClient;
+  readonly sessionId?: string;
   readonly cwd?: string;
   readonly onChangeIndex: (nextIndex: number) => void;
   readonly onClose: () => void;
   readonly onOpenFile?: (path: string, title: string) => void;
 }
-
-const LIGHTBOX_MAX_WIDTH = 1600;
 
 export function ImageLightboxModal(props: ImageLightboxModalProps) {
   const zh = () => language() === "zh";
@@ -73,27 +72,22 @@ export function ImageLightboxModal(props: ImageLightboxModalProps) {
         return;
       }
       loading.set(true);
-      const reader = props.client?.workspace?.readImageThumbnail;
-      const resolved = resolveReadableArtifactPath(item.path, { sessionCwd: props.cwd });
-      const targetPath = resolved.ok && resolved.path ? resolved.path : item.path;
 
-      const task =
-        typeof reader === "function"
-          ? reader({ path: item.path, cwd: props.cwd, maxWidth: LIGHTBOX_MAX_WIDTH }).then((res) => ({
-              dataUrl: res.dataUrl,
-              width: res.width,
-              height: res.height,
-            }))
-          : resolveLocalImageSrc(targetPath).then((res) => {
-              if (res.error || !res.src) throw new Error(res.error ?? "unavailable");
-              return { dataUrl: res.src, width: undefined, height: undefined };
-            });
-
-      void task
+      void resolveAttachmentThumbnailSrc({
+        path: item.path,
+        sessionId: props.sessionId,
+        cwd: props.cwd,
+        maxWidth: LIGHTBOX_THUMB_MAX_WIDTH,
+        client: props.client,
+      })
         .then((res) => {
           if (seq !== loadSeq) return;
           loading.set(false);
-          src.set(res.dataUrl);
+          if (!res.src) {
+            missing.set(true);
+            return;
+          }
+          src.set(res.src);
           if (res.width && res.height) dims.set({ width: res.width, height: res.height });
         })
         .catch(() => {
@@ -194,7 +188,8 @@ export function ImageLightboxModal(props: ImageLightboxModalProps) {
           </Text>
         </If>
         <If when={!loading() && missing()}>
-          <View testID="inline-gallery-lightbox-missing" style={{ alignItems: "center", gap: 4, padding: 16 }}>
+          <View testID="inline-gallery-lightbox-missing" style={{ alignItems: "center", gap: SPACE.xs, padding: SPACE.lg }}>
+            <UiIcon name="image-off" size={24} color={palette().inkSubtle} strokeWidth={1.6} />
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "500", color: palette().inkMuted }}>
               {label()}
             </Text>
