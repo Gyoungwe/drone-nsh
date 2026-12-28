@@ -73,6 +73,8 @@ export default function ComputerUseCardHarness() {
           installState: "missing",
           permissions: { accessibility: "denied", screenRecording: "denied" },
         })
+      : mode === "progress-before-rpc"
+        ? baseStatus({ permissions: { accessibility: "denied", screenRecording: "granted" } })
       : mode === "macos-perms-focus"
         ? baseStatus({ permissions: { accessibility: "granted", screenRecording: "denied" } })
         : mode === "macos-unknown"
@@ -211,11 +213,11 @@ export default function ComputerUseCardHarness() {
           variant="ghost"
           onPress={() => {
             resolveSlowTest?.({
-              ok: true,
+              ok: false,
               latencyMs: 36,
-              appCount: 12,
-              permissions: { accessibility: "granted", screenRecording: "granted" },
-              message: "ok",
+              permissions: { accessibility: "denied", screenRecording: "granted" },
+              errorCode: "ax_not_granted",
+              message: "旧探测结果：缺少辅助功能权限",
             });
           }}
         >

@@ -275,7 +275,7 @@ describe("ComputerUseSettingsCard UI", () => {
     expect(app.texts().join("\n")).toContain("install:2");
   });
 
-  test("R2 regression 4: connectivity test in flight + window focus refresh -> testing releases cleanly", async () => {
+  test("R2/R3 regression 4: connectivity test in flight + focus refresh -> testing releases and stale test perms do not clobber green", async () => {
     const app = await open(HARNESS, {
       width: 820,
       height: 680,
@@ -284,14 +284,20 @@ describe("ComputerUseSettingsCard UI", () => {
     await app.waitFor("id:settings-computer-use-test");
     await app.press("id:settings-computer-use-test");
     await app.wait(15);
-    // Trigger window focus refresh while testComputerUse is in flight
+    // Focus refresh updates permissions to granted while slow test is still in flight
     await app.press("id:harness-grant-and-focus");
-    await app.wait(15);
-    // Resolve the slow test RPC -> testing must release cleanly so we can click test again
-    await app.press("id:harness-resolve-slow-test");
-    await app.waitFor("id:settings-computer-use-test-result");
-    await app.press("id:settings-computer-use-test");
     await app.wait(30);
+    // Resolve slow test with stale denied permissions -> must NOT overwrite green permissions, AND testing releases cleanly
+    await app.press("id:harness-resolve-slow-test");
+    await app.wait(30);
+    const afterStale = app.texts();
+    expect(afterStale.filter((t) => t === "已授权").length).toBe(2);
+    expect(afterStale.filter((t) => t === "未授权").length).toBe(0);
+    expect(afterStale.join("\n")).not.toContain("旧探测结果");
+
+    // Button is unlocked so a fresh connectivity test succeeds immediately
+    await app.press("id:settings-computer-use-test");
+    await app.waitFor("id:settings-computer-use-test-result");
     expect(app.texts().join("\n")).toContain("test:2");
   });
 });

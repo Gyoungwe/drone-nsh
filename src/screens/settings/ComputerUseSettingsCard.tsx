@@ -222,18 +222,21 @@ export function ComputerUseSettingsCard(props: ComputerUseSettingsCardProps) {
     const testFn = props.client.settings.testComputerUse;
     if (!testFn) return;
     const token = ++testingToken;
+    const testStartSeq = snapshotSeq;
     inlineError.set(null);
     testing.set(true);
     try {
       const res = await testFn();
       if (disposed || token !== testingToken) return;
-      testResult.set(res);
-      const cur = status();
-      if (cur) {
-        snapshotSeq++;
-        status.set({ ...cur, permissions: res.permissions });
+      if (snapshotSeq === testStartSeq) {
+        testResult.set(res);
+        const cur = status();
+        if (cur) {
+          snapshotSeq++;
+          status.set({ ...cur, permissions: res.permissions });
+        }
+        activeFocus.set(res.errorCode === "ax_not_granted" ? "accessibility" : res.errorCode === "sc_not_granted" ? "screen-recording" : null);
       }
-      activeFocus.set(res.errorCode === "ax_not_granted" ? "accessibility" : res.errorCode === "sc_not_granted" ? "screen-recording" : null);
     } catch (err) {
       if (!disposed && token === testingToken) inlineError.set(extractErrorMessage(err, computerUseT("testFailGeneric"), computerUseT("testFailGeneric")));
     } finally {
