@@ -340,8 +340,8 @@ test("#7 过程框在工具已结束但仍 streaming 无正文空档保持展开
   expect(gapTexts).toContain("命中「计算」域（Laya 快脑 · 58ms）· 已按需解锁计算工具");
   expect(gapTexts).toContain("能力域 · 计算");
   expect(gapTexts).not.toContain("0 条来源");
-  // Message 2 has real handoff -> shows 主助手 → 文献助手
-  expect(gapTexts).toContain("主助手 → 文献助手");
+  // Message 2 has real handoff -> shows visual RouteInsectTrail with full a11y label "主助手 → 文献助手"
+  expect(app.accessibility("id:process-route-title-msg-handoff")?.label).toBe("主助手 → 文献助手");
 
   // 2. Content starts streaming -> auto-collapses process box
   await app.press("id:btn-start-content");

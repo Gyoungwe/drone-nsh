@@ -167,7 +167,20 @@ export function SwarmMembersView(props: SwarmMembersViewProps) {
                   }}
                 >
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 11, flex: 1, minWidth: 200 }}>
-                    <MemberCapsule memberId={member().memberId} />
+                    <MemberCapsule
+                      memberId={member().memberId}
+                      presetBotId={member().presetBotId}
+                      ephemeral={member().ephemeral}
+                      size="md"
+                      liveEyes={member().status === "working" || member().status === "waiting"}
+                      activityKind={
+                        member().status === "waiting"
+                          ? "waiting_user"
+                          : member().status === "working"
+                            ? "subagent"
+                            : undefined
+                      }
+                    />
 
                     <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>

@@ -3,7 +3,7 @@ import { effect, keymap, signal, Text, View } from "nsh";
 import { Command, type CommandEntry, type CommandGroup } from "nsh/base";
 import type { DroneClient, ProjectSpace, SessionSummary, WorkspaceEntry } from "../../client";
 import { language } from "../../i18n";
-import { EditorialModal, UiIcon } from "../../primitives";
+import { BloubInsectAvatar, EditorialModal, UiIcon } from "../../primitives";
 import { EmptyState } from "../../primitives/Frames";
 import { droneToast } from "../../primitives/ToastHost";
 import { INSECT_COLORS, palette, RADIUS, scaledFontSize, TYPOGRAPHY, type InsectId } from "../../theme";
@@ -263,7 +263,7 @@ export function CommandPalette(props: CommandPaletteProps) {
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, width: "100%" }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
           <If when={insectColor !== null}>
-            <View style={{ width: 8, height: 8, borderRadius: RADIUS.pill, backgroundColor: insectColor?.fill ?? palette().idle, borderWidth: 1, borderColor: insectColor?.stroke ?? palette().borderStrong }} />
+            <BloubInsectAvatar id={spec?.insectId ?? "bee"} size={20} liveEyes={false} />
           </If>
           <If when={badge !== null}>
             <View style={{ paddingHorizontal: 5, paddingVertical: 1, borderRadius: RADIUS.tag, backgroundColor: badge?.bg ?? palette().surfaceSubtle, flexShrink: 0 }}>

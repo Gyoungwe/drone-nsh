@@ -475,7 +475,7 @@ test("sessions.send immediately refreshes and syncs onContextUsageChange and sho
   await app.press("id:harness-ag-pending");
   await app.type("id:conversation-input", "继续");
   await app.press("id:composer-send-btn");
-  await wait(30);
+  await app.waitFor("id:conv-active-stage");
 
   // Immediately shows Antigravity CLI startup stage before first stream_delta arrives
   expect(app.shows("id:conv-active-stage")).toBe(true);
@@ -488,7 +488,7 @@ test("sessions.send immediately refreshes and syncs onContextUsageChange and sho
   });
 
   // Once stream_delta arrives, startup stage clears cleanly
-  await wait(160);
+  await wait(360);
   expect(app.shows("id:conv-active-stage")).toBe(false);
   expect(app.texts().join("\n")).toContain("Antigravity 已连接并开始回复。");
 });
@@ -580,7 +580,7 @@ test("composer bottom bar uses fit-content 30px controls and RouteBadges maps al
 
   expect(homeModelBox.width).toBeLessThan(208);
   expect(homeModelBox.height).toBe(30);
-  expect(homeBotBox.height).toBe(30);
+  expect(homeBotBox.height).toBe(32);
   expect(homeSubmitBox.height).toBe(30);
 
   if (homeApp.shows("id:composer-project-select")) {

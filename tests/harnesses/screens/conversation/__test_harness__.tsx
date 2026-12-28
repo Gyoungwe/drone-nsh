@@ -137,7 +137,7 @@ function ConversationTestHarness() {
               delta: "Antigravity 已连接并开始回复。",
               done: true,
             });
-          }, 140);
+          }, 320);
           return { messageId };
         }
         if (slowStreamMode()) {

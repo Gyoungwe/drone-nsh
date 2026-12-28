@@ -247,7 +247,11 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
                                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: p().info }}>{isZh() ? "核验中" : "In review"}</Text>
                               </View>
                             </If>
-                            <MemberCapsule memberId={ticket().assigneeBotId} />
+                            <MemberCapsule
+                              memberId={ticket().assigneeBotId}
+                              presetBotId={props.members.find((m) => normalizeMemberId(m.memberId) === normalizeMemberId(ticket().assigneeBotId ?? ""))?.presetBotId}
+                              ephemeral={props.members.find((m) => normalizeMemberId(m.memberId) === normalizeMemberId(ticket().assigneeBotId ?? ""))?.ephemeral}
+                            />
                           </View>
                         </View>
                         <Text

@@ -4,6 +4,7 @@ import { language, setLanguage, type Language } from "../../i18n";
 import { InlineBanner, Segmented, Switch } from "../../primitives";
 import { droneToast } from "../../primitives/ToastHost";
 import { palette } from "../../theme";
+import { BotAvatarStyleCard } from "./BotAvatarStyleCard";
 import { extractErrorMessage } from "./helpers";
 import { SETTINGS_CARD, SettingsSectionCard, settingsDividerStyle } from "./SettingsSectionCard";
 import { ShelfListHeader } from "./ShelfListHeader";
@@ -79,6 +80,7 @@ export function AppearanceSection(props: AppearanceSectionProps) {
         subtitle={iaT("appearanceSubtitle")}
       />
       <SystemPrefsCard hideHeader onLanguageChange={handleLanguage} />
+      <BotAvatarStyleCard client={props.client} />
 
       <SettingsSectionCard testID="settings-section-session" title={iaT("sessionTitle")}>
         <If when={prefError() !== null}>

@@ -1,4 +1,6 @@
 import type { Signal } from "nsh";
+import { setLocalBotAvatarOverride } from "../../app/bot-avatar-store";
+import type { CanonicalInsectId } from "../../assets/insects/registry";
 import type { AddComputeHostInput, BotSquadronMember, ComputeHost, ComputeJob, DroneClient, ScheduleEntry, UpdateComputeHostPatch } from "../../client";
 import type {
   CalendarItem,
@@ -52,6 +54,26 @@ export function createOpsActions(props: { client: DroneClient; epoch?: () => num
     const updated = await client.ops.updateBotDoc(botId, kind, content);
     if (isCurrent()) bots.update((rows) => rows.map((b) => (b.id === updated.id ? updated : b)));
     return updated;
+  };
+
+  const handleSaveBotAvatar = async (
+    botId: InsectId,
+    avatar: CanonicalInsectId | null,
+  ): Promise<void> => {
+    const { client, isCurrent } = begin();
+    setLocalBotAvatarOverride(botId, avatar);
+    const opsWithAvatar = client.ops as typeof client.ops & {
+      readonly setBotAvatar?: (id: InsectId, next: string | null) => Promise<BotSquadronMember>;
+    };
+    if (!opsWithAvatar.setBotAvatar) return;
+    try {
+      const updated = await opsWithAvatar.setBotAvatar(botId, avatar);
+      if (isCurrent() && updated) {
+        bots.update((rows) => rows.map((b) => (b.id === updated.id ? updated : b)));
+      }
+    } catch {
+      // Retain optimistic local override when older hosts do not expose ops.setBotAvatar
+    }
   };
 
   const pending = new Map<string, { client: DroneClient; start: number | undefined; token: symbol }>();
@@ -216,6 +238,7 @@ export function createOpsActions(props: { client: DroneClient; epoch?: () => num
 
   return {
     handleSaveBotDoc,
+    handleSaveBotAvatar,
     handleToggleSchedule,
     handleCreateSchedule,
     handleUpdateSchedule,

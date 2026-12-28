@@ -12,6 +12,7 @@ import {
   COMPACT_BADGE_MAX_WIDTH,
   CountPill,
   prioritizeBadges,
+  RouteInsectTrail,
   routeName,
   type RouteBadge,
 } from "./RouteBadges";
@@ -277,21 +278,13 @@ export function ProcessHeader(props: ProcessHeaderProps) {
               style={{ flex: 1, minWidth: 0, overflow: "hidden", flexDirection: "row", alignItems: "center", gap: SLOT_GAP }}
             >
               <If when={Boolean(routeTitle())}>
-                <View
+                <RouteInsectTrail
                   testID={`process-route-title-${props.messageId}`}
-                  tooltip={<LabelTooltip label={routeTitle()} />}
-                  accessibilityLabel={routeTitle()}
-                  style={{
-                    flexShrink: 1,
-                    minWidth: 0,
-                    overflow: "hidden",
-                    ...(state().routeMaxWidth !== undefined ? { maxWidth: state().routeMaxWidth } : {}),
-                  }}
-                >
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: badgeTone(props.bot ?? "bee").stroke, numberOfLines: 1, textOverflow: "ellipsis" }}>
-                    {routeTitle()}
-                  </Text>
-                </View>
+                  bot={props.bot}
+                  child={props.child}
+                  routeTitle={routeTitle()}
+                  maxWidth={state().routeMaxWidth}
+                />
               </If>
 
               <If when={showTopRail()}>

@@ -4,8 +4,9 @@ import type { ResearchParamCardView, ResearchTicketSnapshot } from "../../client
 import { language } from "../../i18n";
 import { motionTransition } from "../../motion";
 import { MetaTag, StatusChip, UiIcon, V2Button } from "../../primitives";
+import { MemberCapsule } from "./MemberCapsule";
 import { taintLabel } from "./taint-label";
-import { assistantName, focusRingStyle, palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { focusRingStyle, palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import {
   basenamePath,
   buildParamCardRows,
@@ -265,7 +266,7 @@ export function ResearchTicketRow(props: ResearchTicketRowProps) {
         <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
           <MetaTag>{ticketKindLabel(props.ticket.kind, isZh())}</MetaTag>
           <If when={Boolean(props.ticket.assigneeBotId)}>
-            <MetaTag>{assistantName(props.ticket.assigneeBotId!, isZh())}</MetaTag>
+            <MemberCapsule memberId={props.ticket.assigneeBotId} />
           </If>
           <MetaTag testID={`ticket-taint-badge-${props.ticket.id}`} tone={props.ticket.tainted ? "warn" : "accent"}>
             {taintLabel(props.ticket.tainted, isZh(), frozenRef() ? (frozenSha() ? `#${frozenSha()}` : "") : undefined)}

@@ -10,6 +10,7 @@ import { EmptyState, InlineBanner, MetaTag } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { MemberCapsule } from "./MemberCapsule";
 import { basenamePath, shortSha, truncateText } from "./research-plan-helpers";
+import { normalizeMemberId } from "./research-plan-receipts";
 import { formatPostTime } from "./swarm-strings";
 
 export interface SwarmBoardFeedProps {
@@ -90,6 +91,13 @@ export function SwarmBoardFeed(props: SwarmBoardFeedProps) {
   const p = () => palette();
   const ticketTitleById = computed(() => buildTicketTitleIndex(props.tickets));
   const orderedPosts = computed(() => sortBoardPostsDesc(props.posts));
+  const memberById = computed(() => {
+    const map = new Map<string, ResearchSwarmMemberSnapshot>();
+    for (const m of props.members ?? []) {
+      map.set(normalizeMemberId(m.memberId), m);
+    }
+    return map;
+  });
   const stepLabel = (ticketId: string): string => ticketTitleById().get(ticketId) ?? ticketId;
 
   return (
@@ -154,7 +162,16 @@ export function SwarmBoardFeed(props: SwarmBoardFeedProps) {
                 >
                   <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1, minWidth: 0, flexWrap: "wrap" }}>
-                      <MemberCapsule memberId={post().authorId} />
+                      {(() => {
+                        const m = memberById().get(normalizeMemberId(post().authorId));
+                        return (
+                          <MemberCapsule
+                            memberId={post().authorId}
+                            presetBotId={m?.presetBotId}
+                            ephemeral={m?.ephemeral}
+                          />
+                        );
+                      })()}
 
                       <If when={Boolean(post().authorName && post().authorName !== post().authorId)}>
                         <Text style={{ fontSize: 12, color: p().inkMuted }}>{post().authorName ?? ""}</Text>

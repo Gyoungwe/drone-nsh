@@ -143,7 +143,12 @@ export function HomeScreen(props: HomeScreenProps) {
           gap: PAGE.gap,
         }}
       >
-        <EditorialClock now={props.now} active={props.active} compact={props.compact} />
+        <EditorialClock
+          now={props.now}
+          active={props.active}
+          compact={props.compact}
+          companionBot={props.selectedBot}
+        />
 
         <ResearchComposer
           active={props.active}

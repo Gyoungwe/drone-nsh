@@ -37,6 +37,7 @@ export interface SquadronScheduleScreenProps {
   onSelectBot?: (botId: InsectId) => void;
   onChatWithBot?: (botId: InsectId) => void;
   onEditBotDoc?: (bot: BotSquadronMember, kind: "soul" | "memory") => void;
+  onOpenAppearanceSettings?: () => void;
   onInspectJobLog?: (job: ComputeJob, logText: string, result?: boolean) => void;
   onLaunchSwarm?: (prompt: string) => void;
   /** Refresh assignments after changes to models or bot documents. */
@@ -311,15 +312,12 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
           <ScrollArea testID="squadron-content-scroll" contentStyle={{ paddingRight: SCROLL_AREA_BAR.gutterRight, paddingBottom: PAGE.scrollBottom, gap: PAGE.gap }}>
             <If when={currentTab() === "bots"}>
               <BotSquadronTab
-                models={props.models}
-                stageWidth={props.stageWidth}
+                models={props.models} stageWidth={props.stageWidth}
                 onSaveModel={props.client.ops.setBotModel ? saveBotModel : undefined}
-                bots={bots()}
-                hasPendingApprovals={pendingApprovalIds().length > 0}
-                onSelectBot={(botId) => props.onSelectBot?.(botId)}
-                onChatWithBot={props.onChatWithBot}
-                onEditBotDoc={props.onEditBotDoc}
-                onSaveBotDoc={actions.handleSaveBotDoc}
+                onSaveBotAvatar={actions.handleSaveBotAvatar} onOpenAppearanceSettings={props.onOpenAppearanceSettings}
+                bots={bots()} hasPendingApprovals={pendingApprovalIds().length > 0}
+                onSelectBot={(botId) => props.onSelectBot?.(botId)} onChatWithBot={props.onChatWithBot}
+                onEditBotDoc={props.onEditBotDoc} onSaveBotDoc={actions.handleSaveBotDoc}
               />
             </If>
             <If when={currentTab() === "schedules"}>

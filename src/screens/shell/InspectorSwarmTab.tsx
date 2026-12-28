@@ -2,7 +2,7 @@ import { Text, View } from "nsh";
 import type { DroneClient, ResearchPlanSnapshot } from "../../client";
 import { reconcilePlanDisplayStatus } from "../../client/research-swarm-normalize";
 import { language } from "../../i18n";
-import { InsetScrollArea, StatusChip, UiIcon, V2Button, type StatusTone } from "../../primitives";
+import { BloubInsectAvatar, InsetScrollArea, StatusChip, UiIcon, V2Button, type StatusTone } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { ResearchPlanPanel } from "../research-plan/ResearchPlanPanel";
 import { SwarmQuickLaunchCard } from "../research-plan/SwarmQuickLaunchCard";
@@ -173,6 +173,11 @@ export function InspectorSwarmTab(props: InspectorSwarmTabProps) {
   const p = () => palette();
   const badge = (): InspectorSwarmBadgeSummary =>
     props.badge ?? summarizeInspectorSwarmBadge([], isZh());
+  const activeMembers = () => {
+    const members = badge().activePlan?.members ?? [];
+    const working = members.filter((m) => m.status === "working" || m.status === "waiting");
+    return (working.length > 0 ? working : members).slice(0, 3);
+  };
 
   return (
     <View testID={props.testID ?? "inspector-swarm-tab"} style={{ flex: 1, minHeight: 0, gap: 8 }}>
@@ -198,6 +203,34 @@ export function InspectorSwarmTab(props: InspectorSwarmTabProps) {
           <StatusChip testID="inspector-swarm-status-chip" tone={badge().tone}>
             {badge().statusText}
           </StatusChip>
+          <If when={activeMembers().length > 0}>
+            <View
+              testID="inspector-swarm-member-avatars"
+              style={{ flexDirection: "row", alignItems: "center", flexShrink: 0 }}
+            >
+              <Each of={activeMembers()} key={(m) => m.memberId}>
+                {(member, idx) => (
+                  <View
+                    style={{
+                      marginLeft: idx() === 0 ? 0 : -6,
+                      borderWidth: 1.5,
+                      borderColor: p().canvas,
+                      borderRadius: RADIUS.pill,
+                      backgroundColor: p().canvas,
+                    }}
+                  >
+                    <BloubInsectAvatar
+                      id={member().presetBotId ?? member().memberId}
+                      size={22}
+                      liveEyes={false}
+                      accessibilityLabel={member().displayName ?? member().memberId}
+                      tooltipLabel={member().displayName ?? member().memberId}
+                    />
+                  </View>
+                )}
+              </Each>
+            </View>
+          </If>
           <If when={Boolean(badge().progressText)}>
             <Text
               testID="inspector-swarm-progress"

@@ -1,8 +1,9 @@
 import { colorScheme, Text, View } from "nsh";
+import { isBuiltinInsectBot } from "../../app/bot-avatar-store";
 import type { ProcessTraceStep } from "../../client";
 import { language } from "../../i18n";
-import { LabelTooltip } from "../../primitives";
-import { assistantInsect, assistantName, assistantTheme, avatarBackgrounds, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
+import { BloubInsectAvatar, LabelTooltip, UiIcon } from "../../primitives";
+import { assistantInsect, assistantName, assistantTheme, avatarBackgrounds, palette, RADIUS, SPACE, TYPOGRAPHY, type InsectId } from "../../theme";
 
 const MAX_VISIBLE_BADGES = 5;
 export const COMPACT_BADGE_MAX_WIDTH = 164;
@@ -254,6 +255,52 @@ export function BadgeStrip(props: { readonly items: readonly RouteBadge[]; reado
       <Each of={props.items} key={(item) => item.label}>
         {(item, index) => <BadgePill item={item()} testID={`process-full-badge-${index()}`} />}
       </Each>
+    </View>
+  );
+}
+
+/** Visual `18px bot -> 18px child` Bloub insect trail replacing redundant `"主助手 → ..."` text. */
+export function RouteInsectTrail(props: {
+  readonly bot?: string;
+  readonly child?: string;
+  readonly routeTitle: string;
+  readonly maxWidth?: number;
+  readonly testID?: string;
+}) {
+  const showChildName = () => Boolean(props.child && !isBuiltinInsectBot(props.child));
+  const childDisplayName = () => assistantName(props.child ?? "", language() === "zh");
+  return (
+    <View
+      testID={props.testID}
+      tooltip={<LabelTooltip label={props.routeTitle} />}
+      accessibilityLabel={props.routeTitle}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: SPACE.xs,
+        flexShrink: 1,
+        minWidth: 0,
+        overflow: "hidden",
+        ...(props.maxWidth !== undefined ? { maxWidth: props.maxWidth } : {}),
+      }}
+    >
+      <BloubInsectAvatar id={props.bot ?? "bee"} size={18} liveEyes={false} />
+      <UiIcon name="chevron-right" size={11} color={palette().inkSubtle} strokeWidth={1.8} />
+      <BloubInsectAvatar id={props.child ?? assistantInsect(props.bot ?? "bee")} size={18} liveEyes={false} />
+      <If when={showChildName()}>
+        <Text
+          style={{
+            fontSize: TYPOGRAPHY.fontSize.xs,
+            fontWeight: "600",
+            color: badgeTone(props.child ?? props.bot ?? "bee").stroke,
+            numberOfLines: 1,
+            textOverflow: "ellipsis",
+            flexShrink: 1,
+          }}
+        >
+          {childDisplayName()}
+        </Text>
+      </If>
     </View>
   );
 }

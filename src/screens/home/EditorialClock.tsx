@@ -1,7 +1,8 @@
 import { effect, signal, Text, View } from "nsh";
 import { language } from "../../i18n";
 import { pad2 } from "../../lib/format";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { BloubInsectAvatar } from "../../primitives";
+import { palette, RADIUS, SPACE, TYPOGRAPHY, type InsectId } from "../../theme";
 import { homeStr, type HomeStringKey } from "./strings";
 
 export interface EditorialClockProps {
@@ -11,6 +12,8 @@ export interface EditorialClockProps {
   active?: boolean;
   /** Compact mode slightly reduces hero type scale. */
   compact?: boolean;
+  /** Optional selected insect bot shown as a frameless ambient-breathing companion above the clock. */
+  companionBot?: InsectId;
   testID?: string;
 }
 
@@ -71,9 +74,19 @@ export function EditorialClock(props: EditorialClockProps) {
       testID={props.testID ?? "editorial-clock"}
       style={{
         alignItems: "center",
-        gap: props.compact ? 8 : 10,
+        gap: props.compact ? SPACE.sm : SPACE.mdOptical,
       }}
     >
+      <If when={Boolean(props.companionBot)}>
+        <BloubInsectAvatar
+          testID="home-companion-avatar"
+          id={props.companionBot}
+          size={props.compact ? 48 : 60}
+          liveEyes={props.active !== false}
+          ambientBreathing={props.active !== false}
+        />
+      </If>
+
       {/* Subtle astronomical color mark + period & date line */}
       <View
         style={{

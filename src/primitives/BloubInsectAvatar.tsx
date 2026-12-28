@@ -80,7 +80,7 @@ export function BloubInsectAvatar(props: BloubInsectAvatarProps) {
     return language() === "zh" ? theme.labelZh : theme.labelEn;
   };
   const a11yLabel = () => props.accessibilityLabel ?? defaultLabel();
-  const baseTestID = () => props.testID;
+  const baseTestID = () => props.testID ?? `avatar-${insect()}`;
 
   const avatarContent = () => (
     <View
