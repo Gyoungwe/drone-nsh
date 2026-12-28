@@ -1,6 +1,7 @@
 import { activeSemanticPalette } from "./presets";
 import type { SemanticPalette } from "./tokens";
 
+export * from "./activity-colors";
 export * from "./breakpoints";
 export * from "./capsule-tones";
 export * from "./editorial-markdown";

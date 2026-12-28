@@ -309,7 +309,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
           <If when={currentTab() !== "swarm"}>
             <InsetScrollArea contentStyle={{ paddingHorizontal: 12, paddingVertical: 10, gap: 10 }}>
               <If when={currentTab() === "overview"}>
-                <InspectorTaskCard isRunning={props.isRunning} stageSummary={props.stageSummary} todos={props.todos} />
+                <InspectorTaskCard sessionId={props.sessionId} isRunning={props.isRunning} stageSummary={props.stageSummary} todos={props.todos} />
                 <FileSection first={!props.isRunning && !resolveVisibleStageSummary(props.stageSummary, props.isRunning) && filterVisibleInspectorTodos(props.todos, props.isRunning).length === 0} testID="inspector-files-panel" title={shellStr("inspector.sectionFiles")} trailing={fileSectionTrailing()}>
                   {fileTree.renderRows(props.workspaceFiles, shellStr("inspector.filesEmpty"), "inspector-file", true)}
                 </FileSection>

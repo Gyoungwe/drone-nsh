@@ -16,7 +16,7 @@ export type {
   McpStatusSnapshot, MemoryGroomAction, MemoryGroomApplyInput, MemoryGroomApplyResult,
   MemoryGroomDiffItem, MemoryGroomPreviewInput, MemoryGroomPreviewResult,
   MemoryGroomSuggestion, MemoryItem, MemoryProposal, MemoryProposalBasis,
-  MemoryProposalType, ResolveProposalOptions, SessionLoadedResources,
+  MemoryProposalType, ResolveProposalOptions, SessionActivityKind, SessionLiveActivity, SessionLoadedResources,
   UpdateLiteratureAnnotationPatch, WorkspaceCopyImageResult, WorkspaceImageThumbnail,
   WorkspacePathInput, WorkspaceReadImageThumbnailInput, WorkspaceRevealResult,
 } from "./protocol.generated";
@@ -232,6 +232,8 @@ export type DroneEvent =
       stage: string;
       phase: "running" | "done" | "error";
       progress?: number;
+      readonly activityKind?: import("./protocol.generated").SessionActivityKind;
+      readonly activityLabel?: string;
     }
   | {
       type: "subagent_handoff";
