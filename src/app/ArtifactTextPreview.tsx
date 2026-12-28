@@ -210,6 +210,7 @@ export interface ArtifactMarkdownPreviewProps {
   readonly pendingTopY?: number;
   readonly viewMode: "rendered" | "source";
   readonly hasPath: boolean;
+  readonly readOnly?: boolean;
   readonly onTextViewRef?: (ref: TextViewRef | undefined) => void;
   readonly onSelectionChange: (sel: MarkdownSelectionDraft | null) => void;
   readonly onAddSelectionComment: (sel: MarkdownSelectionDraft) => void;
@@ -275,7 +276,7 @@ export function ArtifactMarkdownPreview(props: ArtifactMarkdownPreviewProps) {
                 if (draft) props.onSelectionChange(draft);
                 else if (!e.text.trim()) props.onSelectionChange(null);
               }}
-              contextMenu={buildMarkdownTextViewContextMenu(isZh(), props.viewMode, props.hasPath)}
+              contextMenu={buildMarkdownTextViewContextMenu(isZh(), props.viewMode, props.hasPath, Boolean(props.readOnly))}
               onContextMenuSelect={(e) => {
                 if (e.id === "addComment") { const sel = props.selection; if (sel?.text.trim()) props.onAddSelectionComment(sel); }
                 else if (e.id === "addFullComment") props.onAddFullComment();
@@ -285,8 +286,8 @@ export function ArtifactMarkdownPreview(props: ArtifactMarkdownPreviewProps) {
                 else if (e.id === "zoomReset") props.onZoomReset();
                 else if (e.id === "copyContent") props.onCopyContent();
                 else if (e.id === "copyPath") props.onCopyPath();
-                else if (e.id === "revealInFolder") props.onRevealInFolder();
-                else if (e.id === "openExternal") props.onOpenExternal();
+                else if (e.id === "revealInFolder" && !props.readOnly) props.onRevealInFolder();
+                else if (e.id === "openExternal" && !props.readOnly) props.onOpenExternal();
               }}
               onLinkPress={(e) => openSafePreviewLink(e.url)}
               options={{ math: true, alerts: true, links: true, html: false, images: false }}

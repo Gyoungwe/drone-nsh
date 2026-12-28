@@ -14,6 +14,10 @@ import type { RecentAcceptedMemoryItem, RecentAcceptedScope } from "./memory-pro
 import { InspectorProposalsPanel } from "./InspectorProposalsPanel";
 import { createInspectorSwarmTracker, InspectorSwarmTab } from "./InspectorSwarmTab";
 import { filterVisibleInspectorTodos, InspectorContextCard, InspectorLegacyMemoryCard, InspectorTaskCard, resolveVisibleStageSummary } from "./InspectorTaskAndContext";
+import { ArtifactPreviewSlot } from "../../app/ArtifactPreviewSlot";
+import type { ArtifactPreviewState } from "../../app/app-helpers";
+import { InspectorRemoteFilesSection, type RemotePreviewRequest } from "./InspectorRemoteFilesSection";
+import { loadRemoteArtifactPreview, pullRemoteEntryToLocal } from "./remote-preview-loader";
 import { createInspectorFileTree, FileSection } from "./InspectorWorkspaceTree";
 import { shellStr } from "./strings";
 
@@ -116,57 +120,53 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
   const zh = () => language() === "zh";
   const internalTab = signal<InspectorTabId>(props.defaultTab ?? "overview");
   const localLinkPreview = signal<{ info: ArtifactPreviewInfo; body: string } | null>(null);
+  const localRemotePreview = signal<ArtifactPreviewState | null>(null);
+  let remotePreviewSeq = 0;
+  effect(() => () => { remotePreviewSeq += 1; });
   let lastPreviewScope = `${props.mode ?? ""}|${props.activeProjectCwd ?? ""}|${props.sessionId ?? ""}`;
   effect(() => {
     const scope = `${props.mode ?? ""}|${props.activeProjectCwd ?? ""}|${props.sessionId ?? ""}`;
-    if (scope !== lastPreviewScope) { lastPreviewScope = scope; localLinkPreview.set(null); }
+    if (scope !== lastPreviewScope) { lastPreviewScope = scope; remotePreviewSeq += 1; localLinkPreview.set(null); localRemotePreview.set(null); }
   });
-
   const currentTab = (): InspectorTabId => props.activeTab ?? internalTab();
-  const selectTab = (tab: InspectorTabId) => {
-    internalTab.set(tab);
-    props.onTabChange?.(tab);
-  };
-
+  const selectTab = (tab: InspectorTabId) => { internalTab.set(tab); props.onTabChange?.(tab); };
   const fileTree = createInspectorFileTree({
-    getWorkspacePath: () => props.workspacePath,
-    onSelectFile: (entry) => props.onSelectFile?.(entry),
+    getWorkspacePath: () => props.workspacePath, onSelectFile: (entry) => props.onSelectFile?.(entry),
     onListSubdir: props.onListSubdir ? (subPath) => props.onListSubdir!(subPath) : undefined,
     onMentionFile: props.onMentionFile ? (entry) => props.onMentionFile!(entry) : undefined,
     onCopyPath: props.onCopyFilePath ? (entry) => props.onCopyFilePath!(entry) : undefined,
   });
-
   const projectArtifacts = (): readonly WorkspaceEntry[] => {
     const raw = props.recentArtifacts ?? [];
     if (raw.length <= 1) return raw;
     const seen = new Set<string>();
     return raw.filter((entry) => (seen.has(entry.path) ? false : (seen.add(entry.path), true)));
   };
-
-  const linkCount = () =>
-    countInspectorLinks({
-      sessionId: props.sessionId, linkedNotes: props.linkedNotes, matchedMemories: props.matchedMemories,
-      linkedPapers: props.linkedPapers, memoryConflicts: props.memoryConflicts, activeProjectCwd: props.activeProjectCwd,
-    });
+  const linkCount = () => countInspectorLinks({ sessionId: props.sessionId, linkedNotes: props.linkedNotes, matchedMemories: props.matchedMemories, linkedPapers: props.linkedPapers, memoryConflicts: props.memoryConflicts, activeProjectCwd: props.activeProjectCwd });
   const effectiveProjectCwd = () => props.activeProjectCwd?.trim() || props.workspacePath?.trim() || "";
   const scopedCompute = () => {
-    const cwd = effectiveProjectCwd();
-    const all = props.computeJobs ?? [];
+    const cwd = effectiveProjectCwd(), all = props.computeJobs ?? [];
     if (!cwd) return { current: [] as ComputeJob[], unscopedCount: all.length };
     const part = partitionJobsByProject(all, cwd, props.sessions ?? [], props.projects ?? []);
     return { current: part.current, unscopedCount: part.unscoped.length };
   };
-  const activeJobsCount = () =>
-    scopedCompute().current.filter((j) => j.state === "running" || j.state === "queued").length;
-  const activePreview = (): ArtifactPreviewInfo | null => props.previewArtifact ?? localLinkPreview()?.info ?? null;
-
+  const activeJobsCount = () => scopedCompute().current.filter((j) => j.state === "running" || j.state === "queued").length;
+  const activePreview = (): ArtifactPreviewInfo | null => props.previewArtifact ?? localRemotePreview() ?? localLinkPreview()?.info ?? null;
   const hasCustomSlot = () => props.mode === "custom" || Boolean(props.customSlot);
   const isKnowledgeMode = () => !hasCustomSlot() && props.mode === "knowledge";
   const isProjectsMode = () => !hasCustomSlot() && props.mode === "projects";
   const isConversationMode = () => !hasCustomSlot() && !isKnowledgeMode() && !isProjectsMode();
   const swarm = createInspectorSwarmTracker({ getClient: () => props.client, getProjectDir: () => effectiveProjectCwd() || undefined, getSessionId: () => props.sessionId ?? undefined, getActive: () => isConversationMode() && !activePreview() });
   const ledger = createInspectorResearchLedgerTracker({ getClient: () => props.client, getProjectDir: () => effectiveProjectCwd() || undefined, getActive: () => isConversationMode() && !activePreview() });
-  const handleClosePreview = () => { localLinkPreview.set(null); props.onCloseArtifactPreview?.(); };
+  const handleClosePreview = () => { remotePreviewSeq += 1; localLinkPreview.set(null); localRemotePreview.set(null); props.onCloseArtifactPreview?.(); };
+  const handleOpenRemoteFile = (req: RemotePreviewRequest) => {
+    const seq = ++remotePreviewSeq;
+    void loadRemoteArtifactPreview({
+      client: props.client, hostId: req.hostId, hostLabel: req.hostLabel, entry: req.entry, projectDir: req.projectDir ?? (effectiveProjectCwd() || undefined),
+      isCurrent: () => seq === remotePreviewSeq, onUpdate: (next) => localRemotePreview.set(next),
+      onPullToLocal: async () => { await pullRemoteEntryToLocal({ client: props.client, hostId: req.hostId, entry: req.entry, projectDir: req.projectDir ?? effectiveProjectCwd() }); },
+    });
+  };
   const handleSelectLink = (target: InspectorLinkTarget) => { props.onSelectLink?.(target); if (!props.previewArtifact) localLinkPreview.set(linkTargetToPreview(target, zh())); };
 
   const fileSectionTrailing = () => (
@@ -196,7 +196,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
               <Text testID="inspector-artifact-title" style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink, flexShrink: 1, numberOfLines: 1, textOverflow: "ellipsis" }}>
                 {activePreview()?.title ?? ""}
               </Text>
-              <If when={!props.artifactPreviewSlot && Boolean(activePreview()?.kind)}>
+              <If when={!props.artifactPreviewSlot && !localRemotePreview() && Boolean(activePreview()?.kind)}>
                 <MetaTag>{activePreview()?.kind ?? ""}</MetaTag>
               </If>
             </View>
@@ -212,7 +212,10 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
             <If when={Boolean(props.previewArtifact) && Boolean(props.artifactPreviewSlot)}>
               <View testID="inspector-artifact-slot">{props.artifactPreviewSlot}</View>
             </If>
-            <If when={!props.previewArtifact && Boolean(localLinkPreview())}>
+            <If when={!props.previewArtifact && Boolean(localRemotePreview())}>
+              <View testID="inspector-remote-preview-slot"><ArtifactPreviewSlot artifact={localRemotePreview()!} onClose={handleClosePreview} client={props.client} projectCwd={effectiveProjectCwd()} sessionId={props.sessionId} /></View>
+            </If>
+            <If when={!props.previewArtifact && !localRemotePreview() && Boolean(localLinkPreview())}>
               <View testID="inspector-link-preview-body" style={{ ...surfaceProps("card"), borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, padding: 10 }}>
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 19, color: palette().ink }}>
                   {localLinkPreview()?.body ?? ""}
@@ -366,6 +369,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                       {fileTree.renderRows(props.workspaceFiles, shellStr("inspector.filesEmpty"), "inspector-tree-file", true)}
                     </View>
                   </FileSection>
+                  <InspectorRemoteFilesSection client={props.client} computeHosts={props.computeHosts} projects={props.projects} projectDir={effectiveProjectCwd() || undefined} onOpenGlobalCompute={props.onOpenGlobalCompute} onMentionFile={props.onMentionFile} onOpenRemoteFile={handleOpenRemoteFile} />
                 </View>
               </If>
 

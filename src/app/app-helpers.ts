@@ -39,6 +39,9 @@ export interface ArtifactPreviewState extends ArtifactPreviewInfo {
   readonly path: string;
   readonly sessionId?: string | null;
   readonly content?: string;
+  readonly dataUrl?: string;
+  readonly readOnly?: boolean;
+  readonly onPullToLocal?: () => Promise<void> | void;
   readonly loading?: boolean;
   readonly error?: string | null;
   readonly webviewUrl?: string | null;

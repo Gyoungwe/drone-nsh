@@ -28,6 +28,8 @@ export interface ArtifactPreviewHeaderBarProps {
   readonly onAddComment?: () => void;
   readonly textZoomScale?: number;
   readonly onResetTextZoom?: () => void;
+  readonly readOnly?: boolean;
+  readonly onPullToLocal?: () => Promise<void> | void;
 }
 
 /**
@@ -40,6 +42,7 @@ export interface ArtifactPreviewHeaderBarProps {
 export function ArtifactPreviewHeaderBar(props: ArtifactPreviewHeaderBarProps) {
   const isZh = () => language() === "zh";
   const revealError = signal(false);
+  const pullingLocal = signal(false);
   let revealErrorTimer: ReturnType<typeof setTimeout> | null = null;
   let actionSeq = 0;
 
@@ -56,6 +59,7 @@ export function ArtifactPreviewHeaderBar(props: ArtifactPreviewHeaderBarProps) {
     clearFeedbackTimers();
     untracked(() => {
       revealError.set(false);
+      pullingLocal.set(false);
     });
     cleanup(() => {
       actionSeq += 1;
@@ -194,7 +198,7 @@ export function ArtifactPreviewHeaderBar(props: ArtifactPreviewHeaderBarProps) {
               {`${Math.round((props.textZoomScale ?? 1) * 100)}%`}
             </V2Button>
           </If>
-          <If when={props.isImage && Boolean(props.path)}>
+          <If when={!props.readOnly && props.isImage && Boolean(props.path)}>
             <CopyActionButton
               testID="artifact-preview-copy-image"
               variant="secondary"
@@ -240,7 +244,24 @@ export function ArtifactPreviewHeaderBar(props: ArtifactPreviewHeaderBarProps) {
               onCopy={() => props.onCopyText?.()}
             />
           </If>
-          <If when={Boolean(props.path && props.onOpenExternal)}>
+          <If when={Boolean(props.onPullToLocal)}>
+            <V2Button
+              testID="artifact-preview-pull-local"
+              variant="primary"
+              size="xs"
+              busy={pullingLocal()}
+              disabled={pullingLocal()}
+              onPress={() => {
+                if (pullingLocal() || !props.onPullToLocal) return;
+                const seq = actionSeq;
+                pullingLocal.set(true);
+                void Promise.resolve(props.onPullToLocal()).finally(() => { if (seq === actionSeq) pullingLocal.set(false); });
+              }}
+            >
+              {isZh() ? "拉取到本地" : "Pull to Local"}
+            </V2Button>
+          </If>
+          <If when={!props.readOnly && Boolean(props.path && props.onOpenExternal)}>
             <V2Button
               testID="artifact-preview-open-external"
               variant="secondary"
@@ -295,22 +316,24 @@ export function ArtifactPreviewHeaderBar(props: ArtifactPreviewHeaderBarProps) {
             tooltip={<LabelTooltip label={isZh() ? "复制路径" : "Copy path"} />}
             onCopy={handleCopyPath}
           />
-          <V2Button
-            testID="artifact-preview-reveal-folder"
-            variant="ghost"
-            size="xs"
-            iconOnly
-            accessibilityLabel={isZh() ? "打开所在文件夹" : "Reveal in Folder"}
-            tooltip={<LabelTooltip label={revealError() ? (isZh() ? "打开失败" : "Reveal failed") : (isZh() ? "打开所在文件夹" : "Reveal in Folder")} />}
-            onPress={handleRevealInFolder}
-          >
-            <UiIcon
-              name="folder-open"
-              size={13}
-              color={revealError() ? palette().destructive : palette().inkMuted}
-              strokeWidth={1.7}
-            />
-          </V2Button>
+          <If when={!props.readOnly}>
+            <V2Button
+              testID="artifact-preview-reveal-folder"
+              variant="ghost"
+              size="xs"
+              iconOnly
+              accessibilityLabel={isZh() ? "打开所在文件夹" : "Reveal in Folder"}
+              tooltip={<LabelTooltip label={revealError() ? (isZh() ? "打开失败" : "Reveal failed") : (isZh() ? "打开所在文件夹" : "Reveal in Folder")} />}
+              onPress={handleRevealInFolder}
+            >
+              <UiIcon
+                name="folder-open"
+                size={13}
+                color={revealError() ? palette().destructive : palette().inkMuted}
+                strokeWidth={1.7}
+              />
+            </V2Button>
+          </If>
         </View>
       </If>
     </View>

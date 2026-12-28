@@ -1,5 +1,5 @@
 import { signal, View } from "nsh";
-import type { ComputeHost, ComputeJob, DroneClient, ProjectSpace, SessionSummary } from "../../client";
+import type { AddComputeHostInput, ComputeHost, ComputeJob, DroneClient, ProjectSpace, SessionSummary, UpdateComputeHostPatch } from "../../client";
 import { InlineBanner } from "../../primitives";
 import { SPACE } from "../../theme";
 import { sortComputeJobs, type HostTestResult } from "./compute-sort";
@@ -16,8 +16,8 @@ export interface ComputeTabProps {
   sessions?: readonly SessionSummary[];
   projects?: readonly ProjectSpace[];
   activeSessionId?: string | null;
-  onAddHost?: (input: { label: string; address: string; scheduler: "slurm" | "ssh" }) => Promise<ComputeHost | void> | void;
-  onUpdateHost?: (hostId: string, patch: { label?: string; address?: string; scheduler?: "slurm" | "ssh" }) => Promise<ComputeHost | void> | void;
+  onAddHost?: (input: AddComputeHostInput) => Promise<ComputeHost | void> | void;
+  onUpdateHost?: (hostId: string, patch: UpdateComputeHostPatch) => Promise<ComputeHost | void> | void;
   onDeleteHost?: (hostId: string) => Promise<void> | void;
   ops: DroneClient["ops"];
   onCancelJob?: (jobId: string) => Promise<ComputeJob | void> | void;

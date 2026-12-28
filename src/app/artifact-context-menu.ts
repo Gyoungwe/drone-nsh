@@ -11,6 +11,7 @@ import type { NormalizedImagePoint } from "./artifact-image-viewport";
 export interface ArtifactContextMenuOptions {
   readonly kind: ArtifactFormatKind;
   readonly path: string;
+  readonly readOnly?: boolean;
   readonly zh?: boolean;
   readonly client?: DroneClient | null;
   readonly projectCwd?: string;
@@ -196,37 +197,39 @@ function buildSection2(opts: ArtifactContextMenuOptions, zh: boolean): MenuItem[
 
 function buildSection3(opts: ArtifactContextMenuOptions, zh: boolean): MenuItem[] {
   const items: MenuItem[] = [];
-  if (opts.kind === "image") {
+  if (opts.kind === "image" && !opts.readOnly) {
     items.push({
       label: zh ? "复制图片" : "Copy Image",
       disabled: !opts.path,
       onSelect: () => { if (opts.onCopyImage) opts.onCopyImage(); else void copyArtifactImageWithToast(opts.path, opts.client, opts.projectCwd, zh); },
     });
-  } else if (opts.onCopyContent) {
+  } else if (opts.kind !== "image" && opts.onCopyContent) {
     items.push({ label: zh ? "复制文件内容" : "Copy File Content", onSelect: () => opts.onCopyContent?.() });
   }
 
-  items.push(
-    {
-      label: zh ? "复制文件路径" : "Copy File Path",
-      disabled: !opts.path,
-      onSelect: () => { if (opts.onCopyPath) opts.onCopyPath(); else void copyArtifactPathWithToast(opts.path, zh); },
-    },
-    {
-      label: zh ? "在访达中显示" : "Reveal in Folder",
-      disabled: !opts.path,
-      onSelect: () => {
-        if (opts.onRevealInFolder) { opts.onRevealInFolder(); return; }
-        const fn = opts.client?.workspace?.revealInFolder;
-        if (opts.path && typeof fn === "function") void fn({ path: opts.path, cwd: opts.projectCwd }).catch(() => {});
+  items.push({
+    label: zh ? "复制文件路径" : "Copy File Path",
+    disabled: !opts.path,
+    onSelect: () => { if (opts.onCopyPath) opts.onCopyPath(); else void copyArtifactPathWithToast(opts.path, zh); },
+  });
+  if (!opts.readOnly) {
+    items.push(
+      {
+        label: zh ? "在访达中显示" : "Reveal in Folder",
+        disabled: !opts.path,
+        onSelect: () => {
+          if (opts.onRevealInFolder) { opts.onRevealInFolder(); return; }
+          const fn = opts.client?.workspace?.revealInFolder;
+          if (opts.path && typeof fn === "function") void fn({ path: opts.path, cwd: opts.projectCwd }).catch(() => {});
+        },
       },
-    },
-    {
-      label: zh ? "用系统默认应用打开" : "Open with Default App",
-      disabled: !opts.path,
-      onSelect: () => { if (opts.onOpenExternal) opts.onOpenExternal(); else if (opts.path) void openLocalAttachment(opts.path, { activeCwd: opts.projectCwd }); },
-    },
-  );
+      {
+        label: zh ? "用系统默认应用打开" : "Open with Default App",
+        disabled: !opts.path,
+        onSelect: () => { if (opts.onOpenExternal) opts.onOpenExternal(); else if (opts.path) void openLocalAttachment(opts.path, { activeCwd: opts.projectCwd }); },
+      },
+    );
+  }
   return items;
 }
 
@@ -262,7 +265,7 @@ export function openArtifactContextMenu(opts: ArtifactContextMenuOptions, at?: P
 
 /** Builds the unified `TextView` contextMenu descriptor list for rendered Markdown previews. */
 export function buildMarkdownTextViewContextMenu(
-  zh: boolean, viewMode: "rendered" | "source", hasPath: boolean,
+  zh: boolean, viewMode: "rendered" | "source", hasPath: boolean, readOnly = false,
 ): TextViewMenuItem[] {
   const items: TextViewMenuItem[] = [
     { id: "copy", label: zh ? "复制选中内容" : "Copy Selection" },
@@ -275,11 +278,13 @@ export function buildMarkdownTextViewContextMenu(
     { id: "copyContent", label: zh ? "复制文件内容" : "Copy File Content" },
   ];
   if (hasPath) {
-    items.push(
-      { id: "copyPath", label: zh ? "复制文件路径" : "Copy File Path" },
-      { id: "revealInFolder", label: zh ? "在访达中显示" : "Reveal in Folder" },
-      { id: "openExternal", label: zh ? "用系统默认应用打开" : "Open with Default App" },
-    );
+    items.push({ id: "copyPath", label: zh ? "复制文件路径" : "Copy File Path" });
+    if (!readOnly) {
+      items.push(
+        { id: "revealInFolder", label: zh ? "在访达中显示" : "Reveal in Folder" },
+        { id: "openExternal", label: zh ? "用系统默认应用打开" : "Open with Default App" },
+      );
+    }
   }
   return items;
 }
