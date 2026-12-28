@@ -24,6 +24,8 @@ import { collectActiveLayoutPanelKeys } from "../screens/shell/window-layout-ops
 import { workbenchWindowRegistry } from "../screens/shell/workbench-window-registry";
 import { createAppSwarmActions, type PendingHomeDraft } from "./inspector-routing";
 import type { createMemoryLifecycleWiring } from "./memory-lifecycle-wiring";
+import { launchPluginPrompt } from "./plugin-launch";
+import { openSidecarInDock } from "./sidecar-layout";
 
 function isSessionActiveInDock(sid: string | null): boolean {
   if (!sid || !hasPanelRenderer()) return false;
@@ -354,6 +356,8 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
           client={app.client()}
           connectionState={app.connectionState()}
           activeProjectCwd={app.activeCwd()}
+          onLaunchPluginPrompt={(req, openAccountTab) => launchPluginPrompt({ ...req, createNewSession: app.createNewSession, openSession: props.onRevealSession, openAccountTab, openSidecarView: async (v) => { await openSidecarInDock({ registry: workbenchWindowRegistry, client: app.client(), ...v }); } })}
+          onOpenSidecar={async (v) => { await openSidecarInDock({ registry: workbenchWindowRegistry, client: app.client(), ...v, cwd: v.cwd ?? app.activeCwd(), sessionId: app.activeSessionId() ?? undefined }); }}
           onPreviewSkill={app.openSkillPreview}
           onOpenUsageStats={() => app.openSettings("usage")}
           onTabChange={(tab) => { if (tab !== "skill") app.closeCustomInspector(); }}

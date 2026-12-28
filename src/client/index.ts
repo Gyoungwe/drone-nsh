@@ -56,6 +56,14 @@ export {
   type LocalEmbedModelId,
 } from "./local-embed-client";
 export {
+  createPluginsClient,
+  isAccountsChangedEvent,
+  isPluginsChangedEvent,
+  isSidecarStatusChangedEvent,
+  type DronePluginAccountsClient,
+  type DronePluginsClient,
+} from "./plugins-client";
+export {
   createSlidesRpcApi,
   extractSlideErrorCode,
   isSlideDeckUpdatedEvent,

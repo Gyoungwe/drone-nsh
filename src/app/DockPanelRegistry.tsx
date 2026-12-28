@@ -10,6 +10,8 @@ import { restoreStage } from "../screens/shell/stage-dismiss";
 import { workbenchWindowRegistry } from "../screens/shell/workbench-window-registry";
 import { surfaceProps } from "../theme";
 import { DockRegistryPanelContent } from "./DockPanelContent";
+import { SidecarDockPanel } from "./SidecarDockPanel";
+import { pruneCrossProjectSidecarPanels } from "./sidecar-layout";
 import type { DroneAppController } from "./use-drone-app";
 import type { createMemoryLifecycleWiring } from "./memory-lifecycle-wiring";
 import { resolveSessionProjectCwd } from "./session-workspace-focus";
@@ -125,6 +127,19 @@ export function createDockPanelRenderer(deps: DockPanelRendererDeps): PanelRende
         />
       );
     }
+    if (parsed.kind === "sidecar" && parsed.arg) {
+      return (
+        <SidecarDockPanel
+          testID={ctx.windowId === "main" ? undefined : `tearoff-sidecar-${parsed.arg}`}
+          instanceId={parsed.arg}
+          app={deps.app}
+          onReviewSnippet={({ text, locator }) => {
+            const label = locator ? `[${locator}] ${text}` : text;
+            deps.linkage.quoteToChat({ text: label });
+          }}
+        />
+      );
+    }
     return <DockRegistryPanelContent deps={deps} panelKey={panelKey} parsed={parsed} windowId={ctx.windowId} />;
   };
 }
@@ -134,6 +149,7 @@ export function registerDroneDockPanels(deps: DockPanelRendererDeps): () => void
   const unregister = registerPanelRenderer(createDockPanelRenderer(deps));
   deps.app.setProjectSwitchHook((nextCwd, options) => {
     pruneCrossProjectSessionTabs(workbenchWindowRegistry, nextCwd, deps.app.sessions(), deps.app.projects(), options);
+    pruneCrossProjectSidecarPanels({ registry: workbenchWindowRegistry, client: deps.app.client(), targetCwd: nextCwd });
   });
   deps.app.setNewSessionRevealHook({
     revealStage: (sessionId) => {

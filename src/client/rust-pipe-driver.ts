@@ -9,19 +9,14 @@ import { createCommentsRpcApi, createMemoryRpcApi } from "./rust-pipe-comments";
 import { createRsiRpcApi, createScheduleTemplatesRpcApi } from "./rust-pipe-rsi";
 import { createUpdatesRpcApi } from "./rust-pipe-updates";
 import { createLocalEmbedSettingsRpcApi } from "./local-embed-client";
+import { createPluginsClient } from "./plugins-client";
 import { createSlidesRpcApi } from "./slides-client";
 import { createExtensionsRpcApi, createStatusBarRpcApi } from "./updates-client";
 import { trimArgs as t } from "./resource-truth-utils";
 import type { DroneClient, DroneEvent, PipeTransport, RustPipeDriverConfig } from "./types";
 
-type Pending<T> = {
-  resolve: (value: T) => void;
-  reject: (error: Error) => void;
-  timer: number;
-};
-
+type Pending<T> = { resolve: (value: T) => void; reject: (error: Error) => void; timer: number };
 type Frame = HostToClientFrame;
-
 export class RustPipeDriver implements DroneClient {
   readonly driverKind = "rust-pipe";
   // Keep secrets and any transport buffers out of enumerable driver diagnostics.
@@ -390,6 +385,7 @@ export class RustPipeDriver implements DroneClient {
   readonly statusBar = createStatusBarRpcApi((method, args) => this.invoke(method, args));
   readonly updates = createUpdatesRpcApi((method, args) => this.invoke(method, args));
   readonly slides = createSlidesRpcApi((method, args) => this.invoke(method, args));
+  readonly plugins = createPluginsClient((method, args) => this.invoke(method, args));
   readonly harnessConfig = createHarnessConfigRpcApi((method, args) => this.invoke(method, args));
   readonly researchLedger = createResearchLedgerRpcApi((method, args) => this.invoke(method, args));
   readonly researchPlans = createResearchPlanRpcApi((method, args) => this.invoke(method, args));

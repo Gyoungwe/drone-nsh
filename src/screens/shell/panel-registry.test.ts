@@ -17,12 +17,17 @@ import {
   collectLayoutPanelKeys,
 } from "./window-layout-ops";
 
-test("registry describes all 11 first-class panels (incl. 资源库) and parses their keys", () => {
+test("registry describes all 12 first-class panels (incl. 资源库 and 交互视图) and parses their keys", () => {
   expect(FIRST_CLASS_PANELS.map((p) => p.kind)).toEqual([
-    "session", "home", "swarm", "literature", "knowledge", "artifact", "terminal", "projects", "squadron", "resources", "settings",
+    "session", "home", "swarm", "literature", "knowledge", "artifact", "terminal", "projects", "squadron", "resources", "settings", "sidecar",
   ]);
   expect(parsePanelKey("resources")).toEqual({ kind: "resources" });
   expect(parsePanelKey("session:abc")).toEqual({ kind: "session", arg: "abc" });
+  expect(parsePanelKey("sidecar:opaque-1")).toEqual({ kind: "sidecar", arg: "opaque-1" });
+  expect(parsePanelKey("sidecar:")).toBe(null);
+  expect(parsePanelKey("sidecar:opaque-1?ticket=secret")).toBe(null);
+  expect(parsePanelKey("sidecar:http://127.0.0.1:8080/bootstrap")).toBe(null);
+  expect(firstClassPanelLabel("sidecar:opaque-1", true)).toBe("交互视图 · opaque-1");
   expect(parsePanelKey("swarm:plan-1")).toEqual({ kind: "swarm", arg: "plan-1" });
   expect(parsePanelKey("research-plan")).toEqual({ kind: "swarm" });
   expect(parsePanelKey("artifact:out/fig.svg")).toEqual({ kind: "artifact", arg: "out/fig.svg" });

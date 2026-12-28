@@ -1,0 +1,127 @@
+import type { DomainDriftDiff, PluginPreviewResult } from "../../../client/protocol.generated";
+
+export type HubView = "discover" | "installed" | "accounts" | "components";
+export type DetailTab = "overview" | "accounts" | "skills" | "mcp" | "permissions" | "ui";
+export type Viewer = "citations" | "dataset";
+export type Localized = readonly [string, string];
+export interface PackCommand { name: string; task: Localized }
+export interface PackProviderAccount {
+  provider: string;
+  domains: string[];
+  method: "key" | "oauth" | "email";
+  required: boolean;
+  keyGuideUrl?: string;
+}
+export interface PackSkillItem {
+  id: string;
+  enabled: boolean;
+  hasScripts?: boolean;
+  readableDoc?: boolean;
+}
+export interface PackMcpServer {
+  id: string;
+  tools: string[];
+  refreshed: boolean;
+  provider?: string;
+  transport?: "stdio" | "streamable-http" | "https";
+  exposure?: "deferred" | "codemode";
+  state?: "idle" | "running" | "error";
+  error?: string;
+}
+export interface PackPermissionRule { id: string; label: Localized; scope: "exclusive" | "shared" | "system" }
+export interface PackUiView { id: Viewer; name: string; owner: string }
+export interface SciencePackSummary {
+  id: string;
+  pluginKey?: string;
+  requiresAccount?: boolean;
+  icon: number;
+  name: Localized;
+  category: Localized;
+  description: Localized;
+  sources: string;
+  version: string;
+  license: string;
+  installed: boolean;
+  recent: boolean;
+}
+export interface SciencePackDetail extends SciencePackSummary {
+  prompts: Localized[];
+  commands: PackCommand[];
+  skills: PackSkillItem[];
+  providers: PackProviderAccount[];
+  servers: PackMcpServer[];
+  permissions: PackPermissionRule[];
+  views: PackUiView[];
+}
+export interface Grant {
+  accountId?: string;
+  paused: boolean;
+  driftDiff?: DomainDriftDiff | null;
+}
+export interface Account { id: string; label: Localized }
+export interface PluginHubState {
+  packs: SciencePackDetail[];
+  accounts: Record<string, Account[]>;
+  grants: Record<string, Grant>;
+}
+export type PackAction =
+  | { type: "install"; installed: boolean }
+  | { type: "switch"; provider: string; accountId?: string }
+  | { type: "sign"; provider: string }
+  | { type: "addAccount"; provider: string; secret?: string; email?: string; label?: string }
+  | { type: "skill" | "refresh"; id: string }
+  | { type: "revoke"; id?: string };
+
+export interface ConnectAccountInput {
+  readonly provider: string;
+  readonly method: "key" | "oauth" | "email";
+  readonly secret?: string;
+  readonly email?: string;
+  readonly label?: string;
+}
+
+export interface ConnectAccountOutcome {
+  readonly ok: boolean;
+  readonly authorizationUrl?: string;
+  readonly error?: string;
+}
+
+// A project-scoped adapter publishes sanitized snapshots after each accepted mutation.
+// The UI never sees credentials or relies on the ordering of asynchronous responses.
+export interface PluginHubDataSource {
+  snapshot: () => PluginHubState;
+  dispatch: (packId: string, action: PackAction) => void;
+  disconnect: (provider: string) => void;
+  readonly isRpc?: boolean;
+  readonly loading?: () => boolean;
+  readonly error?: () => string | null;
+  readonly unsupported?: () => boolean;
+  readonly disconnected?: () => boolean;
+  readonly refresh?: () => Promise<void> | void;
+  readonly loadDetail?: (packId: string) => Promise<void> | void;
+  readonly connectAccount?: (packId: string, input: ConnectAccountInput) => Promise<ConnectAccountOutcome>;
+  readonly previewImport?: (input: {
+    readonly source: string;
+    readonly subPackage?: string;
+    readonly scope?: "global" | "project";
+  }) => Promise<PluginPreviewResult>;
+  readonly installImport?: (input: {
+    readonly source: string;
+    readonly subPackage?: string;
+    readonly previewDigest: string;
+    readonly scope?: "global" | "project";
+  }) => Promise<{ readonly installId: string; readonly pluginKey: string }>;
+  readonly pickLocalDirectory?: () => Promise<string | null>;
+  readonly readSkillDoc?: (packId: string, skillId: string) => Promise<string | null>;
+  readonly openSidecar?: (packId: string, viewId: Viewer, sessionId?: string) => Promise<{
+    readonly instanceId: string;
+    readonly pluginKey: string;
+    readonly viewId: string;
+    readonly panelKey: string;
+    readonly state: string;
+    readonly url?: string;
+    readonly error?: string;
+  } | null>;
+  readonly stopSidecar?: (input: { readonly instanceId?: string; readonly pluginKey?: string; readonly viewId?: Viewer }) => Promise<void>;
+  readonly dispose?: () => void;
+}
