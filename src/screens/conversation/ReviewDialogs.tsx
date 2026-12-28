@@ -1,6 +1,7 @@
 import { batch, signal, Text } from "nsh";
 import type { AskRequest, DroneClient, DroneEvent, PermissionRequest, SessionDetail } from "../../client";
 import { language } from "../../i18n";
+import { actionError } from "../../i18n/feedback";
 import { EditorialModal, V2Button } from "../../primitives";
 import { palette } from "../../theme";
 import { isWideApprovalRequest } from "./approval-display";
@@ -10,12 +11,58 @@ import { PermissionApprovalCard } from "./PermissionApprovalCard";
 type Review = AskRequest | PermissionRequest;
 const key = (item: Review) => ("questions" in item ? "ask:" : "permission:") + item.requestId;
 
+export interface ReviewSubmitOptions {
+  readonly client?: DroneClient;
+  readonly reconcileAfter?: boolean;
+}
+
+const STALE_APPROVAL_RE =
+  /\bnot[\s_-]?found\b|approval\s+expired|already\s+(?:resolved|handled|approved|denied|settled)|unknown\s+(?:permission|approval)\s+request|已失效|已过期|已处理/i;
+
+export function isStaleApprovalError(err: unknown): boolean {
+  const rawCode = (err as { code?: unknown } | null)?.code;
+  const code = typeof rawCode === "string" ? rawCode.trim().toUpperCase() : "";
+  if (code === "NOT_FOUND" || code === "APPROVAL_EXPIRED" || code === "ALREADY_RESOLVED" || code === "EXPIRED") {
+    return true;
+  }
+  const message = err instanceof Error ? err.message : typeof err === "string" ? err : "";
+  return Boolean(message && STALE_APPROVAL_RE.test(message));
+}
+
+export function formatReviewError(err: unknown, isZh = language() === "zh"): string {
+  const known = actionError(err, "", "");
+  if (known) return known;
+  const rawMessage = err instanceof Error ? err.message : typeof err === "string" ? err : "";
+  const cleaned = rawMessage.replace(/[\r\n\t]+/g, " ").replace(/\s{2,}/g, " ").trim();
+  if (/pipe disconnected/i.test(cleaned)) {
+    return isZh ? "与后台连接已断开，请重连后再试。" : "Disconnected from backend. Reconnect and try again.";
+  }
+  if (cleaned && !/^pipe invoke failed$/i.test(cleaned)) {
+    const snippet = cleaned.length > 140 ? `${cleaned.slice(0, 137)}...` : cleaned;
+    return isZh ? `操作未完成：${snippet}` : `Action failed: ${snippet}`;
+  }
+  return isZh ? "操作未完成，请重试。" : "Action did not complete. Please retry.";
+}
+
+function extractPendingReviews(detail: SessionDetail): Review[] {
+  const perms = detail.pendingPermissions ?? (detail.pendingPermission ? [detail.pendingPermission] : []);
+  const asks = detail.pendingAsks ?? (detail.pendingAsk ? [detail.pendingAsk] : []);
+  return [...perms, ...asks];
+}
+
+function insertReview(queue: Review[], request: Review) {
+  const nextAsk = queue.findIndex((item, index) => index > 0 && "questions" in item);
+  if (!("questions" in request) && nextAsk >= 0) queue.splice(nextAsk, 0, request);
+  else queue.push(request);
+}
+
 export function createReviews() {
   const pending = signal<Review[]>([]);
   const processed = signal(0);
   const later = signal(false);
   const busy = signal(false);
-  const failed = signal(false);
+  const errorMessage = signal<string | null>(null);
+  const failed = () => errorMessage() !== null;
   const settled = new Set<string>();
   let generation = 0;
   let offline = false;
@@ -29,23 +76,55 @@ export function createReviews() {
       processed.set(0);
       later.set(false);
       busy.set(false);
-      failed.set(false);
+      errorMessage.set(null);
     });
   }
 
   function enqueue(request: Review) {
     if (offline || settled.has(key(request)) || pending().some(item => key(item) === key(request))) return;
     const queue = pending().slice();
-    const nextAsk = queue.findIndex((item, index) => index > 0 && "questions" in item);
-    if (!("questions" in request) && nextAsk >= 0) queue.splice(nextAsk, 0, request);
-    else queue.push(request);
+    insertReview(queue, request);
     pending.set(queue);
   }
 
   function restore(detail: SessionDetail) {
+    if (offline) return;
+    const serverItems = extractPendingReviews(detail);
+    const serverKeys = new Set(serverItems.map(key));
+    const prev = pending();
+    const next: Review[] = [];
+    let removedCount = 0;
+
+    for (const item of prev) {
+      const id = key(item);
+      if (serverKeys.has(id) && !settled.has(id)) next.push(item);
+      else {
+        settled.add(id);
+        removedCount++;
+      }
+    }
+    for (const item of serverItems) {
+      const id = key(item);
+      if (settled.has(id) || next.some(existing => key(existing) === id)) continue;
+      insertReview(next, item);
+    }
+
     batch(() => {
-      for (const item of detail.pendingPermissions ?? (detail.pendingPermission ? [detail.pendingPermission] : [])) enqueue(item);
-      for (const item of detail.pendingAsks ?? (detail.pendingAsk ? [detail.pendingAsk] : [])) enqueue(item);
+      if (next.length === 0) {
+        busy.set(false);
+        errorMessage.set(null);
+        later.set(false);
+        processed.set(0);
+        pending.set([]);
+        return;
+      }
+      if (prev[0] !== next[0]) {
+        busy.set(false);
+        errorMessage.set(null);
+        later.set(false);
+      }
+      if (removedCount > 0) processed.set(processed() + removedCount);
+      pending.set(next);
     });
   }
 
@@ -57,12 +136,22 @@ export function createReviews() {
     batch(() => {
       if (items[0] !== next[0]) {
         busy.set(false);
-        failed.set(false);
+        errorMessage.set(null);
         later.set(false);
       }
       processed.set(next.length ? processed() + 1 : 0);
       pending.set(next);
     });
+  }
+
+  async function syncFromServer(sessionId: string, client: DroneClient | undefined, expectedGen: number) {
+    if (!client || !sessionId || offline) return;
+    try {
+      const detail = await client.sessions.get(sessionId);
+      if (generation === expectedGen && !offline) restore(detail);
+    } catch {
+      // Best-effort reconciliation; retain local queue when session reload fails.
+    }
   }
 
   function receive(event: DroneEvent, sessionId: string, client: DroneClient) {
@@ -71,9 +160,7 @@ export function createReviews() {
       else if (offline) {
         reset();
         const current = generation;
-        void client.sessions.get(sessionId).then(detail => {
-          if (generation === current) restore(detail);
-        }).catch(() => {});
+        void syncFromServer(sessionId, client, current);
       }
     } else if (event.type === "permission_resolved") resolve("permission:" + event.requestId);
     else if (event.type === "ask_resolved" && event.sessionId === sessionId) resolve("ask:" + event.requestId);
@@ -81,23 +168,33 @@ export function createReviews() {
       enqueue(event.request);
   }
 
-  async function submit(item: Review, send: () => Promise<void>) {
+  async function submit(item: Review, send: () => Promise<void>, options?: ReviewSubmitOptions) {
     if (busy() || item !== pending()[0] || later()) return;
     const current = generation;
     busy.set(true);
-    failed.set(false);
+    errorMessage.set(null);
     try {
       await send();
-      if (generation === current) resolve(key(item));
-    } catch {
-      if (generation === current && pending()[0] === item) {
+      if (generation !== current) return;
+      resolve(key(item));
+      if (options?.reconcileAfter && pending().length > 0 && item.sessionId) {
+        await syncFromServer(item.sessionId, options.client, current);
+      }
+    } catch (err) {
+      if (generation !== current) return;
+      if (isStaleApprovalError(err)) {
+        resolve(key(item));
+        if (item.sessionId) await syncFromServer(item.sessionId, options?.client, current);
+        return;
+      }
+      if (pending()[0] === item) {
         busy.set(false);
-        failed.set(true);
+        errorMessage.set(formatReviewError(err));
       }
     }
   }
 
-  return { pending, later, processed, busy, failed, reset, receive, restore, submit };
+  return { pending, later, processed, busy, failed, errorMessage, reset, receive, restore, submit };
 }
 
 export function ReviewDialogs(props: { reviews: ReturnType<typeof createReviews>; client: DroneClient }) {
@@ -139,17 +236,22 @@ export function ReviewDialogs(props: { reviews: ReturnType<typeof createReviews>
               </V2Button>
             }
           >
-            <If when={reviews.failed()}>
-              <Text style={{ color: palette().destructive, fontSize: 12 }}>
-                {isZh() ? "操作未完成，请重试。" : "Action did not complete. Please retry."}
+            <If when={Boolean(reviews.errorMessage())}>
+              <Text testID="review-error" style={{ color: palette().destructive, fontSize: 12 }}>
+                {reviews.errorMessage() ?? ""}
               </Text>
             </If>
             {ask ? (
               <InlineAskCard request={item} draft={draft} busy={reviews.busy()}
-                onSubmit={(id, answers) => reviews.submit(item, () => props.client.sessions.respondAsk(id, answers))} />
+                onSubmit={(id, answers) =>
+                  reviews.submit(item, () => props.client.sessions.respondAsk(id, answers), { client: props.client })} />
             ) : (
               <PermissionApprovalCard request={item} busy={reviews.busy()}
-                onDecision={(id, decision) => reviews.submit(item, () => props.client.ops.approveAction(id, decision))} />
+                onDecision={(id, decision) =>
+                  reviews.submit(item, () => props.client.ops.approveAction(id, decision), {
+                    client: props.client,
+                    reconcileAfter: decision === "session" || decision === "always",
+                  })} />
             )}
           </EditorialModal>
         );

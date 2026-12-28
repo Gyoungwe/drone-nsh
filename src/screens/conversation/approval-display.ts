@@ -1,6 +1,7 @@
 import type { PermissionRequest } from "../../client";
+import { parseStructuredNotes, resolveMcpToolInfo } from "./approval-mcp";
 
-export type ApprovalKind = "ssh" | "command" | "path" | "sbatch_submit" | "project_trust" | "bot-definition" | "tool" | "other";
+export type ApprovalKind = "ssh" | "command" | "path" | "sbatch_submit" | "project_trust" | "bot-definition" | "mcp" | "tool" | "other";
 
 export interface ApprovalMetaItem {
   readonly key: "host" | "cwd" | "path" | "tool" | "source";
@@ -98,56 +99,6 @@ function formatArgsBlock(args: unknown): string | undefined {
   }
 }
 
-interface ParsedNotes {
-  host?: string;
-  cwd?: string;
-  path?: string;
-  tool?: string;
-  command?: string;
-  reason?: string;
-}
-
-/**
- * Parse Drone host `remotePermissionMessage()` output cleanly.
- * Once `Command:` is reached, capture the entire remainder verbatim so shell
- * lines starting with `Host:` / `Tool:` inside scripts are never swallowed.
- */
-function parseStructuredNotes(notes: string | undefined): ParsedNotes {
-  if (!notes || !notes.trim()) return {};
-  const result: ParsedNotes = {};
-  const reasonLines: string[] = [];
-  let offset = 0;
-
-  while (offset <= notes.length) {
-    const lf = notes.indexOf("\n", offset);
-    const cr = notes.indexOf("\r", offset);
-    const isCr = cr !== -1 && (lf === -1 || cr < lf);
-    const end = isCr ? cr : lf !== -1 ? lf : notes.length;
-    const nextOffset = isCr ? (notes[cr + 1] === "\n" ? cr + 2 : cr + 1) : lf !== -1 ? lf + 1 : notes.length + 1;
-    const line = notes.slice(offset, end);
-    const cmdMatch = /^Command:( ?)/i.exec(line);
-    if (cmdMatch) {
-      const raw = notes.slice(offset + cmdMatch[0].length);
-      if (raw.length > 0) result.command = raw;
-      break;
-    }
-    const mHost = !result.host && /^Host:\s*(.+)$/i.exec(line);
-    const mCwd = !mHost && !result.cwd && /^(?:Cwd|Working\s*Dir|Directory):\s*(.+)$/i.exec(line);
-    const mPath = !mHost && !mCwd && !result.path && /^Path:\s*(.+)$/i.exec(line);
-    const mTool = !mHost && !mCwd && !mPath && !result.tool && /^Tool:\s*(.+)$/i.exec(line);
-    if (mHost) result.host = mHost[1]?.trim();
-    else if (mCwd) result.cwd = mCwd[1]?.trim();
-    else if (mPath) result.path = mPath[1]?.trim();
-    else if (mTool) result.tool = mTool[1]?.trim();
-    else reasonLines.push(line);
-    offset = nextOffset;
-  }
-
-  const reason = reasonLines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
-  if (reason) result.reason = reason;
-  return result;
-}
-
 function stripBotPrefix(raw: string): { botName?: string; rest: string } {
   const match = BOT_PREFIX_RE.exec(raw);
   if (!match) return { rest: raw };
@@ -173,7 +124,8 @@ function actionLabelFor(kind: ApprovalKind, isZh: boolean): string {
     case "ssh":
     case "command": return isZh ? "执行命令" : "Run command";
     case "bot-definition": return isZh ? "助手配置" : "Assistant config";
-    case "tool": return isZh ? "使用工具" : "Use tool";
+    case "mcp": return isZh ? "MCP 工具调用" : "MCP tool call";
+    case "tool": return isZh ? "调用外部工具" : "External tool call";
     default: return isZh ? "操作确认" : "Action confirmation";
   }
 }
@@ -197,7 +149,9 @@ function formatCodeLabel(kind: ApprovalKind, hasArgs: boolean, lineCount: number
         ? (isZh ? (lineCount > 1 ? "终端脚本" : "终端命令") : (lineCount > 1 ? "Shell script" : "Shell command"))
         : hasArgs
           ? (isZh ? "调用参数" : "Tool arguments")
-          : (isZh ? "完整内容" : "Full details");
+          : kind === "mcp"
+            ? (isZh ? "工具名称" : "Tool name")
+            : (isZh ? "完整内容" : "Full details");
   const lines = isZh ? `${lineCount} 行` : `${lineCount} ${lineCount === 1 ? "line" : "lines"}`;
   if (lineCount === 1 && charCount > LONG_SINGLE_LINE_CHARS) {
     const chars = isZh ? `${charCount} 字符` : `${charCount} chars`;
@@ -252,11 +206,22 @@ export function buildApprovalDisplay(request: ApprovalRequestInput, isZh = true)
     (tool ? /^(?:ssh|bio_environment|bio_env_registry)$/i.test(tool) && Boolean(rawHost) : false) ||
     Boolean(parsed.host && parsed.command);
 
+  const mcpInfo = resolveMcpToolInfo({
+    subject: subjectNoBot,
+    tool,
+    notes: request.notes,
+    args: request.args,
+    isSsh,
+    hasShellPrefix,
+  });
+
   const kind: ApprovalKind = isSsh
     ? "ssh"
-    : request.action === "command" || request.action === "sbatch_submit" || request.action === "project_trust" || request.action === "path" || request.action === "bot-definition" || request.action === "tool"
-      ? request.action
-      : "other";
+    : mcpInfo
+      ? "mcp"
+      : request.action === "command" || request.action === "sbatch_submit" || request.action === "project_trust" || request.action === "path" || request.action === "bot-definition" || request.action === "tool"
+        ? request.action
+        : "other";
 
   const strippedSubject = hasSshPrefix
     ? subjectNoBot.replace(SSH_PREFIX_RE, "")
@@ -279,7 +244,7 @@ export function buildApprovalDisplay(request: ApprovalRequestInput, isZh = true)
   const shortSummary =
     asTrimmed(request.summary) ??
     asTrimmed(request.title) ??
-    (!routineMatch && !subjectIsCommand && !looksLikeScript(strippedSubject) && isSingleLineShort(strippedSubject.trim()) && !(kind === "path" && resolvedPath === strippedSubject.trim())
+    (!routineMatch && !mcpInfo && !subjectIsCommand && !looksLikeScript(strippedSubject) && isSingleLineShort(strippedSubject.trim()) && !(kind === "path" && resolvedPath === strippedSubject.trim())
       ? strippedSubject.trim()
       : undefined);
 
@@ -296,26 +261,37 @@ export function buildApprovalDisplay(request: ApprovalRequestInput, isZh = true)
     if (!secondaryParts.some((item) => item.trim() === part.trim())) secondaryParts.push(part);
   };
 
-  const candidates = [explicitCommand, subjectIsCommand ? strippedSubject : undefined, notesCommand].filter(
-    (item): item is string => Boolean(item && item.length > 0),
-  );
-  if (candidates.length > 0) {
-    command = candidates[0];
-    for (const candidate of candidates.slice(1)) pushSecondary(candidate);
-  } else if (
-    !routineMatch &&
-    strippedSubject.trim() &&
-    strippedSubject.trim() !== shortSummary &&
-    !(kind === "path" && resolvedPath === strippedSubject.trim())
-  ) {
-    command = strippedSubject;
-  }
-  if (argsBlock) {
-    if (!command) {
+  if (kind === "mcp" && mcpInfo) {
+    if (argsBlock) {
       command = argsBlock;
       hasArgsBlock = true;
     } else {
-      pushSecondary(argsBlock);
+      command = mcpInfo.fullName;
+    }
+    if (explicitCommand) pushSecondary(explicitCommand);
+    if (notesCommand) pushSecondary(notesCommand);
+  } else {
+    const candidates = [explicitCommand, subjectIsCommand ? strippedSubject : undefined, notesCommand].filter(
+      (item): item is string => Boolean(item && item.length > 0),
+    );
+    if (candidates.length > 0) {
+      command = candidates[0];
+      for (const candidate of candidates.slice(1)) pushSecondary(candidate);
+    } else if (
+      !routineMatch &&
+      strippedSubject.trim() &&
+      strippedSubject.trim() !== shortSummary &&
+      !(kind === "path" && resolvedPath === strippedSubject.trim())
+    ) {
+      command = strippedSubject;
+    }
+    if (argsBlock) {
+      if (!command) {
+        command = argsBlock;
+        hasArgsBlock = true;
+      } else {
+        pushSecondary(argsBlock);
+      }
     }
   }
   if (secondaryParts.length > 0) secondaryCommand = secondaryParts.join("\n\n");
@@ -329,6 +305,8 @@ export function buildApprovalDisplay(request: ApprovalRequestInput, isZh = true)
     title = cleanHostForTitle
       ? (isZh ? `在远端主机 ${cleanHostForTitle} 执行 SSH 命令` : `Run SSH command on ${cleanHostForTitle}`)
       : (isZh ? "在远端主机执行 SSH 命令" : "Run SSH command on remote host");
+  } else if (kind === "mcp" && mcpInfo) {
+    title = isZh ? `调用 MCP 工具 ${mcpInfo.displayTarget}` : `Call MCP tool ${mcpInfo.displayTarget}`;
   } else if (kind === "command" && (subjectIsCommand || !shortSummary)) {
     title = isZh ? "执行本地终端命令" : "Run local terminal command";
   } else if (shortSummary) {
@@ -336,16 +314,17 @@ export function buildApprovalDisplay(request: ApprovalRequestInput, isZh = true)
   } else if (kind === "path") {
     title = isZh ? "访问工作区文件" : "Access workspace file";
   } else if (kind === "tool" && tool) {
-    title = isZh ? `调用工具 ${tool}` : `Call tool ${tool}`;
+    title = isZh ? `调用外部工具 ${tool}` : `Call external tool ${tool}`;
   } else {
     title = actionLabelFor(kind, isZh);
   }
 
+  const displayTool = tool ?? (kind === "mcp" ? mcpInfo?.fullName : undefined);
   const meta: ApprovalMetaItem[] = [];
   if (displayHost) meta.push({ key: "host", label: isZh ? "目标主机" : "Host", value: displayHost, mono: !hostUnresolved && !hostConflict, warn: hostUnresolved || hostConflict });
   if (cwd) meta.push({ key: "cwd", label: isZh ? "工作目录" : "Directory", value: cwdConflict ? `${cwd} (${isZh ? "备注" : "notes"}: ${parsed.cwd})` : cwd, mono: true, warn: cwdConflict });
   if (resolvedPath) meta.push({ key: "path", label: isZh ? "文件路径" : "Path", value: pathConflict ? `${resolvedPath} (${isZh ? "备注" : "notes"}: ${parsed.path})` : resolvedPath, mono: true, warn: pathConflict });
-  if (tool) meta.push({ key: "tool", label: isZh ? "工具" : "Tool", value: toolConflict ? `${tool} (${isZh ? "备注" : "notes"}: ${parsed.tool})` : tool, mono: true, warn: toolConflict });
+  if (displayTool) meta.push({ key: "tool", label: isZh ? "工具" : "Tool", value: toolConflict ? `${displayTool} (${isZh ? "备注" : "notes"}: ${parsed.tool})` : displayTool, mono: true, warn: toolConflict });
   if (botName) meta.push({ key: "source", label: isZh ? "来源" : "Source", value: botName });
 
   const reasonParts = [asTrimmed(request.reason), asTrimmed(request.detail), parsed.reason].filter(
