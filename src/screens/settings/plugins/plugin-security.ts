@@ -62,7 +62,7 @@ export function validateGithubPluginSource(raw: string | undefined | null): stri
   if (!owner || !GITHUB_OWNER_RE.test(owner) || !GITHUB_REPO_RE.test(repo) || repo === "." || repo === "..") {
     return null;
   }
-  return `${owner}/${repo}`;
+  return `https://github.com/${owner}/${repo}`;
 }
 
 /** Validates optional relative sub-package path inside a GitHub repo (no traversal, control chars, or flags). */

@@ -124,7 +124,7 @@ export function ImportPluginModal(props: HubProps) {
                 <View style={{ flex: 1, gap: SPACE.xs }}>
                   <Text style={type("lg", palette().ink, true)}>{local(ctrl.preview()!.name)}</Text>
                   <Text style={{ ...note(), fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                    {`v${ctrl.preview()!.version}  ·  ${ctrl.preview()!.license}  ·  ${ctrl.preview()!.skillIds.length} Skill  ·  ${ctrl.preview()!.mcpServerIds.length} MCP  ·  ${ctrl.preview()!.viewIds.length}${copy("ui")}`}
+                    {`v${ctrl.preview()!.version} · ${ctrl.preview()!.license} · ${ctrl.preview()!.skillIds.length} Skill · ${ctrl.preview()!.mcpServerIds.length} MCP · ${ctrl.preview()!.viewIds.length}${copy("ui")}`}
                   </Text>
                 </View>
               </View>
@@ -136,7 +136,7 @@ export function ImportPluginModal(props: HubProps) {
               <View style={{ ...rule(), gap: SPACE.xs }}>
                 <Text style={type("xs", palette().inkMuted, true)}>{copy("previewDomains")}</Text>
                 <Text style={type("sm")}>
-                  {ctrl.preview()!.domains.length ? ctrl.preview()!.domains.join("   ·   ") : copy("previewNoDomains")}
+                  {ctrl.preview()!.domains.length ? ctrl.preview()!.domains.join(" · ") : copy("previewNoDomains")}
                 </Text>
               </View>
 

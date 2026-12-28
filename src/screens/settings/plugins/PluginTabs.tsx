@@ -2,10 +2,18 @@ import { cleanup, effect, Scroll, signal, Text, View } from "nsh";
 import { EditorialModal, InlineBanner, MetaTag, PressableRow, Switch, V2Button } from "../../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../../theme";
 import { InspectorToolChip } from "../ResourceInspectorParts";
-import { Badge, grow, Mark, note, row, rule, type, wrap } from "./HubParts";
+import { Badge, grow, HUB_LAYOUT, Mark, note, row, rule, type, wrap } from "./HubParts";
 import { createSkillDocController } from "./plugin-modal-controllers";
-import { local, copy } from "./strings-plugins";
+import { copy, local } from "./strings-plugins";
+import type { PackSkillItem } from "./types";
 import type { PackProps } from "./use-plugin-hub-state";
+
+function formatSkillLabel(skill: PackSkillItem): string {
+  const rawName = skill.name?.trim();
+  if (rawName && rawName !== skill.id) return rawName;
+  if (skill.id === "uv") return copy("environmentManager");
+  return rawName || skill.id;
+}
 
 export function PluginTabs(props: PackProps) {
   const hub = props.hub;
@@ -36,7 +44,7 @@ export function PluginTabs(props: PackProps) {
       <Each of={props.pack.commands}>{(command, i) =>
         <View style={{ ...rule(), gap: SPACE.md }}>
           <PressableRow style={{ ...wrap, paddingVertical: SPACE.sm }} onPress={() => toggle(command().name)}>
-            <View style={{ width: 180 }}><Text style={type("md", palette().primary, true)}>{command().name}</Text></View>
+            <View style={{ width: HUB_LAYOUT.commandColWidth }}><Text style={type("md", palette().primary, true)}>{command().name}</Text></View>
             <Text style={type("md", palette().ink, true)}>{local(command().task)}</Text>
             <View style={grow} /><Text style={note()}>{expanded() === command().name ? "−" : "＋"}</Text>
           </PressableRow>
@@ -56,21 +64,32 @@ export function PluginTabs(props: PackProps) {
 
     <If when={hub.tab() === "skills"}>
       <If when={!props.pack.skills.length}><Text style={note()}>{copy("thisPackUsesConnectorsOnly")}</Text></If>
-      <Each of={props.pack.skills} key={s => s.id}>{s => <View style={{ ...row, ...rule() }}>
-        <Text style={{ ...type("sm"), flex: 1 }}>{s().id === "uv" ? copy("environmentManager") : s().id}</Text>
-        <If when={Boolean(s().hasScripts)}><MetaTag tone="warn">{copy("hasScripts")}</MetaTag></If>
-        <V2Button
-          variant="ghost"
-          size="xs"
-          testID={"skill-doc-" + s().id}
-          disabled={disabled() || s().readableDoc === false}
-          onPress={() => void docCtrl.open(s().id)}
-        >
-          {copy("viewSkillDoc")}
-        </V2Button>
-        <Switch checked={s().enabled} disabled={disabled()} accessibilityLabel={s().id}
-          onCheckedChange={() => hub.act(props.pack.id, { type: "skill", id: s().id })} />
-      </View>}</Each>
+      <Each of={props.pack.skills} key={s => s.id}>{s => {
+        const desc = () => (s().description || s().summary || "").trim();
+        const busy = () => hub.isBusy(`skill:${props.pack.id}:${s().id}`);
+        return <View style={{ ...row, ...rule() }}>
+          <View style={{ flex: 1, minWidth: 0, gap: SPACE.xs }}>
+            <Text style={type("sm", palette().ink, true)}>{formatSkillLabel(s())}</Text>
+            <If when={Boolean(desc())}>
+              <Text style={{ ...type("xs", palette().inkMuted), numberOfLines: 1, textOverflow: "ellipsis" }}>
+                {desc()}
+              </Text>
+            </If>
+          </View>
+          <If when={Boolean(s().hasScripts)}><MetaTag tone="warn">{copy("hasScripts")}</MetaTag></If>
+          <V2Button
+            variant="ghost"
+            size="xs"
+            testID={"skill-doc-" + s().id}
+            disabled={disabled() || s().readableDoc === false}
+            onPress={() => void docCtrl.open(s().id)}
+          >
+            {copy("viewSkillDoc")}
+          </V2Button>
+          <Switch checked={s().enabled} disabled={disabled() || busy()} accessibilityLabel={formatSkillLabel(s())}
+            onCheckedChange={() => hub.act(props.pack.id, { type: "skill", id: s().id })} />
+        </View>;
+      }}</Each>
       <EditorialModal
         open={Boolean(docCtrl.modal())}
         size="md"
@@ -87,7 +106,7 @@ export function PluginTabs(props: PackProps) {
             <InlineBanner tone="warn" testID="skill-doc-error" title={docCtrl.modal()?.error ?? ""} />
           </If>
           <If when={!docCtrl.modal()?.loading && Boolean(docCtrl.modal()?.content)}>
-            <Scroll style={{ maxHeight: 420, borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surface }}>
+            <Scroll style={{ maxHeight: HUB_LAYOUT.docScrollMaxHeight, borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surface }}>
               <View style={{ padding: SPACE.md }}>
                 <Text testID="skill-doc-content" style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 20, color: palette().ink }}>
                   {docCtrl.modal()?.content ?? ""}
@@ -101,26 +120,37 @@ export function PluginTabs(props: PackProps) {
 
     <If when={hub.tab() === "mcp"}>
       <If when={!props.pack.servers.length}><Text style={note()}>{copy("sharedToolsAreManagedByTheir")}</Text></If>
-      <Each of={props.pack.servers} key={s => s.id}>{s => <View style={{ ...rule(), gap: SPACE.md }}>
-        <View style={wrap}>
-          <Text style={type("md", palette().ink, true)}>{s().id}</Text>
-          <If when={Boolean(s().transport)}><MetaTag tone="default">{s().transport ?? ""}</MetaTag></If>
-          <If when={Boolean(s().exposure)}><MetaTag tone="accent">{s().exposure ?? ""}</MetaTag></If>
-          <Badge label={blocked(s().provider) ? copy("grantRequired") : s().state === "error" ? copy("errorState") : s().refreshed ? copy("running") : copy("standby")} />
-          <View style={grow} />
-          <V2Button onPress={() => toggle(s().id)}>{copy("tools") + s().tools.length}</V2Button>
-          <V2Button disabled={disabled() || !!blocked(s().provider)} onPress={() => hub.act(props.pack.id, { type: "refresh", id: s().id })}>{copy("refresh")}</V2Button>
-        </View>
-        <If when={Boolean(s().error)}><InlineBanner tone="err" title={s().error ?? ""} /></If>
-        <If when={expanded() === s().id}><View style={wrap}><Each of={s().tools}>{tool => <InspectorToolChip name={tool()} />}</Each></View></If>
-      </View>}</Each>
+      <Each of={props.pack.servers} key={s => s.id}>{s => {
+        const refreshing = () => hub.isBusy(`refresh:${props.pack.id}:${s().id}`);
+        return <View style={{ ...rule(), gap: SPACE.md }}>
+          <View style={wrap}>
+            <Text style={type("md", palette().ink, true)}>{s().id}</Text>
+            <If when={Boolean(s().transport)}><MetaTag tone="default">{s().transport ?? ""}</MetaTag></If>
+            <If when={Boolean(s().exposure)}><MetaTag tone="accent">{s().exposure ?? ""}</MetaTag></If>
+            <Badge
+              warning={Boolean(blocked(s().provider) || s().state === "error")}
+              label={blocked(s().provider) ? copy("grantRequired") : s().state === "error" ? copy("errorState") : s().refreshed ? copy("running") : copy("standby")}
+            />
+            <View style={grow} />
+            <V2Button onPress={() => toggle(s().id)}>{copy("tools") + s().tools.length}</V2Button>
+            <V2Button
+              disabled={disabled() || !!blocked(s().provider) || refreshing()}
+              onPress={() => hub.act(props.pack.id, { type: "refresh", id: s().id })}
+            >
+              {refreshing() ? copy("refreshing") : copy("refresh")}
+            </V2Button>
+          </View>
+          <If when={Boolean(s().error)}><InlineBanner tone="err" title={s().error ?? ""} /></If>
+          <If when={expanded() === s().id}><View style={wrap}><Each of={s().tools}>{tool => <InspectorToolChip name={tool()} />}</Each></View></If>
+        </View>;
+      }}</Each>
     </If>
 
     <If when={hub.tab() === "permissions"}><Permissions hub={hub} pack={props.pack} /></If>
 
     <If when={hub.tab() === "ui"}>
       <Each of={props.pack.views}>{viewer => <View style={{ ...wrap, ...rule() }}>
-        <Mark index={viewer().id === "dataset" ? 5 : 0} />
+        <Mark index={props.pack.icon} />
         <View style={{ gap: SPACE.xs, flexGrow: 1 }}><Text style={type("lg", palette().ink, true)}>{viewer().name}</Text>
           <Text style={note()}>{viewer().owner === props.pack.id ? copy("includedIdle") : copy("sharedIdle")}</Text>
         </View>

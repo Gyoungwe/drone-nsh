@@ -4,12 +4,20 @@ import { SPACE } from "../../theme";
 import { pathBasename } from "../../lib/format";
 import { countDetectedAcpAgents } from "./helpers";
 import { ResourceComponentsPage } from "./ResourceComponentsPage";
-import { mockHubData } from "./plugins/demo-hub-data";
 import { createRpcPluginHubDataSource } from "./plugins/rpc-hub-data";
+import { EMPTY_HUB_STATE } from "./plugins/rpc-hub-mappers";
 import { ResourceHubScreen } from "./plugins/ResourceHubScreen";
 import { copy, local } from "./plugins/strings-plugins";
+import type { PluginHubDataSource } from "./plugins/types";
 import { usePluginHubState } from "./plugins/use-plugin-hub-state";
 import { pendingShelf, type ResourceLibraryScreenProps } from "./resource-route";
+
+const LEGACY_UNSUPPORTED_HUB_SOURCE: PluginHubDataSource = {
+  snapshot: () => EMPTY_HUB_STATE,
+  dispatch: () => {},
+  disconnect: () => {},
+  unsupported: () => true,
+};
 
 export * from "./resource-route";
 
@@ -19,7 +27,7 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
   const source = props.dataSource ?? (
     props.client.plugins
       ? createRpcPluginHubDataSource(props.client, () => props.activeProjectCwd)
-      : mockHubData()
+      : LEGACY_UNSUPPORTED_HUB_SOURCE
   );
   if (!props.dataSource && source.dispose) {
     effect(() => { cleanup(() => source.dispose?.()); });

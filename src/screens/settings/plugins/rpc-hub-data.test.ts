@@ -7,6 +7,9 @@ import type {
   PluginsListResult,
 } from "../../../client/protocol.generated";
 import { createRpcPluginHubDataSource } from "./rpc-hub-data";
+import { mapCatalogPack, mergeDetailIntoPack } from "./rpc-hub-mappers";
+import { stats } from "./HubParts";
+import { copy } from "./strings-plugins";
 import { usePluginHubState } from "./use-plugin-hub-state";
 
 function makeStubClient(overrides?: {
@@ -339,5 +342,170 @@ test("rpc hub invalidates in-flight refresh on disconnect, clears grants on time
   hub.launch("检查变异", undefined);
   expect(capturedMissing).toBe(true);
   expect(capturedViewer).toBe(undefined);
+  source.dispose?.();
+});
+
+test("P0-10 & P0-11: mapCatalogPack preserves real DTO counts/requiresAccount/sourceLabel, custom views are not collapsed, and default hub has zero mock data", () => {
+  const emptyHub = usePluginHubState();
+  expect(emptyHub.data().packs.length).toBe(0);
+  expect(Object.keys(emptyHub.data().accounts).length).toBe(0);
+  expect(Object.keys(emptyHub.data().grants).length).toBe(0);
+
+  const litPack = mapCatalogPack({
+    packId: "literature",
+    pluginKey: "builtin:literature",
+    sourceKey: "google-deepmind/science-skills",
+    name: ["文献检索与引文核验", "Literature"],
+    category: ["文献", "Literature"],
+    description: ["检索与核验", "Search"],
+    version: "1.2.0",
+    license: "Apache-2.0",
+    iconIndex: 0,
+    sourcesSummary: "PubMed",
+    prompts: [],
+    commands: [],
+    skillCount: 5,
+    mcpCount: 1,
+    viewCount: 1,
+    requiresAccount: false,
+    installed: true,
+    installId: "inst-lit",
+  }, undefined, undefined);
+  expect(stats(litPack)).toBe("5 Skill · 1 MCP · 1 视图");
+  expect(litPack.sourceLabel).toBe("google-deepmind/science-skills");
+
+  const genPack = mapCatalogPack({
+    packId: "genomics",
+    pluginKey: "builtin:genomics",
+    sourceKey: "google-deepmind/science-skills",
+    name: ["基因组与变异分析", "Genomics"],
+    category: ["基因", "Genomics"],
+    description: ["变异分析", "Variants"],
+    version: "1.4.0",
+    license: "Apache-2.0",
+    iconIndex: 1,
+    sourcesSummary: "AlphaGenome",
+    prompts: [],
+    commands: [],
+    skillCount: 13,
+    mcpCount: 0,
+    viewCount: 1,
+    requiresAccount: true,
+    installed: false,
+  }, undefined, undefined);
+  expect(stats(genPack)).toBe("13 Skill · 0 MCP · 1 视图");
+  expect(genPack.requiresAccount).toBe(true);
+
+  const detailed = mergeDetailIntoPack(genPack, {
+    pluginKey: "builtin:genomics",
+    sourceKey: "acme/custom-plugin",
+    revision: "abcdef123456",
+    name: ["基因组与变异分析", "Genomics"],
+    category: ["基因", "Genomics"],
+    description: ["变异分析", "Variants"],
+    version: "1.4.0",
+    license: "Apache-2.0",
+    sourcesSummary: "AlphaGenome",
+    availability: { installed: true, enabledInProject: true, accountStatus: "missing", health: "healthy" },
+    prompts: [],
+    commands: [],
+    providers: [{
+      provider: "github-remote",
+      displayName: ["GitHub 科研代码库", "GitHub Remote"],
+      domains: ["api.github.com"],
+      method: "oauth",
+      delivery: "bearer",
+      envKeys: [],
+      required: true,
+    }],
+    accounts: [],
+    grants: [],
+    skills: [{ id: "pubmed_database", name: "PubMed 生物医学文献检索", description: "检索摘要与全文", enabled: true, hasScripts: false, readableDoc: true }],
+    mcpServers: [],
+    permissions: [],
+    views: [{ id: "protein-3d", name: "Protein 3D Viewer", ownerPluginKey: "builtin:genomics", state: "idle", compatible: true }],
+  });
+  expect(detailed.skills[0]?.name).toBe("PubMed 生物医学文献检索");
+  expect(detailed.skills[0]?.description).toBe("检索摘要与全文");
+  expect(detailed.providers[0]?.displayName).toEqual(["GitHub 科研代码库", "GitHub Remote"]);
+  expect(detailed.views[0]?.id).toBe("protein-3d");
+  expect(detailed.sourceLabel).toBe("acme/custom-plugin @ abcdef12");
+});
+
+test("P0-4, P0-6 & P0-7: consumerId uses pluginKey, resign sends nextDomainsHash, and SCIENCE_SKILLS_OFFLINE blocks install with install error title", async () => {
+  const { client } = makeStubClient();
+  const captured: { connectConsumerId?: string; switchConsumerId?: string; resignHash?: string; installCalled: boolean } = {
+    installCalled: false,
+  };
+  (client.plugins!.accounts as unknown as {
+    connect: (i: { consumerId?: string }) => Promise<unknown>;
+    switch: (i: { consumerId?: string }) => Promise<unknown>;
+    resign: (i: { expectedDomainsHash: string }) => Promise<unknown>;
+    list: () => Promise<AccountsListResult>;
+  }).connect = async (i) => { captured.connectConsumerId = i.consumerId; return { ok: true }; };
+  (client.plugins!.accounts as unknown as { switch: (i: { consumerId?: string }) => Promise<unknown> }).switch = async (i) => {
+    captured.switchConsumerId = i.consumerId;
+    return { ok: true };
+  };
+  (client.plugins!.accounts as unknown as { resign: (i: { expectedDomainsHash: string }) => Promise<unknown> }).resign = async (i) => {
+    captured.resignHash = i.expectedDomainsHash;
+    return { ok: true };
+  };
+  (client.plugins!.accounts as unknown as { list: () => Promise<AccountsListResult> }).list = async () => ({
+    revision: 1,
+    accounts: [{ accountId: "acc-1", provider: "NCBI", label: "Lab", maskedHint: "•••• 4821", method: "api_key", createdAt: "" }],
+    grants: [{
+      grantId: "gr-drift",
+      accountId: "acc-1",
+      provider: "NCBI",
+      consumerKind: "plugin",
+      consumerId: "builtin:literature",
+      scope: "project",
+      domains: ["eutils.ncbi.nlm.nih.gov"],
+      domainsHash: "sha256:old-hash",
+      delivery: "env",
+      envKeys: ["NCBI_API_KEY"],
+      revision: "rev-2",
+      status: "paused_domain_drift",
+      driftDiff: {
+        previousDomainsHash: "sha256:old-hash",
+        nextDomainsHash: "sha256:new-hash",
+        addedDomains: ["batch.ncbi.nlm.nih.gov"],
+        removedDomains: [],
+        addedEnvKeys: [],
+        removedEnvKeys: [],
+      },
+      grantedAt: "",
+    }],
+  });
+  (client.plugins! as unknown as { preview: () => Promise<unknown>; install: () => Promise<unknown> }).preview = async () => ({
+    previewDigest: "dig-offline",
+    blocked: false,
+    risks: [{ severity: "warn", code: "SCIENCE_SKILLS_OFFLINE", message: "offline" }],
+  });
+  (client.plugins! as unknown as { install: () => Promise<unknown> }).install = async () => {
+    captured.installCalled = true;
+    return { ok: true };
+  };
+
+  const source = createRpcPluginHubDataSource(client, "/workspace/proj-a");
+  await new Promise((r) => setTimeout(r, 15));
+
+  await source.connectAccount?.("literature", { provider: "NCBI", method: "key", secret: "sk-1" });
+  expect(captured.connectConsumerId).toBe("builtin:literature");
+
+  source.dispatch("literature", { type: "switch", provider: "NCBI", accountId: "acc-1" });
+  await new Promise((r) => setTimeout(r, 15));
+  expect(captured.switchConsumerId).toBe("builtin:literature");
+
+  source.dispatch("literature", { type: "sign", provider: "NCBI" });
+  await new Promise((r) => setTimeout(r, 15));
+  expect(captured.resignHash).toBe("sha256:new-hash");
+
+  source.dispatch("literature", { type: "install", installed: true });
+  await new Promise((r) => setTimeout(r, 15));
+  expect(captured.installCalled).toBe(false);
+  expect(source.errorTitle?.()).toBe(copy("actionErrorInstall"));
+  expect(source.error?.()).toBe(copy("offlineInstallBlocked"));
   source.dispose?.();
 });

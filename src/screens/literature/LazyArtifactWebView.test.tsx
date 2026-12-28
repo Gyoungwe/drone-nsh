@@ -12,6 +12,7 @@ import {
 import { createWorkbenchWindowRegistry } from "../shell/workbench-window-registry";
 import { collectLayoutPanelKeys } from "../shell/window-layout-ops";
 import {
+  buildSidecarThemeVariables,
   decoratePreviewHtml,
   isSidecarBlockedNavError,
   parseSidecarInboundMessage,
@@ -266,5 +267,63 @@ test("in-flight openSidecarInDock from Project A is stopped and aborted if Proje
   });
   expect(resB?.instanceId).toBe("live-proj-b");
   expect(collectLayoutPanelKeys(registry.mainLayout()).includes("sidecar:live-proj-b")).toBe(true);
+  clearAllSidecarRecords();
+});
+
+test("P0-2 & P1-3: openSidecarInDock isolates different sessions, normalizes shared dataset owner, passes themeMode, and parses sidecar:export_csv & reviewSnippet", async () => {
+  clearAllSidecarRecords();
+  const registry = createWorkbenchWindowRegistry();
+  const openCalls: Array<{ pluginKey: string; viewId: string; sessionId?: string; themeMode?: string }> = [];
+  let seq = 0;
+  const client = {
+    plugins: {
+      openSidecar: async (input: { pluginKey: string; viewId: string; sessionId?: string; themeMode?: string }) => {
+        openCalls.push(input);
+        const id = `sess-sc-${++seq}`;
+        return {
+          instanceId: id,
+          pluginKey: input.pluginKey,
+          viewId: input.viewId,
+          panelKey: `sidecar:${id}`,
+          state: "running",
+          url: `http://127.0.0.1:${46000 + seq}/bootstrap`,
+        };
+      },
+      stopSidecar: async () => ({ ok: true as const }),
+    },
+  } as unknown as DroneClient;
+
+  // Genomics pack opening `dataset` normalizes to canonical owner `builtin:compute`.
+  const s1 = await openSidecarInDock({
+    registry, client, pluginKey: "builtin:genomics", viewId: "dataset", cwd: "/proj/a", sessionId: "sess-1", themeMode: "glass",
+  });
+  expect(openCalls[0]?.pluginKey).toBe("builtin:compute");
+  expect(openCalls[0]?.themeMode).toBe("glass");
+
+  // Same session + compute pack reuses existing sidecar instead of spawning duplicate.
+  const s1Again = await openSidecarInDock({
+    registry, client, pluginKey: "builtin:compute", viewId: "dataset", cwd: "/proj/a", sessionId: "sess-1",
+  });
+  expect(s1Again?.instanceId).toBe(s1?.instanceId);
+  expect(openCalls.length).toBe(1);
+
+  // Second session in the same project gets its own isolated sidecar instance.
+  const s2 = await openSidecarInDock({
+    registry, client, pluginKey: "builtin:genomics", viewId: "dataset", cwd: "/proj/a", sessionId: "sess-2",
+  });
+  expect(s2?.instanceId).not.toBe(s1?.instanceId);
+  expect(openCalls.length).toBe(2);
+
+  // Inbound message parser handles export_csv and reviewSnippet alias; theme variables expose CSS custom props.
+  expect(parseSidecarInboundMessage(JSON.stringify({ type: "sidecar:export_csv" }))).toEqual({ type: "sidecar:export_csv" });
+  expect(parseSidecarInboundMessage(JSON.stringify({
+    type: "sidecar:review_snippet",
+    reviewSnippet: "Claim 03 supported",
+    locator: "Fig. 2B",
+  }))).toEqual({ type: "sidecar:review_snippet", text: "Claim 03 supported", locator: "Fig. 2B" });
+  const vars = buildSidecarThemeVariables("glass");
+  expect(vars["--drone-theme-mode"]).toBe("glass");
+  expect(Boolean(vars["--bg"])).toBe(true);
+  expect(Boolean(vars["--accent"])).toBe(true);
   clearAllSidecarRecords();
 });

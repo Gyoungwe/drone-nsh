@@ -1,7 +1,7 @@
 import { cleanup, effect, signal, Text, View } from "nsh";
-import { language } from "../i18n";
 import { InlineBanner, MetaTag, StatusChip, V2Button } from "../primitives";
 import { LazyArtifactWebView } from "../screens/literature/LazyArtifactWebView";
+import { copy } from "../screens/settings/plugins/strings-plugins";
 import { panelKeyFor } from "../screens/shell/panel-registry";
 import { workbenchWindowRegistry } from "../screens/shell/workbench-window-registry";
 import { droneThemePreset, palette, SPACE, TYPOGRAPHY } from "../theme";
@@ -16,8 +16,8 @@ export interface SidecarDockPanelProps {
 }
 
 export function SidecarDockPanel(props: SidecarDockPanelProps) {
-  const isZh = () => language() === "zh";
   const blockedNotice = signal<string | null>(null);
+  const exportNotice = signal<{ readonly tone: "ok" | "err"; readonly text: string } | null>(null);
   const restarting = signal(false);
   const record = () => getSidecarRecord(props.instanceId);
 
@@ -44,11 +44,42 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
     if (!api) { staleRestored.set(true); return; }
     let cancelled = false;
     void api.sidecarStatus({ instanceId: props.instanceId }).then(
-      () => { if (!cancelled) staleRestored.set(true); },
+      (list) => {
+        if (cancelled) return;
+        const live = list.find((item) => item.instanceId === props.instanceId && item.state === "running");
+        if (live) {
+          void openSidecarInDock({
+            registry: workbenchWindowRegistry,
+            client: props.app.client(),
+            pluginKey: live.pluginKey,
+            viewId: live.viewId,
+            cwd: props.app.activeCwd(),
+            sessionId: props.app.activeSessionId() ?? undefined,
+          }).then(
+            (reconnected) => { if (!cancelled && !reconnected) staleRestored.set(true); },
+            () => { if (!cancelled) staleRestored.set(true); },
+          );
+          return;
+        }
+        staleRestored.set(true);
+      },
       () => { if (!cancelled) staleRestored.set(true); },
     );
     return () => { cancelled = true; };
   });
+
+  const handleExportCsv = async () => {
+    const api = props.app.client().plugins;
+    if (!api) return;
+    try {
+      const res = await api.sidecarAction({ instanceId: props.instanceId, action: "export_csv" });
+      exportNotice.set(res.ok
+        ? { tone: "ok", text: copy("sidecarExportDone") }
+        : { tone: "err", text: res.error || copy("sidecarExportFailed") });
+    } catch {
+      exportNotice.set({ tone: "err", text: copy("sidecarExportFailed") });
+    }
+  };
 
   const handleClose = () => {
     void closeSidecarInDock({
@@ -63,6 +94,7 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
     if (!rec || restarting()) return;
     restarting.set(true);
     blockedNotice.set(null);
+    exportNotice.set(null);
     try {
       await closeSidecarInDock({
         registry: workbenchWindowRegistry,
@@ -76,6 +108,7 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
         viewId: rec.viewId,
         cwd: rec.cwd || props.app.activeCwd(),
         sessionId: rec.sessionId ?? props.app.activeSessionId() ?? undefined,
+        themeMode: themeMode(),
       });
     } finally {
       restarting.set(false);
@@ -84,7 +117,7 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
 
   const viewTitle = () => {
     const rec = record();
-    if (!rec) return isZh() ? "交互视图" : "Sidecar View";
+    if (!rec) return copy("sidecarViewFallback");
     if (rec.viewId === "citations") return "Citations Viewer";
     if (rec.viewId === "dataset") return "Curated Dataset Viewer";
     return rec.viewId;
@@ -112,7 +145,7 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
         }}
       >
         <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: SPACE.sm, minWidth: 0 }}>
-          <MetaTag tone="accent">{isZh() ? "交互视图" : "Sidecar"}</MetaTag>
+          <MetaTag tone="accent">{copy("sidecarTag")}</MetaTag>
           <Text
             style={{
               flex: 1,
@@ -132,10 +165,10 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
             testID="sidecar-status-chip"
           >
             {record()?.error
-              ? (isZh() ? "异常" : "Error")
+              ? copy("errorState")
               : record()?.url
-                ? (isZh() ? "运行中" : "Running")
-                : (isZh() ? "待握手" : "Standby")}
+                ? copy("running")
+                : copy("sidecarStandby")}
           </StatusChip>
           <If when={Boolean(record())}>
             <V2Button
@@ -145,7 +178,7 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
               testID="sidecar-restart-btn"
               onPress={() => void handleRestart()}
             >
-              {isZh() ? "重启" : "Restart"}
+              {copy("sidecarRestart")}
             </V2Button>
           </If>
           <V2Button
@@ -154,7 +187,7 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
             testID="sidecar-stop-close-btn"
             onPress={handleClose}
           >
-            {isZh() ? "停止并关闭" : "Stop & Close"}
+            {copy("sidecarStopClose")}
           </V2Button>
         </View>
       </View>
@@ -164,10 +197,10 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
           <InlineBanner
             tone="warn"
             testID="sidecar-blocked-nav"
-            title={isZh() ? "已拦截未授权的外域跳转" : "Blocked unauthorized external navigation"}
+            title={copy("sidecarBlockedNav")}
             actions={
               <V2Button size="xs" variant="ghost" onPress={() => blockedNotice.set(null)}>
-                {isZh() ? "知道了" : "Dismiss"}
+                {copy("sidecarDismiss")}
               </V2Button>
             }
           >
@@ -176,18 +209,31 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
         </View>
       </If>
 
+      <If when={Boolean(exportNotice())}>
+        <View style={{ paddingHorizontal: SPACE.md, paddingTop: SPACE.sm }}>
+          <InlineBanner
+            tone={exportNotice()?.tone === "err" ? "err" : "ok"}
+            testID="sidecar-export-notice"
+            title={exportNotice()?.text ?? ""}
+            actions={
+              <V2Button size="xs" variant="ghost" onPress={() => exportNotice.set(null)}>
+                {copy("sidecarDismiss")}
+              </V2Button>
+            }
+          />
+        </View>
+      </If>
+
       <If when={!record() && staleRestored()}>
         <View style={{ flex: 1, padding: SPACE.xl, gap: SPACE.md, justifyContent: "center", alignItems: "center" }}>
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "600", color: palette().ink }}>
-            {isZh() ? "此交互视图需要重新启动" : "This sidecar view needs to be reopened"}
+            {copy("sidecarNeedReopenTitle")}
           </Text>
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, textAlign: "center" }}>
-            {isZh()
-              ? "为保护会话安全，重启后不会持久化临时凭证。请从资源库或当前对话重新打开视图。"
-              : "Temporary session tickets are never persisted across restarts. Reopen the view from Resources or the active chat."}
+            {copy("sidecarNeedReopenDesc")}
           </Text>
           <V2Button variant="secondary" size="sm" testID="sidecar-dismiss-stale" onPress={handleClose}>
-            {isZh() ? "关闭面板" : "Close Panel"}
+            {copy("sidecarClosePanel")}
           </V2Button>
         </View>
       </If>
@@ -208,6 +254,7 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
             csrfToken: record()!.csrfToken,
             themeMode: themeMode(),
             onReviewSnippet: props.onReviewSnippet,
+            onExportCsv: () => void handleExportCsv(),
             onBlockedNavigation: (detail) => blockedNotice.set(detail),
             onBootstrapConsumed: () => consumeSidecarBootstrapTicket(props.instanceId),
           }}

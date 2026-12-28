@@ -1,4 +1,5 @@
 import type {
+  AccountSummaryDto,
   AccountsListResult,
   GrantSummaryDto,
   PluginCatalogPackDto,
@@ -6,16 +7,44 @@ import type {
   PluginInstalledSummaryDto,
   PluginProviderRequirementDto,
 } from "../../../client/protocol.generated";
+import { copy } from "./strings-plugins";
 import type {
   Account,
   Grant,
+  PackAction,
   PackMcpServer,
   PackProviderAccount,
   PackUiView,
   PluginHubState,
   SciencePackDetail,
-  Viewer,
 } from "./types";
+
+export type HubErrorKind = "load" | "install" | "remove" | "auth" | "resign" | "refresh" | "permission" | "skill";
+
+export function titleForHubErrorKind(kind: HubErrorKind): string {
+  switch (kind) {
+    case "install": return copy("actionErrorInstall");
+    case "remove": return copy("actionErrorRemove");
+    case "auth": return copy("actionErrorAuth");
+    case "resign": return copy("actionErrorResign");
+    case "refresh": return copy("actionErrorRefresh");
+    case "permission": return copy("actionErrorPermission");
+    case "skill": return copy("actionErrorSkill");
+    default: return copy("rpcLoadFailed");
+  }
+}
+
+export function resolveActionMeta(packId: string, action: PackAction): { readonly busyKey: string; readonly errorKind: HubErrorKind } {
+  switch (action.type) {
+    case "install": return { busyKey: `install:${packId}`, errorKind: action.installed ? "install" : "remove" };
+    case "skill": return { busyKey: `skill:${packId}:${action.id}`, errorKind: "skill" };
+    case "refresh": return { busyKey: `refresh:${packId}:${action.id}`, errorKind: "refresh" };
+    case "revoke": return { busyKey: `revoke:${packId}:${action.id ?? "all"}`, errorKind: "permission" };
+    case "sign": return { busyKey: `sign:${packId}:${action.provider}`, errorKind: "resign" };
+    case "switch":
+    case "addAccount": return { busyKey: `auth:${packId}:${action.provider}`, errorKind: "auth" };
+  }
+}
 
 export interface PackRpcMeta {
   readonly pluginKey: string;
@@ -35,8 +64,18 @@ function mapAuthMethod(method: PluginProviderRequirementDto["method"]): PackProv
   return method === "oauth" ? "oauth" : method === "email" ? "email" : "key";
 }
 
-function toViewer(id: string): Viewer {
-  return id === "dataset" ? "dataset" : "citations";
+function formatSourceLabel(
+  sourceKey: string | undefined,
+  revision: string | undefined,
+  packId?: string,
+): string {
+  const cleanKey = (sourceKey ?? "").trim();
+  const shortRev = revision?.trim() ? revision.trim().slice(0, 8) : "";
+  if ((!cleanKey || cleanKey === "builtin") && packId === "workspace") {
+    return "Drone Connectors";
+  }
+  if (!cleanKey) return shortRev ? `builtin @ ${shortRev}` : "builtin";
+  return shortRev ? `${cleanKey} @ ${shortRev}` : cleanKey;
 }
 
 export function mapCatalogPack(
@@ -44,15 +83,16 @@ export function mapCatalogPack(
   installed: PluginInstalledSummaryDto | undefined,
   prev: SciencePackDetail | undefined,
 ): SciencePackDetail {
-  const fallbackViews: PackUiView[] = pack.viewCount > 0
-    ? [pack.packId === "compute"
-      ? { id: "dataset", name: "Curated Dataset Viewer", owner: pack.packId }
-      : { id: "citations", name: "Citations Viewer", owner: pack.packId }]
-    : [];
+  const packId = pack.packId || pack.pluginKey;
   return {
-    id: pack.packId || pack.pluginKey,
+    id: packId,
     pluginKey: pack.pluginKey,
     requiresAccount: pack.requiresAccount,
+    accountStatus: installed?.availability.accountStatus ?? prev?.accountStatus,
+    skillCount: installed?.skillCount ?? pack.skillCount,
+    mcpCount: installed?.mcpCount ?? pack.mcpCount,
+    viewCount: installed?.viewCount ?? pack.viewCount,
+    sourceLabel: formatSourceLabel(installed?.sourceKey ?? pack.sourceKey, installed?.revision, packId),
     icon: pack.iconIndex,
     name: pack.name,
     category: pack.category,
@@ -68,14 +108,14 @@ export function mapCatalogPack(
     providers: prev?.providers ?? [],
     servers: prev?.servers ?? [],
     permissions: prev?.permissions ?? [],
-    views: prev?.views ?? fallbackViews,
+    views: prev?.views ?? [],
   };
 }
 
 export function mergeDetailIntoPack(base: SciencePackDetail | undefined, detail: PluginDetailDto): SciencePackDetail {
   const id = base?.id ?? detail.pluginKey;
   const views: PackUiView[] = detail.views.map((v) => ({
-    id: toViewer(v.id),
+    id: v.id,
     name: v.name,
     owner: v.ownerPluginKey === detail.pluginKey ? id : v.ownerPluginKey,
   }));
@@ -93,6 +133,11 @@ export function mergeDetailIntoPack(base: SciencePackDetail | undefined, detail:
     id,
     pluginKey: detail.pluginKey,
     requiresAccount: detail.providers.some((p) => p.required),
+    accountStatus: detail.availability.accountStatus,
+    skillCount: detail.skills.length,
+    mcpCount: detail.mcpServers.length,
+    viewCount: detail.views.length,
+    sourceLabel: formatSourceLabel(detail.sourceKey, detail.revision, id),
     icon: base?.icon ?? 0,
     name: detail.name,
     category: detail.category,
@@ -106,16 +151,22 @@ export function mergeDetailIntoPack(base: SciencePackDetail | undefined, detail:
     commands: detail.commands.map((c) => ({ name: c.name, task: c.task })),
     skills: detail.skills.map((s) => ({
       id: s.id,
+      name: s.name,
+      description: s.description,
+      summary: s.summary,
       enabled: s.enabled,
       hasScripts: s.hasScripts,
       readableDoc: s.readableDoc,
     })),
     providers: detail.providers.map((p) => ({
       provider: p.provider,
+      displayName: p.displayName,
       domains: [...p.domains],
       method: mapAuthMethod(p.method),
+      delivery: p.delivery,
       required: p.required,
       keyGuideUrl: p.keyGuideUrl,
+      privacyNote: p.privacyNote,
     })),
     servers,
     permissions: detail.permissions.map((r) => ({ id: r.ruleId, label: r.label, scope: r.scope })),
@@ -123,13 +174,52 @@ export function mergeDetailIntoPack(base: SciencePackDetail | undefined, detail:
   };
 }
 
-export function mapAccountsRecord(res: AccountsListResult): Record<string, Account[]> {
-  const out: Record<string, Account[]> = {};
-  for (const a of res.accounts) {
-    const label = a.maskedHint ? `${a.label} · ${a.maskedHint}` : a.label;
-    (out[a.provider] ??= []).push({ id: a.accountId, label: [label, label] });
+export function mergeAccountsIntoRecord(
+  base: Record<string, Account[]>,
+  incoming: readonly AccountSummaryDto[],
+): Record<string, Account[]> {
+  const out: Record<string, Account[]> = { ...base };
+  for (const a of incoming) {
+    const list = [...(out[a.provider] ?? [])];
+    if (!list.some((item) => item.id === a.accountId)) {
+      const label = a.maskedHint ? `${a.label} · ${a.maskedHint}` : a.label;
+      list.push({ id: a.accountId, label: [label, label] });
+    }
+    out[a.provider] = list;
   }
   return out;
+}
+
+export function mapAccountsRecord(res: AccountsListResult): Record<string, Account[]> {
+  return mergeAccountsIntoRecord({}, res.accounts);
+}
+
+export function applyDetailToHubState(
+  prev: PluginHubState,
+  packId: string,
+  detail: PluginDetailDto,
+  meta: PackRpcMeta,
+): PluginHubState {
+  const existing = prev.packs.find((p) => p.id === packId);
+  const merged = mergeDetailIntoPack(existing, detail);
+  const packs = existing ? prev.packs.map((p) => (p.id === packId ? merged : p)) : [...prev.packs, merged];
+  const accounts = mergeAccountsIntoRecord(prev.accounts, detail.accounts);
+  const grants = { ...prev.grants };
+  const prefix = `${packId}/`;
+  for (const k of Object.keys(grants)) {
+    if (k.startsWith(prefix)) delete grants[k];
+  }
+  meta.grantsByProvider.clear();
+  for (const g of detail.grants) {
+    if (g.status === "revoked") continue;
+    meta.grantsByProvider.set(g.provider, g);
+    grants[`${packId}/${g.provider}`] = {
+      accountId: g.accountId,
+      paused: g.status === "paused_domain_drift" || g.status === "expired",
+      driftDiff: g.driftDiff ?? null,
+    };
+  }
+  return { ...prev, packs, accounts, grants };
 }
 
 export function mapGrantsRecord(

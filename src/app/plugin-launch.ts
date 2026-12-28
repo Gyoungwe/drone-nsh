@@ -1,3 +1,5 @@
+import type { PluginViewerKind } from "../client/protocol.generated";
+
 export interface PluginPromptLaunchRequest {
   readonly launchId?: string;
   readonly pluginKey: string;
@@ -5,7 +7,7 @@ export interface PluginPromptLaunchRequest {
   readonly promptText: string;
   readonly cwd?: string | null;
   readonly requiredAccountMissing?: boolean;
-  readonly viewerId?: "citations" | "dataset";
+  readonly viewerId?: PluginViewerKind;
 }
 
 export interface PluginPromptLaunchDeps {
@@ -18,7 +20,7 @@ export interface PluginPromptLaunchDeps {
   readonly openAccountTab?: (pluginKey: string) => void;
   readonly openSidecarView?: (input: {
     readonly pluginKey: string;
-    readonly viewId: "citations" | "dataset";
+    readonly viewId: PluginViewerKind;
     readonly cwd: string;
     readonly sessionId?: string;
   }) => Promise<void> | void;

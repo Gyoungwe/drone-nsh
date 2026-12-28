@@ -29,8 +29,9 @@ test("parseSafeHttpsUrl strictly enforces canonical https: URLs and rejects unsa
   expect(parseSafeHttpsUrl("https://example.org/a b")).toBe(null);
 });
 
-test("validateGithubPluginSource accepts valid GitHub repos and rejects URL/flag/scheme injection", () => {
-  expect(validateGithubPluginSource("google-deepmind/science-skills")).toBe("google-deepmind/science-skills");
+test("validateGithubPluginSource normalizes owner/repo to HTTPS GitHub URL and rejects URL/flag/scheme injection", () => {
+  expect(validateGithubPluginSource("google-deepmind/science-skills")).toBe("https://github.com/google-deepmind/science-skills");
+  expect(validateGithubPluginSource("google-deepmind/science-skills.git")).toBe("https://github.com/google-deepmind/science-skills");
   expect(validateGithubPluginSource("https://github.com/google-deepmind/science-skills")).toBe("https://github.com/google-deepmind/science-skills");
   expect(validateGithubPluginSource("https://github.com/google-deepmind/science-skills.git")).toBe("https://github.com/google-deepmind/science-skills");
   expect(validateGithubPluginSource("http://github.com/google-deepmind/science-skills")).toBe(null);

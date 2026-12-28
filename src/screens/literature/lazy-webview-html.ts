@@ -13,6 +13,28 @@ export interface SidecarThemeTokens {
   readonly primary: string;
 }
 
+export function buildSidecarThemeVariables(mode: "warm" | "glass"): Readonly<Record<string, string>> {
+  const p = palette();
+  return {
+    "--drone-canvas": p.canvas,
+    "--drone-surface": p.surface,
+    "--drone-surface-subtle": p.surfaceSubtle,
+    "--drone-ink": p.ink,
+    "--drone-ink-muted": p.inkMuted,
+    "--drone-border": p.border,
+    "--drone-primary": p.primary,
+    "--drone-accent": p.primary,
+    "--drone-theme-mode": mode,
+    "--bg": p.canvas,
+    "--surface": p.surface,
+    "--ink": p.ink,
+    "--ink-muted": p.inkMuted,
+    "--border": p.border,
+    "--primary": p.primary,
+    "--accent": p.primary,
+  };
+}
+
 export function isLocalPdf(kind: string, path: string): boolean {
   return kind === "pdf" && /^(?:\/(?!\/)|[A-Za-z]:[\\/])/.test(path) && /\.pdf$/i.test(path);
 }
@@ -157,21 +179,36 @@ export function isSidecarBlockedNavError(err: unknown): boolean {
 
 export type SidecarInboundMessage =
   | { readonly type: "sidecar:ready"; readonly instanceId?: string }
-  | { readonly type: "sidecar:review_snippet"; readonly text: string; readonly locator?: string };
+  | { readonly type: "sidecar:review_snippet"; readonly text: string; readonly locator?: string }
+  | { readonly type: "sidecar:export_csv" };
 
 export function parseSidecarInboundMessage(raw: string): SidecarInboundMessage | null {
   if (typeof raw !== "string" || raw.length === 0 || raw.length > MAX_SIDECAR_RAW_MESSAGE_LEN) return null;
   const parsed = tryParseBridgePayload(raw);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-  const rec = parsed as { readonly type?: unknown; readonly text?: unknown; readonly locator?: unknown; readonly instanceId?: unknown };
+  const rec = parsed as {
+    readonly type?: unknown;
+    readonly text?: unknown;
+    readonly reviewSnippet?: unknown;
+    readonly locator?: unknown;
+    readonly instanceId?: unknown;
+  };
   if (rec.type === "sidecar:ready") {
     if (rec.instanceId !== undefined && (typeof rec.instanceId !== "string" || !isOpaqueSidecarId(rec.instanceId))) {
       return null;
     }
     return rec.instanceId ? { type: "sidecar:ready", instanceId: rec.instanceId } : { type: "sidecar:ready" };
   }
-  if ((rec.type === "sidecar:review_snippet" || rec.type === "sidecar:send-message") && typeof rec.text === "string") {
-    const cleanText = rec.text.replace(ANSI_ESCAPE_RE, "").replace(CONTROL_CHARS_RE, "").trim();
+  if (rec.type === "sidecar:export_csv") {
+    return { type: "sidecar:export_csv" };
+  }
+  const rawSnippet = typeof rec.text === "string"
+    ? rec.text
+    : typeof rec.reviewSnippet === "string"
+      ? rec.reviewSnippet
+      : null;
+  if ((rec.type === "sidecar:review_snippet" || rec.type === "sidecar:send-message") && rawSnippet !== null) {
+    const cleanText = rawSnippet.replace(ANSI_ESCAPE_RE, "").replace(CONTROL_CHARS_RE, "").trim();
     if (!cleanText) return null;
     const text = cleanText.length > MAX_SIDECAR_SNIPPET_LEN ? cleanText.slice(0, MAX_SIDECAR_SNIPPET_LEN) : cleanText;
     let locator: string | undefined;

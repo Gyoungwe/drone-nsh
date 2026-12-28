@@ -62,7 +62,18 @@ export function DiscoveryGrid(props: HubProps & { acpCount?: number }) {
       <Each of={hub.results()} key={p => p.id}>{p => <PackCard pack={p()} hub={hub}
         width={Math.floor((available() + SPACE.lg) / columns()) - SPACE.lg} />}</Each>
     </View>
-    <If when={!hub.results().length}><Text style={note()}>{copy("tryAnotherSourceOrTask")}</Text></If>
+    <If when={hub.loading() && !hub.data().packs.length}>
+      <Text testID="hub-loading-state" style={note()}>{copy("loadingPlugins")}</Text>
+    </If>
+    <If when={!hub.loading() && !hub.data().packs.length && !hub.error()}>
+      <View testID="hub-empty-state" style={{ ...wrap, gap: SPACE.md }}>
+        <Text style={note()}>{copy("emptyPluginsCatalog")}</Text>
+        <V2Button size="sm" variant="secondary" onPress={hub.refresh}>{copy("rpcRetry")}</V2Button>
+      </View>
+    </If>
+    <If when={!hub.loading() && hub.data().packs.length > 0 && !hub.results().length}>
+      <Text style={note()}>{copy("tryAnotherSourceOrTask")}</Text>
+    </If>
   </InsetScrollArea>;
 }
 

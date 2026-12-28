@@ -1,4 +1,6 @@
 import { openUrl, View, type JSX } from "nsh";
+import { isSidecarStatusChangedEvent } from "../client";
+import type { SidecarStatusChangedEvent } from "../client/protocol.generated";
 import { ActiveSwarmPill, ConversationScreen } from "../screens/conversation";
 import { classifyAttachmentKind } from "../screens/conversation/files";
 import { dispatchConversationLink } from "./artifact-path-resolver";
@@ -11,7 +13,7 @@ import { workbenchWindowRegistry } from "../screens/shell/workbench-window-regis
 import { surfaceProps } from "../theme";
 import { DockRegistryPanelContent } from "./DockPanelContent";
 import { SidecarDockPanel } from "./SidecarDockPanel";
-import { pruneCrossProjectSidecarPanels } from "./sidecar-layout";
+import { normalizeSidecarOwnerPluginKey, openSidecarInDock, pruneCrossProjectSidecarPanels } from "./sidecar-layout";
 import type { DroneAppController } from "./use-drone-app";
 import type { createMemoryLifecycleWiring } from "./memory-lifecycle-wiring";
 import { resolveSessionProjectCwd } from "./session-workspace-focus";
@@ -157,7 +159,26 @@ export function registerDroneDockPanels(deps: DockPanelRendererDeps): () => void
     },
     isStageActive: () => isStageActiveInRegistry(workbenchWindowRegistry),
   });
+  const unsubscribeSidecar = deps.app.client().events.subscribe((event) => {
+    if (!isSidecarStatusChangedEvent(event) || event.status !== "running") return;
+    const ext = event as SidecarStatusChangedEvent & {
+      readonly sessionId?: string;
+      readonly pluginKey?: string;
+    };
+    const activeSid = deps.app.activeSessionId();
+    if (!ext.sessionId || !activeSid || ext.sessionId !== activeSid) return;
+    const pluginKey = normalizeSidecarOwnerPluginKey(ext.pluginKey ?? "", event.viewId);
+    void openSidecarInDock({
+      registry: workbenchWindowRegistry,
+      client: deps.app.client(),
+      pluginKey,
+      viewId: event.viewId,
+      cwd: deps.app.activeCwd(),
+      sessionId: ext.sessionId,
+    });
+  });
   return () => {
+    unsubscribeSidecar();
     deps.app.setNewSessionRevealHook(undefined);
     deps.app.setProjectSwitchHook(undefined);
     unregister();

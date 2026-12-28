@@ -1,10 +1,11 @@
 import { signal } from "nsh";
 import type { DroneClient } from "../client";
-import type { PluginSidecarState, PluginViewerKind, PluginsSidecarStatusDto } from "../client/protocol.generated";
+import type { PluginSidecarState, PluginViewerKind, PluginsOpenSidecarInput, PluginsSidecarStatusDto } from "../client/protocol.generated";
 import { extractLoopbackOrigin, isOpaqueSidecarId, validateSidecarEndpoint } from "../screens/literature/lazy-webview-html";
 import { panelKeyFor } from "../screens/shell/panel-registry";
 import { focusPanelKey, insertPanelKey, layoutHasPanelKey } from "../screens/shell/window-layout-ops";
 import type { WorkbenchWindowRegistry } from "../screens/shell/workbench-window-registry";
+import { droneThemePreset } from "../theme";
 import { isSameProjectScope } from "./job-project-scope";
 
 export { extractLoopbackOrigin };
@@ -32,6 +33,14 @@ let projectSwitchEpoch = 0;
 let activeProjectCwd: string | undefined;
 
 const normalizeProjectKey = (cwd: string | undefined) => (cwd ?? "").trim().replace(/\/+$/, "");
+const normalizeSessionKey = (sessionId: string | undefined) => (sessionId ?? "").trim();
+
+/** Normalize shared built-in sidecar views to their canonical owner pluginKey (P0-2). */
+export function normalizeSidecarOwnerPluginKey(pluginKey: string, viewId: PluginViewerKind): string {
+  if (viewId === "citations") return "builtin:literature";
+  if (viewId === "dataset") return "builtin:compute";
+  return pluginKey;
+}
 
 export const getSidecarRecord = (instanceId: string) => records().get(instanceId);
 export const listSidecarRecords = () => [...records().values()];
@@ -72,15 +81,23 @@ export function clearSidecarRecord(instanceId: string): void {
   });
 }
 
-/** Find an existing live sidecar matching `(pluginKey, viewId, cwd)` (isolates different projects). */
+/** Find an existing live sidecar matching `(ownerPluginKey, viewId, cwd, sessionId)` (isolates projects & sessions). */
 export function findMatchingSidecarRecord(
   pluginKey: string,
   viewId: PluginViewerKind,
   cwd: string | undefined,
+  sessionId?: string,
 ): SidecarInstanceRecord | undefined {
+  const normOwner = normalizeSidecarOwnerPluginKey(pluginKey, viewId);
   const normCwd = normalizeProjectKey(cwd);
+  const normSession = normalizeSessionKey(sessionId);
   for (const rec of records().values()) {
-    if (rec.pluginKey === pluginKey && rec.viewId === viewId && normalizeProjectKey(rec.cwd) === normCwd) {
+    if (
+      normalizeSidecarOwnerPluginKey(rec.pluginKey, rec.viewId) === normOwner &&
+      rec.viewId === viewId &&
+      normalizeProjectKey(rec.cwd) === normCwd &&
+      normalizeSessionKey(rec.sessionId) === normSession
+    ) {
       if (rec.state !== "stopped" && rec.state !== "failed") return rec;
     }
   }
@@ -112,8 +129,11 @@ export async function openSidecarInDock(input: {
   readonly viewId: PluginViewerKind;
   readonly cwd?: string;
   readonly sessionId?: string;
+  readonly themeMode?: "warm" | "glass";
 }): Promise<SidecarInstanceRecord | null> {
-  const existing = findMatchingSidecarRecord(input.pluginKey, input.viewId, input.cwd);
+  const ownerPluginKey = normalizeSidecarOwnerPluginKey(input.pluginKey, input.viewId);
+  const normSession = normalizeSessionKey(input.sessionId);
+  const existing = findMatchingSidecarRecord(ownerPluginKey, input.viewId, input.cwd, normSession || undefined);
   if (existing) {
     focusOrInsertSidecarPanel(input.registry, existing.panelKey);
     return existing;
@@ -122,17 +142,21 @@ export async function openSidecarInDock(input: {
   if (!api) return null;
   const normCwd = normalizeProjectKey(input.cwd);
   const epoch = projectSwitchEpoch;
-  const flightKey = `${epoch}::${input.pluginKey}::${input.viewId}::${normCwd}`;
+  const flightKey = `${epoch}::${ownerPluginKey}::${input.viewId}::${normCwd}::${normSession}`;
   const pending = inFlightOpens.get(flightKey);
   if (pending) return pending;
 
+  const themeMode: "warm" | "glass" = input.themeMode ?? (droneThemePreset() === "light-glass" ? "glass" : "warm");
+  const openPayload: PluginsOpenSidecarInput & { readonly themeMode?: "warm" | "glass" } = {
+    pluginKey: ownerPluginKey,
+    viewId: input.viewId,
+    cwd: input.cwd,
+    sessionId: normSession || undefined,
+    themeMode,
+  };
+
   const task = (async (): Promise<SidecarInstanceRecord | null> => {
-    const status: PluginsSidecarStatusDto = await api.openSidecar({
-      pluginKey: input.pluginKey,
-      viewId: input.viewId,
-      cwd: input.cwd,
-      sessionId: input.sessionId,
-    });
+    const status: PluginsSidecarStatusDto = await api.openSidecar(openPayload);
     const staleProject =
       epoch !== projectSwitchEpoch ||
       (activeProjectCwd !== undefined && (!activeProjectCwd || !normCwd || !isSameProjectScope(normCwd, activeProjectCwd)));

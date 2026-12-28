@@ -65,7 +65,7 @@ test("paused domain drift grant blocks account switching until re-signed, and di
 });
 
 test("search, filters, independent capability state and exclusive permission reset", () => {
-  const hub = usePluginHubState();
+  const hub = usePluginHubState("discover", mockHubData());
   expect([366, 736, 1040, 1400].map(gridColumns)).toEqual([1, 2, 3, 3]);
   hub.query.set("/citation-audit");
   expect(hub.results().map(p => p.id)).toEqual(["literature"]);
@@ -83,20 +83,33 @@ test("search, filters, independent capability state and exclusive permission res
   expect(hub.current()?.servers[0]?.refreshed).toBe(true);
 });
 
-test("native discovery, real driftDiff resign, SKILL.md modal, import wizard, and advanced components", async () => {
-  const app = await open("../../../../__app_harness__.tsx", { platform: "macos", width: 1440, height: 900 });
-  await app.waitFor("id:screen-home");
-  await app.press("id:sidebar-nav-resources");
+test("real-RPC discovery counts, uninstall confirmation, readable skills, import security diff, driftDiff resign, and legacy fallback", async () => {
+  // 1) Real-RPC-contract harness verifies discovery counts, badges, skills, import security diff, and accounts.
+  const app = await open("../../../../tests/harnesses/screens/plugin-hub-realrpc.harness.tsx", { platform: "macos", width: 1440, height: 900 });
   await app.waitFor("id:featured-task");
+  const discTexts = app.texts("id:discovery").join(" ");
+  expect(discTexts.includes("5 Skill · 1 MCP · 1 视图")).toBe(true);
+  expect(discTexts.includes("13 Skill · 0 MCP · 1 视图")).toBe(true);
+  expect(discTexts.includes("文献检索与引文核验")).toBe(true);
+
+  // Clicking "已添加 ✓" opens uninstall confirmation modal instead of silently removing.
+  await app.press("id:install-literature");
+  await app.waitFor("id:uninstall-confirm-modal");
+  await app.press("取消");
+  await app.waitUntil(() => !app.shows("id:uninstall-confirm-modal"));
+
+  // Open literature detail -> sticky header + Skills tab shows readable skill name & description + SKILL.md modal.
   await app.press("id:featured-task");
-  await app.waitFor("id:tab-skills");
+  await app.waitFor("id:plugin-detail-sticky-header");
   await app.press("id:tab-skills");
   await app.waitFor("id:skill-doc-pubmed_database");
+  const detailTexts = app.texts("id:plugin-detail").join(" ");
+  expect(detailTexts.includes("PubMed 生物医学文献检索")).toBe(true);
   await app.press("id:skill-doc-pubmed_database");
   await app.waitFor("id:skill-doc-modal");
   await app.press("关闭");
 
-  // Switch to genomics pack and verify real driftDiff banner (zero evil.example) and resign flow.
+  // Switch to genomics -> Accounts tab shows displayName, real driftDiff banner, and resign with nextDomainsHash succeeds.
   await app.press("id:index-genomics");
   await app.press("id:tab-accounts");
   await app.waitFor("id:breaker-AlphaGenome");
@@ -106,20 +119,24 @@ test("native discovery, real driftDiff resign, SKILL.md modal, import wizard, an
   await app.press("id:sign-AlphaGenome");
   await app.waitUntil(() => !app.shows("id:breaker-AlphaGenome"));
 
-  // Open real import wizard, reject malicious URL, and cancel cleanly.
+  // Open import wizard with `owner/repo` shorthand -> normalizes and displays real security preview diff card.
   await app.press("id:hub-add");
   await app.waitFor("id:import-0");
   await app.press("id:import-0");
   await app.waitFor("id:import-source-input");
-  await app.type("id:import-source-input", "javascript:alert(1)");
+  await app.type("id:import-source-input", "google-deepmind/science-skills");
   await app.press("id:import-preview-btn");
-  await app.waitFor("id:import-error");
-  await app.press("id:import-cancel");
+  await app.waitFor("id:import-preview-card");
+  const previewText = app.texts("id:import-preview-card").join(" ");
+  expect(previewText.includes("sha256:9f84c2e1b7a041d3c9f58a22")).toBe(true);
+  expect(previewText.includes("eutils.ncbi.nlm.nih.gov")).toBe(true);
+  await app.press("id:import-confirm-install");
 
-  // Switch to legacy components view and back.
-  await app.press("id:hub-more");
-  await app.press("id:hub-components");
-  await app.waitFor("id:resources-header");
-  await app.press("id:hub-back");
-  await app.waitFor("id:featured-task");
+  // 2) Legacy host without client.plugins falls back to ResourceComponentsPage with zero mockHubData.
+  const legacyApp = await open("../../../../__app_harness__.tsx", { platform: "macos", width: 1440, height: 900 });
+  await legacyApp.waitFor("id:screen-home");
+  await legacyApp.press("id:sidebar-nav-resources");
+  await legacyApp.waitFor("id:hub-legacy-fallback");
+  await legacyApp.waitFor("id:resources-header");
+  expect(legacyApp.shows("id:featured-task")).toBe(false);
 });

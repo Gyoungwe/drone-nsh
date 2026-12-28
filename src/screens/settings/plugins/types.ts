@@ -1,19 +1,31 @@
-import type { DomainDriftDiff, PluginPreviewResult } from "../../../client/protocol.generated";
+import type {
+  DomainDriftDiff,
+  PluginAccountStatus,
+  PluginPreviewResult,
+  PluginSecretDelivery,
+  PluginViewerKind,
+} from "../../../client/protocol.generated";
 
 export type HubView = "discover" | "installed" | "accounts" | "components";
 export type DetailTab = "overview" | "accounts" | "skills" | "mcp" | "permissions" | "ui";
-export type Viewer = "citations" | "dataset";
+export type Viewer = PluginViewerKind;
 export type Localized = readonly [string, string];
 export interface PackCommand { name: string; task: Localized }
 export interface PackProviderAccount {
   provider: string;
+  displayName?: Localized;
   domains: string[];
   method: "key" | "oauth" | "email";
+  delivery?: PluginSecretDelivery;
   required: boolean;
   keyGuideUrl?: string;
+  privacyNote?: string;
 }
 export interface PackSkillItem {
   id: string;
+  name?: string;
+  description?: string;
+  summary?: string;
   enabled: boolean;
   hasScripts?: boolean;
   readableDoc?: boolean;
@@ -34,6 +46,11 @@ export interface SciencePackSummary {
   id: string;
   pluginKey?: string;
   requiresAccount?: boolean;
+  accountStatus?: PluginAccountStatus;
+  skillCount?: number;
+  mcpCount?: number;
+  viewCount?: number;
+  sourceLabel?: string;
   icon: number;
   name: Localized;
   category: Localized;
@@ -95,6 +112,8 @@ export interface PluginHubDataSource {
   readonly isRpc?: boolean;
   readonly loading?: () => boolean;
   readonly error?: () => string | null;
+  readonly errorTitle?: () => string | null;
+  readonly isBusy?: (key: string) => boolean;
   readonly unsupported?: () => boolean;
   readonly disconnected?: () => boolean;
   readonly refresh?: () => Promise<void> | void;

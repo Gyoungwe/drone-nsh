@@ -2,7 +2,7 @@ import { Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { fieldStyle, inputFocusStyle, SlidingTabBar, UiIcon, V2Button } from "../../../primitives";
 import { CONTROL_HEIGHT, editorialTitleStyle, palette, SPACE } from "../../../theme";
-import { grow, row, type, wrap } from "./HubParts";
+import { grow, HUB_LAYOUT, row, type, wrap } from "./HubParts";
 import { copy } from "./strings-plugins";
 import type { HubProps } from "./use-plugin-hub-state";
 
@@ -18,7 +18,7 @@ export function HubHeader(props: HubProps) {
       { id: "installed", label: copy("installed"), count: hub.installed().length, testID: "hub-installed" },
     ]} onChange={v => hub.go(v === "installed" ? "installed" : "discover")} />
     <View style={grow} />
-    <View style={{ ...row, width: hub.split() ? 420 : "100%" }}>
+    <View style={{ ...row, width: hub.split() ? HUB_LAYOUT.searchWidth : "100%" }}>
       <If when={hub.view() !== "accounts"}>
         <Input testID="hub-search" value={hub.query()} placeholder={copy("searchTasksSourcesOrCommands")}
           onChange={e => { hub.query.set(e.value); hub.detail.set(false); }} focusVisibleStyle={inputFocusStyle()}
