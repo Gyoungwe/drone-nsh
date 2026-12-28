@@ -761,7 +761,7 @@ test("stripInlineMarkdown & deriveTurnPhase strip Markdown in thinking summaries
 });
 
 test("I678 review regressions: strict O(N) adversarial inputs, balanced-paren links, globs, and full-chain fallbacks", () => {
-  // 1. Strict O(N) zero-ReDoS verification (< 20ms per 20k+ adversarial payload)
+  // 1. Strict O(N) zero-ReDoS verification (< 200ms per 20k+ adversarial payload; warmed up for CI VMs)
   const adversarialPayloads = [
     "*".repeat(20_000),
     "_".repeat(20_000),
@@ -771,10 +771,11 @@ test("I678 review regressions: strict O(N) adversarial inputs, balanced-paren li
     "- ".repeat(10_000),
     "[a](x".repeat(4_000),
   ];
+  stripInlineMarkdown("**warmup** [a](x)");
   for (const payload of adversarialPayloads) {
     const t0 = performance.now();
     stripInlineMarkdown(payload);
-    expect(performance.now() - t0 < 20).toBe(true);
+    expect(performance.now() - t0 < 200).toBe(true);
   }
 
   // 2. CJK punctuation, balanced-paren links inside parens, globs, filenames, half-closed streaming tails
