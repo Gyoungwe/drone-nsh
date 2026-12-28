@@ -5,6 +5,7 @@ import type {
   ProcessTraceStep,
   SubagentHandoffSnapshot,
 } from "../../client";
+import { stripInlineMarkdown } from "../../lib/strip-markdown";
 import { isTerminalHandoffStatus, upsertSubBotReceipt } from "./receipt-reducer";
 
 export function phase(steps: readonly ProcessTraceStep[]) {
@@ -22,7 +23,9 @@ export function traceSummary(steps: readonly ProcessTraceStep[], zh: boolean) {
         ? "有步骤失败"
         : "Step failed"
       : state === "running"
-        ? current?.label
+        ? current?.kind === "thinking"
+          ? stripInlineMarkdown(current.label) || (zh ? "深度思考中" : "Deep thinking")
+          : current?.label
         : zh
           ? `已完成 ${steps.length} 步`
           : `${steps.length} steps completed`;
@@ -38,10 +41,13 @@ export function recentSteps(h: SubagentHandoffSnapshot | null) {
     .flatMap((m) =>
       m.processSteps?.length
         ? m.processSteps.map(
-            (s) => `${s.status === "error" ? "×" : s.status === "running" ? "…" : "✓"}  ${s.label}`,
+            (s) =>
+              `${s.status === "error" ? "×" : s.status === "running" ? "…" : "✓"}  ${
+                s.kind === "thinking" ? stripInlineMarkdown(s.label) || s.label : s.label
+              }`,
           )
         : m.content.trim()
-          ? [m.content.split("\n")[0]!.slice(0, 80)]
+          ? [stripInlineMarkdown(m.content.split("\n")[0]!).slice(0, 80)]
           : [],
     )
     .slice(-3);

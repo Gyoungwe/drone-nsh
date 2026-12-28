@@ -1,6 +1,7 @@
 import { effect, signal } from "nsh";
 import type { ProcessTraceStep } from "../../client";
 import { language } from "../../i18n";
+import { stripInlineMarkdown } from "../../lib/strip-markdown";
 import { ct } from "./strings";
 import { phase, traceSummary } from "./turn";
 
@@ -114,7 +115,7 @@ export function formatRunningHeartbeat(
   if (RETRY_RE.test(runningStep.label)) {
     base = runningStep.label;
   } else if (runningStep.kind === "thinking") {
-    const trimmed = runningStep.label.trim();
+    const trimmed = stripInlineMarkdown(runningStep.label);
     base =
       !trimmed || GENERIC_THINKING.has(trimmed.toLowerCase())
         ? ct("conv.procDeepThinking")

@@ -1,4 +1,5 @@
 import type { AskRequest, ChatMessage, PermissionRequest, ProcessTraceStep, SubagentHandoffSnapshot } from "../../client";
+import { stripInlineMarkdown } from "../../lib/strip-markdown";
 import type { SemanticPalette } from "../../theme";
 import type { StageSnapshot } from "./StageProgressCard";
 
@@ -109,10 +110,13 @@ function extractPermissionToolLabel(req: PermissionRequest, zh: boolean): string
 }
 
 function extractThinkingExcerpt(step: ProcessTraceStep): string | null {
-  const label = step.label?.trim() ?? "";
+  const label = stripInlineMarkdown(step.label ?? "");
   if (label && !GENERIC_THINKING.has(label.toLowerCase())) return truncateLine(label);
-  const first = step.detail?.split(/\r?\n/).map((l) => l.trim()).find((l) => l.length > 0);
-  return first && !GENERIC_THINKING.has(first.toLowerCase()) ? truncateLine(first) : null;
+  const first = step.detail
+    ?.split(/\r?\n/)
+    .map((l) => stripInlineMarkdown(l))
+    .find((l) => l.length > 0 && !GENERIC_THINKING.has(l.toLowerCase()));
+  return first ? truncateLine(first) : null;
 }
 
 function extractUnclosedThink(content: string): { active: boolean; excerpt: string | null } {
@@ -125,8 +129,16 @@ function extractUnclosedThink(content: string): { active: boolean; excerpt: stri
   THINK_CLOSE_RE.lastIndex = 0;
   while ((m = THINK_CLOSE_RE.exec(content)) !== null) closeStart = m.index;
   if (closeStart >= openEnd) return { active: false, excerpt: null };
-  const line = content.slice(openEnd).split(/\r?\n/).map((l) => l.trim()).filter(Boolean).at(-1);
-  return { active: true, excerpt: line ? truncateLine(line) : null };
+  const line = content
+    .slice(openEnd)
+    .split(/\r?\n/)
+    .map((l) => stripInlineMarkdown(l))
+    .filter(Boolean)
+    .at(-1);
+  return {
+    active: true,
+    excerpt: line && !GENERIC_THINKING.has(line.toLowerCase()) ? truncateLine(line) : null,
+  };
 }
 
 /** Resolve the active assistant message for the current running turn (never leaks a prior turn's row). */
@@ -276,11 +288,12 @@ export function deriveTurnPhase(input: TurnPhaseInput): TurnPhaseDescriptor | nu
     };
   }
 
-  const keepStartup = Boolean(isRunningStage && stageLabel && !GENERIC_STARTUP_RE.test(stageLabel));
+  const cleanedStageLabel = isRunningStage ? stripInlineMarkdown(stageLabel) : "";
+  const keepStartup = Boolean(cleanedStageLabel && !GENERIC_STARTUP_RE.test(cleanedStageLabel));
   return {
     kind: "waiting_model",
     badge: zh ? "连接模型" : "Connecting",
-    detail: keepStartup ? truncateLine(stageLabel) : zh ? "等待模型响应…" : "Waiting for model…",
+    detail: keepStartup ? truncateLine(cleanedStageLabel) : zh ? "等待模型响应…" : "Waiting for model…",
     streamActive: true,
   };
 }

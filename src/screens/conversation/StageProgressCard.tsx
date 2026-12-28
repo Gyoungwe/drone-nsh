@@ -1,4 +1,5 @@
 import { computed, Text, View } from "nsh";
+import { stripInlineMarkdown } from "../../lib/strip-markdown";
 import { HorizonStreamBar, RevealCard, RollingNumber, TextShimmer } from "../../motion";
 import { Fold, InlineBanner, MetaTag, StatusChip } from "../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
@@ -50,7 +51,9 @@ export function StageProgressCard(props: StageProgressCardProps) {
   const streamActive = computed(() => visual().streamActive);
   const progress = computed(() => props.stage.progress);
   const badgeLabel = computed(() => props.stage.turnPhase?.badge ?? ct("conv.stageRunning"));
-  const detailText = computed(() => props.stage.turnPhase?.detail ?? props.stage.label);
+  const detailText = computed(() =>
+    stripInlineMarkdown(props.stage.turnPhase?.detail ?? props.stage.label),
+  );
   const pct = computed(() =>
     progress() !== undefined
       ? Math.round(Math.max(0, Math.min(1, progress()!)) * 100)
@@ -123,28 +126,30 @@ export function StageProgressCard(props: StageProgressCardProps) {
                   {badgeLabel()}
                 </Text>
               </View>
-              <View
-                style={{
-                  width: 1,
-                  height: 12,
-                  backgroundColor: visual().borderColor,
-                  flexShrink: 0,
-                }}
-              />
-              <TextShimmer
-                testID="stage-phase-detail"
-                active={streamActive()}
-                shimmerColor={visual().shimmerColor}
-                text={detailText()}
-                style={{ flex: 1, minWidth: 0 }}
-                textStyle={{
-                  numberOfLines: 1,
-                  textOverflow: "ellipsis",
-                  fontSize: TYPOGRAPHY.fontSize.xs,
-                  fontWeight: "500",
-                  color: palette().ink,
-                }}
-              />
+              <If when={Boolean(detailText())}>
+                <View
+                  style={{
+                    width: 1,
+                    height: 12,
+                    backgroundColor: visual().borderColor,
+                    flexShrink: 0,
+                  }}
+                />
+                <TextShimmer
+                  testID="stage-phase-detail"
+                  active={streamActive()}
+                  shimmerColor={visual().shimmerColor}
+                  text={detailText()}
+                  style={{ flex: 1, minWidth: 0 }}
+                  textStyle={{
+                    numberOfLines: 1,
+                    textOverflow: "ellipsis",
+                    fontSize: TYPOGRAPHY.fontSize.xs,
+                    fontWeight: "500",
+                    color: palette().ink,
+                  }}
+                />
+              </If>
             </View>
             <View
               style={{
@@ -192,7 +197,7 @@ export function StageProgressCard(props: StageProgressCardProps) {
       <RevealCard show={phase() === "done"} axis="y" distance={4}>
         <If when={phase() === "done"}>
           <Fold
-            summary={props.stage.label}
+            summary={stripInlineMarkdown(props.stage.label) || ct("conv.stageDone")}
             defaultOpen={false}
             trailing={
               <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>

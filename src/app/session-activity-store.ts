@@ -1,6 +1,7 @@
 import { cleanup, effect, signal } from "nsh";
 import type { DroneEvent, SessionActivityKind, SessionLiveActivity, SessionSummary } from "../client";
 import { taskLabel } from "../i18n/feedback";
+import { stripInlineMarkdown } from "../lib/strip-markdown";
 import { defaultActivityLabel } from "../motion";
 import { isPendingCreateSessionId, toolStageIndicatesRunning } from "./session-running-state";
 
@@ -271,7 +272,10 @@ export function ingestDroneActivityEvent(event: DroneEvent, activeSessionId?: st
     } else if (toolStageIndicatesRunning(event)) {
       if (hasPendingWaits(event.sessionId)) return;
       const kind: SessionActivityKind = event.activityKind ?? "thinking";
-      const label = event.activityLabel?.trim() || (event.stage ? taskLabel(event.stage) : defaultActivityLabel(kind));
+      const label =
+        stripInlineMarkdown(event.activityLabel ?? "") ||
+        (event.stage ? stripInlineMarkdown(taskLabel(event.stage)) : "") ||
+        defaultActivityLabel(kind);
       scheduleActivity(event.sessionId, { kind, label, updatedAt: now });
     } else if (!event.handoff && event.phase === "done") {
       if (event.activityKind === "done") {

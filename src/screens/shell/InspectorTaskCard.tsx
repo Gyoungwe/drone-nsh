@@ -1,6 +1,7 @@
 import { Text, View } from "nsh";
 import { useSessionActivity } from "../../app/session-activity-store";
 import type { SessionLiveActivity } from "../../client/types";
+import { stripInlineMarkdown } from "../../lib/strip-markdown";
 import { ActivityRing, defaultActivityLabel } from "../../motion";
 import { CardFrame, MetaTag, StatusChip, UiIcon } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
@@ -36,7 +37,7 @@ export function filterVisibleInspectorTodos(
 
 /** Hide orphaned thinking stage summaries (e.g. `思考过程`) once a turn is idle/completed. */
 export function resolveVisibleStageSummary(stageSummary: string | undefined, isRunning?: boolean): string | undefined {
-  const trimmed = stageSummary?.trim();
+  const trimmed = stripInlineMarkdown(stageSummary ?? "");
   if (!trimmed) return undefined;
   return !isRunning && ORPHAN_THINKING_TODO_RE.test(trimmed) ? undefined : trimmed;
 }

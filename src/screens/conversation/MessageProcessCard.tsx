@@ -1,6 +1,7 @@
 import { computed, Text, View } from "nsh";
 import type { ContextRecallSummary, DroneClient, ProcessTraceStep } from "../../client";
 import { language } from "../../i18n";
+import { stripInlineMarkdown } from "../../lib/strip-markdown";
 import { HorizonStreamBar } from "../../motion";
 import { Fold, MetaTag } from "../../primitives";
 import { formatDurationCompact } from "../../text";
@@ -285,7 +286,9 @@ export function MessageProcessCard(props: MessageProcessCardProps) {
                     <Text style={{ fontSize: 12, color: palette().ink }}>
                       {step().kind === "jev"
                         ? formatJevRouteSummary(step(), props.steps, language() === "zh")
-                        : sourceLabel(step())}
+                        : step().kind === "thinking"
+                          ? stripInlineMarkdown(sourceLabel(step())) || ct("conv.procKindThinking")
+                          : sourceLabel(step())}
                     </Text>
                     <Sources step={step()} session={props.session} client={props.client} cwd={props.cwd} />
                     <If when={step().kind === "thinking" && Boolean(step().detail)}>

@@ -6,6 +6,8 @@ import type {
   SubagentHandoffSnapshot,
 } from "../../client";
 import { LIGHT_GLASS_PALETTE, WARM_ALABASTER_PALETTE } from "../../theme/tokens";
+import { stripInlineMarkdown } from "../../lib/strip-markdown";
+import { formatRunningHeartbeat } from "./stage-heartbeat";
 import {
   deriveStageSnapshot,
   deriveTurnPhase,
@@ -642,4 +644,114 @@ test("review regressions E2E: ConversationScreen clears stale step-less stage on
   await app.waitUntil(() => !app.shows("id:conv-active-stage"));
   await wait(60);
   expect(app.shows("id:conv-active-stage")).toBe(false);
+});
+
+test("stripInlineMarkdown & deriveTurnPhase strip Markdown in thinking summaries while preserving math/filenames", () => {
+  // Paired inline Markdown
+  expect(stripInlineMarkdown("**Presenting missing PDF findings**")).toBe("Presenting missing PDF findings");
+  expect(stripInlineMarkdown("__title__")).toBe("title");
+  expect(stripInlineMarkdown("*title*")).toBe("title");
+  expect(stripInlineMarkdown("_title_")).toBe("title");
+  expect(stripInlineMarkdown("`foo.pdf`")).toBe("foo.pdf");
+  expect(stripInlineMarkdown("~~old~~")).toBe("old");
+
+  // Streaming unclosed markers
+  expect(stripInlineMarkdown("**Presenting missing")).toBe("Presenting missing");
+  expect(stripInlineMarkdown("**Presenting missing*")).toBe("Presenting missing");
+  expect(stripInlineMarkdown("__Presenting missing")).toBe("Presenting missing");
+  expect(stripInlineMarkdown("~~Presenting missing")).toBe("Presenting missing");
+  expect(stripInlineMarkdown("`paper.pdf")).toBe("paper.pdf");
+  expect(stripInlineMarkdown("*Presenting missing")).toBe("Presenting missing");
+  expect(stripInlineMarkdown("**")).toBe("");
+  expect(stripInlineMarkdown("### ")).toBe("");
+  expect(stripInlineMarkdown("> ")).toBe("");
+  expect(stripInlineMarkdown("- ")).toBe("");
+
+  // Block prefixes & links & mixed syntax
+  expect(stripInlineMarkdown("### Heading")).toBe("Heading");
+  expect(stripInlineMarkdown("> quote")).toBe("quote");
+  expect(stripInlineMarkdown("- item")).toBe("item");
+  expect(stripInlineMarkdown("[Title](https://example.com)")).toBe("Title");
+  expect(stripInlineMarkdown("**Step 1**: reading `paper.pdf` & [ref](https://x)")).toBe(
+    "Step 1: reading paper.pdf & ref",
+  );
+
+  // Protect normal math expressions & snake_case filenames
+  expect(stripInlineMarkdown("a_b_c.pdf")).toBe("a_b_c.pdf");
+  expect(stripInlineMarkdown("2 * 3 = 6")).toBe("2 * 3 = 6");
+  expect(stripInlineMarkdown("Checking a_b_c.pdf with 2 * 3 = 6")).toBe(
+    "Checking a_b_c.pdf with 2 * 3 = 6",
+  );
+
+  const runThinking = (label: string, detail?: string, zh = true) =>
+    deriveTurnPhase({
+      running: true,
+      activeStage: null,
+      pendingReviews: [],
+      activeSubagents: [],
+      activeMessage: makeMsg({
+        processSteps: [{ id: "t-md", kind: "thinking", label, detail, status: "running" }],
+      }),
+      zh,
+    })!;
+
+  // Screenshot bug: **Presenting missing PDF findings** in detail or label
+  const boldDetail = runThinking("思考中", "**Presenting missing PDF findings**\nChecking missing files...");
+  expect(boldDetail.kind).toBe("thinking");
+  expect(boldDetail.detail).toBe("Presenting missing PDF findings");
+  expect(boldDetail.detail).not.toContain("**");
+
+  const boldLabel = runThinking("**Presenting missing PDF findings**");
+  expect(boldLabel.detail).toBe("Presenting missing PDF findings");
+  expect(boldLabel.detail).not.toContain("**");
+
+  // Streaming unclosed bold marker in thinking detail & inline <think>
+  const unclosedDetail = runThinking("思考中", "**Presenting missing");
+  expect(unclosedDetail.detail).toBe("Presenting missing");
+  expect(unclosedDetail.detail).not.toContain("**");
+
+  const unclosedInline = deriveTurnPhase({
+    running: true,
+    activeStage: null,
+    pendingReviews: [],
+    activeSubagents: [],
+    activeMessage: makeMsg({ content: "<think>\n**Presenting missing" }),
+    zh: true,
+  })!;
+  expect(unclosedInline.kind).toBe("thinking");
+  expect(unclosedInline.detail).toBe("Presenting missing");
+  expect(unclosedInline.detail).not.toContain("**");
+
+  // Mixed inline Markdown
+  const mixed = runThinking("思考中", "**Step 1**: reading `paper.pdf` & [ref](https://x)");
+  expect(mixed.detail).toBe("Step 1: reading paper.pdf & ref");
+
+  // Protected math & snake_case filenames
+  const protectedText = runThinking("思考中", "Verifying a_b_c.pdf where 2 * 3 = 6");
+  expect(protectedText.detail).toBe("Verifying a_b_c.pdf where 2 * 3 = 6");
+
+  // Markdown-only tokens fall back to default stage copy (zh & en)
+  expect(runThinking("思考中", "**", true).detail).toBe("正在推演分析…");
+  expect(runThinking("思考中", "### ", true).detail).toBe("正在推演分析…");
+  expect(runThinking("thinking", "**", false).detail).toBe("Reasoning through the problem…");
+  expect(runThinking("thinking", "### ", false).detail).toBe("Reasoning through the problem…");
+
+  // ProcessHeader running heartbeat also strips raw Markdown from thinking label
+  const hb = formatRunningHeartbeat(
+    [{ id: "t-hb", kind: "thinking", label: "**Presenting missing PDF findings**", status: "running" }],
+    false,
+    102,
+    true,
+  );
+  expect(hb).toBe("Presenting missing PDF findings · 1m 42s");
+  expect(hb).not.toContain("**");
+
+  const hbEmpty = formatRunningHeartbeat(
+    [{ id: "t-hb2", kind: "thinking", label: "**", status: "running" }],
+    false,
+    5,
+    true,
+  );
+  expect(hbEmpty).not.toContain("**");
+  expect(hbEmpty).toContain("5s");
 });
