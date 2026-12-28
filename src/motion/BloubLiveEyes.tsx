@@ -12,6 +12,7 @@ import type { CanonicalInsectId } from "../assets/insects/registry";
 import { BLOUB_EYE_COLORS } from "../theme/bot-avatar-prefs";
 import {
   resolveEyeMoodSpec,
+  resolveHappyArcGeometry,
   resolveInsectEyesLayout,
   type BloubEyeMood,
   type EyePixelAnchor,
@@ -161,6 +162,7 @@ export function BloubLiveEyes(props: BloubLiveEyesProps) {
       draw={(cx) => {
         const s = size();
         const layout = resolveInsectEyesLayout(insect(), s, mood());
+        const arcGeom = layout.happyArc ? resolveHappyArcGeometry(layout, s) : null;
         cx.clearRect(0, 0, s, s);
 
         const drawEye = (eye: EyePixelAnchor, side: "left" | "right") => {
@@ -169,14 +171,17 @@ export function BloubLiveEyes(props: BloubLiveEyesProps) {
           cx.translate(Animated.add(gazeX, eye.bx), Animated.add(gazeY, eye.by));
           cx.rotate(eye.angleRad + tilt);
 
-          if (layout.happyArc) {
-            const arcRx = layout.eyeShape === "happy-arc" ? eye.rxPx : Math.max(eye.rxPx, eye.ryPx * 0.85);
-            const arcRy = layout.eyeShape === "happy-arc" ? eye.ryPx : Math.min(eye.ryPx, arcRx * 0.65);
-            cx.scale(Animated.multiply(scaleX, arcRx), Animated.multiply(blinkOpen, arcRy));
+          if (arcGeom) {
+            const rx = side === "left" ? arcGeom.leftRx : arcGeom.rightRx;
+            const ry = side === "left" ? arcGeom.leftRy : arcGeom.rightRy;
+            const baseY = ry * 0.45;
+            const ctrlY = -ry * 1.05;
+            cx.scale(scaleX, blinkOpen);
             cx.beginPath();
-            cx.arc(0, 0.25, 0.9, Math.PI * 1.15, Math.PI * 1.85);
+            cx.moveTo(-rx, baseY);
+            cx.quadraticCurveTo(0, ctrlY, rx, baseY);
             cx.strokeStyle = BLOUB_EYE_COLORS.fill;
-            cx.lineWidth = Math.max(0.32, 1.8 / Math.max(1, arcRy));
+            cx.lineWidth = arcGeom.strokeWidth;
             cx.lineCap = "round";
             cx.stroke();
           } else {

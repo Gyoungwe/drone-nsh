@@ -137,7 +137,7 @@ export function SwarmMembersView(props: SwarmMembersViewProps) {
               // The capsule already names the member: show a display name only when it says more.
               const distinctName = () => {
                 const name = (member().displayName ?? "").trim();
-                return name && name.toLowerCase() !== cleanId().toLowerCase() ? name : "";
+                return name && normalizeMemberId(name) !== cleanId().toLowerCase() ? name : "";
               };
               const headline = () => distinctName() || truncateText(role(), 64);
               const roleAside = () => (distinctName() && role() && role() !== distinctName() ? truncateText(role(), 52) : "");

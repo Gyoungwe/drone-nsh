@@ -15,6 +15,7 @@ import {
   projectSphericalEye,
   resolveEyeMood,
   resolveEyeMoodSpec,
+  resolveHappyArcGeometry,
   resolveInsectEyesLayout,
   shouldRenderHappyArc,
   SPHERICAL_PITCH_GAIN,
@@ -143,4 +144,28 @@ test("shouldRenderHappyArc and resolveInsectEyesLayout handle ant default and do
   expect(beeDone.happyArc).toBe(true);
   expect(beeDone.projectionAtMinYaw.dx).toBe(0);
   expect(beeDone.projectionAtMaxYaw.dx).toBe(0);
+});
+
+test("resolveHappyArcGeometry guarantees positive innerGap > 0 for all 5 species across 28/32/48/60pt", () => {
+  const sizes = [28, 32, 48, 60] as const;
+  for (const insect of INSECT_IDS) {
+    for (const size of sizes) {
+      const doneLayout = resolveInsectEyesLayout(insect, size, "done");
+      const geom = resolveHappyArcGeometry(doneLayout, size);
+      expect(geom.leftRx).toBeGreaterThan(0);
+      expect(geom.leftRy).toBeGreaterThan(0);
+      expect(geom.rightRx).toBeGreaterThan(0);
+      expect(geom.rightRy).toBeGreaterThan(0);
+      expect(geom.strokeWidth).toBeGreaterThan(0);
+      expect(geom.innerGap).toBeGreaterThan(0);
+
+      // Ant also renders happy-arc in idle mood with plump arch height and positive innerGap
+      if (insect === "ant") {
+        const idleLayout = resolveInsectEyesLayout("ant", size, "idle");
+        const idleGeom = resolveHappyArcGeometry(idleLayout, size);
+        expect(idleGeom.innerGap).toBeGreaterThan(0);
+        expect(idleGeom.leftRy).toBeGreaterThanOrEqual(idleGeom.leftRx * 0.68 - 1e-6);
+      }
+    }
+  }
 });

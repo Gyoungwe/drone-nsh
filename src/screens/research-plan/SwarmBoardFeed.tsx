@@ -1,4 +1,5 @@
 import { computed, List, Text, View } from "nsh";
+import { shouldHideBotTextLabel } from "../../app/bot-avatar-store";
 import type {
   ResearchSwarmBoardPostKind,
   ResearchSwarmBoardPostSnapshot,
@@ -169,7 +170,7 @@ export function SwarmBoardFeed(props: SwarmBoardFeedProps) {
                         ephemeral={authorMember()?.ephemeral}
                       />
 
-                      <If when={Boolean(post().authorName && post().authorName !== post().authorId)}>
+                      <If when={Boolean(post().authorName && post().authorName !== post().authorId && !shouldHideBotTextLabel("swarm", post().authorId, { ephemeral: authorMember()?.ephemeral }))}>
                         <Text style={{ fontSize: 12, color: p().inkMuted }}>{post().authorName ?? ""}</Text>
                       </If>
 

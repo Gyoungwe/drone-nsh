@@ -66,6 +66,16 @@ export interface InsectEyesLayout {
   readonly projectionAtMaxYaw: SphericalEyeProjection;
 }
 
+export interface HappyArcGeometry {
+  readonly leftRx: number;
+  readonly leftRy: number;
+  readonly rightRx: number;
+  readonly rightRy: number;
+  readonly strokeWidth: number;
+  /** Guaranteed inner gap (px) between left & right smiling arcs including round end-caps. */
+  readonly innerGap: number;
+}
+
 const MOOD_SPECS: Readonly<Record<BloubEyeMood, EyeMoodSpec>> = {
   idle: {
     mood: "idle",
@@ -225,5 +235,48 @@ export function resolveInsectEyesLayout(
     right: resolveEyePixelAnchor(anchors.rightEye, size),
     projectionAtMinYaw: projectSphericalEye(size, spec.yawRange[0], spec.pitch, 1, spec.squintY),
     projectionAtMaxYaw: projectSphericalEye(size, spec.yawRange[1], spec.pitch, 1, spec.squintY),
+  };
+}
+
+/**
+ * Compute collision-free pixel-space happy-arc geometry for `ant` and all `done` smiles.
+ * Caps `arcRx` by inter-eye center distance (`<= 0.34 * centerDist` and `<= 0.42 * (centerDist - strokeWidth)`)
+ * so unstretched round-cap strokes maintain `innerGap > 0` across all 5 species and sizes (28–60pt).
+ */
+export function resolveHappyArcGeometry(
+  layout: InsectEyesLayout,
+  size: number,
+): HappyArcGeometry {
+  const safeSize = Math.max(0, size);
+  const centerDist = Math.abs(layout.right.bx - layout.left.bx);
+  const baseStroke = Math.max(1.2, safeSize * 0.042);
+  const strokeWidth = centerDist > 0 ? Math.min(baseStroke, centerDist * 0.42) : baseStroke;
+  const maxArcRx = Math.min(
+    centerDist * 0.34,
+    Math.max(0.45, (centerDist - strokeWidth) * 0.42),
+  );
+
+  const fitSide = (eye: EyePixelAnchor) => {
+    const rawRx =
+      layout.eyeShape === "happy-arc" ? eye.rxPx : Math.max(eye.rxPx, eye.ryPx * 0.85);
+    const rx = Math.min(rawRx, maxArcRx);
+    const ry =
+      layout.eyeShape === "happy-arc"
+        ? Math.max(eye.ryPx * 1.15, rx * 0.68)
+        : Math.max(eye.ryPx * 0.65, rx * 0.72);
+    return { rx, ry };
+  };
+
+  const left = fitSide(layout.left);
+  const right = fitSide(layout.right);
+  const innerGap = centerDist - left.rx - right.rx - strokeWidth;
+
+  return {
+    leftRx: left.rx,
+    leftRy: left.ry,
+    rightRx: right.rx,
+    rightRy: right.ry,
+    strokeWidth,
+    innerGap,
   };
 }

@@ -178,6 +178,12 @@ export function InspectorSwarmTab(props: InspectorSwarmTabProps) {
     const working = members.filter((m) => m.status === "working" || m.status === "waiting");
     return (working.length > 0 ? working : members).slice(0, 3);
   };
+  const compactProgressText = () => {
+    const raw = badge().progressText;
+    if (!raw || activeMembers().length === 0) return raw;
+    const parts = raw.split(" · ");
+    return parts.length > 1 ? parts[parts.length - 1]! : raw;
+  };
 
   return (
     <View testID={props.testID ?? "inspector-swarm-tab"} style={{ flex: 1, minHeight: 0, gap: 8 }}>
@@ -194,12 +200,6 @@ export function InspectorSwarmTab(props: InspectorSwarmTabProps) {
         }}
       >
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1, minWidth: 0 }}>
-          <If when={badge().isLive}>
-            <View
-              testID="inspector-swarm-live-dot"
-              style={{ width: 6, height: 6, borderRadius: RADIUS.pill, backgroundColor: p().ok, flexShrink: 0 }}
-            />
-          </If>
           <StatusChip testID="inspector-swarm-status-chip" tone={badge().tone}>
             {badge().statusText}
           </StatusChip>
@@ -213,7 +213,7 @@ export function InspectorSwarmTab(props: InspectorSwarmTabProps) {
                   <View
                     style={{
                       marginLeft: idx() === 0 ? 0 : -6,
-                      borderWidth: 1.5,
+                      borderWidth: 1,
                       borderColor: p().canvas,
                       borderRadius: RADIUS.pill,
                       backgroundColor: p().canvas,
@@ -221,7 +221,7 @@ export function InspectorSwarmTab(props: InspectorSwarmTabProps) {
                   >
                     <BloubInsectAvatar
                       id={member().presetBotId ?? member().memberId}
-                      size={22}
+                      size={20}
                       liveEyes={false}
                       accessibilityLabel={member().displayName ?? member().memberId}
                       tooltipLabel={member().displayName ?? member().memberId}
@@ -231,7 +231,7 @@ export function InspectorSwarmTab(props: InspectorSwarmTabProps) {
               </Each>
             </View>
           </If>
-          <If when={Boolean(badge().progressText)}>
+          <If when={Boolean(compactProgressText())}>
             <Text
               testID="inspector-swarm-progress"
               style={{
@@ -243,7 +243,7 @@ export function InspectorSwarmTab(props: InspectorSwarmTabProps) {
                 flexShrink: 1,
               }}
             >
-              {badge().progressText}
+              {compactProgressText()}
             </Text>
           </If>
           <If when={!badge().hasPlan}>

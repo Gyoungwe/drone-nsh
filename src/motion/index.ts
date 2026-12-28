@@ -15,6 +15,7 @@ export {
   resolveEyeMood,
   resolveEyeMoodSpec,
   resolveEyePixelAnchor,
+  resolveHappyArcGeometry,
   resolveInsectEyesLayout,
   shouldRenderHappyArc,
   SPHERICAL_PITCH_GAIN,
@@ -22,6 +23,7 @@ export {
   type BloubEyeMood,
   type EyeMoodSpec,
   type EyePixelAnchor,
+  type HappyArcGeometry,
   type InsectEyesLayout,
   type SphericalEyeProjection,
 } from "./bloub-eye-math";
