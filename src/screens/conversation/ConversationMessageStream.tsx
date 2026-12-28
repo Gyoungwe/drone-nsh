@@ -1,5 +1,6 @@
 import { computed, effect, List, untracked, type ViewStyle, View } from "nsh";
 import { publishSessionRecentArtifacts } from "../../app/i576-inspector-wiring";
+import { language } from "../../i18n";
 import { publishSessionPlanHints } from "../research-plan/session-plan-links";
 import { ActionChip, EmptyState } from "../../primitives";
 import { palette, RADIUS } from "../../theme";
@@ -13,6 +14,7 @@ import { MessageRow } from "./MessageRow";
 import { StageProgressCard } from "./StageProgressCard";
 import { ct } from "./strings";
 import { computeTurnDeliverablesByMessageId } from "./turn-deliverables";
+import { deriveStageSnapshot, resolveActiveTurnMessage } from "./turn-phase-model";
 
 /** Breathing room between a message bubble and the pane edge, where the list's scrollbar rides. */
 export const STREAM_ROW_GUTTER = 20;
@@ -40,7 +42,7 @@ export interface ConversationMessageStreamProps {
 /** Full-width native message `<List>` (rows centered at reading width) plus the "jump to latest" chip. */
 export function ConversationMessageStream(p: ConversationMessageStreamProps) {
   const { props, state, actions } = p;
-  const { rt, sessionMeta, streamingMessageId, copiedMessageId, activeSubagent, activeStage, awayFromBottom, running, visibleMessages } = state;
+  const { rt, sessionMeta, messages, streamingMessageId, copiedMessageId, activeSubagent, activeStage, activeChildren, reviews, awayFromBottom, running, visibleMessages } = state;
   const turnDeliverablesById = computed(() =>
     computeTurnDeliverablesByMessageId(visibleMessages(), sessionMeta()?.cwd),
   );
@@ -53,6 +55,19 @@ export function ConversationMessageStream(p: ConversationMessageStreamProps) {
       messages: visibleMessages(),
       workspaceFiles: props.workspaceFiles,
       cwd: meta?.cwd,
+    });
+  });
+  const liveStage = computed(() => {
+    const isRunning = running();
+    const activeMsg = resolveActiveTurnMessage(messages(), streamingMessageId(), isRunning);
+    return deriveStageSnapshot({
+      running: isRunning,
+      activeStage: activeStage(),
+      pendingReviews: reviews.later() ? [] : reviews.pending(),
+      activeSubagents: activeChildren(),
+      activeMessage: activeMsg,
+      zh: language() === "zh",
+      timerKey: `${props.sessionId}:${rt.turnGen}`,
     });
   });
   effect(() => {
@@ -96,11 +111,11 @@ export function ConversationMessageStream(p: ConversationMessageStreamProps) {
           </View>
         }
         footer={
-          <If when={activeStage() !== null}>
+          <If when={liveStage() !== null}>
             <View style={{ ...streamRowStyle(), paddingTop: 6, paddingBottom: 8 }}>
               <StageProgressCard
                 testID="conv-active-stage"
-                stage={activeStage() ?? { phase: "done", label: "" }}
+                stage={liveStage() ?? { phase: "done", label: "" }}
               />
             </View>
           </If>

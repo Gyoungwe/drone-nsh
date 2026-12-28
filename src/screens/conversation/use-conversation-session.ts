@@ -240,6 +240,7 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
           const nextStage: StageSnapshot = {
             phase: event.phase,
             label: taskLabel(event.stage),
+            rawStage: event.stage,
             progress: event.progress,
             elapsedMs: event.phase === "done" ? elapsedMs : undefined,
           };
