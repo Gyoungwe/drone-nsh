@@ -92,4 +92,12 @@ test("ActivityRing respects reducedMotion and updates all four workbench surface
   expect(app.accessibility("id:sidebar-icon-rail-running-ring")?.role).toBe("status");
   expect(app.accessibility("id:inspector-task-ring")?.role).toBe("status");
   expect(app.texts("id:process-status-chip-m-demo").join("")).toContain("待确认");
+
+  // Historical completed ProcessHeader must NOT flip to waiting_user or mount ActivityRing
+  expect(app.shows("id:process-status-ring-m-history")).toBe(false);
+  expect(app.texts("id:process-status-chip-m-history").join("")).toContain("已完成");
+
+  // dock-single tab with leading ActivityRing must NOT render redundant symmetricLeadingSpacer
+  expect(app.shows("id:demo-single-tab-activity")).toBe(true);
+  expect(app.shows("id:demo-single-tab-leading-spacer")).toBe(false);
 });

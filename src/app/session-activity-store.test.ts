@@ -3,12 +3,15 @@ import type { DroneEvent, SessionSummary } from "../client";
 import {
   ACTIVITY_DONE_RETENTION_MS,
   ACTIVITY_TOOL_DWELL_MS,
+  beginSessionActivityRefresh,
   clearSessionActivity,
+  clearTransientDoneActivity,
   getSessionActivity,
   hydrateSessionActivities,
   ingestDroneActivityEvent,
   resetSessionActivities,
   resolvePriorityRailActivity,
+  resolveSessionDisplayActivity,
   setSessionActivityClockForTests,
   subscribeSessionActivity,
 } from "./session-activity-store";
@@ -305,5 +308,130 @@ describe("session-activity-store", () => {
 
     unsubA();
     unsubB();
+  });
+
+  test("cancels 3000ms done timer on new turn, focus switch, archive, or deletion without wiping fresh state", () => {
+    // 1) New turn starts within 3000ms -> old doneTimer cancelled, new turn survives past 3000ms
+    ingestDroneActivityEvent({ type: "stream_delta", sessionId: "bg1", messageId: "m1", delta: "", done: true }, "focused");
+    expect(getSessionActivity("bg1")?.kind).toBe("done");
+    expect(fake.activeTimerCount()).toBe(1);
+
+    fake.advance(1000);
+    ingestDroneActivityEvent(
+      { type: "tool_stage", sessionId: "bg1", messageId: "m2", stage: "python", phase: "running", activityKind: "python", activityLabel: "运行 Python 分析" } as DroneEvent,
+      "focused",
+    );
+    expect(getSessionActivity("bg1")?.kind).toBe("python");
+    expect(fake.activeTimerCount()).toBe(0);
+
+    fake.advance(ACTIVITY_DONE_RETENTION_MS);
+    expect(getSessionActivity("bg1")?.kind).toBe("python");
+
+    // 2) Focus switch clears transient done and cancels its timer, while preserving non-transient active states
+    ingestDroneActivityEvent({ type: "stream_delta", sessionId: "bg2", messageId: "m3", delta: "", done: true }, "focused");
+    expect(getSessionActivity("bg2")?.kind).toBe("done");
+    expect(fake.activeTimerCount()).toBe(1);
+
+    clearTransientDoneActivity("bg2");
+    expect(getSessionActivity("bg2")).toBe(null);
+    expect(fake.activeTimerCount()).toBe(0);
+
+    clearTransientDoneActivity("bg1"); // active python is NOT transient done -> preserved
+    expect(getSessionActivity("bg1")?.kind).toBe("python");
+
+    // 3) Archive / deletion via hydration prunes slot and cancels dangling 3000ms timer
+    ingestDroneActivityEvent({ type: "stream_delta", sessionId: "bg3", messageId: "m4", delta: "", done: true }, "focused");
+    ingestDroneActivityEvent({ type: "stream_delta", sessionId: "bg4", messageId: "m5", delta: "", done: true }, "focused");
+    expect(fake.activeTimerCount()).toBe(2);
+
+    hydrateSessionActivities([
+      makeSession({ id: "bg1", running: true }),
+      makeSession({ id: "bg3", running: false, archived: true }),
+      // bg4 omitted (deleted)
+    ]);
+    expect(getSessionActivity("bg3")).toBe(null);
+    expect(getSessionActivity("bg4")).toBe(null);
+    expect(fake.activeTimerCount()).toBe(0);
+  });
+
+  test("preserves waiting_user across concurrent waits & parallel tool_stage, and honors tool_stage done activityKind", () => {
+    ingestDroneActivityEvent(
+      { type: "permission_request", request: { requestId: "p1", sessionId: "s1", action: "write_file", subject: "a.py", risk: "medium" } },
+      "s1",
+    );
+    ingestDroneActivityEvent(
+      { type: "ask_request", request: { requestId: "a1", sessionId: "s1", questions: [] } } as unknown as DroneEvent,
+      "s1",
+    );
+    expect(getSessionActivity("s1")?.kind).toBe("waiting_user");
+
+    // Parallel tool running or finishing must NOT overwrite waiting_user
+    ingestDroneActivityEvent(
+      { type: "tool_stage", sessionId: "s1", messageId: "m1", stage: "bash", phase: "running", activityKind: "terminal", activityLabel: "执行终端命令" } as DroneEvent,
+      "s1",
+    );
+    expect(getSessionActivity("s1")?.kind).toBe("waiting_user");
+
+    // Resolving only p1 while a1 is still pending keeps waiting_user
+    ingestDroneActivityEvent({ type: "permission_resolved", requestId: "p1", decision: "once" }, "s1");
+    expect(getSessionActivity("s1")?.kind).toBe("waiting_user");
+
+    // Resolving a1 leaves waiting_user -> thinking
+    ingestDroneActivityEvent({ type: "ask_resolved", sessionId: "s1", requestId: "a1" }, "s1");
+    expect(getSessionActivity("s1")?.kind).toBe("thinking");
+
+    // Backend idle approval resolution emits tool_stage { phase: "done", activityKind: "done" } -> clears focused session instead of sticking in thinking
+    ingestDroneActivityEvent(
+      { type: "tool_stage", sessionId: "s1", messageId: "m1", stage: "已完成", phase: "done", activityKind: "done", activityLabel: "已完成" } as DroneEvent,
+      "s1",
+    );
+    expect(getSessionActivity("s1")).toBe(null);
+
+    // Parallel tool ending while python remains active honors activityKind: "python"
+    ingestDroneActivityEvent(
+      { type: "tool_stage", sessionId: "s2", messageId: "m2", stage: "read", phase: "done", activityKind: "python", activityLabel: "运行 Python 分析" } as DroneEvent,
+      "s2",
+    );
+    expect(getSessionActivity("s2")?.kind).toBe("python");
+  });
+
+  test("hydrateSessionActivities protects fresher local state, transientDone, and never resurrects stale finished liveActivity", () => {
+    const refreshVersion = beginSessionActivityRefresh();
+
+    // Local live events arrive while sessions.list() is in flight
+    ingestDroneActivityEvent(
+      { type: "permission_request", request: { requestId: "p-live", sessionId: "s-live", action: "bash", subject: "rm", risk: "high" } },
+      "s-live",
+    );
+    ingestDroneActivityEvent({ type: "stream_delta", sessionId: "s-done", messageId: "m1", delta: "", done: true }, "focused");
+    ingestDroneActivityEvent({ type: "stream_delta", sessionId: "s-focused", messageId: "m2", delta: "", done: true }, "s-focused");
+
+    // Stale sessions.list() returns with older python snapshots
+    const staleFinished = makeSession({
+      id: "s-focused",
+      running: false,
+      liveActivity: { kind: "python", label: "运行 Python 分析", updatedAt: 9_000 },
+    });
+    hydrateSessionActivities(
+      [
+        makeSession({ id: "s-live", running: true, liveActivity: { kind: "python", label: "运行 Python 分析", updatedAt: 9_000 } }),
+        makeSession({ id: "s-done", running: false, liveActivity: { kind: "python", label: "运行 Python 分析", updatedAt: 9_000 } }),
+        staleFinished,
+      ],
+      refreshVersion,
+    );
+
+    expect(getSessionActivity("s-live")?.kind).toBe("waiting_user");
+    expect(getSessionActivity("s-done")?.kind).toBe("done");
+    expect(getSessionActivity("s-focused")).toBe(null);
+    expect(resolveSessionDisplayActivity(staleFinished)).toBe(null);
+
+    // Even direct hydration without sinceVersion never destroys transientDone or resurrects running tool on idle session
+    hydrateSessionActivities([
+      makeSession({ id: "s-done", running: false }),
+      staleFinished,
+    ]);
+    expect(getSessionActivity("s-done")?.kind).toBe("done");
+    expect(getSessionActivity("s-focused")).toBe(null);
   });
 });

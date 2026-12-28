@@ -137,6 +137,17 @@ function ActivityRingHarness() {
         activityLabel="当前任务"
       />
 
+      <PaneTabCapsule
+        testID="demo-single-tab"
+        label="单细胞差异表达分析"
+        selected={true}
+        variant="dock-single"
+        closable={true}
+        closeLabel="关闭"
+        activityKind={kind()}
+        activityLabel="当前任务"
+      />
+
       <ProcessHeader
         messageId="m-demo"
         sessionId="sess-main"
@@ -144,6 +155,16 @@ function ActivityRingHarness() {
         running={running()}
         error={kind() === "error"}
         summary="分析亚群差异基因"
+        items={[]}
+      />
+
+      <ProcessHeader
+        messageId="m-history"
+        sessionId="sess-main"
+        open={false}
+        running={false}
+        error={false}
+        summary="历史已完成回合"
         items={[]}
       />
 

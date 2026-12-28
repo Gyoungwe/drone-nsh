@@ -1,4 +1,4 @@
-import { Animated, Canvas, cleanup, createAnimatedValue, effect, untracked, View } from "nsh";
+import { Animated, Canvas, cleanup, computed, createAnimatedValue, effect, untracked, View } from "nsh";
 import { Icon } from "nsh-icon";
 import type { SessionActivityKind } from "../client";
 import { UiIcon } from "../primitives";
@@ -38,14 +38,31 @@ function ringColors(kind: SessionActivityKind) {
   return { track: p.border, fill: null, arc: p.stream.mid, solid: false };
 }
 
-function renderGlyph(kind: SessionActivityKind, glyphSize: number) {
-  const spec = resolveActivityGlyph(kind);
-  if (spec.mode === "none") return <View style={{ width: glyphSize, height: glyphSize, pointerEvents: "none" }} />;
-  if (spec.mode === "ui") return <UiIcon name={spec.name} size={glyphSize} color={spec.color} strokeWidth={spec.strokeWidth} />;
+function renderGlyph(kind: SessionActivityKind, glyphSize: () => number) {
+  const spec = () => resolveActivityGlyph(kind);
+  const mode = () => spec().mode;
   return (
-    <View style={{ width: glyphSize, height: glyphSize, alignItems: "center", justifyContent: "center", pointerEvents: "none" }}>
-      <Icon icon={spec.uri} size={glyphSize} label={null} />
-    </View>
+    <>
+      <If when={mode() === "none"}>
+        <View style={{ width: glyphSize(), height: glyphSize(), pointerEvents: "none" }} />
+      </If>
+      <If when={mode() === "ui"}>
+        {(() => {
+          const s = () => spec() as Extract<ReturnType<typeof resolveActivityGlyph>, { mode: "ui" }>;
+          return <UiIcon name={s().name} size={glyphSize()} color={s().color} strokeWidth={s().strokeWidth} />;
+        })()}
+      </If>
+      <If when={mode() === "svg"}>
+        {(() => {
+          const s = () => spec() as Extract<ReturnType<typeof resolveActivityGlyph>, { mode: "svg" }>;
+          return (
+            <View style={{ width: glyphSize(), height: glyphSize(), alignItems: "center", justifyContent: "center", pointerEvents: "none" }}>
+              <Icon icon={s().uri} size={glyphSize()} label={null} />
+            </View>
+          );
+        })()}
+      </If>
+    </>
   );
 }
 
@@ -60,17 +77,21 @@ export function ActivityRing(props: ActivityRingProps) {
   const glyphSize = () => (size() >= 22 ? 12 : 11);
   const initialExpanded = untracked(() => isActivityRingExpanded(props.kind));
 
+  const expanded = computed(() => isActivityRingExpanded(props.kind));
+  const breathing = computed(() => props.kind === "waiting_user" && !motionReduced());
+  const spinning = computed(() => isActivityRingSpinning(props.kind) && motionAllowed());
+
   const shellMotion = createSpringMotion({ scale: initialExpanded ? ACTIVITY_RING_EXPANDED_SCALE : ACTIVITY_RING_COMPACT_SCALE });
   const breatheMotion = createSpringMotion({ opacity: 1 });
   const angle = createAnimatedValue(0);
 
   effect(() => {
-    const scale = isActivityRingExpanded(props.kind) ? ACTIVITY_RING_EXPANDED_SCALE : ACTIVITY_RING_COMPACT_SCALE;
+    const scale = expanded() ? ACTIVITY_RING_EXPANDED_SCALE : ACTIVITY_RING_COMPACT_SCALE;
     void springTo(shellMotion, { scale }, "snap", { instant: motionReduced() });
   });
 
   effect(() => {
-    if (props.kind === "waiting_user" && !motionReduced()) {
+    if (breathing()) {
       void breatheMotion.play({
         keyframes: { opacity: [1, WARN_BREATHE_LOW_OPACITY, 1] },
         duration: DURATION.loop,
@@ -78,20 +99,22 @@ export function ActivityRing(props: ActivityRingProps) {
         easing: "easeInOut",
         frameRate: WARN_BREATHE_FPS,
       });
+      cleanup(() => breatheMotion.stop());
       return;
     }
     void springTo(breatheMotion, { opacity: 1 }, "snap", { instant: motionReduced() });
   });
 
   effect(() => {
-    if (!isActivityRingSpinning(props.kind) || !motionAllowed()) {
+    if (!spinning()) {
+      void angle.stop();
       angle.set(-Math.PI / 2);
       return;
     }
     angle.set(0);
     const spin = Animated.loop(Animated.timing(angle, { toValue: Math.PI * 2, duration: ACTIVITY_RING_CYCLE_MS, easing: "linear" }));
     spin.start();
-    cleanup(() => spin.stop());
+    cleanup(() => { spin.stop(); void angle.stop(); });
   });
 
   cleanup(() => { shellMotion.stop(); breatheMotion.stop(); });
@@ -148,7 +171,7 @@ export function ActivityRing(props: ActivityRingProps) {
             }}
           />
           <View testID={props.testID ? `${props.testID}-glyph` : undefined} style={fillSlotStyle()}>
-            <IconSwap swapKey={props.kind} size={glyphSize()} render={(k) => renderGlyph(k as SessionActivityKind, glyphSize())} />
+            <IconSwap swapKey={props.kind} size={glyphSize()} render={(k) => renderGlyph(k as SessionActivityKind, glyphSize)} />
           </View>
         </View>
       </View>

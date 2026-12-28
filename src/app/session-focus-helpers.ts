@@ -5,6 +5,7 @@ import type { InspectorTodoItem } from "../screens/shell";
 import type { InsectId } from "../theme";
 import type { ArtifactPreviewState } from "./app-helpers";
 import { isOptimisticSessionId } from "./optimistic-session";
+import { clearTransientDoneActivity } from "./session-activity-store";
 
 /** Only session-scoped chat attachment previews (`att:`) close when focus leaves their owning session; project `file:` previews stay independent. */
 export function shouldCloseAttachmentPreviewOnFocusChange(
@@ -90,11 +91,13 @@ export function createFocusSessionHandler(deps: FocusSessionDeps): (sessionId: s
         }
       });
       if (targetChanged && nextTarget) {
+        clearTransientDoneActivity(nextTarget);
         deps.syncWorkspaceToSession(nextTarget);
         void deps.refreshSessionContext(nextTarget, deps.client());
       }
       return;
     }
+    clearTransientDoneActivity(sessionId);
     const found = deps.sessions().find((s) => s.id === sessionId);
     const targetChanged = prevTarget !== sessionId;
     const syncActive = deps.route() !== "conversation" && deps.activeSessionId() !== sessionId;
