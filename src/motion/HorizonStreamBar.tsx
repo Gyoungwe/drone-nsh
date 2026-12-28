@@ -1,6 +1,7 @@
 import {
   Animated,
   Canvas,
+  computed,
   createAnimatedValue,
   effect,
   View,
@@ -9,6 +10,12 @@ import { palette } from "../theme";
 import { motionAllowed } from "./env";
 import { MOTION_TOKENS } from "./tokens";
 
+export interface HorizonStreamBarColors {
+  readonly mid: string;
+  readonly head: string;
+  readonly core: string;
+}
+
 export interface HorizonStreamBarProps {
   /** Whether the luminous stream is actively running. */
   active?: boolean;
@@ -16,6 +23,10 @@ export interface HorizonStreamBarProps {
   progress?: number;
   /** Bar thickness in points (default 2). */
   height?: number;
+  /** Optional phase-specific stream colors derived from `palette()`. */
+  colors?: HorizonStreamBarColors;
+  /** Optional baseline track color (defaults to `palette().border`). */
+  trackColor?: string;
   testID?: string;
 }
 
@@ -27,11 +38,11 @@ export interface HorizonStreamBarProps {
 export function HorizonStreamBar(props: HorizonStreamBarProps) {
   const height = props.height ?? MOTION_TOKENS.stream.height;
   const sweep = createAnimatedValue(0);
+  const isActive = computed(() => props.active ?? true);
+  const isIndeterminate = computed(() => props.progress === undefined);
 
   effect(() => {
-    const isActive = props.active ?? true;
-    const isIndeterminate = props.progress === undefined;
-    if (!isActive || !isIndeterminate || !motionAllowed()) {
+    if (!isActive() || !isIndeterminate() || !motionAllowed()) {
       void sweep.stop();
       sweep.set(0.35);
       return;
@@ -70,19 +81,20 @@ export function HorizonStreamBar(props: HorizonStreamBarProps) {
           cx.clearRect(0, 0, w, h);
 
           // Subtle 1px horizon baseline
-          cx.fillStyle = p.border;
+          cx.fillStyle = props.trackColor ?? p.border;
           cx.fillRect(0, Math.max(0, h - 1), w, 1);
 
           if (!(props.active ?? true)) return;
 
+          const c = props.colors ?? p.stream;
           if (props.progress !== undefined) {
             const clamped = Math.max(0, Math.min(1, props.progress));
             const fillW = w * clamped;
             if (fillW <= 0) return;
             const grad = cx.createLinearGradient(0, 0, fillW, 0);
-            grad.addColorStop(0, p.stream.mid);
-            grad.addColorStop(0.82, p.stream.head);
-            grad.addColorStop(1, p.stream.core);
+            grad.addColorStop(0, c.mid);
+            grad.addColorStop(0.82, c.head);
+            grad.addColorStop(1, c.core);
             cx.fillStyle = grad;
             cx.fillRect(0, 0, fillW, h);
             return;
@@ -96,13 +108,13 @@ export function HorizonStreamBar(props: HorizonStreamBarProps) {
           const headW = segW * 0.28;
           const coreW = Math.max(6, segW * 0.07);
 
-          cx.fillStyle = p.stream.mid;
+          cx.fillStyle = c.mid;
           cx.fillRect(startX, 0, midW, h);
 
-          cx.fillStyle = p.stream.head;
+          cx.fillStyle = c.head;
           cx.fillRect(Animated.add(startX, midW), 0, headW, h);
 
-          cx.fillStyle = p.stream.core;
+          cx.fillStyle = c.core;
           cx.fillRect(Animated.add(startX, midW + headW), 0, coreW, h);
         }}
       />

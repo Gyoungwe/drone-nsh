@@ -1,19 +1,26 @@
-import { Text, View } from "nsh";
+import { computed, Text, View } from "nsh";
 import { HorizonStreamBar, RevealCard, RollingNumber, TextShimmer } from "../../motion";
 import { Fold, InlineBanner, MetaTag, StatusChip } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { createElapsedTicker, formatHeartbeatDuration } from "./stage-heartbeat";
 import { ct } from "./strings";
+import { resolveTurnPhaseVisual, type TurnPhaseDescriptor } from "./turn-phase-model";
 
 export interface StageSnapshot {
   readonly phase: "running" | "done" | "error";
   readonly label: string;
+  /** Original raw stage identifier from host `tool_stage` events (before generic masking). */
+  readonly rawStage?: string;
   /** Optional determinate progress 0..1. */
   readonly progress?: number;
   /** Optional elapsed time in milliseconds. */
   readonly elapsedMs?: number;
   /** Optional detail shown when expanding a completed Fold. */
   readonly detail?: string;
+  /** Stable key for the turn-level elapsed timer so phase transitions do not reset elapsed seconds. */
+  readonly timerKey?: string;
+  /** Rich live turn phase descriptor for phase-aware bottom status bar styling and copy. */
+  readonly turnPhase?: TurnPhaseDescriptor;
 }
 
 export interface StageProgressCardProps {
@@ -29,65 +36,129 @@ function formatElapsed(ms?: number): string | null {
 }
 
 /**
- * Quiet Monochrome stage progress indicator:
- * - Running: 2px `HorizonStreamBar` luminous line + label + `RollingNumber` % (zero spinners).
+ * Quiet Monochrome phase-aware turn status bar & stage indicator:
+ * - Running: differentiated semantic dot, phase badge, single-line detail, live `tabular-nums`
+ *   timer, and 2px `HorizonStreamBar` (flowing during active work; paused while awaiting user action).
  * - Done: collapses into a calm 1-line `Fold` summary.
  * - Error: compact semantic alert via `InlineBanner`.
  */
 export function StageProgressCard(props: StageProgressCardProps) {
-  const phase = () => props.stage.phase;
-  const pct = () =>
-    props.stage.progress !== undefined
-      ? Math.round(Math.max(0, Math.min(1, props.stage.progress)) * 100)
-      : undefined;
-  const elapsedLabel = () => formatElapsed(props.stage.elapsedMs);
-  const liveSec = createElapsedTicker(
-    () => phase() === "running",
-    () => props.stage.label,
+  const phase = computed(() => props.stage.phase);
+  const isRunning = computed(() => phase() === "running");
+  const phaseKind = computed(() => props.stage.turnPhase?.kind ?? "waiting_model");
+  const visual = computed(() => resolveTurnPhaseVisual(phaseKind(), palette()));
+  const streamActive = computed(() => visual().streamActive);
+  const progress = computed(() => props.stage.progress);
+  const badgeLabel = computed(() => props.stage.turnPhase?.badge ?? ct("conv.stageRunning"));
+  const detailText = computed(() => props.stage.turnPhase?.detail ?? props.stage.label);
+  const pct = computed(() =>
+    progress() !== undefined
+      ? Math.round(Math.max(0, Math.min(1, progress()!)) * 100)
+      : undefined,
   );
+  const elapsedLabel = computed(() => formatElapsed(props.stage.elapsedMs));
+  const timerKey = computed(() => props.stage.timerKey ?? props.stage.label);
+  const liveSec = createElapsedTicker(isRunning, timerKey);
 
   return (
     <View testID={props.testID} style={{ width: "100%" }}>
       <If when={phase() === "running"}>
         <View
+          testID={`stage-phase-${phaseKind()}`}
           style={{
             borderRadius: RADIUS.overlay,
             borderWidth: 1,
-            borderColor: palette().border,
-            backgroundColor: palette().surfaceSubtle,
-            paddingHorizontal: props.compact ? 10 : 12,
-            paddingVertical: props.compact ? 8 : 10,
-            gap: 8,
+            borderColor: visual().borderColor,
+            backgroundColor: visual().surfaceColor,
+            paddingHorizontal: props.compact ? SPACE.mdOptical : SPACE.md,
+            paddingVertical: SPACE.sm,
+            gap: SPACE.sm,
           }}
         >
           <View
             style={{
+              minHeight: 20,
               flexDirection: "row",
               alignItems: "center",
               justifyContent: "space-between",
-              gap: 8,
+              gap: SPACE.sm,
             }}
           >
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
-              <StatusChip tone="working">{ct("conv.stageRunning")}</StatusChip>
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: SPACE.sm,
+                flex: 1,
+                minWidth: 0,
+              }}
+            >
+              <View
+                testID="stage-phase-badge"
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: SPACE.smOptical,
+                  flexShrink: 0,
+                }}
+              >
+                <View
+                  testID="stage-phase-dot"
+                  style={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: RADIUS.pill,
+                    backgroundColor: visual().dotColor,
+                  }}
+                />
+                <Text
+                  testID="stage-phase-label"
+                  style={{
+                    fontSize: TYPOGRAPHY.fontSize.xs,
+                    fontWeight: "600",
+                    color: visual().labelColor,
+                    numberOfLines: 1,
+                  }}
+                >
+                  {badgeLabel()}
+                </Text>
+              </View>
+              <View
+                style={{
+                  width: 1,
+                  height: 12,
+                  backgroundColor: visual().borderColor,
+                  flexShrink: 0,
+                }}
+              />
               <TextShimmer
-                active={true}
-                text={props.stage.label}
+                testID="stage-phase-detail"
+                active={streamActive()}
+                shimmerColor={visual().shimmerColor}
+                text={detailText()}
                 style={{ flex: 1, minWidth: 0 }}
                 textStyle={{
                   numberOfLines: 1,
+                  textOverflow: "ellipsis",
                   fontSize: TYPOGRAPHY.fontSize.xs,
                   fontWeight: "500",
                   color: palette().ink,
                 }}
               />
             </View>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: SPACE.smOptical,
+                flexShrink: 0,
+              }}
+            >
               <If when={liveSec() >= 1}>
                 <Text
                   testID="stage-elapsed-heartbeat"
                   style={{
-                    fontSize: 11,
+                    fontSize: TYPOGRAPHY.fontSize.dense,
                     fontFamily: "monospace",
                     color: palette().inkSubtle,
                     fontVariant: [...TYPOGRAPHY.tabularNums],
@@ -100,7 +171,7 @@ export function StageProgressCard(props: StageProgressCardProps) {
                 <RollingNumber
                   value={pct() ?? 0}
                   suffix="%"
-                  fontSize={11}
+                  fontSize={TYPOGRAPHY.fontSize.dense}
                   grouped={false}
                   color={palette().inkMuted}
                 />
@@ -108,8 +179,11 @@ export function StageProgressCard(props: StageProgressCardProps) {
             </View>
           </View>
           <HorizonStreamBar
-            active={true}
-            progress={props.stage.progress}
+            testID={streamActive() ? "stage-progress-running" : "stage-progress-paused"}
+            active={streamActive()}
+            progress={progress()}
+            colors={visual().barColors}
+            trackColor={visual().trackColor}
             height={2}
           />
         </View>
@@ -121,7 +195,7 @@ export function StageProgressCard(props: StageProgressCardProps) {
             summary={props.stage.label}
             defaultOpen={false}
             trailing={
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
                 <StatusChip tone="ok">{ct("conv.stageDone")}</StatusChip>
                 <If when={elapsedLabel() !== null}>
                   <MetaTag>{elapsedLabel() ?? ""}</MetaTag>
@@ -129,7 +203,7 @@ export function StageProgressCard(props: StageProgressCardProps) {
               </View>
             }
           >
-            <Text style={{ fontSize: 12, color: palette().inkMuted }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>
               {props.stage.detail ?? props.stage.label}
             </Text>
           </Fold>

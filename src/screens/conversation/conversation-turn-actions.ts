@@ -178,6 +178,9 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
         streamingMessageId.set(null);
         running.set(false);
       } else {
+        if (flushed.delta.trim().length > 0 && activeStage()?.phase === "running") {
+          activeStage.set(null);
+        }
         streamingMessageId.set(flushed.messageId);
         running.set(true);
       }

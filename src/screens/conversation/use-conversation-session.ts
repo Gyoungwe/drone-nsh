@@ -190,15 +190,15 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
         case "tool_stage": {
           if (event.sessionId !== sid) return;
           if (event.messageId && event.steps) {
-            if (rt.pendingConnectStage) {
-              rt.pendingConnectStage = false;
-              activeStage.set(null);
-            }
             const isStaleTerminated =
               rt.streamTerminated &&
               rt.terminatedMessageId !== null &&
               event.messageId === rt.terminatedMessageId;
             if (isStaleTerminated) break;
+            const hasParentSteps = !event.handoff || event.steps.length > 0;
+            const shouldClearStage =
+              rt.pendingConnectStage || (hasParentSteps && activeStage()?.phase === "running");
+            if (rt.pendingConnectStage) rt.pendingConnectStage = false;
             const updated = upsertTrace(messages(), event);
             const shouldWake =
               !event.handoff &&
@@ -219,10 +219,11 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
                 running.set(true);
                 streamingMessageId.set(event.messageId!);
               });
-            } else if (shouldBindStream) {
+            } else if (shouldBindStream || shouldClearStage) {
               batch(() => {
+                if (shouldClearStage) activeStage.set(null);
                 messages.set(updated);
-                streamingMessageId.set(event.messageId!);
+                if (shouldBindStream) streamingMessageId.set(event.messageId!);
               });
             } else {
               messages.set(updated);
@@ -240,6 +241,7 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
           const nextStage: StageSnapshot = {
             phase: event.phase,
             label: taskLabel(event.stage),
+            rawStage: event.stage,
             progress: event.progress,
             elapsedMs: event.phase === "done" ? elapsedMs : undefined,
           };
@@ -257,15 +259,15 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
                 failedPrompt.set(rt.lastSentPrompt);
               }
             });
+          } else if (event.phase === "done") {
+            if (activeStage()?.phase === "running") activeStage.set(null);
           } else {
             batch(() => {
               activeStage.set(nextStage);
-              if (event.phase === "running") {
-                rt.streamTerminated = false;
-                rt.terminatedMessageId = null;
-                rt.stageStartedAt = Date.now();
-                running.set(true);
-              }
+              rt.streamTerminated = false;
+              rt.terminatedMessageId = null;
+              rt.stageStartedAt = Date.now();
+              running.set(true);
             });
           }
           break;
