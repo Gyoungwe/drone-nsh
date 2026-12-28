@@ -1,11 +1,18 @@
-import { Text, View } from "nsh";
+import { computed, Text, View } from "nsh";
 import type { TextViewImage } from "nsh/base";
 import { basenameOfPath, classifyMarkdownLinkTarget, resolveReadableArtifactPath } from "../../app/artifact-path-resolver";
 import type { DroneClient } from "../../client";
 import { language } from "../../i18n";
 import { InteractiveSurface } from "../../primitives";
 import { createEditorialMarkdownStyles, palette, RADIUS, TYPOGRAPHY } from "../../theme";
-import { isBlockedSensitivePath, linkifyInlineBacktickPaths, stripLineAnchorFromPath } from "./chat-path-links";
+import { createBareFilenameResolver, type KnownFilePathContext } from "./bare-filename-resolver";
+import {
+  type BareFilenameResolver,
+  isBareFilename,
+  isBlockedSensitivePath,
+  linkifyInlineBacktickPaths,
+  stripLineAnchorFromPath,
+} from "./chat-path-links";
 import {
   INLINE_ENTITY_EXTENSIONS,
   type InlineEntityRef,
@@ -19,6 +26,7 @@ export interface AssistantMarkdownProps {
   readonly streaming: boolean;
   readonly client?: DroneClient;
   readonly cwd?: string;
+  readonly knownFileContext?: KnownFilePathContext;
   readonly onOpenEntity?: (entity: InlineEntityRef, resolvedPath?: string) => void;
   readonly onOpenFile?: (path: string, anchor?: string) => void;
   readonly onOpenLink?: (url: string) => void;
@@ -147,22 +155,34 @@ export type AssistantLinkAction =
   | { readonly kind: "local"; readonly path: string; readonly anchor?: string };
 
 /** Pure link-press security router shared by `AssistantMarkdown` and regression tests. */
-export function resolveAssistantLinkAction(rawUrl: string, cwd?: string): AssistantLinkAction {
+export function resolveAssistantLinkAction(
+  rawUrl: string,
+  cwd?: string,
+  bareFilenameResolver?: BareFilenameResolver,
+): AssistantLinkAction {
   const target = classifyMarkdownLinkTarget(rawUrl);
   if (target.kind === "blocked") return { kind: "blocked" };
   if (target.kind === "local") {
     if (isBlockedSensitivePath(target.path)) return { kind: "blocked" };
     const stripped = stripLineAnchorFromPath(target.path);
     if (isBlockedSensitivePath(stripped.path)) return { kind: "blocked" };
+    let finalPath = stripped.path;
+    if (bareFilenameResolver && isBareFilename(finalPath)) {
+      const resolvedBare = bareFilenameResolver.resolve(finalPath);
+      if (resolvedBare) {
+        if (isBlockedSensitivePath(resolvedBare)) return { kind: "blocked" };
+        finalPath = resolvedBare;
+      }
+    }
     if (cwd) {
-      const resolved = resolveReadableArtifactPath(stripped.path, { sessionCwd: cwd });
+      const resolved = resolveReadableArtifactPath(finalPath, { sessionCwd: cwd });
       if (!resolved.ok || !resolved.path || isBlockedSensitivePath(resolved.path)) {
         return { kind: "blocked" };
       }
     }
     const hashIdx = rawUrl.indexOf("#");
     const anchor = stripped.anchor ?? (hashIdx >= 0 ? rawUrl.slice(hashIdx) : undefined);
-    return { kind: "local", path: stripped.path, anchor };
+    return { kind: "local", path: finalPath, anchor };
   }
   return { kind: "external", url: target.url };
 }
@@ -172,10 +192,19 @@ export function resolveAssistantLinkAction(rawUrl: string, cwd?: string): Assist
  * safe controlled image rendering, code-block actions, and streaming caret.
  */
 export function AssistantMarkdown(props: AssistantMarkdownProps) {
-  const processedMarkdown = () => linkifyInlineBacktickPaths(props.markdown);
+  const bareResolver = computed(() =>
+    createBareFilenameResolver(props.markdown, {
+      sessionPaths: props.knownFileContext?.sessionPaths,
+      workspacePaths: props.knownFileContext?.workspacePaths,
+      cwd: props.cwd ?? props.knownFileContext?.cwd,
+    }),
+  );
+  const processedMarkdown = computed(() =>
+    linkifyInlineBacktickPaths(props.markdown, { bareFilenameResolver: bareResolver() }),
+  );
 
   const handleLinkPress = (rawUrl: string) => {
-    const action = resolveAssistantLinkAction(rawUrl, props.cwd);
+    const action = resolveAssistantLinkAction(rawUrl, props.cwd, bareResolver());
     if (action.kind === "blocked") return;
     if (action.kind === "local") {
       if (props.onOpenFile) {
@@ -204,6 +233,7 @@ export function AssistantMarkdown(props: AssistantMarkdownProps) {
         renderInlineEntityCustomNode(node, {
           client: props.client,
           cwd: props.cwd,
+          bareFilenameResolver: bareResolver(),
           onOpenEntity: props.onOpenEntity,
         })
       }

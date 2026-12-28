@@ -8,6 +8,7 @@ import { formatClock } from "../../text";
 import { type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { BotAvatar } from "../home/BotSelect";
 import { AssistantMarkdown } from "./AssistantMarkdown";
+import type { KnownFilePathContext } from "./bare-filename-resolver";
 import { parseUserMessageAttachments } from "./attachment-format";
 import { MessageCommentRefsStrip } from "./CommentRefChip";
 import {
@@ -45,6 +46,7 @@ export interface MessageRowProps {
   readonly turnDeliverables?: readonly DeliveryArtifactItem[];
   /** True when this message is the selected tail of its user turn. */
   readonly isTurnTail?: boolean;
+  readonly knownFileContext?: KnownFilePathContext;
   readonly onCopy?: (message: ChatMessage) => void;
   readonly onResend?: (message: ChatMessage) => void;
   /** Fork a new branch from this assistant message. */
@@ -336,6 +338,7 @@ export function MessageRow(props: MessageRowProps) {
               streaming={isStreaming()}
               client={props.client}
               cwd={props.cwd}
+              knownFileContext={props.knownFileContext}
               onOpenEntity={handleOpenInlineEntity}
               onOpenFile={(path) => openPath(path, path.split(/[\\/]/).pop() || path)}
               onOpenLink={props.onOpenLink}

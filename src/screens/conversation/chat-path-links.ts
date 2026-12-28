@@ -45,6 +45,19 @@ export interface ParsedChatPath {
   readonly anchor?: string;
 }
 
+export interface BareFilenameResolver {
+  resolve(bareFilename: string): string | null;
+}
+
+export interface LinkifyBacktickOptions {
+  readonly bareFilenameResolver?: BareFilenameResolver;
+  readonly strictBareFilenames?: boolean;
+}
+
+export function isBareFilename(filePath: string): boolean {
+  return !filePath.includes("/") && !filePath.includes("\\");
+}
+
 export function stripLineAnchorFromPath(raw: string): {
   readonly path: string;
   readonly line?: number;
@@ -252,7 +265,7 @@ function isFenceLine(line: string): { readonly ch: "`" | "~"; readonly len: numb
   return { ch, len };
 }
 
-function linkifyLineBacktickPaths(line: string): string {
+function linkifyLineBacktickPaths(line: string, options?: LinkifyBacktickOptions): string {
   if (!line.includes("`")) return line;
   let out = "";
   let i = 0;
@@ -308,9 +321,19 @@ function linkifyLineBacktickPaths(line: string): string {
         const inner = line.slice(i + 1, closeIdx);
         const parsed = parseChatPathCandidate(inner, { allowSpaces: true });
         if (parsed) {
-          out += `[\`${inner}\`](${encodeChatPathHref(parsed.path, parsed.anchor)})`;
-          i = closeIdx + 1;
-          continue;
+          let targetPath: string | null = parsed.path;
+          if (isBareFilename(parsed.path)) {
+            if (options?.bareFilenameResolver) {
+              targetPath = options.bareFilenameResolver.resolve(parsed.path);
+            } else if (options?.strictBareFilenames) {
+              targetPath = null;
+            }
+          }
+          if (targetPath) {
+            out += `[\`${inner}\`](${encodeChatPathHref(targetPath, parsed.anchor)})`;
+            i = closeIdx + 1;
+            continue;
+          }
         }
       }
       out += span;
@@ -327,7 +350,10 @@ function linkifyLineBacktickPaths(line: string): string {
  * Single-pass O(N) preprocessor that turns inline single-backtick local file paths
  * into CommonMark links while strictly skipping fenced code blocks and existing links.
  */
-export function linkifyInlineBacktickPaths(markdown: string): string {
+export function linkifyInlineBacktickPaths(
+  markdown: string,
+  options?: LinkifyBacktickOptions,
+): string {
   if (!markdown || !markdown.includes("`")) return markdown;
   const lines = markdown.split("\n");
   let activeFence: { readonly ch: "`" | "~"; readonly len: number } | null = null;
@@ -344,7 +370,7 @@ export function linkifyInlineBacktickPaths(markdown: string): string {
       activeFence = fence;
       continue;
     }
-    lines[idx] = linkifyLineBacktickPaths(line);
+    lines[idx] = linkifyLineBacktickPaths(line, options);
   }
   return lines.join("\n");
 }

@@ -7,7 +7,13 @@ import type { DroneClient } from "../../client";
 import { isLibraryScriptPath } from "../../app/use-global-asset-index";
 import { language } from "../../i18n";
 import { palette, RADIUS, type SemanticChipTone } from "../../theme";
-import { CHAT_PATH_EXT_PATTERN, parseChatPathCandidate, stripLineAnchorFromPath } from "./chat-path-links";
+import {
+  type BareFilenameResolver,
+  CHAT_PATH_EXT_PATTERN,
+  isBareFilename,
+  parseChatPathCandidate,
+  stripLineAnchorFromPath,
+} from "./chat-path-links";
 
 export type InlineEntityKind = "note" | "paper" | "script" | "file";
 
@@ -330,9 +336,19 @@ export function InlineEntityChip(props: InlineEntityChipProps) {
 
 export function renderInlineEntityCustomNode(
   node: TextViewCustomNode,
-  options: { readonly client?: DroneClient; readonly cwd?: string; readonly onOpenEntity?: (entity: InlineEntityRef, resolvedPath?: string) => void },
+  options: {
+    readonly client?: DroneClient;
+    readonly cwd?: string;
+    readonly bareFilenameResolver?: BareFilenameResolver;
+    readonly onOpenEntity?: (entity: InlineEntityRef, resolvedPath?: string) => void;
+  },
 ) {
-  const entity = inlineEntityFromCustomNode(node);
+  let entity = inlineEntityFromCustomNode(node);
   if (!entity) return <Text style={{ color: palette().ink }}>{node.text ?? ""}</Text>;
+  if ((entity.kind === "file" || entity.kind === "script") && options.bareFilenameResolver && isBareFilename(entity.target)) {
+    const resolved = options.bareFilenameResolver.resolve(entity.target);
+    if (!resolved) return <Text style={{ color: palette().ink }}>{node.text ?? ""}</Text>;
+    entity = { ...entity, id: `${entity.kind}:${resolved}`, target: resolved };
+  }
   return <InlineEntityChip entity={entity} client={options.client} cwd={options.cwd} onOpenEntity={options.onOpenEntity} />;
 }
