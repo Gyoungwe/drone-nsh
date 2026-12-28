@@ -1,10 +1,12 @@
-import { Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
 import type { MemoryGroomAction, MemoryGroomSuggestion } from "../../client";
 import { language } from "../../i18n";
-import { InlineBanner, MetaTag, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { InlineBanner, MetaTag, Segmented, V2Button } from "../../primitives";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { computeLineDiff } from "./DiffPreviewCard";
+import { KbMarkdownDiffView } from "./KbMarkdownDiffView";
 import { memoryTypeLabel } from "./SharedMemoryItemRow";
+import { kt } from "./strings";
 
 export interface GroomItemError {
   readonly conflict: boolean;
@@ -45,6 +47,7 @@ function actionTone(action: MemoryGroomAction): "accent" | "warn" | "default" {
  */
 export function MemoryGroomSuggestionCard(props: MemoryGroomSuggestionCardProps) {
   const isZh = () => language() === "zh";
+  const diffMode = signal<"rendered" | "raw">("rendered");
   const item = () => props.suggestion;
   const diff = () => computeLineDiff(item().before ?? "", item().after ?? "");
   const typeText = () => memoryTypeLabel(item().type, isZh());
@@ -116,54 +119,80 @@ export function MemoryGroomSuggestionCard(props: MemoryGroomSuggestionCardProps)
           borderWidth: 1,
           borderColor: palette().border,
           backgroundColor: palette().canvas,
-          paddingVertical: 6,
-          gap: 1,
+          padding: SPACE.sm,
+          gap: SPACE.sm,
         }}
       >
-        <Each of={diff().rows} key={(r) => r.id}>
-          {(row) => {
-            const p = () => palette();
-            const bg = () =>
-              row().kind === "add"
-                ? p().okSurface
-                : row().kind === "del"
-                  ? p().destructiveSurface
-                  : "transparent";
-            const prefix = () =>
-              row().kind === "add" ? "+" : row().kind === "del" ? "-" : " ";
-            const prefixColor = () =>
-              row().kind === "add"
-                ? p().ok
-                : row().kind === "del"
-                  ? p().destructive
-                  : p().inkSubtle;
-            return (
-              <View
-                style={{
-                  flexDirection: "row",
-                  paddingHorizontal: 8,
-                  paddingVertical: 2,
-                  backgroundColor: bg(),
-                  gap: 6,
-                }}
-              >
-                <Text style={{ width: 10, fontSize: 11, fontWeight: "600", color: prefixColor() }}>
-                  {prefix()}
-                </Text>
-                <Text
-                  style={{
-                    flex: 1,
-                    fontSize: 11,
-                    fontFamily: "monospace",
-                    color: row().kind === "context" ? p().inkMuted : p().ink,
-                  }}
-                >
-                  {row().text}
-                </Text>
-              </View>
-            );
-          }}
-        </Each>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end" }}>
+          <Segmented<"rendered" | "raw">
+            testID={`groom-diff-mode-${item().id}`}
+            size="sm"
+            label={kt("kb.diffTitle")}
+            value={diffMode()}
+            onChange={(next) => diffMode.set(next)}
+            options={[
+              { value: "rendered", label: kt("kb.diffModeRendered"), testID: `groom-diff-rendered-${item().id}` },
+              { value: "raw", label: kt("kb.diffModeRaw"), testID: `groom-diff-raw-${item().id}` },
+            ]}
+          />
+        </View>
+        <If when={diffMode() === "rendered"}>
+          <KbMarkdownDiffView
+            testID={`groom-diff-md-${item().id}`}
+            before={item().before ?? ""}
+            after={item().after ?? ""}
+            embedded={true}
+            onSwitchToRaw={() => diffMode.set("raw")}
+          />
+        </If>
+        <If when={diffMode() === "raw"}>
+          <View style={{ gap: SPACE.xxs }}>
+            <Each of={diff().rows} key={(r) => r.id}>
+              {(row) => {
+                const p = () => palette();
+                const bg = () =>
+                  row().kind === "add"
+                    ? p().okSurface
+                    : row().kind === "del"
+                      ? p().destructiveSurface
+                      : "transparent";
+                const prefix = () =>
+                  row().kind === "add" ? "+" : row().kind === "del" ? "-" : " ";
+                const prefixColor = () =>
+                  row().kind === "add"
+                    ? p().ok
+                    : row().kind === "del"
+                      ? p().destructive
+                      : p().inkSubtle;
+                return (
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      paddingHorizontal: SPACE.sm,
+                      paddingVertical: SPACE.xxs,
+                      backgroundColor: bg(),
+                      gap: SPACE.smOptical,
+                    }}
+                  >
+                    <Text style={{ width: 10, fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: prefixColor() }}>
+                      {prefix()}
+                    </Text>
+                    <Text
+                      style={{
+                        flex: 1,
+                        fontSize: TYPOGRAPHY.fontSize.dense,
+                        fontFamily: "monospace",
+                        color: row().kind === "context" ? p().inkMuted : p().ink,
+                      }}
+                    >
+                      {row().text}
+                    </Text>
+                  </View>
+                );
+              }}
+            </Each>
+          </View>
+        </If>
       </View>
 
       <If when={item().userProtected}>

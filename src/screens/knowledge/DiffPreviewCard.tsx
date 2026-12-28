@@ -3,6 +3,12 @@ import { DiffView } from "nsh/base";
 import { language } from "../../i18n";
 import { MetaTag, Segmented, V2Button } from "../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import {
+  buildMarkdownDiffModel,
+  looksLikeUnifiedDiff,
+  parseUnifiedDiffRows,
+} from "./kb-diff-markdown-model";
+import { KbMarkdownDiffView } from "./KbMarkdownDiffView";
 import { kt } from "./strings";
 
 export const MAX_LINE_DIFF_LINES = 400;
@@ -96,13 +102,23 @@ export interface DiffPreviewCardProps {
   testID?: string;
 }
 
-type DiffRenderMode = "unified" | "native";
+type DiffRenderMode = "rendered" | "raw";
 
-/** Semantic line-numbered Diff preview card with optional native `<DiffView>` split mode. */
+/** Semantic Diff preview card with default Rich Markdown Diff view and one-click Raw Diff toggle. */
 export function DiffPreviewCard(props: DiffPreviewCardProps) {
-  const mode = signal<DiffRenderMode>("unified");
-  const diff = computed(() => computeLineDiff(props.before, props.after));
-  const hasChanges = computed(() => Boolean(diff().truncated) || diff().added > 0 || diff().removed > 0);
+  const mode = signal<DiffRenderMode>("rendered");
+  const isRawUnifiedInput = computed(
+    () => props.before.trim().length === 0 && looksLikeUnifiedDiff(props.after),
+  );
+  const diff = computed<ComputedDiff>(() =>
+    isRawUnifiedInput()
+      ? parseUnifiedDiffRows(props.after)
+      : computeLineDiff(props.before, props.after),
+  );
+  const mdModel = computed(() => buildMarkdownDiffModel(props.before, props.after));
+  const hasChanges = computed(
+    () => Boolean(diff().truncated) || diff().added > 0 || diff().removed > 0 || mdModel().hasChanges,
+  );
 
   return (
     <View
@@ -173,13 +189,14 @@ export function DiffPreviewCard(props: DiffPreviewCardProps) {
         </View>
 
         <Segmented<DiffRenderMode>
+          testID="diff-mode-segmented"
           size="sm"
           label={kt("kb.diffTitle")}
           value={mode()}
           onChange={(next) => mode.set(next)}
           options={[
-            { value: "unified", label: kt("kb.diffModeUnified") },
-            { value: "native", label: kt("kb.diffModeNative") },
+            { value: "rendered", label: kt("kb.diffModeRendered"), testID: "diff-mode-rendered" },
+            { value: "raw", label: kt("kb.diffModeRaw"), testID: "diff-mode-raw" },
           ]}
         />
       </View>
@@ -192,17 +209,27 @@ export function DiffPreviewCard(props: DiffPreviewCardProps) {
         </View>
       </If>
 
-      <If when={hasChanges() && mode() === "unified" && !diff().truncated}>
+      <If when={hasChanges() && mode() === "rendered"}>
+        <KbMarkdownDiffView
+          before={props.before}
+          after={props.after}
+          model={mdModel()}
+          onSwitchToRaw={() => mode.set("raw")}
+        />
+      </If>
+
+      <If when={hasChanges() && mode() === "raw" && !diff().truncated}>
         <Scroll
           testID="diff-unified-scroll"
           style={{
             flex: 1,
+            minHeight: 220,
             borderRadius: RADIUS.control,
             borderWidth: 1,
             borderColor: palette().border,
             backgroundColor: palette().canvas,
           }}
-          contentStyle={{ paddingVertical: 6 }}
+          contentStyle={{ paddingVertical: SPACE.smOptical }}
         >
           <Each of={diff().rows} key={(row) => row.id}>
             {(row) => {
@@ -250,17 +277,15 @@ export function DiffPreviewCard(props: DiffPreviewCardProps) {
         </Scroll>
       </If>
 
-      <If when={hasChanges() && (mode() === "native" || Boolean(diff().truncated))}>
-        <If when={Boolean(diff().truncated) && mode() === "unified"}>
-          <Text
-            testID="diff-large-file-fallback"
-            style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, paddingHorizontal: SPACE.xs }}
-          >
-            {language() === "zh"
-              ? "文档较长，已自动切换至原生对比视图以保持流畅。"
-              : "Large note detected — switched to native diff view for smooth scrolling."}
-          </Text>
-        </If>
+      <If when={hasChanges() && mode() === "raw" && Boolean(diff().truncated)}>
+        <Text
+          testID="diff-large-file-fallback"
+          style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, paddingHorizontal: SPACE.xs }}
+        >
+          {language() === "zh"
+            ? "文档较长，已自动切换至原生对比视图以保持流畅。"
+            : "Large note detected — switched to native diff view for smooth scrolling."}
+        </Text>
         <DiffView
           testID="diff-native-view"
           oldValue={props.before}
