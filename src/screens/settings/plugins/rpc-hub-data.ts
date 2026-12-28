@@ -7,15 +7,19 @@ import {
   type DroneClient,
 } from "../../../client";
 import type { PluginInstalledSummaryDto, PluginsSidecarStatusDto } from "../../../client/protocol.generated";
+import { isScienceSkillsOfflineError, isScienceSkillsOfflinePreview, sanitizePluginError } from "./plugin-security";
 import {
+  applyDetailToHubState,
   EMPTY_HUB_STATE,
   mapAccountsRecord,
   mapCatalogPack,
   mapGrantsRecord,
-  mergeDetailIntoPack,
+  resolveActionMeta,
+  titleForHubErrorKind,
+  type HubErrorKind,
   type PackRpcMeta,
 } from "./rpc-hub-mappers";
-import { sanitizePluginError } from "./plugin-security";
+import { copy } from "./strings-plugins";
 import type {
   ConnectAccountInput,
   ConnectAccountOutcome,
@@ -26,9 +30,8 @@ import type {
   Viewer,
 } from "./types";
 
-function errorMessage(err: unknown, secrets: readonly (string | undefined)[] = []): string {
-  return sanitizePluginError(err, "Request failed", secrets);
-}
+const errorMessage = (err: unknown, secrets: readonly (string | undefined)[] = []): string =>
+  isScienceSkillsOfflineError(err) ? copy("offlineInstallBlocked") : sanitizePluginError(err, "Request failed", secrets);
 
 export function createRpcPluginHubDataSource(
   client: DroneClient,
@@ -37,6 +40,8 @@ export function createRpcPluginHubDataSource(
   const snapshot = signal<PluginHubState>(EMPTY_HUB_STATE);
   const loading = signal(false);
   const error = signal<string | null>(null);
+  const errorTitle = signal<string | null>(null);
+  const busyKeys = signal<ReadonlySet<string>>(new Set());
   const unsupported = signal(false);
   const disconnected = signal(false);
 
@@ -50,6 +55,16 @@ export function createRpcPluginHubDataSource(
   const resolveCwd = () => {
     const raw = typeof activeProjectCwd === "function" ? activeProjectCwd() : activeProjectCwd;
     return raw?.trim() || undefined;
+  };
+
+  const setBusy = (key: string, active: boolean) => {
+    busyKeys.update((prev) => {
+      if (active === prev.has(key)) return prev;
+      const next = new Set(prev);
+      if (active) next.add(key);
+      else next.delete(key);
+      return next;
+    });
   };
 
   const clearAllGrants = () => {
@@ -71,7 +86,6 @@ export function createRpcPluginHubDataSource(
   };
 
   const applyDisconnect = () => {
-    // Invalidate any in-flight refresh/detail requests so stale responses cannot restore grants.
     refreshEpoch += 1;
     detailEpoch += 1;
     loading.set(false);
@@ -79,15 +93,18 @@ export function createRpcPluginHubDataSource(
     clearAllGrants();
   };
 
-  const handleError = (err: unknown, packIdForGrantReset?: string) => {
+  const handleError = (err: unknown, kind: HubErrorKind, packIdForGrantReset?: string) => {
     if (isMethodMissingError(err)) {
       unsupported.set(true);
       error.set(null);
+      errorTitle.set(null);
       return;
     }
-    // Fail-closed on timeout/RPC errors: never present stale cached grants as active authorization.
-    if (packIdForGrantReset) clearPackGrants(packIdForGrantReset);
-    else clearAllGrants();
+    if (kind === "load" || kind === "auth" || kind === "resign") {
+      if (packIdForGrantReset) clearPackGrants(packIdForGrantReset);
+      else clearAllGrants();
+    }
+    errorTitle.set(titleForHubErrorKind(kind));
     error.set(errorMessage(err));
   };
 
@@ -116,39 +133,9 @@ export function createRpcPluginHubDataSource(
       nextMeta.permissionsMtimeMs = detail.permissionsMtimeMs ?? nextMeta.permissionsMtimeMs;
       nextMeta.providers = detail.providers;
       metaByPackId.set(packId, nextMeta);
-
-      snapshot.update((prev) => {
-        const existing = prev.packs.find((p) => p.id === packId);
-        const merged = mergeDetailIntoPack(existing, detail);
-        const packs = existing ? prev.packs.map((p) => (p.id === packId ? merged : p)) : [...prev.packs, merged];
-        const accounts = { ...prev.accounts };
-        for (const a of detail.accounts) {
-          const list = [...(accounts[a.provider] ?? [])];
-          if (!list.some((item) => item.id === a.accountId)) {
-            const label = a.maskedHint ? `${a.label} · ${a.maskedHint}` : a.label;
-            list.push({ id: a.accountId, label: [label, label] });
-          }
-          accounts[a.provider] = list;
-        }
-        const grants = { ...prev.grants };
-        const prefix = `${packId}/`;
-        for (const k of Object.keys(grants)) {
-          if (k.startsWith(prefix)) delete grants[k];
-        }
-        nextMeta.grantsByProvider.clear();
-        for (const g of detail.grants) {
-          if (g.status === "revoked") continue;
-          nextMeta.grantsByProvider.set(g.provider, g);
-          grants[`${packId}/${g.provider}`] = {
-            accountId: g.accountId,
-            paused: g.status === "paused_domain_drift" || g.status === "expired",
-            driftDiff: g.driftDiff ?? null,
-          };
-        }
-        return { ...prev, packs, accounts, grants };
-      });
+      snapshot.update((prev) => applyDetailToHubState(prev, packId, detail, nextMeta));
     } catch (err) {
-      if (!disposed && epoch === detailEpoch) handleError(err, packId);
+      if (!disposed && epoch === detailEpoch) handleError(err, "load", packId);
     }
   };
 
@@ -156,13 +143,9 @@ export function createRpcPluginHubDataSource(
     const api = client.plugins;
     if (!api || disposed) return;
     const epoch = ++refreshEpoch;
-    // Invalidate prior in-flight detail fetches so they cannot overwrite fresher refresh state.
     detailEpoch += 1;
     const cwd = resolveCwd();
-    if (cwd !== lastRefreshCwd) {
-      lastRefreshCwd = cwd;
-      clearAllGrants();
-    }
+    if (cwd !== lastRefreshCwd) { lastRefreshCwd = cwd; clearAllGrants(); }
     loading.set(true);
     try {
       const [catalogRes, listRes, accountsRes] = await Promise.all([
@@ -174,6 +157,7 @@ export function createRpcPluginHubDataSource(
       unsupported.set(false);
       disconnected.set(false);
       error.set(null);
+      errorTitle.set(null);
 
       const installedByKey = new Map<string, PluginInstalledSummaryDto>();
       for (const item of listRes.items) installedByKey.set(item.pluginKey, item);
@@ -200,39 +184,101 @@ export function createRpcPluginHubDataSource(
       });
       if (activeDetailPackId) void loadDetail(activeDetailPackId);
     } catch (err) {
-      if (!disposed && epoch === refreshEpoch) handleError(err);
+      if (!disposed && epoch === refreshEpoch) handleError(err, "load");
     } finally {
       if (!disposed && epoch === refreshEpoch) loading.set(false);
     }
   };
 
-  const runMutation = async (packId: string | null, fn: () => Promise<void>) => {
+  const runMutation = async (packId: string | null, busyKey: string, kind: HubErrorKind, fn: () => Promise<void>) => {
+    if (busyKeys().has(busyKey)) return;
+    setBusy(busyKey, true);
     try {
       error.set(null);
+      errorTitle.set(null);
       await fn();
       if (disposed) return;
       await refresh();
       if (packId && activeDetailPackId === packId) await loadDetail(packId);
     } catch (err) {
-      if (!disposed) handleError(err, packId ?? undefined);
+      if (!disposed) handleError(err, kind, packId ?? undefined);
+    } finally {
+      setBusy(busyKey, false);
+    }
+  };
+
+  const connectAccountInternal = async (packId: string, input: ConnectAccountInput): Promise<ConnectAccountOutcome> => {
+    const api = client.plugins;
+    if (!api || disposed) return { ok: false, error: "Host unavailable" };
+    const meta = metaByPackId.get(packId);
+    const pluginKey = meta?.pluginKey ?? packId;
+    const req = meta?.providers.find((p) => p.provider === input.provider);
+    const busyKey = `auth:${packId}:${input.provider}`;
+    if (busyKeys().has(busyKey)) return { ok: false, error: "Request already in progress" };
+    setBusy(busyKey, true);
+    try {
+      error.set(null);
+      errorTitle.set(null);
+      const res = await api.accounts.connect({
+        provider: input.provider,
+        label: input.label,
+        method: input.method === "key" && input.secret ? "api_key" : (req?.method ?? (input.method === "key" ? "api_key" : input.method)),
+        secret: input.secret,
+        email: input.email,
+        consumerKind: "plugin",
+        consumerId: pluginKey,
+        projectCwd: resolveCwd(),
+        domains: req?.domains,
+        envKeys: req?.envKeys,
+        delivery: req?.delivery,
+      });
+      if (!disposed) {
+        await refresh();
+        if (activeDetailPackId === packId) await loadDetail(packId);
+      }
+      return { ok: true, authorizationUrl: res.authorizationUrl };
+    } catch (err) {
+      return { ok: false, error: errorMessage(err, [input.secret]) };
+    } finally {
+      setBusy(busyKey, false);
     }
   };
 
   const dispatch = (packId: string, action: PackAction) => {
     const api = client.plugins;
     if (!api || disposed) return;
+    if (action.type === "addAccount") {
+      void connectAccountInternal(packId, {
+        provider: action.provider,
+        method: action.email ? "email" : "key",
+        secret: action.secret,
+        email: action.email,
+        label: action.label,
+      }).then((res) => {
+        if (!res.ok && !disposed) {
+          errorTitle.set(titleForHubErrorKind("auth"));
+          error.set(res.error ?? copy("actionErrorAuth"));
+        }
+      });
+      return;
+    }
     const meta = metaByPackId.get(packId);
     const pluginKey = meta?.pluginKey ?? packId;
     const installId = meta?.installId;
     const cwd = resolveCwd();
-    void runMutation(packId, async () => {
+    const { busyKey, errorKind } = resolveActionMeta(packId, action);
+    void runMutation(packId, busyKey, errorKind, async () => {
       if (action.type === "install") {
         if (action.installed) {
           const preview = await api.preview({ source: pluginKey, projectCwd: cwd });
-          if (preview.blocked) throw new Error(preview.risks[0]?.message ?? "Blocked by policy");
+          if (isScienceSkillsOfflinePreview(preview)) throw new Error(copy("offlineInstallBlocked"));
+          if (preview.blocked) throw new Error(preview.risks[0]?.message ?? copy("previewBlocked"));
           await api.install({ source: pluginKey, previewDigest: preview.previewDigest, projectCwd: cwd });
-        } else if (installId) {
+        } else {
+          if (!installId) throw new Error(copy("actionErrorRemove"));
           await api.remove({ installId });
+          clearPackGrants(packId);
+          try { await api.stopSidecar({ pluginKey }); } catch { /* Best-effort sidecar cleanup on uninstall. */ }
         }
       } else if (action.type === "skill" && installId) {
         const cur = snapshot().packs.find((p) => p.id === packId)?.skills.find((s) => s.id === action.id);
@@ -244,22 +290,23 @@ export function createRpcPluginHubDataSource(
         if (action.id) await api.revokePermission({ installId, ruleId: action.id, expectedMtimeMs });
         else await api.clearPermissions({ installId, expectedMtimeMs });
       } else if (action.type === "switch") {
-        const consumerId = installId ?? pluginKey;
         if (action.accountId) {
-          await api.accounts.switch({ provider: action.provider, accountId: action.accountId, consumerKind: "plugin", consumerId, projectCwd: cwd });
+          await api.accounts.switch({
+            provider: action.provider, accountId: action.accountId, consumerKind: "plugin", consumerId: pluginKey, projectCwd: cwd,
+          });
         } else {
           const grant = meta?.grantsByProvider.get(action.provider);
-          await api.accounts.revoke({ grantId: grant?.grantId, provider: action.provider, consumerId, projectCwd: cwd });
+          await api.accounts.revoke({ grantId: grant?.grantId, provider: action.provider, consumerId: pluginKey, projectCwd: cwd });
         }
       } else if (action.type === "sign") {
         const grant = meta?.grantsByProvider.get(action.provider);
-        if (grant) await api.accounts.resign({ grantId: grant.grantId, expectedDomainsHash: grant.domainsHash, revision: grant.revision });
-      } else if (action.type === "addAccount") {
-        const req = meta?.providers.find((p) => p.provider === action.provider);
-        await api.accounts.connect({
-          provider: action.provider, label: action.label, method: req?.method ?? "api_key",
-          secret: action.secret, email: action.email, consumerKind: "plugin", consumerId: installId ?? pluginKey,
-          projectCwd: cwd, domains: req?.domains, envKeys: req?.envKeys, delivery: req?.delivery,
+        const nextDomainsHash = grant?.driftDiff?.nextDomainsHash?.trim();
+        // Fail-closed: never send empty/undefined or stale old domainsHash to accounts.resign.
+        if (!grant || !nextDomainsHash) {
+          throw new Error(copy("resignMissingHash"));
+        }
+        await api.accounts.resign({
+          grantId: grant.grantId, expectedDomainsHash: nextDomainsHash, revision: grant.revision,
         });
       }
     });
@@ -279,81 +326,36 @@ export function createRpcPluginHubDataSource(
   void refresh();
 
   return {
-    isRpc: true,
-    snapshot,
-    loading,
-    error,
-    unsupported,
-    disconnected,
-    refresh,
-    loadDetail,
-    dispatch,
+    isRpc: true, snapshot, loading, error, errorTitle,
+    isBusy: (key: string) => busyKeys().has(key),
+    unsupported, disconnected, refresh, loadDetail, dispatch,
     disconnect: (provider) => {
       if (!client.plugins || disposed) return;
-      void runMutation(null, async () => { await client.plugins!.accounts.disconnectProvider({ provider }); });
-    },
-    connectAccount: async (packId: string, input: ConnectAccountInput): Promise<ConnectAccountOutcome> => {
-      const api = client.plugins;
-      if (!api || disposed) return { ok: false, error: "Host unavailable" };
-      const meta = metaByPackId.get(packId);
-      const pluginKey = meta?.pluginKey ?? packId;
-      const req = meta?.providers.find((p) => p.provider === input.provider);
-      try {
-        error.set(null);
-        const res = await api.accounts.connect({
-          provider: input.provider,
-          label: input.label,
-          method: req?.method ?? (input.method === "key" ? "api_key" : input.method),
-          secret: input.secret,
-          email: input.email,
-          consumerKind: "plugin",
-          consumerId: meta?.installId ?? pluginKey,
-          projectCwd: resolveCwd(),
-          domains: req?.domains,
-          envKeys: req?.envKeys,
-          delivery: req?.delivery,
-        });
-        if (!disposed) {
-          await refresh();
-          if (activeDetailPackId === packId) await loadDetail(packId);
-        }
-        return { ok: true, authorizationUrl: res.authorizationUrl };
-      } catch (err) {
-        return { ok: false, error: errorMessage(err, [input.secret]) };
-      }
-    },
-    previewImport: async (input) => {
-      const api = client.plugins;
-      if (!api || disposed) throw new Error("Host unavailable");
-      return api.preview({
-        source: input.source,
-        subPackage: input.subPackage || undefined,
-        scope: input.scope ?? "project",
-        projectCwd: resolveCwd(),
+      void runMutation(null, `disconnect:${provider}`, "auth", async () => {
+        await client.plugins!.accounts.disconnectProvider({ provider });
       });
     },
+    connectAccount: connectAccountInternal,
+    previewImport: async (input) => {
+      if (!client.plugins || disposed) throw new Error("Host unavailable");
+      const res = await client.plugins.preview({
+        source: input.source, subPackage: input.subPackage || undefined, scope: input.scope ?? "project", projectCwd: resolveCwd(),
+      });
+      return isScienceSkillsOfflinePreview(res) ? { ...res, blocked: true } : res;
+    },
     installImport: async (input) => {
-      const api = client.plugins;
-      if (!api || disposed) throw new Error("Host unavailable");
+      if (!client.plugins || disposed) throw new Error("Host unavailable");
       if (!input.previewDigest?.trim()) throw new Error("Missing preview digest");
-      const res = await api.install({
-        source: input.source,
-        subPackage: input.subPackage || undefined,
-        previewDigest: input.previewDigest.trim(),
-        scope: input.scope ?? "project",
-        projectCwd: resolveCwd(),
+      const res = await client.plugins.install({
+        source: input.source, subPackage: input.subPackage || undefined, previewDigest: input.previewDigest.trim(), scope: input.scope ?? "project", projectCwd: resolveCwd(),
       });
       if (!disposed) await refresh();
       return { installId: res.installId, pluginKey: res.pluginKey };
     },
-    pickLocalDirectory: async () => {
-      const picker = client.workspace.pickProjectFolder ?? client.settings.pickExtensionFolder;
-      return picker ? picker() : null;
-    },
+    pickLocalDirectory: async () => (client.workspace.pickProjectFolder ?? client.settings.pickExtensionFolder)?.() ?? null,
     readSkillDoc: async (packId, skillId) => {
       if (!client.plugins || disposed) return null;
-      const res = await client.plugins.readSkillDoc({ pluginKey: metaByPackId.get(packId)?.pluginKey ?? packId, skillId });
-      return res.content;
+      return (await client.plugins.readSkillDoc({ pluginKey: metaByPackId.get(packId)?.pluginKey ?? packId, skillId })).content;
     },
     openSidecar: async (packId, viewId: Viewer, sessionId?: string): Promise<PluginsSidecarStatusDto | null> => {
       if (!client.plugins || disposed) return null;

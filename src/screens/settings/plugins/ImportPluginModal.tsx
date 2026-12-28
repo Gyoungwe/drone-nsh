@@ -1,11 +1,41 @@
 import { cleanup, effect, Text, View } from "nsh";
 import { Input } from "nsh/base";
+import type { PluginPreviewRiskDto } from "../../../client/protocol.generated";
+import { language } from "../../../i18n";
 import { EditorialModal, fieldStyle, InlineBanner, inputFocusStyle, MetaTag, V2Button } from "../../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../../theme";
 import { grow, note, row, rule, type, wrap } from "./HubParts";
 import { createImportModalController } from "./plugin-modal-controllers";
 import { copy, local } from "./strings-plugins";
 import type { HubProps } from "./use-plugin-hub-state";
+
+function formatRiskCodeLabel(code: string): string {
+  switch (code) {
+    case "EXECUTABLE_SCRIPT":
+    case "HAS_EXECUTABLE_SCRIPTS":
+      return copy("riskCodeExecutable");
+    case "WRITE_PERMISSION":
+      return copy("riskCodeWrite");
+    case "EXTERNAL_DOMAINS":
+      return copy("riskCodeDomains");
+    case "SCIENCE_SKILLS_OFFLINE":
+      return copy("riskCodeOffline");
+    default:
+      return language() === "zh" ? copy("riskCodeSecurity") : code;
+  }
+}
+
+function formatRiskMessage(risk: PluginPreviewRiskDto): string {
+  if (language() !== "zh") return risk.message;
+  if (risk.code === "EXECUTABLE_SCRIPT" || risk.code === "HAS_EXECUTABLE_SCRIPTS") {
+    const scriptPath = risk.path?.trim() || risk.message.match(/script\s+([^\s;:,]+)/i)?.[1];
+    return scriptPath ? `包含可执行脚本（${scriptPath}），安装前请确认来源可信。` : copy("riskMsgExecutable");
+  }
+  if (risk.code === "WRITE_PERMISSION") return copy("riskMsgWrite");
+  if (risk.code === "EXTERNAL_DOMAINS") return copy("riskMsgDomains");
+  if (risk.code === "SCIENCE_SKILLS_OFFLINE") return copy("offlineInstallBlocked");
+  return risk.message;
+}
 
 export function ImportPluginModal(props: HubProps) {
   const hub = props.hub;
@@ -17,6 +47,7 @@ export function ImportPluginModal(props: HubProps) {
     previewStaleError: () => copy("previewStaleError"),
     previewFailed: () => copy("previewFailed"),
     installFailed: () => copy("installFailed"),
+    offlineBlocked: () => copy("offlineInstallBlocked"),
   });
 
   let lastMode = hub.importMode();
@@ -124,7 +155,7 @@ export function ImportPluginModal(props: HubProps) {
                 <View style={{ flex: 1, gap: SPACE.xs }}>
                   <Text style={type("lg", palette().ink, true)}>{local(ctrl.preview()!.name)}</Text>
                   <Text style={{ ...note(), fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                    {`v${ctrl.preview()!.version}  ·  ${ctrl.preview()!.license}  ·  ${ctrl.preview()!.skillIds.length} Skill  ·  ${ctrl.preview()!.mcpServerIds.length} MCP  ·  ${ctrl.preview()!.viewIds.length}${copy("ui")}`}
+                    {`v${ctrl.preview()!.version} · ${ctrl.preview()!.license} · ${ctrl.preview()!.skillIds.length} Skill · ${ctrl.preview()!.mcpServerIds.length} MCP · ${ctrl.preview()!.viewIds.length}${copy("ui")}`}
                   </Text>
                 </View>
               </View>
@@ -136,7 +167,7 @@ export function ImportPluginModal(props: HubProps) {
               <View style={{ ...rule(), gap: SPACE.xs }}>
                 <Text style={type("xs", palette().inkMuted, true)}>{copy("previewDomains")}</Text>
                 <Text style={type("sm")}>
-                  {ctrl.preview()!.domains.length ? ctrl.preview()!.domains.join("   ·   ") : copy("previewNoDomains")}
+                  {ctrl.preview()!.domains.length ? ctrl.preview()!.domains.join(" · ") : copy("previewNoDomains")}
                 </Text>
               </View>
 
@@ -146,9 +177,9 @@ export function ImportPluginModal(props: HubProps) {
                   <Each of={ctrl.preview()!.risks}>{(risk) => (
                     <View style={wrap}>
                       <MetaTag tone={risk().severity === "info" ? "default" : "warn"}>
-                        {risk().code}
+                        {formatRiskCodeLabel(risk().code)}
                       </MetaTag>
-                      <Text style={{ ...type("xs"), flex: 1 }}>{risk().message}</Text>
+                      <Text style={{ ...type("xs"), flex: 1 }}>{formatRiskMessage(risk())}</Text>
                     </View>
                   )}</Each>
                   <If when={ctrl.preview()!.writePermissions.length > 0}>

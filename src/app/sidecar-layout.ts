@@ -5,6 +5,7 @@ import { extractLoopbackOrigin, isOpaqueSidecarId, validateSidecarEndpoint } fro
 import { panelKeyFor } from "../screens/shell/panel-registry";
 import { focusPanelKey, insertPanelKey, layoutHasPanelKey } from "../screens/shell/window-layout-ops";
 import type { WorkbenchWindowRegistry } from "../screens/shell/workbench-window-registry";
+import { droneThemePreset } from "../theme";
 import { isSameProjectScope } from "./job-project-scope";
 
 export { extractLoopbackOrigin };
@@ -32,6 +33,14 @@ let projectSwitchEpoch = 0;
 let activeProjectCwd: string | undefined;
 
 const normalizeProjectKey = (cwd: string | undefined) => (cwd ?? "").trim().replace(/\/+$/, "");
+const normalizeSessionKey = (sessionId: string | undefined) => (sessionId ?? "").trim();
+
+/** Normalize shared built-in sidecar views to their canonical owner pluginKey (P0-2). */
+export function normalizeSidecarOwnerPluginKey(pluginKey: string, viewId: PluginViewerKind): string {
+  if (viewId === "citations") return "builtin:literature";
+  if (viewId === "dataset") return "builtin:compute";
+  return pluginKey;
+}
 
 export const getSidecarRecord = (instanceId: string) => records().get(instanceId);
 export const listSidecarRecords = () => [...records().values()];
@@ -72,15 +81,23 @@ export function clearSidecarRecord(instanceId: string): void {
   });
 }
 
-/** Find an existing live sidecar matching `(pluginKey, viewId, cwd)` (isolates different projects). */
+/** Find an existing live sidecar matching `(ownerPluginKey, viewId, cwd, sessionId)` (isolates projects & sessions). */
 export function findMatchingSidecarRecord(
   pluginKey: string,
   viewId: PluginViewerKind,
   cwd: string | undefined,
+  sessionId?: string,
 ): SidecarInstanceRecord | undefined {
+  const normOwner = normalizeSidecarOwnerPluginKey(pluginKey, viewId);
   const normCwd = normalizeProjectKey(cwd);
+  const normSession = normalizeSessionKey(sessionId);
   for (const rec of records().values()) {
-    if (rec.pluginKey === pluginKey && rec.viewId === viewId && normalizeProjectKey(rec.cwd) === normCwd) {
+    if (
+      normalizeSidecarOwnerPluginKey(rec.pluginKey, rec.viewId) === normOwner &&
+      rec.viewId === viewId &&
+      normalizeProjectKey(rec.cwd) === normCwd &&
+      normalizeSessionKey(rec.sessionId) === normSession
+    ) {
       if (rec.state !== "stopped" && rec.state !== "failed") return rec;
     }
   }
@@ -90,15 +107,17 @@ export function findMatchingSidecarRecord(
 export function focusOrInsertSidecarPanel(
   registry: WorkbenchWindowRegistry,
   panelKey: string,
+  options?: { readonly focusIfOpen?: boolean },
 ): "focused-secondary" | "focused-main" | "opened-right" {
+  const focusIfOpen = options?.focusIfOpen ?? true;
   const owner = registry.ownerOf(panelKey);
   if (owner && owner !== "main") {
-    registry.focusOrRevealPanel(panelKey);
+    if (focusIfOpen) registry.focusOrRevealPanel(panelKey);
     return "focused-secondary";
   }
   const layout = registry.mainLayout();
   if (owner === "main" || layoutHasPanelKey(layout, panelKey)) {
-    registry.setMainLayout(focusPanelKey(layout, panelKey));
+    if (focusIfOpen) registry.setMainLayout(focusPanelKey(layout, panelKey));
     return "focused-main";
   }
   registry.setMainLayout(insertPanelKey(layout, panelKey, "right"));
@@ -112,31 +131,43 @@ export async function openSidecarInDock(input: {
   readonly viewId: PluginViewerKind;
   readonly cwd?: string;
   readonly sessionId?: string;
+  readonly themeMode?: "warm" | "glass";
+  readonly expectedSessionId?: () => string;
+  readonly focusIfOpen?: boolean;
 }): Promise<SidecarInstanceRecord | null> {
-  const existing = findMatchingSidecarRecord(input.pluginKey, input.viewId, input.cwd);
+  const normCwd = normalizeProjectKey(input.cwd);
+  if (!normCwd) return null;
+  const ownerPluginKey = normalizeSidecarOwnerPluginKey(input.pluginKey, input.viewId);
+  const normSession = normalizeSessionKey(input.sessionId);
+  const existing = findMatchingSidecarRecord(ownerPluginKey, input.viewId, normCwd, normSession || undefined);
   if (existing) {
-    focusOrInsertSidecarPanel(input.registry, existing.panelKey);
+    focusOrInsertSidecarPanel(input.registry, existing.panelKey, { focusIfOpen: input.focusIfOpen });
     return existing;
   }
   const api = input.client.plugins;
   if (!api) return null;
-  const normCwd = normalizeProjectKey(input.cwd);
   const epoch = projectSwitchEpoch;
-  const flightKey = `${epoch}::${input.pluginKey}::${input.viewId}::${normCwd}`;
+  const flightKey = `${epoch}::${ownerPluginKey}::${input.viewId}::${normCwd}::${normSession}`;
   const pending = inFlightOpens.get(flightKey);
   if (pending) return pending;
 
+  const themeMode: "warm" | "glass" = input.themeMode ?? (droneThemePreset() === "light-glass" ? "glass" : "warm");
+
   const task = (async (): Promise<SidecarInstanceRecord | null> => {
     const status: PluginsSidecarStatusDto = await api.openSidecar({
-      pluginKey: input.pluginKey,
+      pluginKey: ownerPluginKey,
       viewId: input.viewId,
-      cwd: input.cwd,
-      sessionId: input.sessionId,
+      cwd: normCwd,
+      sessionId: normSession || undefined,
+      themeMode,
     });
     const staleProject =
       epoch !== projectSwitchEpoch ||
       (activeProjectCwd !== undefined && (!activeProjectCwd || !normCwd || !isSameProjectScope(normCwd, activeProjectCwd)));
-    if (staleProject) {
+    const staleSession = Boolean(
+      input.expectedSessionId && normSession && normalizeSessionKey(input.expectedSessionId()) !== normSession,
+    );
+    if (staleProject || staleSession) {
       if (isOpaqueSidecarId(status.instanceId) && !stoppedInstances.has(status.instanceId)) {
         stoppedInstances.add(status.instanceId);
         try { await api.stopSidecar({ instanceId: status.instanceId }); } catch { /* Best-effort cleanup. */ }
@@ -222,6 +253,27 @@ export function pruneCrossProjectSidecarPanels(input: {
     const rec = getSidecarRecord(id);
     if (!rec || !target || !rec.cwd || !isSameProjectScope(rec.cwd, target)) {
       toClose.add(id);
+    }
+  }
+  for (const instanceId of toClose) {
+    void closeSidecarInDock({ registry: input.registry, client: input.client, instanceId });
+  }
+  return toClose.size;
+}
+
+/** Close and stop all running sidecar panels owned by an uninstalled plugin. */
+export function closeSidecarsForPlugin(input: {
+  readonly registry: WorkbenchWindowRegistry;
+  readonly client: DroneClient;
+  readonly pluginKey: string;
+}): number {
+  const targetKey = input.pluginKey.trim();
+  if (!targetKey) return 0;
+  const toClose = new Set<string>();
+  for (const rec of records().values()) {
+    const canonicalOwner = normalizeSidecarOwnerPluginKey(rec.pluginKey, rec.viewId);
+    if (rec.pluginKey === targetKey || canonicalOwner === targetKey) {
+      toClose.add(rec.instanceId);
     }
   }
   for (const instanceId of toClose) {

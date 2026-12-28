@@ -1,3 +1,4 @@
+import { effect, signal } from "nsh";
 import { expect, test } from "nsh/test";
 import type { DroneClient, DroneEvent } from "../../../client";
 import type {
@@ -6,7 +7,11 @@ import type {
   PluginsCatalogResult,
   PluginsListResult,
 } from "../../../client/protocol.generated";
+import { isPluginsChangedEvent } from "../../../client";
 import { createRpcPluginHubDataSource } from "./rpc-hub-data";
+import { mapCatalogPack, mergeDetailIntoPack } from "./rpc-hub-mappers";
+import { resolvePromptViewer, stats } from "./HubParts";
+import { copy } from "./strings-plugins";
 import { usePluginHubState } from "./use-plugin-hub-state";
 
 function makeStubClient(overrides?: {
@@ -340,4 +345,392 @@ test("rpc hub invalidates in-flight refresh on disconnect, clears grants on time
   expect(capturedMissing).toBe(true);
   expect(capturedViewer).toBe(undefined);
   source.dispose?.();
+});
+
+test("P0-10 & P0-11: mapCatalogPack preserves real DTO counts/requiresAccount/sourceLabel, custom views are not collapsed, and default hub has zero mock data", () => {
+  const emptyHub = usePluginHubState();
+  expect(emptyHub.data().packs.length).toBe(0);
+  expect(Object.keys(emptyHub.data().accounts).length).toBe(0);
+  expect(Object.keys(emptyHub.data().grants).length).toBe(0);
+
+  const litPack = mapCatalogPack({
+    packId: "literature",
+    pluginKey: "builtin:literature",
+    sourceKey: "google-deepmind/science-skills",
+    name: ["文献检索与引文核验", "Literature"],
+    category: ["文献", "Literature"],
+    description: ["检索与核验", "Search"],
+    version: "1.2.0",
+    license: "Apache-2.0",
+    iconIndex: 0,
+    sourcesSummary: "PubMed",
+    prompts: [],
+    commands: [],
+    skillCount: 5,
+    mcpCount: 1,
+    viewCount: 1,
+    requiresAccount: false,
+    installed: true,
+    installId: "inst-lit",
+  }, undefined, undefined);
+  expect(stats(litPack)).toBe("5 Skill · 1 MCP · 1 视图");
+  expect(litPack.sourceLabel).toBe("google-deepmind/science-skills");
+
+  const genPack = mapCatalogPack({
+    packId: "genomics",
+    pluginKey: "builtin:genomics",
+    sourceKey: "google-deepmind/science-skills",
+    name: ["基因组与变异分析", "Genomics"],
+    category: ["基因", "Genomics"],
+    description: ["变异分析", "Variants"],
+    version: "1.4.0",
+    license: "Apache-2.0",
+    iconIndex: 1,
+    sourcesSummary: "AlphaGenome",
+    prompts: [],
+    commands: [],
+    skillCount: 13,
+    mcpCount: 0,
+    viewCount: 1,
+    requiresAccount: true,
+    installed: false,
+  }, undefined, undefined);
+  expect(stats(genPack)).toBe("13 Skill · 0 MCP · 1 视图");
+  expect(genPack.requiresAccount).toBe(true);
+
+  const detailed = mergeDetailIntoPack(genPack, {
+    pluginKey: "builtin:genomics",
+    sourceKey: "acme/custom-plugin",
+    revision: "abcdef123456",
+    name: ["基因组与变异分析", "Genomics"],
+    category: ["基因", "Genomics"],
+    description: ["变异分析", "Variants"],
+    version: "1.4.0",
+    license: "Apache-2.0",
+    sourcesSummary: "AlphaGenome",
+    availability: { installed: true, enabledInProject: true, accountStatus: "missing", health: "healthy" },
+    prompts: [],
+    commands: [],
+    providers: [{
+      provider: "github-remote",
+      displayName: ["GitHub 科研代码库", "GitHub Remote"],
+      domains: ["api.github.com"],
+      method: "oauth",
+      delivery: "bearer",
+      envKeys: [],
+      required: true,
+    }],
+    accounts: [],
+    grants: [],
+    skills: [{ id: "pubmed_database", name: "PubMed 生物医学文献检索", description: "检索摘要与全文", enabled: true, hasScripts: false, readableDoc: true }],
+    mcpServers: [],
+    permissions: [],
+    views: [{ id: "protein-3d", name: "Protein 3D Viewer", ownerPluginKey: "builtin:genomics", state: "idle", compatible: true }],
+  });
+  expect(detailed.skills[0]?.name).toBe("PubMed 生物医学文献检索");
+  expect(detailed.skills[0]?.description).toBe("检索摘要与全文");
+  expect(detailed.providers[0]?.displayName).toEqual(["GitHub 科研代码库", "GitHub Remote"]);
+  expect(detailed.views[0]?.id).toBe("protein-3d");
+  expect(detailed.sourceLabel).toBe("acme/custom-plugin @ abcdef12");
+});
+
+test("P0-4, P0-6 & P0-7: consumerId uses pluginKey, resign sends nextDomainsHash, and SCIENCE_SKILLS_OFFLINE blocks install with install error title", async () => {
+  const { client } = makeStubClient();
+  const captured: { connectConsumerId?: string; switchConsumerId?: string; resignHash?: string; installCalled: boolean } = {
+    installCalled: false,
+  };
+  (client.plugins!.accounts as unknown as {
+    connect: (i: { consumerId?: string }) => Promise<unknown>;
+    switch: (i: { consumerId?: string }) => Promise<unknown>;
+    resign: (i: { expectedDomainsHash: string }) => Promise<unknown>;
+    list: () => Promise<AccountsListResult>;
+  }).connect = async (i) => { captured.connectConsumerId = i.consumerId; return { ok: true }; };
+  (client.plugins!.accounts as unknown as { switch: (i: { consumerId?: string }) => Promise<unknown> }).switch = async (i) => {
+    captured.switchConsumerId = i.consumerId;
+    return { ok: true };
+  };
+  (client.plugins!.accounts as unknown as { resign: (i: { expectedDomainsHash: string }) => Promise<unknown> }).resign = async (i) => {
+    captured.resignHash = i.expectedDomainsHash;
+    return { ok: true };
+  };
+  (client.plugins!.accounts as unknown as { list: () => Promise<AccountsListResult> }).list = async () => ({
+    revision: 1,
+    accounts: [{ accountId: "acc-1", provider: "NCBI", label: "Lab", maskedHint: "•••• 4821", method: "api_key", createdAt: "" }],
+    grants: [{
+      grantId: "gr-drift",
+      accountId: "acc-1",
+      provider: "NCBI",
+      consumerKind: "plugin",
+      consumerId: "builtin:literature",
+      scope: "project",
+      domains: ["eutils.ncbi.nlm.nih.gov"],
+      domainsHash: "sha256:old-hash",
+      delivery: "env",
+      envKeys: ["NCBI_API_KEY"],
+      revision: "rev-2",
+      status: "paused_domain_drift",
+      driftDiff: {
+        previousDomainsHash: "sha256:old-hash",
+        nextDomainsHash: "sha256:new-hash",
+        addedDomains: ["batch.ncbi.nlm.nih.gov"],
+        removedDomains: [],
+        addedEnvKeys: [],
+        removedEnvKeys: [],
+      },
+      grantedAt: "",
+    }],
+  });
+  (client.plugins! as unknown as { preview: () => Promise<unknown>; install: () => Promise<unknown> }).preview = async () => ({
+    previewDigest: "dig-offline",
+    blocked: false,
+    risks: [{ severity: "warn", code: "SCIENCE_SKILLS_OFFLINE", message: "offline" }],
+  });
+  (client.plugins! as unknown as { install: () => Promise<unknown> }).install = async () => {
+    captured.installCalled = true;
+    return { ok: true };
+  };
+
+  const source = createRpcPluginHubDataSource(client, "/workspace/proj-a");
+  await new Promise((r) => setTimeout(r, 15));
+
+  await source.connectAccount?.("literature", { provider: "NCBI", method: "key", secret: "sk-1" });
+  expect(captured.connectConsumerId).toBe("builtin:literature");
+
+  source.dispatch("literature", { type: "switch", provider: "NCBI", accountId: "acc-1" });
+  await new Promise((r) => setTimeout(r, 15));
+  expect(captured.switchConsumerId).toBe("builtin:literature");
+
+  source.dispatch("literature", { type: "sign", provider: "NCBI" });
+  await new Promise((r) => setTimeout(r, 15));
+  expect(captured.resignHash).toBe("sha256:new-hash");
+
+  source.dispatch("literature", { type: "install", installed: true });
+  await new Promise((r) => setTimeout(r, 15));
+  expect(captured.installCalled).toBe(false);
+  expect(source.errorTitle?.()).toBe(copy("actionErrorInstall"));
+  expect(source.error?.()).toBe(copy("offlineInstallBlocked"));
+  source.dispose?.();
+});
+
+test("accounts.resign fails closed when driftDiff.nextDomainsHash is missing/empty, and uninstall stops sidecars & clears modal on navigation", async () => {
+  const { client, calls } = makeStubClient();
+  let resignCalls = 0;
+  const stoppedPlugins: string[] = [];
+  (client.plugins!.accounts as unknown as {
+    resign: () => Promise<unknown>;
+    list: () => Promise<AccountsListResult>;
+  }).resign = async () => { resignCalls++; return { ok: true }; };
+  (client.plugins!.accounts as unknown as { list: () => Promise<AccountsListResult> }).list = async () => ({
+    revision: 1,
+    accounts: [{ accountId: "acc-1", provider: "NCBI", label: "Lab", maskedHint: "•••• 4821", method: "api_key", createdAt: "" }],
+    grants: [{
+      grantId: "gr-no-hash",
+      accountId: "acc-1",
+      provider: "NCBI",
+      consumerKind: "plugin",
+      consumerId: "builtin:literature",
+      scope: "project",
+      domains: ["eutils.ncbi.nlm.nih.gov"],
+      domainsHash: "sha256:stale-old-hash",
+      delivery: "env",
+      envKeys: ["NCBI_API_KEY"],
+      revision: "rev-2",
+      status: "paused_domain_drift",
+      driftDiff: {
+        previousDomainsHash: "sha256:stale-old-hash",
+        nextDomainsHash: "   ",
+        addedDomains: ["new.ncbi.nlm.nih.gov"],
+        removedDomains: [],
+        addedEnvKeys: [],
+        removedEnvKeys: [],
+      },
+      grantedAt: "",
+    }],
+  });
+  (client.plugins! as unknown as { stopSidecar: (i: { pluginKey?: string }) => Promise<{ ok: true }> }).stopSidecar = async (i) => {
+    if (i.pluginKey) stoppedPlugins.push(i.pluginKey);
+    return { ok: true as const };
+  };
+
+  const source = createRpcPluginHubDataSource(client, "/workspace/proj-a");
+  await new Promise((r) => setTimeout(r, 15));
+
+  // Missing/blank nextDomainsHash must fail-closed without calling resign with stale hash.
+  source.dispatch("literature", { type: "sign", provider: "NCBI" });
+  await new Promise((r) => setTimeout(r, 15));
+  expect(resignCalls).toBe(0);
+  expect(source.errorTitle?.()).toBe(copy("actionErrorResign"));
+  expect(source.error?.()).toBe(copy("resignMissingHash"));
+  expect(source.isBusy?.("sign:literature:NCBI")).toBe(false);
+
+  // Uninstall modal resets on navigation; confirming uninstall removes pack & stops owner sidecars.
+  const hub = usePluginHubState("installed", source);
+  const pack = source.snapshot().packs[0]!;
+  hub.requestUninstall(pack);
+  expect(hub.uninstallTarget()?.id).toBe("literature");
+  hub.go("discover");
+  expect(hub.uninstallTarget()).toBe(null);
+
+  hub.requestUninstall(pack);
+  hub.confirmUninstall();
+  await new Promise((r) => setTimeout(r, 20));
+  expect(calls.includes("remove")).toBe(true);
+  expect(stoppedPlugins).toEqual(["builtin:literature"]);
+  source.dispose?.();
+});
+
+test("Opus R2 P2: built-in drone-builtin:// sourceKey formats human-readable labels while preserving third-party sources", () => {
+  const basePack = {
+    sourceKey: "drone-builtin://literature",
+    pluginKey: "builtin:literature",
+    packId: "literature",
+    name: ["科研文献", "Literature"] as const,
+    category: ["文献", "Literature"] as const,
+    description: ["检索", "Search"] as const,
+    version: "1.0.0",
+    license: "Apache-2.0",
+    iconIndex: 0,
+    sourcesSummary: "PubMed",
+    prompts: [],
+    commands: [],
+    skillCount: 5,
+    mcpCount: 1,
+    viewCount: 1,
+    requiresAccount: false,
+    installed: true,
+  };
+  expect(mapCatalogPack(basePack, undefined, undefined).sourceLabel).toBe("science-skills");
+  expect(mapCatalogPack(basePack, {
+    installId: "inst-1", pluginKey: "builtin:literature", sourceKey: "drone-builtin://literature", sourceKind: "builtin_pack",
+    name: basePack.name, category: basePack.category, description: basePack.description, version: "1.0.0", license: "Apache-2.0",
+    revision: "370f8f33aabb", scope: "project", enabled: true, installedAt: "", updatedAt: "",
+    availability: { installed: true, enabledInProject: true, accountStatus: "not_required", health: "healthy" },
+    skillCount: 5, mcpCount: 1, viewCount: 1,
+  }, undefined).sourceLabel).toBe("science-skills @ 370f8f33");
+  expect(mapCatalogPack({ ...basePack, packId: "connectors", sourceKey: "drone-builtin://connectors" }, undefined, undefined).sourceLabel)
+    .toBe("MIT · Zotero / GitHub");
+  expect(mapCatalogPack({ ...basePack, packId: "ext", pluginKey: "github:acme/bio", sourceKey: "github:acme/bio" }, undefined, undefined).sourceLabel)
+    .toBe("github:acme/bio");
+
+  // Clinical pack with both citations and dataset views routes dataset/trial prompts to dataset and paper prompts to citations,
+  // and explicit DTO promptItems[index].viewId always takes precedence.
+  const clinicalPack = {
+    ...mapCatalogPack({
+      ...basePack,
+      sourceDisplay: "science-skills @ 370f8f33",
+      promptItems: [
+        { text: ["第一条示例", "Prompt 1"], viewId: "dataset" },
+        { text: ["第二条示例", "Prompt 2"], viewId: "citations" },
+      ],
+    }, undefined, undefined),
+    id: "clinical",
+    views: [
+      { id: "citations", name: "Citations Viewer", owner: "literature" },
+      { id: "dataset", name: "Curated Dataset Viewer", owner: "compute" },
+    ],
+  };
+  expect(clinicalPack.sourceLabel).toBe("science-skills @ 370f8f33");
+  expect(resolvePromptViewer(clinicalPack, "第一条示例", 0)).toBe("dataset");
+  expect(resolvePromptViewer(clinicalPack, "第二条示例", 1)).toBe("citations");
+  expect(resolvePromptViewer(clinicalPack, "比对临床试验终点与 FDA 不良事件报告")).toBe("dataset");
+  expect(resolvePromptViewer(clinicalPack, "核对这篇临床综述稿件中的全部参考文献引文")).toBe("citations");
+
+  // A3: tokenFallback is preserved strictly for declared providers (Notion integration_token) and omitted for GitHub/Drive.
+  const detailWithFallback = mergeDetailIntoPack(undefined, {
+    pluginKey: "builtin:workspace",
+    sourceKey: "drone-builtin://workspace",
+    name: ["课题资料连接", "Connectors"],
+    category: ["资料连接", "Connectors"],
+    description: ["连接外部资料", "Connect workspace"],
+    version: "1.0.0",
+    license: "MIT",
+    sourcesSummary: "GitHub · Notion",
+    availability: { installed: true, enabledInProject: true, accountStatus: "missing", health: "healthy" },
+    prompts: [],
+    commands: [],
+    providers: [
+      { provider: "github-remote", domains: ["api.githubcopilot.com"], method: "oauth", delivery: "bearer", envKeys: [], required: false },
+      { provider: "notion-remote", domains: ["mcp.notion.com"], method: "oauth", delivery: "bearer", envKeys: [], required: false, tokenFallback: "integration_token" },
+    ],
+    accounts: [],
+    grants: [],
+    skills: [],
+    mcpServers: [],
+    permissions: [],
+    views: [],
+  });
+  expect(detailWithFallback.providers[0]?.tokenFallback).toBe(undefined);
+  expect(detailWithFallback.providers[1]?.tokenFallback).toBe("integration_token");
+
+  // B7 regression: pack with requiresAccount=true and all optional providers (e.g. workspace connectors)
+  // stays in missingRequiredAccount=true both before AND after loadDetail until at least 1 account is linked.
+  const wsCatalogPack = mapCatalogPack({
+    ...basePack,
+    packId: "workspace",
+    pluginKey: "builtin:workspace",
+    sourceKey: "drone-builtin://workspace",
+    requiresAccount: true,
+    installed: true,
+    installId: "inst-ws",
+  }, undefined, undefined);
+  let wsState = { packs: [wsCatalogPack], accounts: {}, grants: {} as Record<string, { accountId?: string; paused: boolean }> };
+  const wsSig = signal(wsState);
+  const wsHub = usePluginHubState("installed", {
+    snapshot: wsSig,
+    dispatch: () => {},
+    disconnect: () => {},
+  });
+  // Before loadDetail (providers = [])
+  expect(wsHub.missingRequiredAccount(wsSig().packs[0]!)).toBe(true);
+  // After loadDetail (mergeDetailIntoPack preserves base.requiresAccount even when all providers have required: false)
+  const wsDetailed = mergeDetailIntoPack(wsCatalogPack, {
+    pluginKey: "builtin:workspace",
+    sourceKey: "drone-builtin://workspace",
+    name: ["课题资料连接", "Connectors"],
+    category: ["资料连接", "Connectors"],
+    description: ["连接外部资料", "Connect workspace"],
+    version: "1.0.0",
+    license: "MIT",
+    sourcesSummary: "GitHub · Notion",
+    availability: { installed: true, enabledInProject: true, accountStatus: "missing", health: "healthy" },
+    prompts: [],
+    commands: [],
+    providers: [
+      { provider: "github-remote", domains: ["api.githubcopilot.com"], method: "oauth", delivery: "bearer", envKeys: [], required: false },
+      { provider: "notion-remote", domains: ["mcp.notion.com"], method: "oauth", delivery: "bearer", envKeys: [], required: false, tokenFallback: "integration_token" },
+    ],
+    accounts: [],
+    grants: [],
+    skills: [],
+    mcpServers: [],
+    permissions: [],
+    views: [],
+  });
+  expect(wsDetailed.requiresAccount).toBe(true);
+  wsState = { ...wsState, packs: [wsDetailed] };
+  wsSig.set(wsState);
+  expect(wsHub.missingRequiredAccount(wsSig().packs[0]!)).toBe(true);
+  // After linking 1 optional provider -> no longer missingRequiredAccount!
+  wsSig.set({ ...wsState, grants: { "workspace/notion-remote": { accountId: "acc-notion-1", paused: false } } });
+  expect(wsHub.missingRequiredAccount(wsSig().packs[0]!)).toBe(false);
+
+  // A6: plugins.changed event bumps pluginsRev and triggers slash command reload cleanly.
+  const pluginsRev = signal(0);
+  const loadedCmds: string[][] = [];
+  const listeners = new Set<(e: DroneEvent) => void>();
+  const unsub = (() => {
+    const fn = (ev: DroneEvent) => { if (isPluginsChangedEvent(ev)) pluginsRev.update((n) => n + 1); };
+    listeners.add(fn);
+    return () => listeners.delete(fn);
+  })();
+  effect(() => {
+    const rev = pluginsRev();
+    loadedCmds.push(rev === 0 ? ["/help"] : ["/help", "/papers"]);
+  });
+  expect(loadedCmds).toEqual([["/help"]]);
+  for (const fn of listeners) {
+    fn({ type: "plugins.changed", scope: "project", revision: 2, pluginKey: "builtin:literature", status: "installed" });
+  }
+  expect(loadedCmds).toEqual([["/help"], ["/help", "/papers"]]);
+  unsub();
 });

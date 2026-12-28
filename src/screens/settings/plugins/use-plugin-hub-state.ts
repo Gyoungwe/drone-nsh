@@ -1,6 +1,6 @@
 import { signal, windowSize } from "nsh";
 import { resolveWindowSizeClass, SPACE } from "../../../theme";
-import { mockHubData } from "./demo-hub-data";
+import { EMPTY_HUB_STATE } from "./rpc-hub-mappers";
 import type {
   ConnectAccountInput,
   ConnectAccountOutcome,
@@ -11,6 +11,13 @@ import type {
   SciencePackDetail,
   Viewer,
 } from "./types";
+
+const EMPTY_HUB_DATA_SOURCE: PluginHubDataSource = {
+  snapshot: () => EMPTY_HUB_STATE,
+  dispatch: () => {},
+  disconnect: () => {},
+  unsupported: () => true,
+};
 
 export function gridColumns(width: number) {
   const max = resolveWindowSizeClass(width) === "compact" ? 1 : width < 3 * 248 + SPACE.lg * 2 ? 2 : 3;
@@ -35,7 +42,7 @@ export interface PluginHubLaunchOptions {
 
 export function usePluginHubState(
   initial: HubView = "discover",
-  source: PluginHubDataSource = mockHubData(),
+  source: PluginHubDataSource = EMPTY_HUB_DATA_SOURCE,
   launchOptions?: PluginHubLaunchOptions,
 ) {
   const data = source.snapshot;
@@ -55,20 +62,36 @@ export function usePluginHubState(
   const menu = signal<"more" | "add" | "options" | null>(null);
   const importMode = signal<"github" | "local" | null>(null);
   const notice = signal<string | null>(null);
+  const uninstallTarget = signal<SciencePackDetail | null>(null);
   const installed = () => data().packs.filter(p => p.installed);
   const matches = (p: SciencePackDetail) => [
     ...p.name, ...p.category, ...p.description, p.sources, ...p.commands.flatMap(c => [c.name, ...c.task]),
-    ...p.skills.map(s => s.id), ...p.prompts.flat(), ...p.providers.map(s => s.provider),
+    ...p.skills.flatMap(s => [s.id, s.name ?? "", s.description ?? ""]), ...p.prompts.flat(), ...p.providers.map(s => s.provider),
   ].join(" ").toLowerCase().includes(query().trim().toLowerCase());
+  const requiresAccount = (p: SciencePackDetail) =>
+    p.providers.length > 0 ? p.providers.some(s => s.required) : Boolean(p.requiresAccount);
+  const hasInteractiveView = (p: SciencePackDetail) =>
+    p.views.length > 0 ? p.views.some(v => v.owner === p.id) : (p.viewCount ?? 0) > 0;
   const results = () => data().packs.filter(p => matches(p) && (!category() || p.id === category()) &&
-    (!free() || !p.providers.some(s => s.required)) && (!interactive() || p.views.some(v => v.owner === p.id)));
+    (!free() || !requiresAccount(p)) && (!interactive() || hasInteractiveView(p)));
   const index = () => installed().filter(matches);
   const current = () => detail() ? data().packs.find(p => p.id === selected()) :
     index().find(p => p.id === selected()) ?? index()[0];
   const grant = (id: string, provider: string) => data().grants[id + "/" + provider];
-  const paused = (p: SciencePackDetail) => p.providers.some(s => grant(p.id, s.provider)?.paused);
+  const paused = (p: SciencePackDetail) => {
+    if (p.providers.some(s => grant(p.id, s.provider)?.paused)) return true;
+    if (p.accountStatus === "paused_drift" || p.accountStatus === "expired") return true;
+    const prefix = `${p.id}/`;
+    return Object.entries(data().grants).some(([k, g]) => k.startsWith(prefix) && g.paused);
+  };
   const missingRequiredAccount = (p: SciencePackDetail) => {
     if (p.providers.length > 0) {
+      if (p.requiresAccount && !p.providers.some((s) => s.required)) {
+        return !p.providers.some((s) => {
+          const g = grant(p.id, s.provider);
+          return Boolean(g?.accountId && !g.paused);
+        });
+      }
       return p.providers.some(s => s.required && (!grant(p.id, s.provider)?.accountId || grant(p.id, s.provider)?.paused));
     }
     if (!p.requiresAccount) return false;
@@ -78,6 +101,7 @@ export function usePluginHubState(
   const go = (next: HubView) => {
     menu.set(null);
     importMode.set(null);
+    uninstallTarget.set(null);
     notice.set(null);
     query.set("");
     detail.set(false);
@@ -86,6 +110,7 @@ export function usePluginHubState(
   };
   const open = (id: string) => {
     selected.set(id);
+    uninstallTarget.set(null);
     if (view() !== "installed") go("installed");
     detail.set(true);
     tab.set("overview");
@@ -121,14 +146,28 @@ export function usePluginHubState(
   };
   const loading = () => source.loading?.() ?? false;
   const error = () => source.error?.() ?? null;
+  const errorTitle = () => source.errorTitle?.() ?? null;
+  const isBusy = (key: string) => source.isBusy?.(key) ?? false;
   const disconnected = () => source.disconnected?.() ?? false;
   const refresh = () => { void source.refresh?.(); };
+  const requestUninstall = (pack: SciencePackDetail) => {
+    if (isBusy(`install:${pack.id}`)) return;
+    uninstallTarget.set(pack);
+  };
+  const confirmUninstall = () => {
+    const target = uninstallTarget();
+    if (!target || isBusy(`install:${target.id}`)) return;
+    uninstallTarget.set(null);
+    act(target.id, { type: "install", installed: false });
+  };
   const projectName = () => launchOptions?.activeProjectName?.();
   const projectKey = () => launchOptions?.activeProjectKey?.() ?? "";
   return {
     data, view, width, size, compact, split, inset, query, category, free, interactive, selected,
-    detail, tab, menu, importMode, notice, loading, error, disconnected, refresh, projectName, projectKey,
-    installed, results, index, current, grant, paused, go, open, act, connectAccount, launch, openView,
+    detail, tab, menu, importMode, notice, uninstallTarget, loading, error, errorTitle, isBusy,
+    disconnected, refresh, projectName, projectKey,
+    installed, results, index, current, grant, paused, missingRequiredAccount, go, open, act, connectAccount, launch, openView,
+    requestUninstall, confirmUninstall,
     disconnect: source.disconnect,
     readSkillDoc: source.readSkillDoc,
     previewImport: source.previewImport,

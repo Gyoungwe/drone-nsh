@@ -1,15 +1,22 @@
-import { cleanup, effect, signal, View } from "nsh";
+import { cleanup, effect, View } from "nsh";
 import { InlineBanner } from "../../primitives";
 import { SPACE } from "../../theme";
 import { pathBasename } from "../../lib/format";
-import { countDetectedAcpAgents } from "./helpers";
 import { ResourceComponentsPage } from "./ResourceComponentsPage";
-import { mockHubData } from "./plugins/demo-hub-data";
 import { createRpcPluginHubDataSource } from "./plugins/rpc-hub-data";
+import { EMPTY_HUB_STATE } from "./plugins/rpc-hub-mappers";
 import { ResourceHubScreen } from "./plugins/ResourceHubScreen";
 import { copy, local } from "./plugins/strings-plugins";
+import type { PluginHubDataSource } from "./plugins/types";
 import { usePluginHubState } from "./plugins/use-plugin-hub-state";
 import { pendingShelf, type ResourceLibraryScreenProps } from "./resource-route";
+
+const LEGACY_UNSUPPORTED_HUB_SOURCE: PluginHubDataSource = {
+  snapshot: () => EMPTY_HUB_STATE,
+  dispatch: () => {},
+  disconnect: () => {},
+  unsupported: () => true,
+};
 
 export * from "./resource-route";
 
@@ -19,7 +26,7 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
   const source = props.dataSource ?? (
     props.client.plugins
       ? createRpcPluginHubDataSource(props.client, () => props.activeProjectCwd)
-      : mockHubData()
+      : LEGACY_UNSUPPORTED_HUB_SOURCE
   );
   if (!props.dataSource && source.dispose) {
     effect(() => { cleanup(() => source.dispose?.()); });
@@ -63,17 +70,6 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
       if (source.isRpc) void source.refresh?.();
     }
   });
-  // Keep the legacy ACP shortcut count live without mounting the four component shelves.
-  const acpCount = signal<number | undefined>(undefined);
-  effect(() => {
-    if (props.active === false || hub.view() !== "discover" || props.connectionState !== "connected") return;
-    let cancelled = false;
-    void props.client.settings.listIntegrations(props.activeProjectCwd || undefined).then(
-      items => { if (!cancelled) acpCount.set(countDetectedAcpAgents(items)); },
-      () => { if (!cancelled) acpCount.set(undefined); },
-    );
-    return () => { cancelled = true; };
-  });
   const isLegacyFallback = () => Boolean(source.unsupported?.());
   return (
     <View testID={props.testID ?? "screen-resources"} style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
@@ -86,7 +82,7 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
         <ResourceComponentsPage {...props} testID="resource-components" onBack={() => { if (!isLegacyFallback()) hub.go("discover"); }} />
       </If>
       <If when={hub.view() !== "components" && !isLegacyFallback()}>
-        <ResourceHubScreen hub={hub} acpCount={acpCount()} />
+        <ResourceHubScreen hub={hub} />
       </If>
     </View>
   );

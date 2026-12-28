@@ -1,10 +1,10 @@
 import { cleanup, effect, openUrl, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
-import { EditorialModal, fieldStyle, InlineBanner, inputFocusStyle, InsetScrollArea, V2Button } from "../../../primitives";
+import { EditorialModal, fieldStyle, InlineBanner, inputFocusStyle, InsetScrollArea, UiIcon, V2Button } from "../../../primitives";
 import { CARBON_DENSITY, palette, SPACE } from "../../../theme";
-import { Badge, grow, Mark, note, rule, type, wrap } from "./HubParts";
+import { Badge, grow, HUB_LAYOUT, Mark, note, row, rule, type, wrap } from "./HubParts";
 import { formatSafeDriftDiff, parseSafeHttpsUrl, sanitizePluginError } from "./plugin-security";
-import { local, copy } from "./strings-plugins";
+import { copy, local } from "./strings-plugins";
 import type { Grant, PackProviderAccount } from "./types";
 import type { HubProps, PackProps } from "./use-plugin-hub-state";
 
@@ -23,18 +23,34 @@ function formatDriftSummary(grant: Grant | undefined): string {
   });
 }
 
+function providerScopeHint(service: PackProviderAccount): string {
+  if (service.privacyNote?.trim()) return service.privacyNote.trim();
+  if (service.method === "email" || service.delivery === "email_param") return copy("scopeHintEmail");
+  if (service.delivery === "header" || service.delivery === "bearer" || service.method === "oauth") {
+    return copy("scopeHintMcp");
+  }
+  return copy("scopeHintScript");
+}
+
 function SelectAccount(props: PackProps & { provider: string }) {
   const hub = props.hub;
   const grant = () => hub.grant(props.pack.id, props.provider);
+  const busy = () => hub.isBusy(`auth:${props.pack.id}:${props.provider}`);
   const select = (accountId?: string) => hub.act(props.pack.id, { type: "switch", provider: props.provider, accountId });
   return <View style={{ ...wrap, minHeight: CARBON_DENSITY.medium.row }}>
-    <Each of={hub.data().accounts[props.provider] ?? []} key={a => a.id}>{a =>
-      <V2Button testID={props.pack.id + "-" + props.provider + "-" + a().id} selected={grant()?.accountId === a().id}
-        disabled={!props.pack.installed || grant()?.paused} variant="secondary" size="sm" onPress={() => select(a().id)}>
-        {(grant()?.accountId === a().id ? "●  " : "○  ") + local(a().label)}
-      </V2Button>}
-    </Each>
-    <If when={!!grant()?.accountId}><V2Button variant="link" onPress={() => select()}>{copy("unlink")}</V2Button></If>
+    <Each of={hub.data().accounts[props.provider] ?? []} key={a => a.id}>{a => {
+      const isSelected = () => grant()?.accountId === a().id;
+      return <V2Button testID={props.pack.id + "-" + props.provider + "-" + a().id} selected={isSelected()}
+        disabled={!props.pack.installed || grant()?.paused || busy()} variant="secondary" size="sm" onPress={() => select(a().id)}>
+        <View style={row}>
+          <If when={isSelected()}><UiIcon name="check" size={14} color={palette().primary} /></If>
+          <Text style={type("sm", isSelected() ? palette().primary : palette().ink, isSelected())}>{local(a().label)}</Text>
+        </View>
+      </V2Button>;
+    }}</Each>
+    <If when={!!grant()?.accountId}>
+      <V2Button variant="link" disabled={busy()} onPress={() => select()}>{copy("unlink")}</V2Button>
+    </If>
     <If when={!hub.data().accounts[props.provider]?.length}><Text style={note()}>{copy("noAccounts")}</Text></If>
   </View>;
 }
@@ -42,8 +58,10 @@ function SelectAccount(props: PackProps & { provider: string }) {
 function Provider(props: PackProps & { service: PackProviderAccount }) {
   const hub = props.hub;
   const provider = () => props.service.provider;
+  const displayTitle = () => props.service.displayName ? local(props.service.displayName) : provider();
   const grant = () => hub.grant(props.pack.id, provider());
   const paused = () => !!grant()?.paused;
+  const resigning = () => hub.isBusy(`sign:${props.pack.id}:${provider()}`);
   const adding = signal(false);
   const secretValue = signal("");
   const labelValue = signal("");
@@ -67,13 +85,13 @@ function Provider(props: PackProps & { service: PackProviderAccount }) {
     }
     cleanup(clearSecrets);
   });
-  const submitConnect = async () => {
+  const submitConnect = async (overrideMethod?: "key" | "oauth" | "email") => {
     if (submitting()) return;
     const raw = secretValue().trim();
     const label = labelValue().trim() || undefined;
-    const isEmail = props.service.method === "email";
-    const isOAuth = props.service.method === "oauth";
-    // Immediately wipe secret from local UI state before awaiting RPC.
+    const effectiveMethod = overrideMethod ?? props.service.method;
+    const isEmail = effectiveMethod === "email";
+    const isOAuth = effectiveMethod === "oauth";
     secretValue.set("");
     labelValue.set("");
     adding.set(false);
@@ -82,13 +100,13 @@ function Provider(props: PackProps & { service: PackProviderAccount }) {
     try {
       const outcome = await hub.connectAccount(props.pack.id, {
         provider: provider(),
-        method: props.service.method,
+        method: effectiveMethod,
         label,
         secret: !isEmail && !isOAuth && raw ? raw : undefined,
         email: isEmail && raw ? raw : undefined,
       });
       if (!outcome.ok) {
-        connectError.set(sanitizePluginError(outcome.error, copy("rpcLoadFailed"), [raw]));
+        connectError.set(sanitizePluginError(outcome.error, copy("actionErrorAuth"), [raw]));
         oauthWaiting.set(false);
       } else if (outcome.authorizationUrl) {
         const safeUrl = parseSafeHttpsUrl(outcome.authorizationUrl);
@@ -107,16 +125,20 @@ function Provider(props: PackProps & { service: PackProviderAccount }) {
     }
   };
   const oauth = () => props.service.method === "oauth";
+  const tokenFallback = () => props.service.tokenFallback;
+  const tokenFallbackLabel = () => tokenFallback() === "integration_token" ? copy("useIntegrationToken") : copy("usePersonalToken");
+  const tokenFallbackPlaceholder = () => tokenFallback() === "integration_token" ? copy("pasteIntegrationToken") : copy("pastePersonalToken");
   const keyGuideUrl = () => parseSafeHttpsUrl(props.service.keyGuideUrl ?? PROVIDER_KEY_GUIDE_URLS[provider()]);
   return <View style={{ ...rule(), gap: SPACE.sm }}>
     <View style={wrap}>
       <Mark index={6} size={32} />
-      <Text style={type("lg", palette().ink, true)}>{provider()}</Text>
-      <Badge label={props.service.required ? copy("requiredForUse") : copy("optional")} />
+      <Text style={type("lg", palette().ink, true)}>{displayTitle()}</Text>
+      <Badge warning={props.service.required && !grant()?.accountId} label={props.service.required ? copy("requiredForUse") : copy("optional")} />
       <Text style={note()}>{copy("currentProject")}</Text>
       <View style={grow} />
     </View>
-    <Text style={note()}>{props.service.domains.join("   ·   ")}</Text>
+    <Text style={note()}>{props.service.domains.join(" · ")}</Text>
+    <Text style={type("xs", palette().inkMuted)}>{providerScopeHint(props.service)}</Text>
     <If when={paused()}>
       <InlineBanner tone="warn" testID={"breaker-" + provider()} title={copy("grantPausedNewDomainDetected")}>
         <View style={wrap}>
@@ -124,8 +146,13 @@ function Provider(props: PackProps & { service: PackProviderAccount }) {
             <Text style={type("sm")}>{formatDriftSummary(grant())}</Text>
           </If>
           <View style={grow} />
-          <V2Button variant="primary" testID={"sign-" + provider()} onPress={() => hub.act(props.pack.id, { type: "sign", provider: provider() })}>
-            {copy("resignGrant")}
+          <V2Button
+            variant="primary"
+            disabled={resigning()}
+            testID={"sign-" + provider()}
+            onPress={() => hub.act(props.pack.id, { type: "sign", provider: provider() })}
+          >
+            {resigning() ? copy("resigningGrant") : copy("resignGrant")}
           </V2Button>
         </View>
       </InlineBanner>
@@ -139,31 +166,43 @@ function Provider(props: PackProps & { service: PackProviderAccount }) {
     </If>
     <SelectAccount hub={hub} pack={props.pack} provider={provider()} />
     <If when={!paused()}>
-      <View style={wrap}>
-        <V2Button variant="secondary" size="sm" disabled={!props.pack.installed || submitting()} testID={"add-" + provider()}
-          onPress={() => {
-            if (oauth()) { void submitConnect(); }
-            else { secretValue.set(""); labelValue.set(""); connectError.set(null); adding.update(v => !v); }
-          }}>
-          {oauth() ? copy("connectAccount") : adding() ? copy("cancel") : props.service.method === "email" ? copy("addContactEmail") : copy("addApiKey")}
-        </V2Button>
-        <If when={props.service.method === "key" && Boolean(keyGuideUrl())}>
-          <V2Button variant="link" testID={"guide-" + provider()} onPress={() => { const u = keyGuideUrl(); if (u) void openUrl(u); }}>
-            {copy("getApiKey")}
+      <If when={!adding()}>
+        <View style={wrap}>
+          <V2Button variant="secondary" size="sm" disabled={!props.pack.installed || submitting()} testID={"add-" + provider()}
+            onPress={() => {
+              if (oauth()) { void submitConnect("oauth"); }
+              else { secretValue.set(""); labelValue.set(""); connectError.set(null); adding.set(true); }
+            }}>
+            {oauth() ? copy("connectAccount") : props.service.method === "email" ? copy("addContactEmail") : copy("addApiKey")}
           </V2Button>
-        </If>
-      </View>
+          <If when={oauth() && Boolean(tokenFallback())}>
+            <V2Button variant="ghost" size="sm" disabled={!props.pack.installed || submitting()} testID={"add-token-" + provider()}
+              onPress={() => { secretValue.set(""); labelValue.set(""); connectError.set(null); adding.set(true); }}>
+              {tokenFallbackLabel()}
+            </V2Button>
+          </If>
+          <If when={props.service.method === "key" && Boolean(keyGuideUrl())}>
+            <V2Button variant="link" testID={"guide-" + provider()} onPress={() => { const u = keyGuideUrl(); if (u) void openUrl(u); }}>
+              {copy("getApiKey")}
+            </V2Button>
+          </If>
+        </View>
+      </If>
       <If when={adding()}>
         <View style={wrap}>
           <Input autoComplete="off" value={labelValue()} placeholder={copy("accountLabelPlaceholder")}
-            testID={"account-label-" + provider()} style={{ ...fieldStyle(), width: 200 }} focusVisibleStyle={inputFocusStyle()}
+            testID={"account-label-" + provider()} style={{ ...fieldStyle(), width: HUB_LAYOUT.accountLabelWidth }} focusVisibleStyle={inputFocusStyle()}
             onChange={e => labelValue.set(e.value)} />
           <Input masked={props.service.method !== "email"} autoComplete="off" value={secretValue()}
-            placeholder={props.service.method === "email" ? copy("enterEmail") : copy("pasteApiKey")}
-            testID={"account-secret-" + provider()} style={{ ...fieldStyle(), width: 240 }} focusVisibleStyle={inputFocusStyle()}
+            placeholder={props.service.method === "email" ? copy("enterEmail") : oauth() ? tokenFallbackPlaceholder() : copy("pasteApiKey")}
+            testID={"account-secret-" + provider()} style={{ ...fieldStyle(), width: HUB_LAYOUT.accountSecretWidth }} focusVisibleStyle={inputFocusStyle()}
             onChange={e => secretValue.set(e.value)} />
-          <V2Button variant="primary" disabled={!secretValue().trim() || submitting()} onPress={() => void submitConnect()}
-            testID={"account-save-" + provider()}>{copy("saveAndAuthorize")}</V2Button>
+          <V2Button variant="ghost" size="sm" testID={"account-cancel-" + provider()} disabled={submitting()}
+            onPress={clearSecrets}>{copy("cancel")}</V2Button>
+          <V2Button variant="primary" size="sm" disabled={!secretValue().trim() || submitting()} onPress={() => void submitConnect(oauth() ? "key" : undefined)}
+            testID={"account-save-" + provider()}>
+            {submitting() ? copy("savingAndAuthorizing") : copy("saveAndAuthorize")}
+          </V2Button>
         </View>
       </If>
     </If>
@@ -181,16 +220,23 @@ export function UnifiedAccountsView(props: HubProps) {
   const hub = props.hub;
   const confirm = signal("");
   const consumers = (provider: string) => hub.installed().filter(p => p.providers.some(s => s.provider === provider));
+  const providerTitle = (provider: string) => {
+    for (const p of hub.data().packs) {
+      const match = p.providers.find(s => s.provider === provider);
+      if (match?.displayName) return local(match.displayName);
+    }
+    return provider;
+  };
   return <InsetScrollArea contentStyle={{ padding: hub.inset(), gap: SPACE.xl }} testID="unified-accounts">
     <Text style={type("title", palette().ink, true)}>{copy("accountsAndGrants")}</Text>
     <Text style={note()}>{copy("accountsAreSharedSwitchingOrUnlinking")}</Text>
     <Each of={Object.keys(hub.data().accounts)}>{provider => <View style={{ ...rule(), gap: SPACE.sm }}>
-      <View style={wrap}><Mark index={6} size={32} /><Text style={type("lg", palette().ink, true)}>{provider()}</Text>
+      <View style={wrap}><Mark index={6} size={32} /><Text style={type("lg", palette().ink, true)}>{providerTitle(provider())}</Text>
         <Badge label={hub.data().accounts[provider()]!.length + copy("accounts")} /><View style={grow} />
         <V2Button disabled={!hub.data().accounts[provider()]!.length} onPress={() => confirm.set(provider())}>{copy("disconnectAll")}</V2Button>
       </View>
       <Each of={consumers(provider())} key={p => p.id}>{p => <View style={wrap}>
-        <View style={{ width: 200 }}><Text style={type()}>{local(p().name)}</Text></View>
+        <View style={{ width: HUB_LAYOUT.consumerNameWidth }}><Text style={type()}>{local(p().name)}</Text></View>
         <SelectAccount pack={p()} hub={hub} provider={provider()} />
         <V2Button variant="link" onPress={() => { hub.open(p().id); hub.tab.set("accounts"); }}>
           {hub.grant(p().id, provider())?.paused ? copy("review") : copy("manage")}
@@ -198,7 +244,7 @@ export function UnifiedAccountsView(props: HubProps) {
       </View>}</Each>
       <If when={!consumers(provider()).length}><Text style={note()}>{copy("noInstalledConsumers")}</Text></If>
     </View>}</Each>
-    <EditorialModal open={!!confirm()} title={copy("disconnect") + confirm()} onClose={() => confirm.set("")}
+    <EditorialModal open={!!confirm()} title={copy("disconnect") + providerTitle(confirm())} onClose={() => confirm.set("")}
       actions={[{ id: "disconnect", variant: "destructive", label: copy("disconnectLabel"), onPress: () => { hub.disconnect(confirm()); confirm.set(""); } }]}>
       <Text style={note()}>{copy("removeAllAccountsAndLinked") +
         consumers(confirm()).filter(p => hub.grant(p.id, confirm())?.accountId).map(p => local(p.name)).join(" · ")}</Text>

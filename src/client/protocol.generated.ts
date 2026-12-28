@@ -2303,7 +2303,8 @@ export interface AccountsChangedEvent {
 	readonly provider?: string;
 	readonly accountId?: string;
 	readonly grantId?: string;
-	readonly status?: PluginGrantStatus;
+	readonly status?: PluginGrantStatus | "failed";
+	readonly error?: string;
 }
 
 export interface NshPluginAccountsRpcMethods {
@@ -2346,16 +2347,24 @@ export interface PluginProviderRequirementDto {
 	readonly delivery: PluginSecretDelivery;
 	readonly envKeys: readonly string[];
 	readonly required: boolean;
+	readonly tokenFallback?: "pat" | "integration_token";
 	readonly keyGuideUrl?: string;
 	readonly privacyNote?: string;
+}
+
+export interface PluginPromptDto {
+	readonly text: PluginLocalizedText;
+	readonly viewId?: PluginViewerKind;
 }
 
 export interface PluginSkillItemDto {
 	readonly id: string;
 	readonly name: string;
+	readonly nameEn?: string;
 	readonly enabled: boolean;
 	readonly hasScripts: boolean;
 	readonly description?: string;
+	readonly descriptionEn?: string;
 	readonly summary?: string;
 	readonly license?: string;
 	readonly readableDoc: boolean;
@@ -2409,7 +2418,9 @@ export interface PluginCatalogPackDto extends PluginBaseMeta {
 	readonly packId: string;
 	readonly iconIndex: number;
 	readonly sourcesSummary: string;
+	readonly sourceDisplay?: string;
 	readonly prompts: readonly PluginLocalizedText[];
+	readonly promptItems?: readonly PluginPromptDto[];
 	readonly commands: readonly PluginCommandDto[];
 	readonly skillCount: number;
 	readonly mcpCount: number;
@@ -2437,8 +2448,10 @@ export interface PluginDetailDto extends PluginBaseMeta {
 	readonly installId?: string;
 	readonly revision?: string;
 	readonly sourcesSummary: string;
+	readonly sourceDisplay?: string;
 	readonly availability: PluginAvailabilityDto;
 	readonly prompts: readonly PluginLocalizedText[];
+	readonly promptItems?: readonly PluginPromptDto[];
 	readonly commands: readonly PluginCommandDto[];
 	readonly providers: readonly PluginProviderRequirementDto[];
 	readonly accounts: readonly AccountSummaryDto[];
@@ -2546,6 +2559,7 @@ export type PluginsOpenSidecarInput = {
 	readonly viewId: PluginViewerKind;
 	readonly cwd?: string;
 	readonly sessionId?: string;
+	readonly themeMode?: "warm" | "glass";
 };
 export type PluginsStopSidecarInput = {
 	readonly instanceId?: string;
@@ -2597,6 +2611,7 @@ export type PluginsSidecarStatusDto = {
 	readonly pluginKey: string;
 	readonly viewId: PluginViewerKind;
 	readonly panelKey: string;
+	readonly sessionId?: string;
 	readonly state: PluginSidecarState;
 	readonly url?: string;
 	readonly bootstrapTicket?: string;
@@ -2618,6 +2633,8 @@ export type SidecarStatusChangedEvent = PluginRpcScopeRef & {
 	readonly instanceId: string;
 	readonly viewId: PluginViewerKind;
 	readonly status: PluginSidecarState;
+	readonly sessionId?: string;
+	readonly pluginKey?: string;
 };
 export interface NshPluginsRpcMethods {
 	"plugins.catalog": (input?: PluginsCatalogInput) => Promise<PluginsCatalogResult>;

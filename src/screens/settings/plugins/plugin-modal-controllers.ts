@@ -1,6 +1,8 @@
 import { signal, untracked } from "nsh";
 import type { PluginPreviewResult } from "../../../client/protocol.generated";
 import {
+  isScienceSkillsOfflineError,
+  isScienceSkillsOfflinePreview,
   sanitizePluginError,
   sanitizeSkillDocText,
   validateGithubPluginSource,
@@ -25,6 +27,7 @@ export interface ImportCopyLabels {
   readonly previewStaleError: () => string;
   readonly previewFailed: () => string;
   readonly installFailed: () => string;
+  readonly offlineBlocked?: () => string;
 }
 
 /** Stateful controller for `ImportPluginModal`: enforces in-flight locks, epoch guards, and digest binding. */
@@ -142,15 +145,22 @@ export function createImportModalController(hub: Hub, labels: ImportCopyLabels) 
       if (reqEpoch !== previewEpoch || hub.menu() !== "add" || hub.importMode() !== validated.mode || hub.projectKey() !== reqProject) {
         return;
       }
+      const offline = isScienceSkillsOfflinePreview(res);
+      const effectiveRes = offline ? { ...res, blocked: true } : res;
+      if (offline && labels.offlineBlocked) errMsg.set(labels.offlineBlocked());
       previewBinding.set({
         mode: validated.mode,
         source: validated.source,
         subPackage: validated.subPackage ?? "",
         projectKey: reqProject,
-        result: res,
+        result: effectiveRes,
       });
     } catch (err) {
-      if (reqEpoch === previewEpoch) errMsg.set(sanitizePluginError(err, labels.previewFailed()));
+      if (reqEpoch === previewEpoch) {
+        errMsg.set(isScienceSkillsOfflineError(err) && labels.offlineBlocked
+          ? labels.offlineBlocked()
+          : sanitizePluginError(err, labels.previewFailed()));
+      }
     } finally {
       previewInFlight = false;
       if (busy() === "preview") busy.set(null);
@@ -165,6 +175,7 @@ export function createImportModalController(hub: Hub, labels: ImportCopyLabels) 
     if (
       !bound ||
       bound.result.blocked ||
+      isScienceSkillsOfflinePreview(bound.result) ||
       !bound.result.previewDigest?.trim() ||
       !validated.ok ||
       bound.mode !== validated.mode ||
@@ -172,6 +183,10 @@ export function createImportModalController(hub: Hub, labels: ImportCopyLabels) 
       bound.subPackage !== (validated.subPackage ?? "") ||
       bound.projectKey !== curProject
     ) {
+      if (bound && isScienceSkillsOfflinePreview(bound.result) && labels.offlineBlocked) {
+        errMsg.set(labels.offlineBlocked());
+        return;
+      }
       invalidatePreview();
       errMsg.set(labels.previewStaleError());
       return;
@@ -197,7 +212,11 @@ export function createImportModalController(hub: Hub, labels: ImportCopyLabels) 
         hub.open(targetPack?.id ?? res.pluginKey);
       }
     } catch (err) {
-      if (reqOpenEpoch === modalOpenEpoch) errMsg.set(sanitizePluginError(err, labels.installFailed()));
+      if (reqOpenEpoch === modalOpenEpoch) {
+        errMsg.set(isScienceSkillsOfflineError(err) && labels.offlineBlocked
+          ? labels.offlineBlocked()
+          : sanitizePluginError(err, labels.installFailed()));
+      }
     } finally {
       installInFlight = false;
       if (busy() === "install") busy.set(null);

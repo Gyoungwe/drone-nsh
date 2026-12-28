@@ -5,7 +5,7 @@ import { InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { workbenchWindowRegistry } from "../shell/workbench-window-registry";
 import {
-  buildHighlightScript, createWebViewReadyController, decoratePreviewHtml, isLocalPdf,
+  buildHighlightScript, buildSidecarThemeVariables, createWebViewReadyController, decoratePreviewHtml, isLocalPdf,
   isOpaqueSidecarId, isSidecarBlockedNavError, parseSidecarInboundMessage, sanitizeSidecarNotice,
   tryParseBridgePayload, validateSidecarEndpoint,
   type ArtifactPreviewKind, type SidecarThemeTokens,
@@ -24,6 +24,7 @@ export interface SidecarWebViewConfig {
   readonly csrfToken: string;
   readonly themeMode: "warm" | "glass";
   readonly onReviewSnippet?: (payload: { readonly text: string; readonly locator?: string }) => void;
+  readonly onExportCsv?: (payload?: { readonly filename?: string }) => void;
   readonly onBlockedNavigation?: (detail: string) => void;
   readonly onBootstrapConsumed?: () => void;
 }
@@ -158,11 +159,15 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
     webViewRef?.injectJavaScript(extra);
   });
 
-  // Push allowlisted theme tokens to sidecar over postMessage (never ref.evaluate).
+  // Push allowlisted theme tokens & CSS variables to sidecar over postMessage (never ref.evaluate).
   effect(() => {
     const sc = validatedSidecar();
     if (!sc || !canMountWebView() || loadState() !== "ready") return;
-    webViewRef?.postMessage(JSON.stringify({ type: "sidecar:theme", theme: buildSidecarTheme(sc.themeMode) }));
+    webViewRef?.postMessage(JSON.stringify({
+      type: "sidecar:theme",
+      theme: buildSidecarTheme(sc.themeMode),
+      variables: buildSidecarThemeVariables(sc.themeMode),
+    }));
   });
 
   const kindLabel = (): string =>
@@ -196,25 +201,29 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
     if (!sc) return;
     const msg = parseSidecarInboundMessage(raw);
     if (!msg) return;
+    if (msg.instanceId && msg.instanceId !== sc.instanceId) return;
     if (msg.type === "sidecar:ready") {
-      if (msg.instanceId && msg.instanceId !== sc.instanceId) return;
       if (loadState() === "loading") { clearReadyTimer(); loadState.set("ready"); }
       const targetRef = webViewRef;
       if (!targetRef) return;
       const instanceKey = `${sc.instanceId}:${sc.url}`;
       if (bootstrappedKey !== instanceKey) {
         bootstrappedKey = instanceKey;
+        const theme = buildSidecarTheme(sc.themeMode);
+        const variables = buildSidecarThemeVariables(sc.themeMode);
         if (sc.bootstrapTicket) {
           targetRef.postMessage(JSON.stringify({
-            type: "sidecar:bootstrap", ticket: sc.bootstrapTicket, csrfToken: sc.csrfToken, theme: buildSidecarTheme(sc.themeMode),
+            type: "sidecar:bootstrap", ticket: sc.bootstrapTicket, csrfToken: sc.csrfToken, theme, variables,
           }));
           sc.onBootstrapConsumed?.();
         } else {
-          targetRef.postMessage(JSON.stringify({ type: "sidecar:theme", theme: buildSidecarTheme(sc.themeMode) }));
+          targetRef.postMessage(JSON.stringify({ type: "sidecar:theme", theme, variables }));
         }
       }
     } else if (msg.type === "sidecar:review_snippet") {
       sc.onReviewSnippet?.({ text: msg.text, locator: msg.locator });
+    } else if (msg.type === "sidecar:export_csv") {
+      sc.onExportCsv?.(msg.filename ? { filename: msg.filename } : undefined);
     }
   };
 

@@ -1,4 +1,5 @@
-import type { Localized, PackCommand } from "./types";
+/** @internal test-only fixture — never import from production code. */
+import type { Localized, PackCommand } from "../../../src/screens/settings/plugins/types";
 
 export interface CatalogEntry {
   id: string; name: Localized; category: Localized; description: Localized; sources: string;

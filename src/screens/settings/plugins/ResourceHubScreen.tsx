@@ -1,18 +1,36 @@
-import { View } from "nsh";
-import { InlineBanner, V2Button } from "../../../primitives";
+import { cleanup, effect, Text, untracked, View } from "nsh";
+import { EditorialModal, InlineBanner, V2Button } from "../../../primitives";
 import { palette, SPACE } from "../../../theme";
+import { UnifiedAccountsView } from "./Accounts";
 import { DiscoveryGrid } from "./DiscoveryGrid";
 import { HubHeader } from "./HubHeader";
+import { grow, note, stats, type } from "./HubParts";
 import { ImportPluginModal } from "./ImportPluginModal";
 import { InstalledSplit } from "./InstalledSplit";
-import { UnifiedAccountsView } from "./Accounts";
-import { grow } from "./HubParts";
-import { copy } from "./strings-plugins";
-import { usePluginHubState, type Hub } from "./use-plugin-hub-state";
+import { copy, local } from "./strings-plugins";
 import type { HubView, PluginHubDataSource } from "./types";
+import { usePluginHubState, type Hub } from "./use-plugin-hub-state";
 
-export function ResourceHubScreen(props: { hub?: Hub; acpCount?: number; initialHubView?: HubView; source?: PluginHubDataSource }) {
+export function ResourceHubScreen(props: { hub?: Hub; initialHubView?: HubView; source?: PluginHubDataSource }) {
   const hub = props.hub ?? usePluginHubState(props.initialHubView, props.source);
+  let lastProjectKey = hub.projectKey();
+  effect(() => {
+    const projChanged = hub.projectKey() !== lastProjectKey;
+    lastProjectKey = hub.projectKey();
+    if (projChanged || hub.disconnected()) {
+      if (untracked(() => hub.uninstallTarget() !== null)) hub.uninstallTarget.set(null);
+    }
+    cleanup(() => {
+      if (untracked(() => hub.uninstallTarget() !== null)) hub.uninstallTarget.set(null);
+    });
+  });
+  const uninstallGrantsCount = () => {
+    const target = hub.uninstallTarget();
+    if (!target) return 0;
+    const prefix = `${target.id}/`;
+    return Object.entries(hub.data().grants).filter(([k, g]) => k.startsWith(prefix) && Boolean(g.accountId)).length;
+  };
+
   return <View testID="plugin-hub" style={{ ...grow, backgroundColor: palette().canvas }} onLayout={event => {
     const w = event.bounds.size.width;
     if (w > 0) hub.width.set(w);
@@ -28,7 +46,7 @@ export function ResourceHubScreen(props: { hub?: Hub; acpCount?: number; initial
         <InlineBanner
           tone="err"
           testID="hub-rpc-error"
-          title={copy("rpcLoadFailed")}
+          title={hub.errorTitle() ?? copy("rpcLoadFailed")}
           actions={<V2Button size="xs" variant="secondary" testID="hub-rpc-retry" onPress={hub.refresh}>{copy("rpcRetry")}</V2Button>}
         >
           {hub.error() ?? ""}
@@ -40,9 +58,34 @@ export function ResourceHubScreen(props: { hub?: Hub; acpCount?: number; initial
         <InlineBanner tone="info" testID="hub-notice" title={hub.notice() ?? ""} />
       </View>
     </If>
-    <If when={hub.view() === "discover"}><DiscoveryGrid hub={hub} acpCount={props.acpCount} /></If>
+    <If when={hub.view() === "discover"}><DiscoveryGrid hub={hub} /></If>
     <If when={hub.view() === "installed"}><InstalledSplit hub={hub} /></If>
     <If when={hub.view() === "accounts"}><UnifiedAccountsView hub={hub} /></If>
     <ImportPluginModal hub={hub} />
+    <EditorialModal
+      open={Boolean(hub.uninstallTarget())}
+      size="sm"
+      testID="uninstall-confirm-modal"
+      title={hub.uninstallTarget() ? `${copy("uninstallPackTitle")} · ${local(hub.uninstallTarget()!.name)}` : copy("uninstallPackTitle")}
+      onClose={() => hub.uninstallTarget.set(null)}
+      actions={[
+        { id: "cancel", label: copy("cancel"), variant: "ghost", onPress: () => hub.uninstallTarget.set(null) },
+        { id: "confirm", label: copy("uninstallPackConfirm"), variant: "destructive", onPress: hub.confirmUninstall },
+      ]}
+    >
+      <If when={Boolean(hub.uninstallTarget())}>
+        <View style={{ gap: SPACE.sm }}>
+          <Text style={note()}>{copy("uninstallPackDesc")}</Text>
+          <Text style={type("sm", palette().ink, true)}>
+            {`${copy("uninstallPackScopePrefix")}${stats(hub.uninstallTarget()!)}`}
+          </Text>
+          <If when={uninstallGrantsCount() > 0}>
+            <Text style={type("sm", palette().warn, true)}>
+              {`${copy("uninstallPackGrantsPrefix")}${uninstallGrantsCount()}`}
+            </Text>
+          </If>
+        </View>
+      </If>
+    </EditorialModal>
   </View>;
 }

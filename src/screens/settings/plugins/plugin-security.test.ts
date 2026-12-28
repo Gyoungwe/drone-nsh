@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import type { PluginPreviewResult } from "../../../client/protocol.generated";
-import { mockHubData } from "./demo-hub-data";
+import { mockHubData } from "../../../../tests/fixtures/plugins/demo-hub-data";
 import { createImportModalController, createSkillDocController } from "./plugin-modal-controllers";
 import {
   formatSafeDriftDiff,
@@ -29,11 +29,18 @@ test("parseSafeHttpsUrl strictly enforces canonical https: URLs and rejects unsa
   expect(parseSafeHttpsUrl("https://example.org/a b")).toBe(null);
 });
 
-test("validateGithubPluginSource accepts valid GitHub repos and rejects URL/flag/scheme injection", () => {
-  expect(validateGithubPluginSource("google-deepmind/science-skills")).toBe("google-deepmind/science-skills");
+test("validateGithubPluginSource normalizes owner/repo to HTTPS GitHub URL and rejects URL/flag/scheme injection", () => {
+  expect(validateGithubPluginSource("google-deepmind/science-skills")).toBe("https://github.com/google-deepmind/science-skills");
+  expect(validateGithubPluginSource("google-deepmind/science-skills.git")).toBe("https://github.com/google-deepmind/science-skills");
+  expect(validateGithubPluginSource("https://GITHUB.COM/Owner/Repo.GIT")).toBe("https://github.com/Owner/Repo");
   expect(validateGithubPluginSource("https://github.com/google-deepmind/science-skills")).toBe("https://github.com/google-deepmind/science-skills");
   expect(validateGithubPluginSource("https://github.com/google-deepmind/science-skills.git")).toBe("https://github.com/google-deepmind/science-skills");
   expect(validateGithubPluginSource("http://github.com/google-deepmind/science-skills")).toBe(null);
+  expect(validateGithubPluginSource("https://github.com/owner//repo")).toBe(null);
+  expect(validateGithubPluginSource("https://github.com/owner/repo///")).toBe(null);
+  expect(validateGithubPluginSource("https://github.com/owner/a/../repo")).toBe(null);
+  expect(validateGithubPluginSource("owner/-repo")).toBe(null);
+  expect(validateGithubPluginSource("owner@evil/repo")).toBe(null);
   expect(validateGithubPluginSource("javascript:alert(1)")).toBe(null);
   expect(validateGithubPluginSource("file:///tmp/repo")).toBe(null);
   expect(validateGithubPluginSource("https://evil.example/a/b")).toBe(null);
@@ -176,6 +183,57 @@ test("ImportPluginModal controller enforces double-submit locks, clears stale di
   expect(installCalls).toBe(1);
   resolveInstall1({ installId: "inst-1", pluginKey: "literature" });
   await Promise.all([i1, i2]);
+  expect(ctrl.busy()).toBe(null);
+});
+
+test("ImportPluginModal controller blocks SCIENCE_SKILLS_OFFLINE preview and refuses install without sticking busy", async () => {
+  let installCalls = 0;
+  const base = mockHubData();
+  const hub = usePluginHubState("discover", {
+    ...base,
+    previewImport: async () => ({
+      previewDigest: "dig-off",
+      sourceKind: "github",
+      sourceKey: "google-deepmind/science-skills",
+      pluginKey: "github:science-skills",
+      name: ["科研包", "Science Pack"],
+      version: "1.0.0",
+      license: "Apache-2.0",
+      blocked: false,
+      domains: [],
+      executableFiles: [],
+      writePermissions: [],
+      risks: [{ severity: "warn", code: "SCIENCE_SKILLS_OFFLINE", message: "offline" }],
+      prompts: [],
+      commands: [],
+      skillIds: [],
+      mcpServerIds: [],
+      viewIds: [],
+    }),
+    installImport: async () => {
+      installCalls++;
+      return { installId: "x", pluginKey: "y" };
+    },
+  }, { activeProjectKey: () => "/proj/a" });
+
+  hub.menu.set("add");
+  hub.importMode.set("github");
+  const ctrl = createImportModalController(hub, {
+    invalidGithubSource: () => "invalid-gh",
+    invalidSubPackage: () => "invalid-sub",
+    invalidLocalPath: () => "invalid-local",
+    importUnavailable: () => "unavail",
+    previewStaleError: () => "stale",
+    previewFailed: () => "preview-fail",
+    installFailed: () => "install-fail",
+    offlineBlocked: () => "offline-blocked",
+  });
+  ctrl.setSource("google-deepmind/science-skills");
+  await ctrl.fetchPreview();
+  expect(ctrl.preview()?.blocked).toBe(true);
+  expect(ctrl.errMsg()).toBe("offline-blocked");
+  await ctrl.confirmInstall();
+  expect(installCalls).toBe(0);
   expect(ctrl.busy()).toBe(null);
 });
 
