@@ -13,6 +13,7 @@ import type { InsectId } from "../theme";
 import { isJobInProject, isSameProjectScope } from "./job-project-scope";
 import { defaultInspectorOpenForRoute, type DroneAppState } from "./app-helpers";
 import { bindOptimisticSessionActions, isOptimisticSessionId } from "./optimistic-session";
+import { clearSessionActivity, clearTransientDoneActivity } from "./session-activity-store";
 import { shouldCloseAttachmentPreviewOnFocusChange } from "./session-focus-helpers";
 import { resolveSessionProjectCwd } from "./session-workspace-focus";
 import type { AppClientSync } from "./use-app-client-sync";
@@ -79,6 +80,7 @@ export function createAppSessionActions(
 
   const openSession = (sessionId: string, options?: { readonly keepRoute?: boolean }): boolean => {
     if (state.leavingBlocked()) return false;
+    clearTransientDoneActivity(sessionId);
     sync.resetStreamContextFlag();
     const prev = state.route();
     const found = state.sessions().find((s) => s.id === sessionId);
@@ -259,6 +261,7 @@ export function createAppSessionActions(
     const cur = state.client();
     await cur.sessions.archive(sessionId);
     if (state.client() !== cur) return;
+    clearSessionActivity(sessionId);
     const nextList = state.sessions().map((s) =>
       s.id === sessionId ? { ...s, archived: true, running: false } : s,
     );
@@ -301,6 +304,7 @@ export function createAppSessionActions(
       await cur.sessions.archive(sessionId);
     }
     if (state.client() !== cur) return;
+    clearSessionActivity(sessionId);
     const nextList = state.sessions().filter((s) => s.id !== sessionId);
     batch(() => {
       state.sessions.set(nextList);
@@ -321,6 +325,7 @@ export function createAppSessionActions(
     const res = await cur.sessions.moveToProject(sessionId, targetCwd);
     if (state.client() !== cur) return;
     const nextSessionId = res.sessionId || sessionId;
+    if (nextSessionId !== sessionId) clearSessionActivity(sessionId);
     const nextCwd = res.cwd ?? targetCwd;
     const stillActive = state.activeSessionId() === sessionId;
     batch(() => {

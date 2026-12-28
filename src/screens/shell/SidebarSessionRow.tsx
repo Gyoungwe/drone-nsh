@@ -1,9 +1,9 @@
 import { signal, Text, View } from "nsh";
-import { useSessionActivity } from "../../app/session-activity-store";
+import { resolveSessionDisplayActivity, useSessionActivity } from "../../app/session-activity-store";
 import { isPendingCreateSessionId, readRunStartedAt } from "../../app/session-running-state";
 import type { SessionLiveActivity, SessionSummary } from "../../client/types";
 import { language } from "../../i18n";
-import { ActivityRing, defaultActivityLabel } from "../../motion";
+import { ActivityRing } from "../../motion";
 import { CloseButton, TREE_PITCH, ContextMenu, LabelTooltip, PressableRow, UiIcon, type ContextMenuItemSpec } from "../../primitives";
 import { pathTail } from "../../text";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
@@ -75,10 +75,8 @@ export function SidebarSessionRow(props: SidebarSessionRowProps) {
   const isPendingCreate = () => isPendingCreateSessionId(props.session.id);
   const isActiveRun = () => Boolean(props.session.running) && !isPendingCreate();
   const resolvedRunStartedAt = () => props.runStartedAt ?? readRunStartedAt(props.session);
-  const activity = (): SessionLiveActivity | null => {
-    if (isPendingCreate()) return null;
-    return liveActivity() ?? props.session.liveActivity ?? (isActiveRun() ? { kind: "thinking", label: defaultActivityLabel("thinking") } : null);
-  };
+  const activity = (): SessionLiveActivity | null =>
+    resolveSessionDisplayActivity(props.session, liveActivity());
   const showActivityRing = () => activity() !== null;
   const subtitleParts = () => {
     const project = props.session.cwd ? pathTail(props.session.cwd) : "";
@@ -142,7 +140,7 @@ export function SidebarSessionRow(props: SidebarSessionRowProps) {
                 </Text>
               </If>
               <If when={Boolean(subtitleParts().project) && Boolean(subtitleParts().action)}>
-                <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>·</Text>
+                <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, flexShrink: 0 }}>·</Text>
               </If>
               <If when={Boolean(subtitleParts().action)}>
                 <Text

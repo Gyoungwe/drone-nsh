@@ -15,7 +15,7 @@ import {
   setFocusedDockPanelKey,
 } from "./dock-tab-appearance";
 import { dividerBeforeTab, functionTabIcon, isSessionTabKey } from "./pane-tab-groups";
-import { useSessionActivity } from "../../app/session-activity-store";
+import { resolveSessionDisplayActivity, useSessionActivity } from "../../app/session-activity-store";
 import { PaneTabCapsule } from "./PaneTabCapsule";
 import { sessionForPanel, buildMergedDockTabMenuGroups } from "./session-tab-menu";
 import {
@@ -198,7 +198,9 @@ export function DockTabItem(props: {
   readonly onMeasureWidth?: (width: number) => void;
 }) {
   const tabSession = () => sessionForPanel(props.tab.panel, props.route, props.activeSessionId);
-  const tabActivity = useSessionActivity(() => tabSession()?.id);
+  const tabSessionId = () => props.tab.panel.startsWith("session:") ? props.tab.panel.slice(8) : props.tab.panel === "stage" && props.route === "conversation" ? props.activeSessionId : null;
+  const tabLive = useSessionActivity(tabSessionId);
+  const tabActivity = () => tabLive() ?? resolveSessionDisplayActivity(tabSession(), null);
   const menuGroups = () => {
     const session = tabSession();
     return buildMergedDockTabMenuGroups(props.tab.panel, props.menuActions, {

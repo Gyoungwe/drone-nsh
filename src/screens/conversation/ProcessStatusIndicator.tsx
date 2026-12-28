@@ -24,13 +24,11 @@ export interface ProcessStatusIndicatorProps {
  * when completed.
  */
 export function ProcessStatusIndicator(props: ProcessStatusIndicatorProps) {
-  const liveActivity = useSessionActivity(() => props.sessionId);
+  const liveActivity = useSessionActivity(() => (props.running ? props.sessionId : null));
 
   const effectiveKind = (): SessionActivityKind | null => {
     if (props.activityKind) return props.activityKind;
-    const live = liveActivity();
-    if (props.running) return live?.kind ?? "thinking";
-    if (live?.kind === "waiting_user") return "waiting_user";
+    if (props.running) return liveActivity()?.kind ?? "thinking";
     if (props.error) return "error";
     return null;
   };

@@ -81,7 +81,7 @@ export function PaneTabCapsule(props: PaneTabCapsuleProps) {
       groupFocused: props.groupFocused ?? true,
       accent: Boolean(props.accent),
       closable: props.closable,
-      hasIcon: Boolean(props.icon),
+      hasIcon: Boolean(props.icon || props.activityKind),
     });
   };
 

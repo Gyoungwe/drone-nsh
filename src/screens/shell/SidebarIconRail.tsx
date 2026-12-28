@@ -188,12 +188,14 @@ export function SidebarIconRail(props: SidebarIconRailProps) {
               testID="sidebar-icon-rail-running-count"
               style={{
                 position: "absolute",
-                right: 0,
-                top: 0,
+                right: -2,
+                top: -2,
                 minWidth: 16,
                 height: 16,
                 paddingHorizontal: 4,
                 borderRadius: RADIUS.pill,
+                borderWidth: 1,
+                borderColor: palette().surface,
                 backgroundColor: palette().primary,
                 alignItems: "center",
                 justifyContent: "center",
