@@ -28,7 +28,7 @@ All host launch policy and cryptographic verification live in Rust (`ext/drone-h
 ## Local Build & Verification
 
 Prerequisites:
-- [NSH CLI](https://github.com/longbridge/nsh) `v0.11.0 (02c8f4f)`: matching `nsh-core = "0.11.0"` in `ext/drone-host-nshm/Cargo.toml` (CI installs it from the official `longbridge/nsh` release pinned in `.github/workflows/ci.yml`)
+- [NSH CLI](https://github.com/longbridge/nsh) `v0.11.1 (9b9260c)`: matching `nsh-core = "0.11.1"` in `ext/drone-host-nshm/Cargo.toml` (CI installs it from the official `longbridge/nsh` release pinned in `.github/workflows/ci.yml`)
 - Rust toolchain (Edition 2024)
 
 Run the full verification suite:

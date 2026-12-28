@@ -29,7 +29,7 @@ node scripts/audit-motion.mjs --all
 # 3. Script unit tests
 node --test scripts/check-structure.test.mjs scripts/audit-motion.test.mjs scripts/visual-qa-capture.test.mjs
 
-# 4. TypeScript & NSH static check + tests (use nsh 0.11.0)
+# 4. TypeScript & NSH static check + tests (use nsh 0.11.1)
 npx tsc --noEmit
 nsh check
 nsh test
