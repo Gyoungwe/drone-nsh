@@ -45,6 +45,8 @@ export interface MessageRowProps {
   readonly turnDeliverables?: readonly DeliveryArtifactItem[];
   /** True when this message is the selected tail of its user turn. */
   readonly isTurnTail?: boolean;
+  /** True only for the single latest visible assistant message in the session (gates 3s `done` live-eye smile). */
+  readonly isLatestAssistant?: boolean;
   readonly knownFileContext?: KnownFilePathContext;
   readonly onCopy?: (message: ChatMessage) => void;
   readonly onResend?: (message: ChatMessage) => void;
@@ -77,7 +79,7 @@ export function MessageRow(props: MessageRowProps) {
   const isStreaming = () => isAssistant() && props.streamingMessageId?.() === m().id;
   const sessionActivity = useSessionActivity(() => props.session);
   const liveEyeActive = () =>
-    isStreaming() || (Boolean(props.isTurnTail) && sessionActivity()?.kind === "done");
+    isStreaming() || (Boolean(props.isLatestAssistant) && sessionActivity()?.kind === "done");
   const liveActivityKind = () =>
     liveEyeActive() ? (sessionActivity()?.kind ?? (isStreaming() ? "thinking" : undefined)) : undefined;
   const isCopied = () => props.copiedMessageId?.() === m().id;

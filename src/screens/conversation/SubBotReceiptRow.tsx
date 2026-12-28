@@ -6,7 +6,7 @@ import type { ScientificVerdict, SubBotReceiptArtifact, SubagentHandoffSnapshot 
 import { language } from "../../i18n";
 import { ActionChip, BloubInsectAvatar, MetaTag, StatusChip, UiIcon, V2Button, type StatusTone } from "../../primitives";
 import { formatClock, formatDurationCompact } from "../../text";
-import { assistantInsect, focusRingStyle, type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { safePreviewLinkUrl } from "../ops/doc-preview";
 import { handoffStatusTone } from "./handoff";
 import { MarkdownBody } from "./MarkdownBody";
@@ -51,10 +51,6 @@ function statusDotColor(handoff: SubagentHandoffSnapshot): string {
   if (handoff.status === "failed") return palette().destructive;
   if (handoff.status === "blocked") return palette().warn;
   return palette().ok;
-}
-
-function avatarInsect(botId?: string): InsectId {
-  return botId ? assistantInsect(botId) : "dragonfly";
 }
 
 function scientificVerdictBadge(v: ScientificVerdict | undefined, zh: boolean): { tone: StatusTone; label: string } | null {
@@ -146,7 +142,7 @@ export function SubBotReceiptRow(props: SubBotReceiptRowProps) {
         >
           <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 0 }}>
             <BloubInsectAvatar
-              id={avatarInsect(receipt()?.botId ?? h().botId)}
+              id={receipt()?.botId ?? h().botId ?? "dragonfly"}
               size={28}
               liveEyes={false}
               accessibilityLabel={displayName()}

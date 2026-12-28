@@ -174,6 +174,14 @@ export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
                       const isSelected = () => selectedTicket()?.id === ticket().id;
                       const outgoing = () => dependentsMap().get(ticket().id) ?? [];
                       const assignee = () => displayMemberId(ticket().assigneeBotId);
+                      const assigneeMember = () =>
+                        (props.members ?? []).find(
+                          (m) => normalizeMemberId(m.memberId) === normalizeMemberId(ticket().assigneeBotId ?? assignee()),
+                        );
+                      const hideLead = () =>
+                        shouldHideBotTextLabel("swarm", ticket().assigneeBotId ?? assignee(), {
+                          ephemeral: assigneeMember()?.ephemeral || assignee().startsWith("@"),
+                        });
 
                       return (
                         <Button
@@ -202,30 +210,18 @@ export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
                               </Text>
                             </View>
                             <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1, minWidth: 0 }}>
-                              {(() => {
-                                const member = (props.members ?? []).find(
-                                  (m) => normalizeMemberId(m.memberId) === normalizeMemberId(ticket().assigneeBotId ?? assignee()),
-                                );
-                                const hideLead = shouldHideBotTextLabel("swarm", ticket().assigneeBotId ?? assignee(), {
-                                  ephemeral: member?.ephemeral || assignee().startsWith("@"),
-                                });
-                                return (
-                                  <>
-                                    <BloubInsectAvatar
-                                      id={member?.presetBotId ?? ticket().assigneeBotId ?? assignee()}
-                                      size={22}
-                                      liveEyes={false}
-                                      accessibilityLabel={assignee()}
-                                      tooltipLabel={assignee()}
-                                    />
-                                    <If when={!hideLead}>
-                                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: p().inkSubtle, textAlign: "left", fontVariant: [...TYPOGRAPHY.tabularNums], numberOfLines: 1, textOverflow: "ellipsis" }}>
-                                        {assignee()}
-                                      </Text>
-                                    </If>
-                                  </>
-                                );
-                              })()}
+                              <BloubInsectAvatar
+                                id={assigneeMember()?.presetBotId ?? ticket().assigneeBotId ?? assignee()}
+                                size={22}
+                                liveEyes={false}
+                                accessibilityLabel={assignee()}
+                                tooltipLabel={assignee()}
+                              />
+                              <If when={!hideLead()}>
+                                <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: p().inkSubtle, textAlign: "left", fontVariant: [...TYPOGRAPHY.tabularNums], numberOfLines: 1, textOverflow: "ellipsis" }}>
+                                  {assignee()}
+                                </Text>
+                              </If>
                             </View>
                           </View>
 

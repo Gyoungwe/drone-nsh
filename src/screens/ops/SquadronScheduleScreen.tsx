@@ -8,6 +8,7 @@ import type {
 import type { CalendarItem } from "../../client/protocol.generated";
 import { listCalendarItems } from "../../client/calendar-client";
 import { language } from "../../i18n";
+import { hydrateBotAvatarMapFromBots } from "../../app/bot-avatar-store";
 import { actionError } from "../../i18n/feedback";
 import { InlineBanner, SCROLL_AREA_BAR, ScrollArea, SlidingTabBar, SlidingTabPanel, type SlidingTabItem } from "../../primitives";
 import { palette, type InsectId } from "../../theme";
@@ -189,7 +190,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
     let cancelled = false;
     void props.client.ops
       .listBots()
-      .then((nextBots) => { if (!cancelled) bots.set(nextBots); })
+      .then((nextBots) => { if (!cancelled) { hydrateBotAvatarMapFromBots(nextBots); bots.set(nextBots); } })
       .catch((err: unknown) => {
         if (!cancelled) {
           botsLoadError.set(actionError(err, "编队数据加载失败，请检查宿主连接或记忆文件权限。", "Failed to load squadron bots. Check the host connection or MEMORY.md permissions."));

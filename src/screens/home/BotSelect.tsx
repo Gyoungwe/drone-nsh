@@ -1,6 +1,6 @@
 import { Text, View } from "nsh";
 import { Select } from "nsh/base";
-import { isBuiltinInsectBot, resolveBotInsect } from "../../app/bot-avatar-store";
+import { isBuiltinInsectBot, resolveBotInsect, resolveBotMemberInsect } from "../../app/bot-avatar-store";
 import { INSECT_IDS, type CanonicalInsectId } from "../../assets/insects/registry";
 import type { BotSquadronMember } from "../../client";
 import { language } from "../../i18n";
@@ -141,7 +141,7 @@ export function BotSelect(props: BotSelectProps) {
         >
           <BloubInsectAvatar
             id={selectedEntry().value}
-            avatar={selectedEntry().avatar}
+            avatar={selectedEntry().avatar ? resolveBotMemberInsect(selectedEntry().value, selectedEntry().avatar) : undefined}
             size={28}
             liveEyes={true}
             accessibilityLabel={selectedEntry().title}
@@ -196,7 +196,7 @@ export function BotSelect(props: BotSelectProps) {
           >
             <BloubInsectAvatar
               id={meta.value}
-              avatar={meta.avatar}
+              avatar={meta.avatar ? resolveBotMemberInsect(meta.value, meta.avatar) : undefined}
               size={28}
               liveEyes={false}
               accessibilityLabel={meta.title}

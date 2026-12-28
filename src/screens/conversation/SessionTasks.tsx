@@ -213,7 +213,7 @@ export function SessionTasks(props: SessionTasksProps) {
                           justifyContent: "space-between",
                           gap: 8,
                           paddingHorizontal: 10,
-                          paddingVertical: 5,
+                          paddingVertical: 4,
                           borderTopWidth: idx() === 0 ? 0 : 1,
                           borderTopColor: palette().border,
                         }}
@@ -229,7 +229,7 @@ export function SessionTasks(props: SessionTasksProps) {
                         >
                           <BloubInsectAvatar
                             id={bot().botId}
-                            size={26}
+                            size={28}
                             liveEyes={true}
                             activityKind={bot().status === "blocked" ? "waiting_user" : "subagent"}
                             accessibilityLabel={roleName()}

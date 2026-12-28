@@ -148,6 +148,7 @@ export function SwarmBoardFeed(props: SwarmBoardFeedProps) {
           >
             {(post) => {
               const tone = () => receiptToneColors(post().kind);
+              const authorMember = () => memberById().get(normalizeMemberId(post().authorId));
 
               return (
                 <View
@@ -162,16 +163,11 @@ export function SwarmBoardFeed(props: SwarmBoardFeedProps) {
                 >
                   <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1, minWidth: 0, flexWrap: "wrap" }}>
-                      {(() => {
-                        const m = memberById().get(normalizeMemberId(post().authorId));
-                        return (
-                          <MemberCapsule
-                            memberId={post().authorId}
-                            presetBotId={m?.presetBotId}
-                            ephemeral={m?.ephemeral}
-                          />
-                        );
-                      })()}
+                      <MemberCapsule
+                        memberId={post().authorId}
+                        presetBotId={authorMember()?.presetBotId}
+                        ephemeral={authorMember()?.ephemeral}
+                      />
 
                       <If when={Boolean(post().authorName && post().authorName !== post().authorId)}>
                         <Text style={{ fontSize: 12, color: p().inkMuted }}>{post().authorName ?? ""}</Text>

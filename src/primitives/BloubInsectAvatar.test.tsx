@@ -5,6 +5,7 @@ import {
   isBuiltinInsectBot,
   resetBotAvatarStoreForTest,
   resolveBotInsect,
+  resolveBotMemberInsect,
   setLocalBotAvatarOverride,
   shouldHideBotTextLabel,
 } from "../app/bot-avatar-store";
@@ -113,16 +114,28 @@ test("bot-avatar-store override precedence and builtin label-hiding policy", () 
   ]);
   expect(botAvatarOverrides()).toEqual({ main: "mantis", "custom-omics": "beetle" });
   expect(resolveBotInsect("main")).toBe("mantis");
+  // Built-in alias propagation: "main" override applies to "bee" & "scheduler" without leaking to custom bots
+  expect(resolveBotInsect("bee")).toBe("mantis");
+  expect(resolveBotInsect("scheduler")).toBe("mantis");
   expect(resolveBotInsect("custom-omics")).toBe("beetle");
+  expect(resolveBotMemberInsect("main", "bee")).toBe("mantis");
+  expect(resolveBotMemberInsect("bee", "bee")).toBe("mantis");
 
   // Explicit avatar prop takes precedence over store override
   expect(resolveBotInsect("main", "ant")).toBe("ant");
 
-  // Local override & clear
+  // Older host listBots() without avatar fields must not wipe optimistic local overrides
+  hydrateBotAvatarMapFromBots([{ id: "main" }, { id: "literature" }]);
+  expect(resolveBotInsect("bee")).toBe("mantis");
+
+  // Local override & clear (including no rebound to stale server avatar)
   setLocalBotAvatarOverride("main", "dragonfly");
   expect(resolveBotInsect("main")).toBe("dragonfly");
+  expect(resolveBotInsect("bee")).toBe("dragonfly");
   setLocalBotAvatarOverride("main", null);
   expect(resolveBotInsect("main")).toBe("bee");
+  expect(resolveBotInsect("bee")).toBe("bee");
+  expect(resolveBotMemberInsect("main", "dragonfly")).toBe("bee");
 
   // Built-in detection & text label suppression
   expect(isBuiltinInsectBot("main")).toBe(true);

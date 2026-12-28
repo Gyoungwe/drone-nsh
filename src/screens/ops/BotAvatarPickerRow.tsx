@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import {
   isBuiltinInsectBot,
-  resolveBotInsect,
+  resolveBotMemberInsect,
   setLocalBotAvatarOverride,
 } from "../../app/bot-avatar-store";
 import {
@@ -40,7 +40,7 @@ export interface BotAvatarPickerRowProps {
 export function BotAvatarPickerRow(props: BotAvatarPickerRowProps) {
   const defaultInsect = () => normalizeInsectId(props.bot.id);
   const explicitAvatar = () => (props.bot as { avatar?: string }).avatar;
-  const currentInsect = () => resolveBotInsect(props.bot.id, explicitAvatar());
+  const currentInsect = () => resolveBotMemberInsect(props.bot.id, explicitAvatar());
   const isOverridden = () => currentInsect() !== defaultInsect();
   const isBuiltin = () =>
     isBuiltinInsectBot(props.bot.id, {

@@ -48,7 +48,7 @@ test("Wave 2A+2B: hides redundant 主助手 text in message/composer/swarm, keep
   expect(app.shows("id:settings-bot-style-selected-plush")).toBe(true);
   expect(app.shows("id:home-companion-avatar-live-eyes")).toBe(true);
 
-  // 6. Ops BotAvatarPickerRow switches insect override and jumps to Appearance settings
+  // 6. Ops BotAvatarPickerRow switches insect override without rebounding to server bot.avatar and jumps to Appearance settings
   await app.press("id:ops-bot-avatar-opt-mantis");
   await app.clock!.runFor(50);
   expect(app.shows("id:ops-bot-avatar-reset-bee")).toBe(true);
@@ -56,9 +56,18 @@ test("Wave 2A+2B: hides redundant 主助手 text in message/composer/swarm, keep
 
   await app.press("id:ops-bot-avatar-reset-bee");
   await app.clock!.runFor(50);
+  expect(app.shows("id:ops-bot-avatar-reset-bee")).toBe(false);
   expect(app.texts("id:wave2-meta").join("")).toBe("0:reset");
 
   await app.press("id:ops-bot-avatar-style-link");
   await app.clock!.runFor(50);
   expect(app.texts("id:wave2-meta").join("")).toBe("1:reset");
+
+  // 7. Session done retention activates live eyes ONLY on the latest assistant message, NEVER on historical turn tails
+  expect(app.shows("id:msg-author-hist-tail-1-avatar-live-eyes")).toBe(false);
+  expect(app.shows("id:msg-author-latest-msg-2-avatar-live-eyes")).toBe(false);
+  await app.press("id:wave2-trigger-done");
+  await app.clock!.runFor(50);
+  expect(app.shows("id:msg-author-hist-tail-1-avatar-live-eyes")).toBe(false);
+  expect(app.shows("id:msg-author-latest-msg-2-avatar-live-eyes")).toBe(true);
 });

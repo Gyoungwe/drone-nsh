@@ -1,7 +1,7 @@
 import type { Signal } from "nsh";
-import { setLocalBotAvatarOverride } from "../../app/bot-avatar-store";
-import type { CanonicalInsectId } from "../../assets/insects/registry";
-import type { AddComputeHostInput, BotSquadronMember, ComputeHost, ComputeJob, DroneClient, ScheduleEntry, UpdateComputeHostPatch } from "../../client";
+import { botAvatarOverrides, setLocalBotAvatarOverride } from "../../app/bot-avatar-store";
+import { normalizeInsectId, type CanonicalInsectId } from "../../assets/insects/registry";
+import { isMethodMissingError, type AddComputeHostInput, type BotSquadronMember, type ComputeHost, type ComputeJob, type DroneClient, type ScheduleEntry, type UpdateComputeHostPatch } from "../../client";
 import type {
   CalendarItem,
   CreateCalendarItemInput,
@@ -61,7 +61,14 @@ export function createOpsActions(props: { client: DroneClient; epoch?: () => num
     avatar: CanonicalInsectId | null,
   ): Promise<void> => {
     const { client, isCurrent } = begin();
+    const key = botId.trim().toLowerCase();
+    const prevOverride = botAvatarOverrides()[key] ?? null;
+    const prevBot = bots().find((b) => b.id === botId);
+    const optimisticAvatar = avatar ?? normalizeInsectId(botId);
     setLocalBotAvatarOverride(botId, avatar);
+    bots.update((rows) =>
+      rows.map((b) => (b.id === botId ? ({ ...b, avatar: optimisticAvatar } as BotSquadronMember) : b)),
+    );
     const opsWithAvatar = client.ops as typeof client.ops & {
       readonly setBotAvatar?: (id: InsectId, next: string | null) => Promise<BotSquadronMember>;
     };
@@ -69,10 +76,18 @@ export function createOpsActions(props: { client: DroneClient; epoch?: () => num
     try {
       const updated = await opsWithAvatar.setBotAvatar(botId, avatar);
       if (isCurrent() && updated) {
+        const persistedAvatar = (updated as { avatar?: string | null }).avatar ?? null;
+        setLocalBotAvatarOverride(updated.id, persistedAvatar);
         bots.update((rows) => rows.map((b) => (b.id === updated.id ? updated : b)));
       }
-    } catch {
-      // Retain optimistic local override when older hosts do not expose ops.setBotAvatar
+    } catch (err) {
+      if (isMethodMissingError(err)) return;
+      if (isCurrent()) {
+        setLocalBotAvatarOverride(botId, prevOverride);
+        if (prevBot) {
+          bots.update((rows) => rows.map((b) => (b.id === botId ? prevBot : b)));
+        }
+      }
     }
   };
 

@@ -185,6 +185,7 @@ export function DockRegistryPanelContent(props: {
           onSelectBot={(botId) => app.activeBot.set(botId)}
           onChatWithBot={app.chatWithBot}
           onEditBotDoc={app.openBotDocEditor}
+          onOpenAppearanceSettings={() => app.openSettings("appearance")}
           onInspectJobLog={app.openJobLogInspector}
           onLaunchSwarm={deps.onLaunchSwarm}
           revision={app.squadronRevision()}

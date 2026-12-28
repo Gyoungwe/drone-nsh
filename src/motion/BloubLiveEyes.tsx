@@ -48,6 +48,9 @@ export function BloubLiveEyes(props: BloubLiveEyesProps) {
   const mood = computed(() => props.mood);
   const insect = computed(() => props.insect);
   const allowed = computed(() => motionAllowed());
+  const blinkCycleMs = computed(() =>
+    !allowed() || mood() === "done" ? 0 : resolveEyeMoodSpec(mood()).blinkCycleMs,
+  );
 
   const blinkOpen = createAnimatedValue(1);
   const gazeX = createAnimatedValue(0);
@@ -55,15 +58,14 @@ export function BloubLiveEyes(props: BloubLiveEyesProps) {
   const scaleX = createAnimatedValue(1);
 
   effect(() => {
-    const currentMood = mood();
-    const spec = resolveEyeMoodSpec(currentMood);
-    if (!allowed() || currentMood === "done") {
+    const cycleMs = blinkCycleMs();
+    if (cycleMs <= 0) {
       void blinkOpen.stop();
       blinkOpen.set(1);
       return;
     }
     blinkOpen.set(1);
-    const holdMs = Math.max(400, spec.blinkCycleMs - BLINK_CLOSE_MS - BLINK_OPEN_MS);
+    const holdMs = Math.max(400, cycleMs - BLINK_CLOSE_MS - BLINK_OPEN_MS);
     const blinkLoop = Animated.loop(
       Animated.sequence([
         Animated.delay(holdMs),
@@ -168,11 +170,13 @@ export function BloubLiveEyes(props: BloubLiveEyesProps) {
           cx.rotate(eye.angleRad + tilt);
 
           if (layout.happyArc) {
-            cx.scale(Animated.multiply(scaleX, eye.rxPx), Animated.multiply(blinkOpen, eye.ryPx));
+            const arcRx = layout.eyeShape === "happy-arc" ? eye.rxPx : Math.max(eye.rxPx, eye.ryPx * 0.85);
+            const arcRy = layout.eyeShape === "happy-arc" ? eye.ryPx : Math.min(eye.ryPx, arcRx * 0.65);
+            cx.scale(Animated.multiply(scaleX, arcRx), Animated.multiply(blinkOpen, arcRy));
             cx.beginPath();
             cx.arc(0, 0.25, 0.9, Math.PI * 1.15, Math.PI * 1.85);
             cx.strokeStyle = BLOUB_EYE_COLORS.fill;
-            cx.lineWidth = Math.max(0.32, 1.8 / Math.max(1, eye.ryPx));
+            cx.lineWidth = Math.max(0.32, 1.8 / Math.max(1, arcRy));
             cx.lineCap = "round";
             cx.stroke();
           } else {

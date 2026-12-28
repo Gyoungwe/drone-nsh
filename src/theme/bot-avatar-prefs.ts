@@ -102,6 +102,32 @@ export function hydrateBotAvatarPrefs(): void {
   }
 }
 
+/** Sync persisted Bloub avatar preferences from a Host `settings.get()` snapshot without clobbering user clicks. */
+export function syncBotAvatarPrefsFromHost(
+  snap?: { readonly botAvatarStyle?: unknown; readonly botAvatarLiveEyes?: unknown } | null,
+): void {
+  if (!snap) return;
+  if (!userHasChosenStyle && isValidBotAvatarStyle(snap.botAvatarStyle)) {
+    activeStyle.set(snap.botAvatarStyle);
+    try {
+      void Storage.setItem(BOT_AVATAR_STYLE_STORAGE_KEY, snap.botAvatarStyle).catch(() => {});
+    } catch {
+      // Ignore storage unavailability
+    }
+  }
+  if (!userHasChosenLiveEyes) {
+    const parsed = parseStoredBotAvatarLiveEyes(snap.botAvatarLiveEyes);
+    if (parsed !== null) {
+      activeLiveEyes.set(parsed);
+      try {
+        void Storage.setItem(BOT_AVATAR_LIVE_EYES_STORAGE_KEY, String(parsed)).catch(() => {});
+      } catch {
+        // Ignore storage unavailability
+      }
+    }
+  }
+}
+
 /** Reset Bloub avatar preference state for deterministic unit tests. */
 export function resetBotAvatarPrefsForTest(
   style: BotAvatarStyle = DEFAULT_BOT_AVATAR_STYLE,

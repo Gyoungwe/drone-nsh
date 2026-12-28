@@ -11,6 +11,7 @@ import type { ConversationScreenProps } from "./conversation-screen-types";
 import { classifyAttachmentKind, openLocalAttachment } from "./files";
 import { MAX_READING_WIDTH } from "./layout";
 import { MessageRow } from "./MessageRow";
+import { isPureReceiptRow } from "./receipt-reducer";
 import { StageProgressCard, type StageSnapshot } from "./StageProgressCard";
 import { ct } from "./strings";
 import { computeTurnDeliverablesByMessageId } from "./turn-deliverables";
@@ -46,6 +47,14 @@ export function ConversationMessageStream(p: ConversationMessageStreamProps) {
   const turnDeliverablesById = computed(() =>
     computeTurnDeliverablesByMessageId(visibleMessages(), sessionMeta()?.cwd),
   );
+  const latestAssistantId = computed(() => {
+    const msgs = visibleMessages();
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const msg = msgs[i]!;
+      if (msg.role === "assistant" && !isPureReceiptRow(msg)) return msg.id;
+    }
+    return null;
+  });
   const knownFileContext = computed(() => {
     const meta = sessionMeta();
     if (meta && meta.id && meta.id !== props.sessionId) {
@@ -137,6 +146,7 @@ export function ConversationMessageStream(p: ConversationMessageStreamProps) {
               copiedMessageId={copiedMessageId}
               turnDeliverables={turnDeliverablesById().get(item().id) ?? []}
               isTurnTail={turnDeliverablesById().has(item().id)}
+              isLatestAssistant={latestAssistantId() === item().id}
               knownFileContext={knownFileContext()}
               onCopy={actions.handleCopyMessage}
               onResend={actions.handleResendMessage}

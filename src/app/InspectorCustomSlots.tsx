@@ -2,6 +2,7 @@ import { actionError } from "../i18n/feedback";
 import { mapJobState } from "../screens/ops/job-state";
 import { batch, effect, Scroll, signal, Text, untracked, View } from "nsh";
 import { Input, TextView } from "nsh/base";
+import { resolveBotMemberInsect } from "./bot-avatar-store";
 import type { BotSquadronMember, ComputeJob, SkillCatalogEntry } from "../client";
 import { language } from "../i18n";
 import { BloubInsectAvatar, fieldStyle, inputFocusStyle, InlineBanner, MetaTag, SlotHeader, StatusChip, V2Button } from "../primitives";
@@ -232,7 +233,7 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
         onClose={handleRequestClose}
         titleID="inspector-botdoc-title"
         title={assistantName(isZh() ? activeBot().nameZh : activeBot().nameEn, isZh())}
-        leading={<BloubInsectAvatar id={activeBot().id} avatar={(activeBot() as { avatar?: string }).avatar} size={22} liveEyes={false} />}
+        leading={<BloubInsectAvatar id={activeBot().id} avatar={resolveBotMemberInsect(activeBot().id, (activeBot() as { avatar?: string }).avatar)} size={22} liveEyes={false} />}
         tag={<MetaTag testID="inspector-botdoc-tag" style={{ flexShrink: 1 }}>{`${fileName()} · ${subtitleHint()}`}</MetaTag>}
       />
 

@@ -1,5 +1,6 @@
 import { signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
+import { resolveBotMemberInsect } from "../../app/bot-avatar-store";
 import type { BotSquadronMember } from "../../client";
 import { language } from "../../i18n";
 import {
@@ -79,7 +80,7 @@ export function BotSwitcherBar(props: BotSwitcherBarProps) {
         props.selectedBot ? (
           <BloubInsectAvatar
             id={props.selectedBot.id}
-            avatar={(props.selectedBot as { avatar?: string }).avatar}
+            avatar={resolveBotMemberInsect(props.selectedBot.id, (props.selectedBot as { avatar?: string }).avatar)}
             size={24}
             liveEyes={false}
             accessibilityLabel={botDisplayName(props.selectedBot)}
@@ -112,7 +113,7 @@ export function BotSwitcherBar(props: BotSwitcherBarProps) {
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
                 <BloubInsectAvatar
                   id={bot().id}
-                  avatar={(bot() as { avatar?: string }).avatar}
+                  avatar={resolveBotMemberInsect(bot().id, (bot() as { avatar?: string }).avatar)}
                   size={24}
                   liveEyes={false}
                   accessibilityLabel={botDisplayName(bot())}

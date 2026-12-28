@@ -13,6 +13,7 @@ import {
   resetBotAvatarPrefsForTest,
   setBotAvatarLiveEyes,
   setBotAvatarStyle,
+  syncBotAvatarPrefsFromHost,
 } from "./bot-avatar-prefs";
 
 test("bot-avatar-prefs defaults to plush + liveEyes=true and switches reactively with Storage persistence", async () => {
@@ -80,6 +81,27 @@ test("explicit user selection before async hydration completes is never overwrit
 
   await new Promise((r) => setTimeout(r, 15));
   expect(botAvatarStyle()).toBe("sticker");
+  expect(botAvatarLiveEyes()).toBe(true);
+
+  resetBotAvatarPrefsForTest();
+});
+
+test("syncBotAvatarPrefsFromHost applies valid host settings without clobbering explicit user clicks", () => {
+  resetBotAvatarPrefsForTest("plush", true);
+  syncBotAvatarPrefsFromHost({ botAvatarStyle: "led", botAvatarLiveEyes: false });
+  expect(botAvatarStyle()).toBe("led");
+  expect(botAvatarLiveEyes()).toBe(false);
+
+  // Invalid values are ignored
+  syncBotAvatarPrefsFromHost({ botAvatarStyle: "3d", botAvatarLiveEyes: "nope" });
+  expect(botAvatarStyle()).toBe("led");
+  expect(botAvatarLiveEyes()).toBe(false);
+
+  // Explicit user choice wins over subsequent host sync
+  setBotAvatarStyle("flat", { persist: false });
+  setBotAvatarLiveEyes(true, { persist: false });
+  syncBotAvatarPrefsFromHost({ botAvatarStyle: "sticker", botAvatarLiveEyes: false });
+  expect(botAvatarStyle()).toBe("flat");
   expect(botAvatarLiveEyes()).toBe(true);
 
   resetBotAvatarPrefsForTest();

@@ -1,5 +1,6 @@
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
+import { resolveBotMemberInsect } from "../../app/bot-avatar-store";
 import type { BotSquadronMember } from "../../client";
 import { language } from "../../i18n";
 import { BloubInsectAvatar } from "../../primitives";
@@ -53,7 +54,7 @@ export function BotListRail(props: {
               <View style={{ flexDirection: "row", alignItems: "center", gap: 9, flex: 1, minWidth: 0 }}>
                 <BloubInsectAvatar
                   id={bot().id}
-                  avatar={(bot() as { avatar?: string }).avatar}
+                  avatar={resolveBotMemberInsect(bot().id, (bot() as { avatar?: string }).avatar)}
                   size={28}
                   liveEyes={false}
                   accessibilityLabel={botDisplayName(bot())}

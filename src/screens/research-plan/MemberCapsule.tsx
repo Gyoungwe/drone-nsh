@@ -45,8 +45,50 @@ export function MemberCapsule(props: MemberCapsuleProps) {
     return id();
   };
 
-  if (hideText()) {
-    return (
+  return (
+    <If
+      when={hideText()}
+      else={
+        <View
+          testID={props.testID}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: SPACE.smOptical,
+            minHeight: iconSize() + 2,
+            paddingLeft: SPACE.xxs,
+            paddingRight: SPACE.sm,
+            borderRadius: RADIUS.pill,
+            backgroundColor: p().paperTint,
+            flexShrink: 0,
+            maxWidth: 196,
+          }}
+        >
+          <BloubInsectAvatar
+            id={props.presetBotId ?? props.memberId ?? id()}
+            size={iconSize()}
+            liveEyes={Boolean(props.liveEyes)}
+            activityKind={props.activityKind}
+            accessibilityLabel={tooltipText()}
+            tooltipLabel={tooltipText()}
+          />
+          <Text
+            style={{
+              fontSize: TYPOGRAPHY.fontSize.xs,
+              fontWeight: "600",
+              color: p().ink,
+              fontVariant: [...TYPOGRAPHY.tabularNums],
+              numberOfLines: 1,
+              textOverflow: "ellipsis",
+              flexShrink: 1,
+              minWidth: 0,
+            }}
+          >
+            {id()}
+          </Text>
+        </View>
+      }
+    >
       <View
         testID={props.testID}
         style={{
@@ -65,47 +107,6 @@ export function MemberCapsule(props: MemberCapsuleProps) {
           tooltipLabel={tooltipText()}
         />
       </View>
-    );
-  }
-
-  return (
-    <View
-      testID={props.testID}
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: SPACE.smOptical,
-        minHeight: iconSize() + 2,
-        paddingLeft: SPACE.xxs,
-        paddingRight: SPACE.sm,
-        borderRadius: RADIUS.pill,
-        backgroundColor: p().paperTint,
-        flexShrink: 0,
-        maxWidth: 196,
-      }}
-    >
-      <BloubInsectAvatar
-        id={props.presetBotId ?? props.memberId ?? id()}
-        size={iconSize()}
-        liveEyes={Boolean(props.liveEyes)}
-        activityKind={props.activityKind}
-        accessibilityLabel={tooltipText()}
-        tooltipLabel={tooltipText()}
-      />
-      <Text
-        style={{
-          fontSize: TYPOGRAPHY.fontSize.xs,
-          fontWeight: "600",
-          color: p().ink,
-          fontVariant: [...TYPOGRAPHY.tabularNums],
-          numberOfLines: 1,
-          textOverflow: "ellipsis",
-          flexShrink: 1,
-          minWidth: 0,
-        }}
-      >
-        {id()}
-      </Text>
-    </View>
+    </If>
   );
 }

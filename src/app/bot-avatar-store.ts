@@ -45,10 +45,43 @@ const LEAD_BOT_IDS: ReadonlySet<string> = new Set([
   "coordinator",
 ]);
 
+const CANONICAL_BUILTIN_ALIASES: Readonly<Record<CanonicalInsectId, readonly string[]>> = {
+  bee: ["bee", "main", "scheduler", "coordinator"],
+  dragonfly: ["dragonfly", "literature", "butterfly"],
+  beetle: ["beetle", "analysis"],
+  mantis: ["mantis", "review"],
+  ant: ["ant", "knowledge"],
+};
+
 const avatarOverrides = signal<Readonly<Record<string, CanonicalInsectId>>>({});
+const clearedBotKeys = signal<Readonly<Record<string, true>>>({});
 
 function normalizeBotKey(botId?: string): string {
   return (botId ?? "").trim().toLowerCase();
+}
+
+function lookupStoreOverride(
+  map: Readonly<Record<string, CanonicalInsectId>>,
+  key: string,
+): CanonicalInsectId | undefined {
+  if (!key) return undefined;
+  const direct = map[key];
+  if (direct) return direct;
+  if (!BUILTIN_BOT_IDS.has(key)) return undefined;
+  const canonical = normalizeInsectId(key);
+  for (const alias of CANONICAL_BUILTIN_ALIASES[canonical]) {
+    const found = map[alias];
+    if (found) return found;
+  }
+  return undefined;
+}
+
+function isKeyCleared(cleared: Readonly<Record<string, true>>, key: string): boolean {
+  if (!key) return false;
+  if (cleared[key]) return true;
+  if (!BUILTIN_BOT_IDS.has(key)) return false;
+  const canonical = normalizeInsectId(key);
+  return CANONICAL_BUILTIN_ALIASES[canonical].some((alias) => Boolean(cleared[alias]));
 }
 
 /** Reactive map of per-bot local/hydrated insect avatar overrides. */
@@ -60,12 +93,14 @@ export function botAvatarOverrides(): Readonly<Record<string, CanonicalInsectId>
 export function hydrateBotAvatarMapFromBots(
   bots: ReadonlyArray<{ readonly id: string; readonly avatar?: string | null }>,
 ): void {
+  if (!bots.some((bot) => Boolean(bot.avatar))) return;
   const next: Record<string, CanonicalInsectId> = {};
   for (const bot of bots) {
     const key = normalizeBotKey(bot.id);
     if (!key || !bot.avatar) continue;
     next[key] = normalizeInsectId(bot.avatar);
   }
+  clearedBotKeys.set({});
   avatarOverrides.set(next);
 }
 
@@ -74,13 +109,37 @@ export function setLocalBotAvatarOverride(botId: string, avatar: string | null):
   const key = normalizeBotKey(botId);
   if (!key) return;
   const current = avatarOverrides();
+  const keysToClear = BUILTIN_BOT_IDS.has(key)
+    ? CANONICAL_BUILTIN_ALIASES[normalizeInsectId(key)]
+    : [key];
   if (!avatar) {
-    if (!(key in current)) return;
-    const { [key]: _removed, ...rest } = current;
-    avatarOverrides.set(rest);
+    const nextMap: Record<string, CanonicalInsectId> = { ...current };
+    let mutated = false;
+    for (const k of keysToClear) {
+      if (k in nextMap) {
+        delete nextMap[k];
+        mutated = true;
+      }
+    }
+    if (mutated) avatarOverrides.set(nextMap);
+    clearedBotKeys.set({ ...clearedBotKeys(), [key]: true });
     return;
   }
-  avatarOverrides.set({ ...current, [key]: normalizeInsectId(avatar) });
+  const nextCleared: Record<string, true> = { ...clearedBotKeys() };
+  let clearedChanged = false;
+  for (const k of keysToClear) {
+    if (k in nextCleared) {
+      delete nextCleared[k];
+      clearedChanged = true;
+    }
+  }
+  if (clearedChanged) clearedBotKeys.set(nextCleared);
+  const nextMap: Record<string, CanonicalInsectId> = { ...current };
+  for (const k of keysToClear) {
+    if (k !== key && k in nextMap) delete nextMap[k];
+  }
+  nextMap[key] = normalizeInsectId(avatar);
+  avatarOverrides.set(nextMap);
 }
 
 /** Resolve the canonical insect ID for a bot (explicit avatar > store override > bot ID). */
@@ -92,10 +151,24 @@ export function resolveBotInsect(
     return normalizeInsectId(explicitAvatar);
   }
   const key = normalizeBotKey(botId);
-  if (key) {
-    const override = avatarOverrides()[key];
-    if (override) return override;
-  }
+  const override = lookupStoreOverride(avatarOverrides(), key);
+  if (override) return override;
+  return normalizeInsectId(botId);
+}
+
+/**
+ * Resolve the active insect ID for a `BotSquadronMember` snapshot without letting a stale
+ * server `bot.avatar` shadow an in-flight/optimistic local override or reset-to-default.
+ */
+export function resolveBotMemberInsect(
+  botId?: string,
+  serverAvatar?: string | null,
+): CanonicalInsectId {
+  const key = normalizeBotKey(botId);
+  const override = lookupStoreOverride(avatarOverrides(), key);
+  if (override) return override;
+  if (isKeyCleared(clearedBotKeys(), key)) return normalizeInsectId(botId);
+  if (serverAvatar && serverAvatar.trim().length > 0) return normalizeInsectId(serverAvatar);
   return normalizeInsectId(botId);
 }
 
@@ -133,4 +206,5 @@ export function shouldHideBotTextLabel(
 /** Reset bot avatar override store for deterministic unit tests. */
 export function resetBotAvatarStoreForTest(): void {
   avatarOverrides.set({});
+  clearedBotKeys.set({});
 }
