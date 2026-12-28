@@ -302,4 +302,58 @@ describe("I631 W4-B review: draft restore counterexamples", () => {
     await flush();
     expect(state.errorMessage()).not.toBeNull();
   });
+
+  test("Item #679 A6 regression: plugins.changed during an active streaming turn refreshes slashCommands without resetting messages/attachments/pendingQueue/streamingMessageId", async () => {
+    const listeners = new Set<(e: { type: string; [k: string]: unknown }) => void>();
+    let pluginInstalled = false;
+    const baseClient = makeClient({
+      get: async (id) => ({
+        meta: { id, title: "Live turn", cwd: "/tmp/proj", botId: "bee", updatedAt: Date.now(), messageCount: 1, running: true },
+        messages: [{ id: "m-stream-1", role: "assistant" as const, botId: "bee" as const, content: "streaming...", createdAt: 1 }],
+        context: { usedTokens: 100, maxTokens: 200_000, ratio: 0.0005 },
+      }),
+    });
+    const client = {
+      ...baseClient,
+      sessions: {
+        ...baseClient.sessions,
+        listSlashCommands: async () =>
+          pluginInstalled
+            ? [{ name: "help", description: "Help", source: "builtin" }, { name: "papers", description: "Search papers", source: "plugin" }]
+            : [{ name: "help", description: "Help", source: "builtin" }],
+      },
+      events: {
+        subscribe: (fn: (e: { type: string; [k: string]: unknown }) => void) => {
+          listeners.add(fn);
+          return () => listeners.delete(fn);
+        },
+      },
+    } as unknown as ReturnType<typeof makeClient>;
+
+    const sid = signal("sess-a6-live");
+    const props = { get sessionId() { return sid(); }, client, active: true };
+    const state = createConversationState(props);
+    const turn = createTurnActions(props, state);
+    useConversationSession(props, state, turn);
+    await flush();
+
+    // Populate live streaming state: streamingMessageId, attachments, pendingQueue
+    state.streamingMessageId.set("m-stream-1");
+    state.attachments.set([{ id: "att-1", name: "manuscript.pdf", path: "/tmp/proj/manuscript.pdf", kind: "file" }]);
+    state.pendingQueue.set([{ id: "q-1", text: "follow-up question", attachments: [], createdAt: Date.now() }]);
+    expect(state.slashCommands().map((c) => c.name)).toEqual(["help"]);
+
+    // Emit plugins.changed mid-turn -> ONLY slashCommands refreshes; live turn state stays intact!
+    pluginInstalled = true;
+    for (const fn of listeners) {
+      fn({ type: "plugins.changed", scope: "project", revision: 2, pluginKey: "builtin:literature", status: "installed" });
+    }
+    await flush();
+
+    expect(state.slashCommands().map((c) => c.name)).toEqual(["help", "papers"]);
+    expect(state.messages().map((m) => m.id)).toEqual(["m-stream-1"]);
+    expect(state.streamingMessageId()).toBe("m-stream-1");
+    expect(state.attachments().map((a) => a.id)).toEqual(["att-1"]);
+    expect(state.pendingQueue().map((q) => q.id)).toEqual(["q-1"]);
+  });
 });

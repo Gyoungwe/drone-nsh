@@ -20,7 +20,6 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
 
   // Lifecycle: load session + subscribe to unified DroneEvent stream with 50ms batcher
   effect(() => {
-    void pluginsRev();
     const sid = props.sessionId;
     const activeClient = props.client;
     resetSource();

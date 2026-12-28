@@ -142,7 +142,7 @@ export function mergeDetailIntoPack(base: SciencePackDetail | undefined, detail:
   return {
     id,
     pluginKey: detail.pluginKey,
-    requiresAccount: detail.providers.some((p) => p.required),
+    requiresAccount: Boolean(base?.requiresAccount || detail.providers.some((p) => p.required)),
     accountStatus: detail.availability.accountStatus,
     skillCount: detail.skills.length,
     mcpCount: detail.mcpServers.length,

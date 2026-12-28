@@ -86,6 +86,12 @@ export function usePluginHubState(
   };
   const missingRequiredAccount = (p: SciencePackDetail) => {
     if (p.providers.length > 0) {
+      if (p.requiresAccount && !p.providers.some((s) => s.required)) {
+        return !p.providers.some((s) => {
+          const g = grant(p.id, s.provider);
+          return Boolean(g?.accountId && !g.paused);
+        });
+      }
       return p.providers.some(s => s.required && (!grant(p.id, s.provider)?.accountId || grant(p.id, s.provider)?.paused));
     }
     if (!p.requiresAccount) return false;

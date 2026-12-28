@@ -662,6 +662,58 @@ test("Opus R2 P2: built-in drone-builtin:// sourceKey formats human-readable lab
   expect(detailWithFallback.providers[0]?.tokenFallback).toBe(undefined);
   expect(detailWithFallback.providers[1]?.tokenFallback).toBe("integration_token");
 
+  // B7 regression: pack with requiresAccount=true and all optional providers (e.g. workspace connectors)
+  // stays in missingRequiredAccount=true both before AND after loadDetail until at least 1 account is linked.
+  const wsCatalogPack = mapCatalogPack({
+    ...basePack,
+    packId: "workspace",
+    pluginKey: "builtin:workspace",
+    sourceKey: "drone-builtin://workspace",
+    requiresAccount: true,
+    installed: true,
+    installId: "inst-ws",
+  }, undefined, undefined);
+  let wsState = { packs: [wsCatalogPack], accounts: {}, grants: {} as Record<string, { accountId?: string; paused: boolean }> };
+  const wsSig = signal(wsState);
+  const wsHub = usePluginHubState("installed", {
+    snapshot: wsSig,
+    dispatch: () => {},
+    disconnect: () => {},
+  });
+  // Before loadDetail (providers = [])
+  expect(wsHub.missingRequiredAccount(wsSig().packs[0]!)).toBe(true);
+  // After loadDetail (mergeDetailIntoPack preserves base.requiresAccount even when all providers have required: false)
+  const wsDetailed = mergeDetailIntoPack(wsCatalogPack, {
+    pluginKey: "builtin:workspace",
+    sourceKey: "drone-builtin://workspace",
+    name: ["课题资料连接", "Connectors"],
+    category: ["资料连接", "Connectors"],
+    description: ["连接外部资料", "Connect workspace"],
+    version: "1.0.0",
+    license: "MIT",
+    sourcesSummary: "GitHub · Notion",
+    availability: { installed: true, enabledInProject: true, accountStatus: "missing", health: "healthy" },
+    prompts: [],
+    commands: [],
+    providers: [
+      { provider: "github-remote", domains: ["api.githubcopilot.com"], method: "oauth", delivery: "bearer", envKeys: [], required: false },
+      { provider: "notion-remote", domains: ["mcp.notion.com"], method: "oauth", delivery: "bearer", envKeys: [], required: false, tokenFallback: "integration_token" },
+    ],
+    accounts: [],
+    grants: [],
+    skills: [],
+    mcpServers: [],
+    permissions: [],
+    views: [],
+  });
+  expect(wsDetailed.requiresAccount).toBe(true);
+  wsState = { ...wsState, packs: [wsDetailed] };
+  wsSig.set(wsState);
+  expect(wsHub.missingRequiredAccount(wsSig().packs[0]!)).toBe(true);
+  // After linking 1 optional provider -> no longer missingRequiredAccount!
+  wsSig.set({ ...wsState, grants: { "workspace/notion-remote": { accountId: "acc-notion-1", paused: false } } });
+  expect(wsHub.missingRequiredAccount(wsSig().packs[0]!)).toBe(false);
+
   // A6: plugins.changed event bumps pluginsRev and triggers slash command reload cleanly.
   const pluginsRev = signal(0);
   const loadedCmds: string[][] = [];

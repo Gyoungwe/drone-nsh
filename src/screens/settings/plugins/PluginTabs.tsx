@@ -66,7 +66,7 @@ export function PluginTabs(props: PackProps) {
   return <View style={{ gap: SPACE.lg }}>
     <If when={hub.tab() === "overview"}>
       <Text style={type("lg", palette().ink, true)}>{copy("tasksAndCommands")}</Text>
-      <Each of={props.pack.commands}>{(command, i) =>
+      <Each of={props.pack.commands}>{(command) =>
         <View style={{ ...rule(), gap: SPACE.md }}>
           <PressableRow style={{ ...wrap, paddingVertical: SPACE.sm }} onPress={() => toggle(command().name)}>
             <View style={{ width: HUB_LAYOUT.commandColWidth }}><Text style={type("md", palette().primary, true)}>{command().name}</Text></View>
@@ -74,11 +74,11 @@ export function PluginTabs(props: PackProps) {
             <View style={grow} /><Text style={note()}>{expanded() === command().name ? "−" : "＋"}</Text>
           </PressableRow>
           <If when={expanded() === command().name}>
-            <Text style={note()}>{local(props.pack.prompts[i()] ?? command().task)}</Text>
+            <Text style={note()}>{local(command().task)}</Text>
             <View style={wrap}><Text style={note()}>{props.pack.sources}</Text>
               <V2Button disabled={disabled()} onPress={() => {
-                const msg = local(props.pack.prompts[i()] ?? command().task);
-                hub.launch(msg, resolvePromptViewer(props.pack, msg, i()));
+                const msg = local(command().task);
+                hub.launch(msg, resolvePromptViewer(props.pack, msg));
               }}>{copy("try")}</V2Button>
             </View>
           </If>
