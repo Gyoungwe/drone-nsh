@@ -38,7 +38,7 @@ export function filterVisibleInspectorTodos(
 /** Hide orphaned thinking stage summaries (e.g. `思考过程`) once a turn is idle/completed. */
 export function resolveVisibleStageSummary(stageSummary: string | undefined, isRunning?: boolean): string | undefined {
   const trimmed = stripInlineMarkdown(stageSummary ?? "");
-  if (!trimmed) return undefined;
+  if (!trimmed || /^[·•|:\-\s]+(?:\d+%)?$/.test(trimmed)) return undefined;
   return !isRunning && ORPHAN_THINKING_TODO_RE.test(trimmed) ? undefined : trimmed;
 }
 

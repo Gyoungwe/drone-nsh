@@ -1,4 +1,3 @@
-const BLOCK_PREFIX_RE = /^(?:#{1,6}(?:\s+|$)|>(?:\s+|$)|[-*+](?:\s+|$))/;
 const ASCII_ALNUM_RE = /[A-Za-z0-9]/;
 const SPACE_RE = /\s/;
 const LEADING_UNCLOSED_STAR_RE = /^\*(?=$|[^\s*.])/;
@@ -12,14 +11,73 @@ function isSpace(ch: string | undefined): boolean {
 }
 
 /**
+ * Skip leading Markdown block prefixes (`#{1,6}`, `>`, `-`, `*`, `+` followed by space/EOL)
+ * in strict single-pass O(N) time without intermediate substring allocations.
+ */
+function skipBlockPrefixes(input: string): string {
+  const n = input.length;
+  let pos = 0;
+
+  while (pos < n) {
+    while (pos < n && input[pos] === " ") pos++;
+    if (pos >= n) return "";
+    const ch = input[pos];
+    if (ch === "#") {
+      let end = pos;
+      while (end < n && end - pos < 6 && input[end] === "#") end++;
+      if (end === n || input[end] === " ") {
+        pos = end;
+        continue;
+      }
+      break;
+    }
+    if (ch === ">" || ch === "-" || ch === "*" || ch === "+") {
+      const next = pos + 1;
+      if (next === n || input[next] === " ") {
+        pos = next;
+        continue;
+      }
+      break;
+    }
+    break;
+  }
+
+  return pos === 0 ? input : input.slice(pos);
+}
+
+function isStreamingUrlStart(input: string, idx: number): boolean {
+  const ch = input[idx];
+  if (ch === "/" || ch === "#") return true;
+  if (ch === "h" || ch === "H") {
+    const head = input.slice(idx, idx + 8).toLowerCase();
+    return head.startsWith("https://") || head.startsWith("http://");
+  }
+  return false;
+}
+
+/**
  * Strip Markdown links `[label](url)` and images `![alt](url)` in strict O(N) time.
- * Also handles streaming unclosed links like `[Title](https://...` at end of input.
+ * Supports balanced parentheses in URLs (`Gene_(biology)`), links nested inside
+ * parentheses (`([paper](url))`), and streaming unclosed links (`[Title](https://...`).
  */
 function stripLinks(input: string): string {
   if (!input.includes("](")) return input;
+  const n = input.length;
+  const matchParen = new Int32Array(n).fill(-1);
+  const stack: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const ch = input[i];
+    if (ch === "(") {
+      stack.push(i);
+    } else if (ch === ")" && stack.length > 0) {
+      matchParen[stack.pop()!] = i;
+    }
+  }
+  const lastSpace = input.lastIndexOf(" ");
+
   let out = "";
   let cursor = 0;
-  while (cursor < input.length) {
+  while (cursor < n) {
     const mid = input.indexOf("](", cursor);
     if (mid < 0) {
       out += input.slice(cursor);
@@ -40,14 +98,14 @@ function stripLinks(input: string): string {
       continue;
     }
     const prefixStart = open > cursor && input[open - 1] === "!" ? open - 1 : open;
-    const close = input.indexOf(")", mid + 2);
+    const close = matchParen[mid + 1]!;
     if (close >= 0) {
       out += input.slice(cursor, prefixStart) + input.slice(open + 1, mid);
       cursor = close + 1;
       continue;
     }
-    const rest = input.slice(mid + 2);
-    if (rest.length === 0 || /^(?:https?:\/\/|\/|#)/i.test(rest)) {
+    const urlStart = mid + 2;
+    if (urlStart === n || (lastSpace < urlStart && isStreamingUrlStart(input, urlStart))) {
       out += input.slice(cursor, prefixStart) + input.slice(open + 1, mid);
       break;
     }
@@ -59,7 +117,8 @@ function stripLinks(input: string): string {
 
 /**
  * Strip paired single-character emphasis delimiters (`*` or `_`) in strict O(N) time
- * while preserving math expressions (`2 * 3 = 6`) and snake_case identifiers (`a_b_c.pdf`).
+ * while preserving math expressions (`2 * 3 = 6`), globs (`*.fastq`), and
+ * snake_case identifiers (`a_b_c.pdf`, `RNA_seq_v2.csv`).
  */
 function stripPairedSingle(input: string, delim: "*" | "_"): string {
   if (!input.includes(delim)) return input;
@@ -71,7 +130,9 @@ function stripPairedSingle(input: string, delim: "*" | "_"): string {
     if (input[i] !== delim) continue;
     const prev = i > 0 ? input[i - 1] : undefined;
     const next = i + 1 < n ? input[i + 1] : undefined;
-    const canOpen = next !== undefined && !isSpace(next) && next !== delim && !isAsciiAlnum(prev);
+    const isGlobStart = delim === "*" && next === ".";
+    const canOpen =
+      !isGlobStart && next !== undefined && !isSpace(next) && next !== delim && !isAsciiAlnum(prev);
     const canClose = prev !== undefined && !isSpace(prev) && prev !== delim && !isAsciiAlnum(next);
 
     if (openIdx < 0) {
@@ -93,16 +154,18 @@ function stripPairedSingle(input: string, delim: "*" | "_"): string {
 }
 
 /**
- * Strip runs of 2+ `*` or `_` delimiters in O(N) time:
+ * Strip runs of 2+ `*` or `_` delimiters in strict O(N) time:
  * - Preserves spaced math operators (`2 ** 3`) and intraword underscores (`mcp__tool__fn`).
  * - Strips both paired (`**title**`, `__title__`) and streaming unclosed (`**Presenting`, `**`) markers.
+ * - Reports `unclosed` (odd run count) so half-closed streaming tails (`**title*`, `__title_`)
+ *   are trimmed without corrupting trailing globs after closed bold (`**Check** log*`).
  */
-function stripMultiDelim(input: string, delim: "*" | "_"): { text: string; stripped: boolean } {
+function stripMultiDelim(input: string, delim: "*" | "_"): { text: string; unclosed: boolean } {
   const double = delim + delim;
-  if (!input.includes(double)) return { text: input, stripped: false };
+  if (!input.includes(double)) return { text: input, unclosed: false };
   const n = input.length;
   let out = "";
-  let stripped = false;
+  let strippedCount = 0;
   let i = 0;
 
   while (i < n) {
@@ -118,7 +181,7 @@ function stripMultiDelim(input: string, delim: "*" | "_"): { text: string; strip
         if (bothSpaces || intrawordUnderscore) {
           out += input.slice(i, j);
         } else {
-          stripped = true;
+          strippedCount++;
         }
         i = j;
         continue;
@@ -127,22 +190,20 @@ function stripMultiDelim(input: string, delim: "*" | "_"): { text: string; strip
     out += input[i];
     i++;
   }
-  return { text: out, stripped };
+  return { text: out, unclosed: strippedCount % 2 === 1 };
 }
 
 /**
  * Pure O(N) single-line Markdown stripper for thinking/stage/activity summaries.
  * Removes bold, italic, strikethrough, inline code, links, heading/quote/list prefixes,
- * and streaming unclosed markers (`**Presenting`, `**`) while preserving math (`2 * 3 = 6`)
- * and snake_case filenames (`a_b_c.pdf`).
+ * and streaming unclosed markers (`**Presenting`, `**`) while preserving math (`2 * 3 = 6`),
+ * globs (`*.fastq`), and snake_case filenames (`a_b_c.pdf`, `RNA_seq_v2.csv`).
  */
 export function stripInlineMarkdown(raw: string): string {
   let s = raw.replace(/\s+/g, " ").trim();
   if (!s) return "";
 
-  while (BLOCK_PREFIX_RE.test(s)) {
-    s = s.replace(BLOCK_PREFIX_RE, "").trimStart();
-  }
+  s = skipBlockPrefixes(s);
   if (!s) return "";
 
   s = stripLinks(s);
@@ -151,7 +212,8 @@ export function stripInlineMarkdown(raw: string): string {
 
   const starRes = stripMultiDelim(s, "*");
   s = starRes.text;
-  s = stripMultiDelim(s, "_").text;
+  const underRes = stripMultiDelim(s, "_");
+  s = underRes.text;
 
   s = stripPairedSingle(s, "*");
   s = stripPairedSingle(s, "_");
@@ -159,7 +221,10 @@ export function stripInlineMarkdown(raw: string): string {
   if (LEADING_UNCLOSED_STAR_RE.test(s)) {
     s = s.slice(1);
   }
-  if (starRes.stripped && s.endsWith("*") && (s.length === 1 || !isSpace(s[s.length - 2]))) {
+  if (starRes.unclosed && s.endsWith("*") && (s.length === 1 || !isSpace(s[s.length - 2]))) {
+    s = s.slice(0, -1);
+  }
+  if (underRes.unclosed && s.endsWith("_") && (s.length === 1 || !isSpace(s[s.length - 2]))) {
     s = s.slice(0, -1);
   }
 

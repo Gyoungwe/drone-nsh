@@ -6,8 +6,12 @@ import type {
   SubagentHandoffSnapshot,
 } from "../../client";
 import { LIGHT_GLASS_PALETTE, WARM_ALABASTER_PALETTE } from "../../theme/tokens";
+import { resolveSessionDisplayActivity } from "../../app/session-activity-store";
 import { stripInlineMarkdown } from "../../lib/strip-markdown";
+import { resolveVisibleStageSummary } from "../shell/InspectorTaskCard";
+import { resolveReceiptSummary } from "./receipt-reducer";
 import { formatRunningHeartbeat } from "./stage-heartbeat";
+import { recentSteps } from "./turn";
 import {
   deriveStageSnapshot,
   deriveTurnPhase,
@@ -754,4 +758,126 @@ test("stripInlineMarkdown & deriveTurnPhase strip Markdown in thinking summaries
   );
   expect(hbEmpty).not.toContain("**");
   expect(hbEmpty).toContain("5s");
+});
+
+test("I678 review regressions: strict O(N) adversarial inputs, balanced-paren links, globs, and full-chain fallbacks", () => {
+  // 1. Strict O(N) zero-ReDoS verification (< 20ms per 20k+ adversarial payload)
+  const adversarialPayloads = [
+    "*".repeat(20_000),
+    "_".repeat(20_000),
+    "[".repeat(20_000),
+    "`".repeat(20_000),
+    " ".repeat(20_000),
+    "- ".repeat(10_000),
+    "[a](x".repeat(4_000),
+  ];
+  for (const payload of adversarialPayloads) {
+    const t0 = performance.now();
+    stripInlineMarkdown(payload);
+    expect(performance.now() - t0 < 20).toBe(true);
+  }
+
+  // 2. CJK punctuation, balanced-paren links inside parens, globs, filenames, half-closed streaming tails
+  expect(stripInlineMarkdown("**分析基因表达**，准备输出")).toBe("分析基因表达，准备输出");
+  expect(stripInlineMarkdown("**Step 1**：检查")).toBe("Step 1：检查");
+  expect(stripInlineMarkdown("See ([paper](https://example.com/a))")).toBe("See (paper)");
+  expect(stripInlineMarkdown("See ([paper](https://en.wikipedia.org/wiki/Gene_(biology)))")).toBe(
+    "See (paper)",
+  );
+  expect(stripInlineMarkdown("（[标题](https://example.com/a_(b))）")).toBe("（标题）");
+  expect(stripInlineMarkdown("RNA_seq_v2.csv")).toBe("RNA_seq_v2.csv");
+  expect(stripInlineMarkdown("*.fastq")).toBe("*.fastq");
+  expect(stripInlineMarkdown("Match *.fastq, log*")).toBe("Match *.fastq, log*");
+  expect(stripInlineMarkdown("Checking *.fastq (3*)")).toBe("Checking *.fastq (3*)");
+  expect(stripInlineMarkdown("**Checking** match log*")).toBe("Checking match log*");
+  expect(stripInlineMarkdown("__Presenting missing_")).toBe("Presenting missing");
+  expect(stripInlineMarkdown("*Checking")).toBe("Checking");
+
+  // 3. recentSteps never leaks raw "**" or empty lines
+  const stepLines = recentSteps({
+    childSessionId: "c-md",
+    title: "t",
+    botId: "bee",
+    status: "running",
+    summary: "",
+    stepCount: 2,
+    childMessages: [
+      {
+        id: "m1",
+        role: "assistant",
+        content: "",
+        createdAt: 0,
+        processSteps: [{ id: "p1", kind: "thinking", label: "**", status: "running" }],
+      },
+      { id: "m2", role: "assistant", content: "**\n**Checking RNA_seq_v2.csv**", createdAt: 1 },
+      { id: "m3", role: "assistant", content: "### ", createdAt: 2 },
+    ],
+  });
+  expect(stepLines.length).toBe(2);
+  expect(stepLines[0]).not.toContain("**");
+  expect(stepLines[1]).toBe("Checking RNA_seq_v2.csv");
+
+  // 4. Hydrated session.liveActivity strips raw Markdown & falls back on empty
+  const hydratedBold = resolveSessionDisplayActivity(
+    {
+      id: "sess-md-1",
+      title: "S1",
+      cwd: "/tmp",
+      botId: "dragonfly",
+      messageCount: 1,
+      updatedAt: 1,
+      running: true,
+      liveActivity: { kind: "thinking", label: "**Presenting missing PDF findings**" },
+    },
+    null,
+  );
+  expect(hydratedBold?.label).toBe("Presenting missing PDF findings");
+  const hydratedEmpty = resolveSessionDisplayActivity(
+    {
+      id: "sess-md-2",
+      title: "S2",
+      cwd: "/tmp",
+      botId: "dragonfly",
+      messageCount: 1,
+      updatedAt: 1,
+      running: true,
+      liveActivity: { kind: "thinking", label: "**" },
+    },
+    null,
+  );
+  expect(hydratedEmpty?.label.length).toBeGreaterThan(0);
+  expect(hydratedEmpty?.label).not.toContain("**");
+
+  // 5. SubBotReceiptRow collapsed summary strips Markdown & falls through on "**"
+  const receiptSummary = resolveReceiptSummary(
+    {
+      childSessionId: "c-r1",
+      title: "t",
+      botId: "bee",
+      status: "completed",
+      summary: "**结论**：已完成 `RNA_seq_v2.csv` 核对",
+      stepCount: 1,
+      childMessages: [],
+    },
+    true,
+  );
+  expect(receiptSummary).toBe("结论：已完成 RNA_seq_v2.csv 核对");
+  const receiptFallback = resolveReceiptSummary(
+    {
+      childSessionId: "c-r2",
+      title: "",
+      botId: "bee",
+      status: "completed",
+      summary: "**",
+      task: "### ",
+      stepCount: 1,
+      childMessages: [],
+    },
+    true,
+  );
+  expect(receiptFallback).toBe("子任务");
+
+  // 6. InspectorTaskCard rejects orphan progress separator after Markdown-only stage
+  expect(resolveVisibleStageSummary("** · 50%", true)).toBeUndefined();
+  expect(resolveVisibleStageSummary("**分析基因表达** · 50%", true)).toBe("分析基因表达 · 50%");
 });

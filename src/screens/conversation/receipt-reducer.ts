@@ -1,4 +1,5 @@
 import type { ChatMessage, SubBotReceipt, SubagentHandoffSnapshot } from "../../client";
+import { stripInlineMarkdown } from "../../lib/strip-markdown";
 import { assistantName, assistantTheme } from "../../theme";
 
 const UNREPORTED_ZH = "已结束，未提交正式回执";
@@ -68,7 +69,7 @@ export function resolveReceiptSummary(
     handoff.title,
   ];
   for (const item of candidates) {
-    const trimmed = item?.trim();
+    const trimmed = stripInlineMarkdown(item ?? "");
     if (trimmed) return trimmed;
   }
   if (receipt?.isUnreported) return zh ? UNREPORTED_ZH : UNREPORTED_EN;

@@ -71,7 +71,7 @@ function extractCompactToolTag(step: ProcessTraceStep): string | null {
   return null;
 }
 
-const GENERIC_THINKING = new Set(["思考", "思考中", "深度思考", "thinking", "deep thinking"]);
+const GENERIC_THINKING = new Set(["思考", "思考中", "深度思考", "深度思考中", "thinking", "deep thinking", "reasoning"]);
 const RETRY_RE = /重试|重连|retry|reconnect/i;
 
 /** Stable key identifying the currently active phase/step so elapsed time resets per stage. */

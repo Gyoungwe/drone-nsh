@@ -5,6 +5,7 @@ import type {
   ProcessTraceStep,
   SubagentHandoffSnapshot,
 } from "../../client";
+import { language } from "../../i18n";
 import { stripInlineMarkdown } from "../../lib/strip-markdown";
 import { isTerminalHandoffStatus, upsertSubBotReceipt } from "./receipt-reducer";
 
@@ -37,19 +38,24 @@ export function traceSummary(steps: readonly ProcessTraceStep[], zh: boolean) {
 }
 
 export function recentSteps(h: SubagentHandoffSnapshot | null) {
+  const thinkingFallback = language() === "zh" ? "深度思考" : "Deep thinking";
   return (h?.childMessages ?? [])
-    .flatMap((m) =>
-      m.processSteps?.length
-        ? m.processSteps.map(
-            (s) =>
-              `${s.status === "error" ? "×" : s.status === "running" ? "…" : "✓"}  ${
-                s.kind === "thinking" ? stripInlineMarkdown(s.label) || s.label : s.label
-              }`,
-          )
-        : m.content.trim()
-          ? [stripInlineMarkdown(m.content.split("\n")[0]!).slice(0, 80)]
-          : [],
-    )
+    .flatMap((m) => {
+      if (m.processSteps?.length) {
+        return m.processSteps.map(
+          (s) =>
+            `${s.status === "error" ? "×" : s.status === "running" ? "…" : "✓"}  ${
+              s.kind === "thinking" ? stripInlineMarkdown(s.label) || thinkingFallback : s.label
+            }`,
+        );
+      }
+      if (!m.content.trim()) return [];
+      for (const rawLine of m.content.split(/\r?\n/)) {
+        const cleaned = stripInlineMarkdown(rawLine);
+        if (cleaned) return [cleaned.slice(0, 80)];
+      }
+      return [];
+    })
     .slice(-3);
 }
 

@@ -112,11 +112,14 @@ function extractPermissionToolLabel(req: PermissionRequest, zh: boolean): string
 function extractThinkingExcerpt(step: ProcessTraceStep): string | null {
   const label = stripInlineMarkdown(step.label ?? "");
   if (label && !GENERIC_THINKING.has(label.toLowerCase())) return truncateLine(label);
-  const first = step.detail
-    ?.split(/\r?\n/)
-    .map((l) => stripInlineMarkdown(l))
-    .find((l) => l.length > 0 && !GENERIC_THINKING.has(l.toLowerCase()));
-  return first ? truncateLine(first) : null;
+  if (!step.detail) return null;
+  for (const rawLine of step.detail.split(/\r?\n/)) {
+    const cleaned = stripInlineMarkdown(rawLine);
+    if (cleaned.length > 0 && !GENERIC_THINKING.has(cleaned.toLowerCase())) {
+      return truncateLine(cleaned);
+    }
+  }
+  return null;
 }
 
 function extractUnclosedThink(content: string): { active: boolean; excerpt: string | null } {
@@ -129,12 +132,15 @@ function extractUnclosedThink(content: string): { active: boolean; excerpt: stri
   THINK_CLOSE_RE.lastIndex = 0;
   while ((m = THINK_CLOSE_RE.exec(content)) !== null) closeStart = m.index;
   if (closeStart >= openEnd) return { active: false, excerpt: null };
-  const line = content
-    .slice(openEnd)
-    .split(/\r?\n/)
-    .map((l) => stripInlineMarkdown(l))
-    .filter(Boolean)
-    .at(-1);
+  const lines = content.slice(openEnd).split(/\r?\n/);
+  let line: string | undefined;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const cleaned = stripInlineMarkdown(lines[i]!);
+    if (cleaned) {
+      line = cleaned;
+      break;
+    }
+  }
   return {
     active: true,
     excerpt: line && !GENERIC_THINKING.has(line.toLowerCase()) ? truncateLine(line) : null,

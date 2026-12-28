@@ -3,6 +3,7 @@ import { createDroneClient, type ContextUsageSnapshot, type DroneClient, type Dr
 import { isKnowledgeActivityEvent } from "../client/memory-lifecycle-client";
 import { applyRemoteBindingUpdatedEvent, isRemoteBindingUpdatedEvent, subscribeLocalWorkspaceFilesChanged } from "../client/remote-workspace-client";
 import { taskLabel } from "../i18n/feedback";
+import { stripInlineMarkdown } from "../lib/strip-markdown";
 import { classifyFailure, mapSessionTodos, type DroneAppState } from "./app-helpers";
 import { createAuthAndModelSync } from "./auth-sync";
 import { hydrateAppClient } from "./hydrate-app-client";
@@ -205,8 +206,9 @@ export function createAppClientSync(state: DroneAppState) {
         const isRunningStage = toolStageIndicatesRunning(event);
         if (event.sessionId === inspectorSessionId()) {
           if (isRunningStage) {
+            const label = stripInlineMarkdown(taskLabel(event.stage));
             const pct = event.progress !== undefined ? ` · ${Math.round(event.progress * 100)}%` : "";
-            state.stageSummary.set(`${taskLabel(event.stage)}${pct}`);
+            state.stageSummary.set(label ? `${label}${pct}` : undefined);
             if (needsContextBreakdown()) maybeRefreshSessionContext(event.sessionId, activeClient);
           } else if (!event.handoff && (event.phase === "done" || event.phase === "error")) {
             state.stageSummary.set(undefined);

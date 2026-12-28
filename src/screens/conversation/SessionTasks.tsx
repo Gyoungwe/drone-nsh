@@ -2,6 +2,7 @@ import { effect, signal, Text, View } from "nsh";
 import { shouldHideBotTextLabel } from "../../app/bot-avatar-store";
 import type { ComputeJob, DroneClient, SubagentHandoffSnapshot } from "../../client";
 import { language } from "../../i18n";
+import { stripInlineMarkdown } from "../../lib/strip-markdown";
 import { ActivityRing, BreathingPulse, IconSwap, RevealCard } from "../../motion";
 import { ActionChip, BloubInsectAvatar, Fold } from "../../primitives";
 import { assistantName, CONTROL_HEIGHT, palette, RADIUS, TYPOGRAPHY } from "../../theme";
@@ -39,15 +40,18 @@ function resolveBotRoleName(bot: SubagentHandoffSnapshot, zh: boolean): string {
 
 function resolveBotTaskSummary(bot: SubagentHandoffSnapshot, zh: boolean): string {
   const raw = bot.task?.trim() || bot.title?.trim() || "";
-  if (!raw || raw === "子助手" || raw.toLowerCase() === "subagent") {
-    return zh ? "执行委派任务" : "Running delegated task";
+  if (raw) {
+    for (const line of raw.split(/\r?\n/)) {
+      const cleaned = stripInlineMarkdown(line);
+      if (cleaned && cleaned !== "子助手" && cleaned.toLowerCase() !== "subagent") return cleaned;
+    }
   }
-  const firstLine = raw.split(/\r?\n/)[0]!.trim();
-  return firstLine;
+  return zh ? "执行委派任务" : "Running delegated task";
 }
 
 function resolveBotCurrentStep(bot: SubagentHandoffSnapshot, zh: boolean): string {
-  if (bot.currentStep?.trim()) return bot.currentStep.trim();
+  const direct = stripInlineMarkdown(bot.currentStep ?? "");
+  if (direct) return direct;
   if (bot.status === "blocked") {
     return zh ? "等待确认回复…" : "Waiting for reply…";
   }
@@ -56,9 +60,15 @@ function resolveBotCurrentStep(bot: SubagentHandoffSnapshot, zh: boolean): strin
     const steps = msgs[i]?.processSteps;
     if (!steps?.length) continue;
     const runningStep = [...steps].reverse().find((s) => s.status === "running");
-    if (runningStep?.label) return runningStep.label;
+    if (runningStep?.label) {
+      const cleaned = stripInlineMarkdown(runningStep.label);
+      if (cleaned) return cleaned;
+    }
     const latestStep = steps[steps.length - 1];
-    if (latestStep?.label) return latestStep.label;
+    if (latestStep?.label) {
+      const cleaned = stripInlineMarkdown(latestStep.label);
+      if (cleaned) return cleaned;
+    }
   }
   return "";
 }
