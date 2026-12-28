@@ -21,6 +21,13 @@ export interface UpdateChangelogGroup {
   readonly markdown: string;
 }
 
+function firstNonBlank(...values: Array<string | null | undefined>): string {
+  for (const val of values) {
+    if (typeof val === "string" && val.trim().length > 0) return val;
+  }
+  return "";
+}
+
 export function sanitizeChangelogBody(raw: string, maxChars: number): string {
   const trimmed = raw.trim();
   if (!trimmed) return "";
@@ -58,17 +65,29 @@ export function buildUpdateVersionArrow(
   stage: UpdateLifecycleStage,
   isRolling: boolean,
 ): UpdateVersionArrowModel {
-  const fromRaw = resolveRunningFloorVersion(snap?.runningVersion, snap?.shellVersion, snap?.currentVersion ?? check?.currentVersion);
+  const fromRaw = resolveRunningFloorVersion(snap?.runningVersion, snap?.shellVersion, snap?.currentVersion, check?.currentVersion);
   const fromVer = formatVersionTag(fromRaw);
   const runSeq = snap?.runningSeq ?? 0;
 
   const isCold = stage === "cold-update-available";
-  const targetRaw = isCold
-    ? (resolveTargetClientVersion(check) ?? check?.latestVersion ?? null)
-    : stage === "ready" || stage === "restarting"
-      ? (snap?.stagedVersion ?? resolveTargetClientVersion(check) ?? check?.latestVersion ?? null)
-      : (resolveTargetClientVersion(check) ?? check?.latestVersion ?? snap?.stagedVersion ?? null);
-  const toSeq = isCold ? 0 : (snap?.stagedSeq ?? check?.latestSeq ?? 0);
+  let targetRaw: string | null = null;
+  let toSeq = 0;
+  if (isCold) {
+    targetRaw = resolveTargetClientVersion(check) ?? check?.latestVersion ?? null;
+    toSeq = 0;
+  } else if (stage === "ready" || stage === "restarting") {
+    const staged = snap?.stagedVersion?.trim() || null;
+    if (staged) {
+      targetRaw = staged;
+      toSeq = snap?.stagedSeq ?? 0;
+    } else {
+      targetRaw = resolveTargetClientVersion(check) ?? check?.latestVersion ?? null;
+      toSeq = check?.latestSeq ?? 0;
+    }
+  } else {
+    targetRaw = check?.latestVersion ?? resolveTargetClientVersion(check) ?? snap?.stagedVersion ?? null;
+    toSeq = check?.latestVersion ? (check.latestSeq ?? 0) : (snap?.stagedSeq ?? 0);
+  }
 
   if (!targetRaw || !isValidForwardUpdate(fromRaw, runSeq, targetRaw, toSeq, isRolling)) {
     return {
@@ -123,10 +142,14 @@ export function buildUpdateCountBadge(
     : (isZh ? `含 ${n} 个版本` : `${n} releases`);
 }
 
+function finiteSeq(seq: number | undefined): number {
+  return typeof seq === "number" && Number.isFinite(seq) && seq > 0 ? seq : 0;
+}
+
 function compareEntriesNewestFirst(a: UpdateChangelogEntry, b: UpdateChangelogEntry): number {
   const verCmp = compareSemver(b.version, a.version);
   if (verCmp !== null && verCmp !== 0) return verCmp;
-  const seqDiff = (b.seq ?? 0) - (a.seq ?? 0);
+  const seqDiff = finiteSeq(b.seq) - finiteSeq(a.seq);
   if (seqDiff !== 0) return seqDiff;
   const ta = Date.parse(a.publishedAt || "");
   const tb = Date.parse(b.publishedAt || "");
@@ -147,15 +170,16 @@ export function resolveGroupedChangelogEntries(
   for (let i = 0; i < sorted.length; i += 1) {
     const entry = sorted[i]!;
     const rawMd = isZh
-      ? (entry.notesZh || entry.notesEn || "")
-      : (entry.notesEn || entry.notesZh || "");
+      ? firstNonBlank(entry.notesZh, entry.notesEn)
+      : firstNonBlank(entry.notesEn, entry.notesZh);
     const markdown = sanitizeChangelogBody(rawMd, MAX_ENTRY_CHARS);
     if (!markdown) continue;
-    const seq = typeof entry.seq === "number" && entry.seq > 0 ? entry.seq : 0;
+    const seq = finiteSeq(entry.seq);
     const isRollingEntry = entry.isRolling === true || seq > 0;
+    const safeVersion = stripControlAndAnsiText(entry.version || "", false).replace(/\p{Cf}/gu, "").trim();
     groups.push({
-      key: `${entry.version || "v"}-${seq}-${i}`,
-      versionTag: formatVersionTag(entry.version),
+      key: `${safeVersion || "v"}-${seq}-${i}`,
+      versionTag: formatVersionTag(safeVersion),
       seqLabel: seq > 0 ? `#${seq}` : null,
       dateLabel: formatChangelogDate(entry.publishedAt),
       kindLabel: isRollingEntry
@@ -174,9 +198,9 @@ export function resolveFlatChangelogMarkdown(
   isZh: boolean,
 ): string {
   const preferred = isZh
-    ? (snap?.notesZh || check?.notesZh || snap?.notesEn || check?.notesEn)
-    : (snap?.notesEn || check?.notesEn || snap?.notesZh || check?.notesZh);
-  const raw = (preferred || snap?.changelogMarkdown || check?.changelogMarkdown || check?.releaseNotes || "").trim();
+    ? firstNonBlank(snap?.notesZh, check?.notesZh, snap?.notesEn, check?.notesEn)
+    : firstNonBlank(snap?.notesEn, check?.notesEn, snap?.notesZh, check?.notesZh);
+  const raw = firstNonBlank(preferred, snap?.changelogMarkdown, check?.changelogMarkdown, check?.releaseNotes).trim();
   const sanitized = sanitizeChangelogBody(raw, MAX_CHANGELOG_CHARS);
   return sanitized || fallbackChangelogMarkdown(isZh);
 }

@@ -108,11 +108,11 @@ export function SoftwareUpdateModal() {
         </View>
       }
       footer={
-        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <View style={{ flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
           <V2Button testID="update-modal-skip-btn" variant="ghost" size="sm" disabled={rpcDisabled()} onPress={() => void u.skipCurrentUpdate()}>
             {isZh() ? "跳过此版本" : "Skip This Version"}
           </V2Button>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>
             <V2Button testID="update-modal-later-btn" variant="secondary" size="sm" disabled={u.action() === "restart"} onPress={handleClose}>
               {isZh() ? "稍后" : "Later"}
             </V2Button>
@@ -155,9 +155,8 @@ export function SoftwareUpdateModal() {
         testID="update-modal-changelog-scroll"
         style={{
           height: 260,
-          minHeight: 160,
+          minHeight: 140,
           maxHeight: 340,
-          flex: 0,
           borderRadius: RADIUS.control,
           borderWidth: 1,
           borderColor: palette().border,

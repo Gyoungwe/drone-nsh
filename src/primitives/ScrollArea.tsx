@@ -105,20 +105,21 @@ export function ScrollArea(props: ScrollAreaProps) {
   const thumb = () => scrollAreaThumbMetrics(content(), viewport(), offset());
   const grows = () => props.contentStyle?.flexGrow !== undefined;
   const insetRight = () => props.scrollbarInsetRight ?? SCROLL_AREA_BAR.insetRight;
-  const hasExplicitHeight = () => {
-    const h = props.style?.height;
-    const minH = props.style?.minHeight;
-    if (h !== undefined) return true;
-    if (typeof minH === "number") return minH > 0;
-    if (typeof minH === "string") return minH !== "0%";
+  const isPositiveDimension = (v: unknown): boolean => {
+    if (typeof v === "number") return Number.isFinite(v) && v > 0;
+    if (typeof v === "string") {
+      const t = v.trim().toLowerCase();
+      return Boolean(t && t !== "auto" && t !== "0" && t !== "0%" && t !== "0px");
+    }
     return false;
   };
+  const hasExplicitHeight = () => isPositiveDimension(props.style?.height) || isPositiveDimension(props.style?.minHeight);
 
   return (
     <View
       testID={props.testID ? `${props.testID}-frame` : undefined}
       style={{
-        flex: hasExplicitHeight() ? 0 : 1,
+        ...(hasExplicitHeight() ? { flexGrow: 0, flexShrink: 1 } : { flex: 1 }),
         width: "100%",
         minWidth: 0,
         minHeight: 0,

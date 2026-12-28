@@ -27,15 +27,26 @@ export function SidebarUpdatePill(props: SidebarUpdatePillProps) {
     const check = updates.checkResult();
     const st = updates.stage();
     const isRolling = (snap?.channel ?? check?.channel) === "rolling";
-    const runningVer = resolveRunningFloorVersion(snap?.runningVersion, snap?.shellVersion, snap?.currentVersion ?? check?.currentVersion);
+    const runningVer = resolveRunningFloorVersion(snap?.runningVersion, snap?.shellVersion, snap?.currentVersion, check?.currentVersion);
     const runningSeq = snap?.runningSeq ?? 0;
-    const raw =
-      st === "cold-update-available"
-        ? (resolveTargetClientVersion(check) ?? check?.latestVersion ?? null)
-        : st === "ready"
-          ? (snap?.stagedVersion ?? check?.latestVersion ?? null)
-          : (check?.latestVersion ?? snap?.stagedVersion ?? null);
-    const seq = st === "cold-update-available" ? 0 : (snap?.stagedSeq ?? check?.latestSeq ?? 0);
+    let raw: string | null = null;
+    let seq = 0;
+    if (st === "cold-update-available") {
+      raw = resolveTargetClientVersion(check) ?? check?.latestVersion ?? null;
+      seq = 0;
+    } else if (st === "ready") {
+      const staged = snap?.stagedVersion?.trim() || null;
+      if (staged) {
+        raw = staged;
+        seq = snap?.stagedSeq ?? 0;
+      } else {
+        raw = check?.latestVersion ?? null;
+        seq = check?.latestSeq ?? 0;
+      }
+    } else {
+      raw = check?.latestVersion ?? snap?.stagedVersion ?? null;
+      seq = check?.latestVersion ? (check.latestSeq ?? 0) : (snap?.stagedSeq ?? 0);
+    }
     if (!raw || !isValidForwardUpdate(runningVer, runningSeq, raw, seq, isRolling)) return "";
     return formatVersionTag(raw);
   };

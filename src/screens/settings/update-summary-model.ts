@@ -59,15 +59,46 @@ export function hasValidStagedUpdate(
   checkResult: UpdateCheckResult | null,
 ): boolean {
   if (!status) return false;
-  const stagedVer = status.stagedVersion?.trim() || null;
+  const hasStagedSlot = Boolean(status.stagedSlot?.trim());
+  const rawStagedVer = status.stagedVersion;
+  const stagedVer = rawStagedVer?.trim() || null;
+  if (hasStagedSlot && !stagedVer) return false;
+  if (rawStagedVer != null && !stagedVer) return false;
   const isRolling = (status.channel ?? checkResult?.channel) === "rolling";
   const runningVer = resolveRunningFloorVersion(status.runningVersion, status.shellVersion, status.currentVersion);
   const runningSeq = status.runningSeq ?? 0;
   if (stagedVer) {
-    if (!status.restartRecommended && !status.stagedSlot) return false;
+    if (!status.restartRecommended && !hasStagedSlot) return false;
     return isValidForwardUpdate(runningVer, runningSeq, stagedVer, status.stagedSeq ?? 0, isRolling);
   }
   return Boolean(status.restartRecommended);
+}
+
+function hasValidColdUpdate(
+  status: UpdateStatusSnapshot | null,
+  checkResult: UpdateCheckResult | null,
+  coldUpgradeAvailable: boolean,
+): boolean {
+  if (!coldUpgradeAvailable || !checkResult) return false;
+  const coldTarget = resolveTargetClientVersion(checkResult);
+  const runningVer = resolveRunningFloorVersion(status?.runningVersion, status?.shellVersion, status?.currentVersion, checkResult.currentVersion);
+  const isRolling = (status?.channel ?? checkResult.channel) === "rolling";
+  return isValidForwardUpdate(runningVer, status?.runningSeq ?? 0, coldTarget, 0, isRolling);
+}
+
+function hasValidHotUpdate(
+  status: UpdateStatusSnapshot | null,
+  checkResult: UpdateCheckResult | null,
+  canHotUpdate: boolean,
+): boolean {
+  if (!canHotUpdate || !checkResult) return false;
+  const targetVer = checkResult.latestVersion?.trim();
+  if (!targetVer) return false;
+  const floorVer = status?.runningVersion?.trim()
+    ? resolveRunningFloorVersion(status.runningVersion, status.shellVersion, status.currentVersion, checkResult.currentVersion)
+    : resolveRunningFloorVersion(status?.currentVersion, checkResult.currentVersion) ?? status?.shellVersion?.trim() ?? null;
+  const isRolling = (status?.channel ?? checkResult.channel) === "rolling";
+  return isValidForwardUpdate(floorVer, status?.runningSeq ?? 0, targetVer, checkResult.latestSeq ?? 0, isRolling);
 }
 
 /** True when a cold-shell upgrade target strictly supersedes any staged hot update (one-step jump). */
@@ -76,12 +107,9 @@ export function isColdUpgradeSupersedingStaged(
   checkResult: UpdateCheckResult | null,
   coldUpgradeAvailable: boolean,
 ): boolean {
-  if (!coldUpgradeAvailable || !checkResult) return false;
-  const coldTarget = resolveTargetClientVersion(checkResult);
-  const runningVer = resolveRunningFloorVersion(status?.runningVersion, status?.shellVersion, status?.currentVersion ?? checkResult.currentVersion);
-  const isRolling = (status?.channel ?? checkResult.channel) === "rolling";
-  if (!isValidForwardUpdate(runningVer, status?.runningSeq ?? 0, coldTarget, 0, isRolling)) return false;
+  if (!hasValidColdUpdate(status, checkResult, coldUpgradeAvailable)) return false;
   if (!hasValidStagedUpdate(status, checkResult)) return true;
+  const coldTarget = resolveTargetClientVersion(checkResult);
   const stagedVer = status?.stagedVersion?.trim() || null;
   if (!stagedVer || !coldTarget) return false;
   const cmp = compareSemver(coldTarget, stagedVer);
@@ -105,16 +133,18 @@ export function resolveUpdatesStatusBadge(input: {
   if (action === "restart") return { tone: "working", label: isZh ? "正在重启" : "Restarting" };
   const coldAvail = shellUpgradeNeeded || coldUpgradeAvailable;
   const validStaged = hasValidStagedUpdate(status, checkResult);
+  const validCold = hasValidColdUpdate(status, checkResult, coldAvail);
+  const validHot = hasValidHotUpdate(status, checkResult, canHotUpdate);
   if (isColdUpgradeSupersedingStaged(status, checkResult, coldAvail)) {
     const target = formatVersionTag(resolveTargetClientVersion(checkResult));
     return { tone: "warn", label: isZh ? `需升级客户端至 ${target}` : `Upgrade client to ${target}` };
   }
   if (validStaged) return { tone: "warn", label: isZh ? "待重启生效" : "Restart to apply" };
-  if (coldAvail) {
+  if (validCold) {
     const target = formatVersionTag(resolveTargetClientVersion(checkResult));
     return { tone: "warn", label: isZh ? `需升级客户端至 ${target}` : `Upgrade client to ${target}` };
   }
-  if (canHotUpdate) {
+  if (validHot) {
     if (checkResult && !checkResult.verified) return { tone: "warn", label: isZh ? "签名未通过" : "Unverified" };
     return { tone: "warn", label: isZh ? "有热更新" : "Hot update available" };
   }
@@ -147,6 +177,8 @@ export function resolvePrimaryCta(input: {
   const { connected, busy, action, status, checkResult, shellUpgradeNeeded, coldUpgradeAvailable, canHotUpdate, showBrewBtn, isZh } = input;
   const coldAvail = shellUpgradeNeeded || coldUpgradeAvailable;
   const validStaged = hasValidStagedUpdate(status, checkResult);
+  const validCold = hasValidColdUpdate(status, checkResult, coldAvail);
+  const validHot = hasValidHotUpdate(status, checkResult, canHotUpdate);
   if (action === "restart") {
     return {
       kind: "restart",
@@ -173,13 +205,13 @@ export function resolvePrimaryCta(input: {
       busy: false,
     };
   }
-  if (coldAvail) {
+  if (validCold) {
     const target = formatVersionTag(resolveTargetClientVersion(checkResult));
     return showBrewBtn
       ? { kind: "brew", testID: "updates-upgrade-brew-btn", label: isZh ? `升级客户端至 ${target}` : `Upgrade Client to ${target}`, variant: "primary", disabled: !connected || busy, busy: action === "brew" }
       : { kind: "download", testID: "updates-download-shell-btn", label: isZh ? `升级客户端至 ${target}` : `Upgrade Client to ${target}`, variant: "primary", disabled: busy, busy: false };
   }
-  if (canHotUpdate) {
+  if (validHot) {
     return { kind: "hot", testID: "updates-apply-hot-btn", label: isZh ? "一键热更新" : "One-Click Hot Update", variant: "primary", disabled: !connected || busy || !checkResult?.verified, busy: action === "hot" };
   }
   return { kind: "idle", testID: "updates-primary-idle-btn", label: isZh ? "已是最新版本" : "Up to Date", variant: "secondary", disabled: true, busy: false };
