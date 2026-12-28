@@ -1,4 +1,4 @@
-import { Text, View } from "nsh";
+import { computed, Text, View } from "nsh";
 import { HorizonStreamBar, RevealCard, RollingNumber, TextShimmer } from "../../motion";
 import { Fold, InlineBanner, MetaTag, StatusChip } from "../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
@@ -43,21 +43,22 @@ function formatElapsed(ms?: number): string | null {
  * - Error: compact semantic alert via `InlineBanner`.
  */
 export function StageProgressCard(props: StageProgressCardProps) {
-  const phase = () => props.stage.phase;
-  const turnPhase = () => props.stage.turnPhase;
-  const phaseKind = () => turnPhase()?.kind ?? "waiting_model";
-  const visual = () => resolveTurnPhaseVisual(phaseKind(), palette());
-  const badgeLabel = () => turnPhase()?.badge ?? ct("conv.stageRunning");
-  const detailText = () => turnPhase()?.detail ?? props.stage.label;
-  const pct = () =>
-    props.stage.progress !== undefined
-      ? Math.round(Math.max(0, Math.min(1, props.stage.progress)) * 100)
-      : undefined;
-  const elapsedLabel = () => formatElapsed(props.stage.elapsedMs);
-  const liveSec = createElapsedTicker(
-    () => phase() === "running",
-    () => props.stage.timerKey ?? props.stage.label,
+  const phase = computed(() => props.stage.phase);
+  const isRunning = computed(() => phase() === "running");
+  const phaseKind = computed(() => props.stage.turnPhase?.kind ?? "waiting_model");
+  const visual = computed(() => resolveTurnPhaseVisual(phaseKind(), palette()));
+  const streamActive = computed(() => visual().streamActive);
+  const progress = computed(() => props.stage.progress);
+  const badgeLabel = computed(() => props.stage.turnPhase?.badge ?? ct("conv.stageRunning"));
+  const detailText = computed(() => props.stage.turnPhase?.detail ?? props.stage.label);
+  const pct = computed(() =>
+    progress() !== undefined
+      ? Math.round(Math.max(0, Math.min(1, progress()!)) * 100)
+      : undefined,
   );
+  const elapsedLabel = computed(() => formatElapsed(props.stage.elapsedMs));
+  const timerKey = computed(() => props.stage.timerKey ?? props.stage.label);
+  const liveSec = createElapsedTicker(isRunning, timerKey);
 
   return (
     <View testID={props.testID} style={{ width: "100%" }}>
@@ -76,7 +77,7 @@ export function StageProgressCard(props: StageProgressCardProps) {
         >
           <View
             style={{
-              height: 20,
+              minHeight: 20,
               flexDirection: "row",
               alignItems: "center",
               justifyContent: "space-between",
@@ -132,7 +133,7 @@ export function StageProgressCard(props: StageProgressCardProps) {
               />
               <TextShimmer
                 testID="stage-phase-detail"
-                active={visual().streamActive}
+                active={streamActive()}
                 shimmerColor={visual().shimmerColor}
                 text={detailText()}
                 style={{ flex: 1, minWidth: 0 }}
@@ -178,9 +179,9 @@ export function StageProgressCard(props: StageProgressCardProps) {
             </View>
           </View>
           <HorizonStreamBar
-            testID={visual().streamActive ? "stage-progress-running" : "stage-progress-paused"}
-            active={visual().streamActive}
-            progress={props.stage.progress}
+            testID={streamActive() ? "stage-progress-running" : "stage-progress-paused"}
+            active={streamActive()}
+            progress={progress()}
             colors={visual().barColors}
             trackColor={visual().trackColor}
             height={2}

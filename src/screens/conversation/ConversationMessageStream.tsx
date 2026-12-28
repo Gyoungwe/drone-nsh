@@ -11,10 +11,10 @@ import type { ConversationScreenProps } from "./conversation-screen-types";
 import { classifyAttachmentKind, openLocalAttachment } from "./files";
 import { MAX_READING_WIDTH } from "./layout";
 import { MessageRow } from "./MessageRow";
-import { StageProgressCard } from "./StageProgressCard";
+import { StageProgressCard, type StageSnapshot } from "./StageProgressCard";
 import { ct } from "./strings";
 import { computeTurnDeliverablesByMessageId } from "./turn-deliverables";
-import { deriveStageSnapshot, resolveActiveTurnMessage } from "./turn-phase-model";
+import { deriveStageSnapshot, resolveActiveTurnMessage, sameStageSnapshot } from "./turn-phase-model";
 
 /** Breathing room between a message bubble and the pane edge, where the list's scrollbar rides. */
 export const STREAM_ROW_GUTTER = 20;
@@ -57,10 +57,11 @@ export function ConversationMessageStream(p: ConversationMessageStreamProps) {
       cwd: meta?.cwd,
     });
   });
+  let prevLiveStage: StageSnapshot | null = null;
   const liveStage = computed(() => {
     const isRunning = running();
     const activeMsg = resolveActiveTurnMessage(messages(), streamingMessageId(), isRunning);
-    return deriveStageSnapshot({
+    const next = deriveStageSnapshot({
       running: isRunning,
       activeStage: activeStage(),
       pendingReviews: reviews.later() ? [] : reviews.pending(),
@@ -69,6 +70,9 @@ export function ConversationMessageStream(p: ConversationMessageStreamProps) {
       zh: language() === "zh",
       timerKey: `${props.sessionId}:${rt.turnGen}`,
     });
+    if (sameStageSnapshot(prevLiveStage, next)) return prevLiveStage;
+    prevLiveStage = next;
+    return next;
   });
   effect(() => {
     if (props.active === false) return;

@@ -12,6 +12,7 @@ import {
   humanizeToolName,
   resolveActiveTurnMessage,
   resolveTurnPhaseVisual,
+  sameStageSnapshot,
   type TurnPhaseKind,
 } from "./turn-phase-model";
 
@@ -482,4 +483,163 @@ test("StageProgressCard UI renders differentiated badges, details, running vs pa
   await app.press("id:scenario-idle");
   await app.waitUntil(() => !app.shows("id:phase-status-bar"));
   expect(app.shows("id:phase-status-bar")).toBe(false);
+});
+
+test("review regressions: host lifecycle rawStage mapping, active-turn isolation, closed think guard, and snapshot equality", () => {
+  // 1. Host lifecycle stage tokens must map to proper semantic phases without leaking snake_case
+  const thinkingStart = deriveTurnPhase({
+    running: true,
+    activeStage: { phase: "running", label: "处理研究任务", rawStage: "thinking_start" },
+    pendingReviews: [],
+    activeSubagents: [],
+    activeMessage: null,
+    zh: true,
+  })!;
+  expect(thinkingStart.kind).toBe("thinking");
+  expect(thinkingStart.badge).toBe("深度思考");
+  expect(thinkingStart.detail).not.toContain("thinking_start");
+
+  const thinkingZh = deriveTurnPhase({
+    running: true,
+    activeStage: { phase: "running", label: "思考过程", rawStage: "思考过程" },
+    pendingReviews: [],
+    activeSubagents: [],
+    activeMessage: null,
+    zh: true,
+  })!;
+  expect(thinkingZh.kind).toBe("thinking");
+
+  const genericTool = deriveTurnPhase({
+    running: true,
+    activeStage: { phase: "running", label: "处理研究任务", rawStage: "tool_execution_start" },
+    pendingReviews: [],
+    activeSubagents: [],
+    activeMessage: null,
+    zh: true,
+  })!;
+  expect(genericTool.kind).toBe("tool_running");
+  expect(genericTool.detail).toBe("正在执行工具…");
+  expect(genericTool.detail).not.toContain("tool_execution_start");
+
+  const subagentStage = deriveTurnPhase({
+    running: true,
+    activeStage: { phase: "running", label: "子助手运行中", rawStage: "subagent" },
+    pendingReviews: [],
+    activeSubagents: [],
+    activeMessage: null,
+    zh: true,
+  })!;
+  expect(subagentStage.kind).toBe("subagent_running");
+  expect(subagentStage.detail).toBe("子助手正在执行…");
+
+  const waitingUnderscore = deriveTurnPhase({
+    running: true,
+    activeStage: { phase: "running", label: "处理研究任务", rawStage: "waiting_for_model" },
+    pendingReviews: [],
+    activeSubagents: [],
+    activeMessage: null,
+    zh: true,
+  })!;
+  expect(waitingUnderscore.kind).toBe("waiting_model");
+  expect(waitingUnderscore.detail).toBe("等待模型响应…");
+
+  // 2. resolveActiveTurnMessage never leaks a prior message when streamingMessageId is not yet inserted or tail is finalized
+  const finishedHistory: readonly ChatMessage[] = [
+    makeMsg({ id: "a-prev", content: "上一轮已完成回答", durationMs: 2400 }),
+  ];
+  expect(resolveActiveTurnMessage(finishedHistory, "a-new-pending", true)).toBeNull();
+  expect(resolveActiveTurnMessage(finishedHistory, null, true)).toBeNull();
+  const inProgressHistory: readonly ChatMessage[] = [
+    makeMsg({ id: "a-live", content: "进行中" }),
+  ];
+  expect(resolveActiveTurnMessage(inProgressHistory, null, true)?.id).toBe("a-live");
+
+  // 3. Closed <think>...</think> with no visible answer prose yet stays waiting_model (not streaming_text)
+  const closedThinkOnly = deriveTurnPhase({
+    running: true,
+    activeStage: null,
+    pendingReviews: [],
+    activeSubagents: [],
+    activeMessage: makeMsg({ content: "<think>checking matrix</think>\n   " }),
+    zh: true,
+  })!;
+  expect(closedThinkOnly.kind).toBe("waiting_model");
+
+  // 4. sameStageSnapshot deduplicates structurally identical snapshots across streaming deltas
+  const snapA = deriveStageSnapshot({
+    running: true,
+    activeStage: null,
+    pendingReviews: [],
+    activeSubagents: [],
+    activeMessage: makeMsg({ content: "chunk 1" }),
+    zh: true,
+    timerKey: "s1:1",
+  });
+  const snapB = deriveStageSnapshot({
+    running: true,
+    activeStage: null,
+    pendingReviews: [],
+    activeSubagents: [],
+    activeMessage: makeMsg({ content: "chunk 1 + chunk 2" }),
+    zh: true,
+    timerKey: "s1:1",
+  });
+  expect(sameStageSnapshot(snapA, snapB)).toBe(true);
+  expect(sameStageSnapshot(snapA, { ...snapB!, timerKey: "s1:2" })).toBe(false);
+});
+
+test("review regressions UI: rapid 50ms phase detail updates never starve elapsed timer & narrow viewport stays unclipped", async () => {
+  const app = await open(
+    "../../../tests/harnesses/screens/conversation/__turn_phase_harness__.tsx",
+    { width: 360, height: 320, platform: "macos" },
+  );
+
+  // Rapid 50ms thinking detail updates for > 1.2s MUST still advance the 1s heartbeat timer
+  await app.press("id:start-rapid-pulse");
+  await app.waitFor("id:stage-phase-thinking");
+  await app.waitFor("id:stage-elapsed-heartbeat", { timeout: 2200 });
+  expect(app.shows("id:stage-elapsed-heartbeat")).toBe(true);
+  expect(app.texts().join("\n")).toMatch(/Reasoning step #\d+/);
+
+  // Narrow 360px viewport: badge and timer stay inside bounds without horizontal overflow
+  await app.press("id:scenario-awaiting_approval");
+  await app.waitFor("id:stage-phase-awaiting_approval");
+  await app.press("id:toggle-lang");
+  await wait(30);
+  const badgeBox = app.layout("id:stage-phase-badge")!;
+  const detailBox = app.layout("id:stage-phase-detail")!;
+  expect(badgeBox.x >= 0 && badgeBox.x + badgeBox.width <= 360).toBe(true);
+  expect(detailBox.x + detailBox.width <= 360).toBe(true);
+});
+
+test("review regressions E2E: ConversationScreen clears stale step-less stage on steps/stream_delta and ignores late tool_stage(done)", async () => {
+  const app = await open(
+    "../../../tests/harnesses/screens/conversation/__turn_phase_harness__.tsx",
+    { width: 960, height: 720, platform: "macos" },
+  );
+
+  await app.press("id:mode-live-session");
+  await app.waitFor("id:conversation-message-list");
+  await wait(40);
+
+  // 1. Step-less compacting stage -> shows compacting
+  await app.press("id:live-emit-compacting");
+  await app.waitFor("id:stage-phase-compacting");
+  expect(app.texts().join("\n")).toContain("整理上下文");
+
+  // 2. Subsequent tool_stage with thinking steps clears stale compacting stage -> switches to thinking
+  await app.press("id:live-emit-thinking-step");
+  await app.waitFor("id:stage-phase-thinking");
+  expect(app.texts().join("\n")).toContain("Inspecting cohort matrix");
+
+  // 3. Step-less compacting stage followed by stream_delta prose clears stale stage -> switches to streaming_text
+  await app.press("id:live-emit-stream-text");
+  await app.waitFor("id:stage-phase-streaming_text");
+  expect(app.texts().join("\n")).toContain("正在回复");
+
+  // 4. stream_delta(done) + late tool_stage(done: thinking_end) cleanly hides footer card with zero leftover Fold
+  await app.press("id:live-emit-done-late-stage");
+  await app.waitUntil(() => !app.shows("id:conv-active-stage"));
+  await wait(60);
+  expect(app.shows("id:conv-active-stage")).toBe(false);
 });

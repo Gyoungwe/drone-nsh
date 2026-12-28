@@ -1,22 +1,10 @@
-import type {
-  AskRequest,
-  ChatMessage,
-  PermissionRequest,
-  ProcessTraceStep,
-  SubagentHandoffSnapshot,
-} from "../../client";
+import type { AskRequest, ChatMessage, PermissionRequest, ProcessTraceStep, SubagentHandoffSnapshot } from "../../client";
 import type { SemanticPalette } from "../../theme";
 import type { StageSnapshot } from "./StageProgressCard";
 
 export type TurnPhaseKind =
-  | "awaiting_approval"
-  | "awaiting_question"
-  | "compacting"
-  | "tool_running"
-  | "subagent_running"
-  | "thinking"
-  | "streaming_text"
-  | "waiting_model";
+  | "awaiting_approval" | "awaiting_question" | "compacting" | "tool_running"
+  | "subagent_running" | "thinking" | "streaming_text" | "waiting_model";
 
 export interface TurnPhaseDescriptor {
   readonly kind: TurnPhaseKind;
@@ -55,17 +43,18 @@ export interface HumanizedToolName {
 }
 
 const COMPACT_RE = /compact|压缩上下文|整理上下文|压缩对话|对话历史压缩|summariz\w*\s+context/i;
-const THINKING_STAGE_RE = /^thinking$|^reasoning$|深度思考|正在思考|推演分析/i;
-const WAITING_STAGE_RE =
-  /等待模型|连接模型|准备回复|waiting\s+for\s+model|connecting\s+to\s+model|starting\s+antigravity|正在启动\s+antigravity|处理研究任务|research\s+task/i;
-const GENERIC_THINKING = new Set([
-  "思考", "思考中", "深度思考", "深度思考中", "thinking", "deep thinking", "reasoning",
-]);
+const THINKING_STAGE_RE = /^(?:thinking|reasoning)(?:[_-]?start)?$|深度思考|正在思考|推演分析|思考过程|思考中/i;
+const GENERIC_TOOL_STAGE_RE = /^tool(?:_execution(?:_start)?|_call|_running)?$/i;
+const SUBAGENT_STAGE_RE = /^subagent(?:_running|_handoff)?$|^子助手(?:运行中|协作中)?$/i;
+const WAITING_STAGE_RE = /等待模型|连接模型|准备回复|waiting[\s_-]+(?:for[\s_-]+)?model|connecting[\s_-]+to[\s_-]+model|starting[\s_-]+antigravity|正在启动\s+antigravity|处理研究任务|research[\s_-]+task/i;
+const GENERIC_STARTUP_RE = /^(?:等待模型响应(?:\.{3}|…)?|waiting for model(?:\.{3}|…)?|处理研究任务|research task)$/i;
+const GENERIC_THINKING = new Set(["思考", "思考中", "深度思考", "深度思考中", "thinking", "deep thinking", "reasoning"]);
 const ZH_ACTION_RE = /^(?:正在|执行|运行|检索|搜索|读取|写入|分析|查询|调用|下载|上传|构建|测试|检查|网络重连|重试)/;
 const MCP_DOUBLE_RE = /^mcp__([^_][^]*?)__([^]+)$/i;
 const MCP_DELIM_RE = /^mcp[:/]([^:/]+)[:/](.+)$/i;
 const THINK_OPEN_RE = /<think(?:ing)?>/gi;
 const THINK_CLOSE_RE = /<\/think(?:ing)?>/gi;
+const CLOSED_THINK_RE = /<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi;
 const MAX_EXCERPT_LEN = 72;
 
 const cleanSeg = (v: string) => v.trim().replace(/^[-_]+|[-_]+$/g, "");
@@ -150,10 +139,14 @@ export function resolveActiveTurnMessage(
     for (let i = messages.length - 1; i >= 0; i--) {
       if (messages[i]?.id === streamingMessageId) return messages[i]!;
     }
+    return null;
   }
   if (!running || messages.length === 0) return null;
   const tail = messages[messages.length - 1];
-  return tail?.role === "assistant" ? tail : null;
+  if (tail?.role !== "assistant") return null;
+  const hasRunningStep = Boolean(tail.processSteps?.some((s) => s.status === "running"));
+  if (tail.durationMs !== undefined && !hasRunningStep) return null;
+  return tail;
 }
 
 /**
@@ -185,11 +178,13 @@ export function deriveTurnPhase(input: TurnPhaseInput): TurnPhaseDescriptor | nu
   }
 
   const runningSteps = (activeMessage?.processSteps ?? []).filter((s) => s.status === "running");
-  const stageProbe = [activeStage?.rawStage, activeStage?.label].filter(Boolean).join(" ");
-  const isCompacting =
-    (activeStage?.phase === "running" && COMPACT_RE.test(stageProbe)) ||
-    runningSteps.some((s) => COMPACT_RE.test(`${s.label} ${s.detail ?? ""}`));
-  if (isCompacting) {
+  const rawStage = activeStage?.rawStage?.trim();
+  const stageLabel = activeStage?.label?.trim() ?? "";
+  const isRunningStage = activeStage?.phase === "running";
+  if (
+    (isRunningStage && (Boolean(rawStage && COMPACT_RE.test(rawStage)) || COMPACT_RE.test(stageLabel))) ||
+    runningSteps.some((s) => COMPACT_RE.test(`${s.label} ${s.detail ?? ""}`))
+  ) {
     return {
       kind: "compacting",
       badge: zh ? "整理上下文" : "Compacting context",
@@ -222,14 +217,19 @@ export function deriveTurnPhase(input: TurnPhaseInput): TurnPhaseDescriptor | nu
     };
   }
 
-  const rawStage = activeStage?.rawStage?.trim();
-  if (
-    activeStage?.phase === "running" &&
-    rawStage &&
-    !WAITING_STAGE_RE.test(rawStage) &&
-    !THINKING_STAGE_RE.test(rawStage) &&
-    !COMPACT_RE.test(rawStage)
-  ) {
+  const stageIsThinking =
+    isRunningStage && (Boolean(rawStage && THINKING_STAGE_RE.test(rawStage)) || THINKING_STAGE_RE.test(stageLabel));
+  const stageIsSubagent = isRunningStage && Boolean(rawStage && SUBAGENT_STAGE_RE.test(rawStage));
+  if (isRunningStage && rawStage && !WAITING_STAGE_RE.test(rawStage) && !stageIsThinking && !stageIsSubagent) {
+    if (GENERIC_TOOL_STAGE_RE.test(rawStage)) {
+      return {
+        kind: "tool_running",
+        badge: zh ? "执行工具" : "Running tool",
+        detail: zh ? "正在执行工具…" : "Running tool…",
+        streamActive: true,
+        isMcp: false,
+      };
+    }
     const parsed = humanizeToolName(rawStage);
     return {
       kind: "tool_running",
@@ -241,21 +241,21 @@ export function deriveTurnPhase(input: TurnPhaseInput): TurnPhaseDescriptor | nu
   }
 
   const runningBots = activeSubagents.filter((b) => b.status === "running" || b.status === "blocked");
-  if (runningBots.length > 0) {
+  if (runningBots.length > 0 || stageIsSubagent) {
     const n = runningBots.length;
     return {
       kind: "subagent_running",
       badge: zh ? "子助手协作" : "Subagents active",
-      detail: zh ? `${n} 个子助手正在执行` : `${n} ${n === 1 ? "subagent" : "subagents"} running`,
+      detail: n > 0
+        ? (zh ? `${n} 个子助手正在执行` : `${n} ${n === 1 ? "subagent" : "subagents"} running`)
+        : (zh ? "子助手正在执行…" : "Subagent running…"),
       streamActive: true,
     };
   }
 
   const runningThinking = runningSteps.filter((s) => s.kind === "thinking");
-  const unclosedThink = activeMessage?.content
-    ? extractUnclosedThink(activeMessage.content)
-    : { active: false, excerpt: null };
-  if (runningThinking.length > 0 || unclosedThink.active || (activeStage?.phase === "running" && THINKING_STAGE_RE.test(stageProbe))) {
+  const unclosedThink = activeMessage?.content ? extractUnclosedThink(activeMessage.content) : { active: false, excerpt: null };
+  if (runningThinking.length > 0 || unclosedThink.active || stageIsThinking) {
     const latest = runningThinking[runningThinking.length - 1];
     const excerpt = (latest ? extractThinkingExcerpt(latest) : null) ?? unclosedThink.excerpt;
     return {
@@ -266,7 +266,8 @@ export function deriveTurnPhase(input: TurnPhaseInput): TurnPhaseDescriptor | nu
     };
   }
 
-  if (activeMessage && activeMessage.content.trim().length > 0) {
+  const visibleContent = activeMessage?.content ? activeMessage.content.replace(CLOSED_THINK_RE, "").trim() : "";
+  if (visibleContent.length > 0) {
     return {
       kind: "streaming_text",
       badge: zh ? "正在回复" : "Responding",
@@ -275,15 +276,25 @@ export function deriveTurnPhase(input: TurnPhaseInput): TurnPhaseDescriptor | nu
     };
   }
 
-  const startup = activeStage?.phase === "running" ? activeStage.label.trim() : "";
-  const keepStartup =
-    startup && !/^(?:等待模型响应(?:\.{3}|…)?|waiting for model(?:\.{3}|…)?)$/i.test(startup);
+  const keepStartup = Boolean(isRunningStage && stageLabel && !GENERIC_STARTUP_RE.test(stageLabel));
   return {
     kind: "waiting_model",
     badge: zh ? "连接模型" : "Connecting",
-    detail: keepStartup ? truncateLine(startup) : zh ? "等待模型响应…" : "Waiting for model…",
+    detail: keepStartup ? truncateLine(stageLabel) : zh ? "等待模型响应…" : "Waiting for model…",
     streamActive: true,
   };
+}
+
+/** Structural equality check so high-frequency stream deltas do not churn downstream effects. */
+export function sameStageSnapshot(a: StageSnapshot | null, b: StageSnapshot | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.phase === b.phase && a.label === b.label && a.progress === b.progress &&
+    a.elapsedMs === b.elapsedMs && a.timerKey === b.timerKey &&
+    a.turnPhase?.kind === b.turnPhase?.kind && a.turnPhase?.badge === b.turnPhase?.badge &&
+    a.turnPhase?.detail === b.turnPhase?.detail && a.turnPhase?.streamActive === b.turnPhase?.streamActive
+  );
 }
 
 /** Combine `deriveTurnPhase` with terminal error/done `activeStage` snapshots for `StageProgressCard`. */
@@ -308,19 +319,9 @@ export function resolveTurnPhaseVisual(kind: TurnPhaseKind, p: SemanticPalette):
   const base = { surfaceColor: p.surfaceSubtle, borderColor: p.border, streamActive: true, trackColor: p.border };
   switch (kind) {
     case "awaiting_approval":
-      return {
-        dotColor: p.destructive, labelColor: p.destructive,
-        surfaceColor: p.warnSurface, borderColor: p.warn, streamActive: false,
-        shimmerColor: p.warn, trackColor: p.warn,
-        barColors: { mid: p.warn, head: p.destructive, core: p.destructive },
-      };
+      return { dotColor: p.destructive, labelColor: p.destructive, surfaceColor: p.warnSurface, borderColor: p.warn, streamActive: false, shimmerColor: p.warn, trackColor: p.warn, barColors: { mid: p.warn, head: p.destructive, core: p.destructive } };
     case "awaiting_question":
-      return {
-        dotColor: p.info, labelColor: p.info,
-        surfaceColor: p.infoSurface, borderColor: p.borderStrong, streamActive: false,
-        shimmerColor: p.info, trackColor: p.info,
-        barColors: { mid: p.info, head: p.warn, core: p.info },
-      };
+      return { dotColor: p.info, labelColor: p.info, surfaceColor: p.infoSurface, borderColor: p.borderStrong, streamActive: false, shimmerColor: p.info, trackColor: p.info, barColors: { mid: p.info, head: p.warn, core: p.info } };
     case "compacting":
       return { ...base, dotColor: p.idle, labelColor: p.inkMuted, shimmerColor: p.inkMuted, barColors: { mid: p.borderStrong, head: p.idle, core: p.inkMuted } };
     case "tool_running":

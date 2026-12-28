@@ -1,6 +1,7 @@
 import {
   Animated,
   Canvas,
+  computed,
   createAnimatedValue,
   effect,
   View,
@@ -37,11 +38,11 @@ export interface HorizonStreamBarProps {
 export function HorizonStreamBar(props: HorizonStreamBarProps) {
   const height = props.height ?? MOTION_TOKENS.stream.height;
   const sweep = createAnimatedValue(0);
+  const isActive = computed(() => props.active ?? true);
+  const isIndeterminate = computed(() => props.progress === undefined);
 
   effect(() => {
-    const isActive = props.active ?? true;
-    const isIndeterminate = props.progress === undefined;
-    if (!isActive || !isIndeterminate || !motionAllowed()) {
+    if (!isActive() || !isIndeterminate() || !motionAllowed()) {
       void sweep.stop();
       sweep.set(0.35);
       return;
