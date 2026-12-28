@@ -1,94 +1,44 @@
-import { signal, Text, View } from "nsh";
+import { cleanup, effect, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import type { PluginPreviewResult } from "../../../client/protocol.generated";
 import { EditorialModal, fieldStyle, InlineBanner, inputFocusStyle, MetaTag, V2Button } from "../../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../../theme";
 import { grow, note, row, rule, type, wrap } from "./HubParts";
+import { createImportModalController } from "./plugin-modal-controllers";
 import { copy, local } from "./strings-plugins";
 import type { HubProps } from "./use-plugin-hub-state";
 
 export function ImportPluginModal(props: HubProps) {
   const hub = props.hub;
-  const sourceInput = signal("");
-  const subPackageInput = signal("");
-  const preview = signal<PluginPreviewResult | null>(null);
-  const busy = signal<"preview" | "install" | null>(null);
-  const errMsg = signal<string | null>(null);
+  const ctrl = createImportModalController(hub, {
+    invalidGithubSource: () => copy("invalidGithubSource"),
+    invalidSubPackage: () => copy("invalidSubPackage"),
+    invalidLocalPath: () => copy("invalidLocalPath"),
+    importUnavailable: () => copy("importUnavailable"),
+    previewStaleError: () => copy("previewStaleError"),
+    previewFailed: () => copy("previewFailed"),
+    installFailed: () => copy("installFailed"),
+  });
 
-  const resetForm = () => {
-    sourceInput.set("");
-    subPackageInput.set("");
-    preview.set(null);
-    busy.set(null);
-    errMsg.set(null);
-  };
+  let lastMode = hub.importMode();
+  let lastProjectKey = hub.projectKey();
 
-  const close = () => {
-    resetForm();
-    hub.importMode.set(null);
-    hub.menu.set(null);
-  };
-
-  const pickDir = async () => {
-    if (!hub.pickLocalDirectory) return;
-    errMsg.set(null);
-    try {
-      const picked = await hub.pickLocalDirectory();
-      if (picked?.trim()) sourceInput.set(picked.trim());
-    } catch (err) {
-      errMsg.set(err instanceof Error ? err.message : String(err));
+  // Invalidate cached previewDigest & in-flight preview responses on mode/project/modal close changes.
+  effect(() => {
+    const menu = hub.menu();
+    const mode = hub.importMode();
+    const proj = hub.projectKey();
+    const modeChanged = mode !== lastMode;
+    const projChanged = proj !== lastProjectKey;
+    lastMode = mode;
+    lastProjectKey = proj;
+    if (!menu || menu !== "add") {
+      ctrl.bumpOpenEpoch();
+      ctrl.resetForm();
+    } else if (modeChanged || projChanged) {
+      ctrl.invalidatePreview();
     }
-  };
-
-  const fetchPreview = async () => {
-    const source = sourceInput().trim();
-    if (!source || busy()) return;
-    if (!hub.previewImport) {
-      errMsg.set(copy("importUnavailable"));
-      return;
-    }
-    busy.set("preview");
-    errMsg.set(null);
-    try {
-      const res = await hub.previewImport({
-        source,
-        subPackage: hub.importMode() === "github" ? (subPackageInput().trim() || undefined) : undefined,
-        scope: "project",
-      });
-      preview.set(res);
-    } catch (err) {
-      errMsg.set(err instanceof Error ? err.message : String(err));
-    } finally {
-      busy.set(null);
-    }
-  };
-
-  const confirmInstall = async () => {
-    const pv = preview();
-    const source = sourceInput().trim();
-    if (!pv || pv.blocked || !source || busy()) return;
-    if (!hub.installImport) {
-      errMsg.set(copy("importUnavailable"));
-      return;
-    }
-    busy.set("install");
-    errMsg.set(null);
-    try {
-      const res = await hub.installImport({
-        source,
-        subPackage: hub.importMode() === "github" ? (subPackageInput().trim() || undefined) : undefined,
-        previewDigest: pv.previewDigest,
-        scope: "project",
-      });
-      close();
-      const targetPack = hub.data().packs.find((p) => p.pluginKey === res.pluginKey || p.id === res.pluginKey);
-      hub.open(targetPack?.id ?? res.pluginKey);
-    } catch (err) {
-      errMsg.set(err instanceof Error ? err.message : String(err));
-    } finally {
-      busy.set(null);
-    }
-  };
+    cleanup(ctrl.disposeEpochs);
+  });
 
   const modalTitle = () => {
     if (hub.menu() !== "add") return copy("managePlugins");
@@ -97,10 +47,10 @@ export function ImportPluginModal(props: HubProps) {
     return copy("add");
   };
 
-  const modalSize = () => (preview() ? "md" : "sm");
+  const modalSize = () => (ctrl.preview() ? "md" : "sm");
 
   return (
-    <EditorialModal open={!!hub.menu()} size={modalSize()} onClose={close} testID="hub-modal" title={modalTitle()}>
+    <EditorialModal open={!!hub.menu()} size={modalSize()} onClose={ctrl.close} testID="hub-modal" title={modalTitle()}>
       <View style={{ gap: SPACE.md }}>
         <If when={hub.menu() !== "add"}>
           <V2Button testID="hub-accounts" onPress={() => hub.go("accounts")}>{copy("accountsAndGrants")}</V2Button>
@@ -108,35 +58,35 @@ export function ImportPluginModal(props: HubProps) {
         </If>
 
         <If when={hub.menu() === "add" && !hub.importMode()}>
-          <V2Button testID="import-0" onPress={() => { resetForm(); hub.importMode.set("github"); }}>
+          <V2Button testID="import-0" onPress={() => { ctrl.resetForm(); hub.importMode.set("github"); }}>
             {copy("importFromGithub")}
           </V2Button>
-          <V2Button testID="import-1" onPress={() => { resetForm(); hub.importMode.set("local"); }}>
+          <V2Button testID="import-1" onPress={() => { ctrl.resetForm(); hub.importMode.set("local"); }}>
             {copy("importLocalFolder")}
           </V2Button>
-          <V2Button testID="import-2" onPress={() => { close(); hub.go("components"); }}>
+          <V2Button testID="import-2" onPress={() => { ctrl.close(); hub.go("components"); }}>
             {copy("addAComponent")}
           </V2Button>
         </If>
 
         <If when={hub.menu() === "add" && !!hub.importMode()}>
-          <If when={Boolean(errMsg())}>
-            <InlineBanner tone="err" testID="import-error" title={errMsg() ?? ""} />
+          <If when={Boolean(ctrl.errMsg())}>
+            <InlineBanner tone="err" testID="import-error" title={ctrl.errMsg() ?? ""} />
           </If>
 
-          <If when={!preview()}>
+          <If when={!ctrl.preview()}>
             <View style={{ gap: SPACE.sm }}>
               <View style={row}>
                 <Input
                   testID="import-source-input"
-                  value={sourceInput()}
+                  value={ctrl.sourceInput()}
                   placeholder={hub.importMode() === "github" ? copy("importSourcePlaceholderGithub") : copy("importSourcePlaceholderLocal")}
-                  onChange={(e) => sourceInput.set(e.value)}
+                  onChange={(e) => ctrl.setSource(e.value)}
                   focusVisibleStyle={inputFocusStyle()}
                   style={{ ...fieldStyle(), flex: 1, minWidth: 0 }}
                 />
                 <If when={hub.importMode() === "local" && Boolean(hub.pickLocalDirectory)}>
-                  <V2Button variant="secondary" size="sm" testID="import-pick-folder" onPress={() => void pickDir()}>
+                  <V2Button variant="secondary" size="sm" testID="import-pick-folder" disabled={ctrl.busy() !== null} onPress={() => void ctrl.pickDir()}>
                     {copy("chooseFolder")}
                   </V2Button>
                 </If>
@@ -144,56 +94,56 @@ export function ImportPluginModal(props: HubProps) {
               <If when={hub.importMode() === "github"}>
                 <Input
                   testID="import-subpkg-input"
-                  value={subPackageInput()}
+                  value={ctrl.subPackageInput()}
                   placeholder={copy("importSubPackagePlaceholder")}
-                  onChange={(e) => subPackageInput.set(e.value)}
+                  onChange={(e) => ctrl.setSubPackage(e.value)}
                   focusVisibleStyle={inputFocusStyle()}
                   style={{ ...fieldStyle(), width: "100%" }}
                 />
               </If>
               <View style={{ ...wrap, justifyContent: "flex-end", paddingTop: SPACE.xs }}>
-                <V2Button variant="ghost" size="sm" testID="import-cancel" onPress={close}>
+                <V2Button variant="ghost" size="sm" testID="import-cancel" onPress={ctrl.close}>
                   {copy("cancel")}
                 </V2Button>
                 <V2Button
                   variant="primary"
                   size="sm"
                   testID="import-preview-btn"
-                  disabled={!sourceInput().trim() || busy() !== null}
-                  onPress={() => void fetchPreview()}
+                  disabled={!ctrl.sourceInput().trim() || ctrl.busy() !== null}
+                  onPress={() => void ctrl.fetchPreview()}
                 >
-                  {busy() === "preview" ? copy("fetchingPreview") : copy("fetchSecurityPreview")}
+                  {ctrl.busy() === "preview" ? copy("fetchingPreview") : copy("fetchSecurityPreview")}
                 </V2Button>
               </View>
             </View>
           </If>
 
-          <If when={Boolean(preview())}>
+          <If when={Boolean(ctrl.preview())}>
             <View testID="import-preview-card" style={{ gap: SPACE.md }}>
               <View style={{ ...wrap, padding: SPACE.md, borderRadius: RADIUS.control, backgroundColor: palette().surface, borderWidth: 1, borderColor: palette().border }}>
                 <View style={{ flex: 1, gap: SPACE.xs }}>
-                  <Text style={type("lg", palette().ink, true)}>{local(preview()!.name)}</Text>
+                  <Text style={type("lg", palette().ink, true)}>{local(ctrl.preview()!.name)}</Text>
                   <Text style={{ ...note(), fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                    {`v${preview()!.version}  ·  ${preview()!.license}  ·  ${preview()!.skillIds.length} Skill  ·  ${preview()!.mcpServerIds.length} MCP  ·  ${preview()!.viewIds.length}${copy("ui")}`}
+                    {`v${ctrl.preview()!.version}  ·  ${ctrl.preview()!.license}  ·  ${ctrl.preview()!.skillIds.length} Skill  ·  ${ctrl.preview()!.mcpServerIds.length} MCP  ·  ${ctrl.preview()!.viewIds.length}${copy("ui")}`}
                   </Text>
                 </View>
               </View>
 
-              <If when={preview()!.blocked}>
+              <If when={ctrl.preview()!.blocked}>
                 <InlineBanner tone="err" testID="import-blocked-banner" title={copy("previewBlocked")} />
               </If>
 
               <View style={{ ...rule(), gap: SPACE.xs }}>
                 <Text style={type("xs", palette().inkMuted, true)}>{copy("previewDomains")}</Text>
                 <Text style={type("sm")}>
-                  {preview()!.domains.length ? preview()!.domains.join("   ·   ") : copy("previewNoDomains")}
+                  {ctrl.preview()!.domains.length ? ctrl.preview()!.domains.join("   ·   ") : copy("previewNoDomains")}
                 </Text>
               </View>
 
-              <If when={preview()!.risks.length > 0 || preview()!.writePermissions.length > 0}>
+              <If when={ctrl.preview()!.risks.length > 0 || ctrl.preview()!.writePermissions.length > 0}>
                 <View style={{ ...rule(), gap: SPACE.xs }}>
                   <Text style={type("xs", palette().inkMuted, true)}>{copy("previewRisks")}</Text>
-                  <Each of={preview()!.risks}>{(risk) => (
+                  <Each of={ctrl.preview()!.risks}>{(risk) => (
                     <View style={wrap}>
                       <MetaTag tone={risk().severity === "info" ? "default" : "warn"}>
                         {risk().code}
@@ -201,8 +151,8 @@ export function ImportPluginModal(props: HubProps) {
                       <Text style={{ ...type("xs"), flex: 1 }}>{risk().message}</Text>
                     </View>
                   )}</Each>
-                  <If when={preview()!.writePermissions.length > 0}>
-                    <Text style={note()}>{preview()!.writePermissions.join(" · ")}</Text>
+                  <If when={ctrl.preview()!.writePermissions.length > 0}>
+                    <Text style={note()}>{ctrl.preview()!.writePermissions.join(" · ")}</Text>
                   </If>
                 </View>
               </If>
@@ -210,12 +160,12 @@ export function ImportPluginModal(props: HubProps) {
               <View style={{ ...rule(), gap: SPACE.xs }}>
                 <Text style={type("xs", palette().inkMuted, true)}>{copy("previewDigestLabel")}</Text>
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                  {preview()!.previewDigest}
+                  {ctrl.preview()!.previewDigest}
                 </Text>
               </View>
 
               <View style={{ ...wrap, justifyContent: "flex-end" }}>
-                <V2Button variant="ghost" size="sm" onPress={() => { preview.set(null); errMsg.set(null); }}>
+                <V2Button variant="ghost" size="sm" onPress={ctrl.invalidatePreview}>
                   {copy("backToSource")}
                 </V2Button>
                 <View style={grow} />
@@ -223,10 +173,10 @@ export function ImportPluginModal(props: HubProps) {
                   variant="primary"
                   size="sm"
                   testID="import-confirm-install"
-                  disabled={preview()!.blocked || busy() !== null}
-                  onPress={() => void confirmInstall()}
+                  disabled={ctrl.preview()!.blocked || ctrl.busy() !== null}
+                  onPress={() => void ctrl.confirmInstall()}
                 >
-                  {busy() === "install" ? copy("installingPack") : copy("confirmInstall")}
+                  {ctrl.busy() === "install" ? copy("installingPack") : copy("confirmInstall")}
                 </V2Button>
               </View>
             </View>

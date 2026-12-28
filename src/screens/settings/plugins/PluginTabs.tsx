@@ -1,37 +1,34 @@
-import { Scroll, signal, Text, View } from "nsh";
+import { cleanup, effect, Scroll, signal, Text, View } from "nsh";
 import { EditorialModal, InlineBanner, MetaTag, PressableRow, Switch, V2Button } from "../../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../../theme";
 import { InspectorToolChip } from "../ResourceInspectorParts";
 import { Badge, grow, Mark, note, row, rule, type, wrap } from "./HubParts";
+import { createSkillDocController } from "./plugin-modal-controllers";
 import { local, copy } from "./strings-plugins";
 import type { PackProps } from "./use-plugin-hub-state";
 
 export function PluginTabs(props: PackProps) {
   const hub = props.hub;
   const expanded = signal("");
-  const docModal = signal<{ skillId: string; loading: boolean; content: string | null; error: string | null } | null>(null);
-  let docEpoch = 0;
+  const docCtrl = createSkillDocController({
+    getPackId: () => props.pack.id,
+    isSkillsTab: () => hub.tab() === "skills",
+    readSkillDoc: hub.readSkillDoc,
+    emptyLabel: () => copy("skillDocEmpty"),
+    errorLabel: () => copy("skillDocError"),
+  });
+  let lastPackId = props.pack.id;
+
+  effect(() => {
+    const packChanged = props.pack.id !== lastPackId;
+    lastPackId = props.pack.id;
+    if (packChanged || hub.tab() !== "skills") docCtrl.close();
+    cleanup(docCtrl.close);
+  });
 
   const toggle = (id: string) => expanded.update(old => old === id ? "" : id);
   const disabled = () => !props.pack.installed;
   const blocked = (provider?: string) => provider && (!hub.grant(props.pack.id, provider)?.accountId || hub.grant(props.pack.id, provider)?.paused);
-
-  const openSkillDoc = async (skillId: string) => {
-    const epoch = ++docEpoch;
-    docModal.set({ skillId, loading: true, content: null, error: null });
-    if (!hub.readSkillDoc) {
-      docModal.set({ skillId, loading: false, content: null, error: copy("skillDocEmpty") });
-      return;
-    }
-    try {
-      const content = await hub.readSkillDoc(props.pack.id, skillId);
-      if (epoch !== docEpoch) return;
-      docModal.set({ skillId, loading: false, content: content ?? "", error: content ? null : copy("skillDocEmpty") });
-    } catch (err) {
-      if (epoch !== docEpoch) return;
-      docModal.set({ skillId, loading: false, content: null, error: err instanceof Error ? err.message : copy("skillDocError") });
-    }
-  };
 
   return <View style={{ gap: SPACE.lg }}>
     <If when={hub.tab() === "overview"}>
@@ -67,7 +64,7 @@ export function PluginTabs(props: PackProps) {
           size="xs"
           testID={"skill-doc-" + s().id}
           disabled={disabled() || s().readableDoc === false}
-          onPress={() => void openSkillDoc(s().id)}
+          onPress={() => void docCtrl.open(s().id)}
         >
           {copy("viewSkillDoc")}
         </V2Button>
@@ -75,25 +72,25 @@ export function PluginTabs(props: PackProps) {
           onCheckedChange={() => hub.act(props.pack.id, { type: "skill", id: s().id })} />
       </View>}</Each>
       <EditorialModal
-        open={Boolean(docModal())}
+        open={Boolean(docCtrl.modal())}
         size="md"
         testID="skill-doc-modal"
-        title={docModal() ? `${docModal()!.skillId} · SKILL.md` : "SKILL.md"}
-        onClose={() => { docEpoch++; docModal.set(null); }}
-        actions={[{ id: "close", label: copy("close"), variant: "secondary", onPress: () => { docEpoch++; docModal.set(null); } }]}
+        title={docCtrl.modal() ? `${docCtrl.modal()!.skillId} · SKILL.md` : "SKILL.md"}
+        onClose={docCtrl.close}
+        actions={[{ id: "close", label: copy("close"), variant: "secondary", onPress: docCtrl.close }]}
       >
         <View style={{ gap: SPACE.md }}>
-          <If when={Boolean(docModal()?.loading)}>
+          <If when={Boolean(docCtrl.modal()?.loading)}>
             <Text style={note()}>{copy("skillDocLoading")}</Text>
           </If>
-          <If when={!docModal()?.loading && Boolean(docModal()?.error)}>
-            <InlineBanner tone="warn" testID="skill-doc-error" title={docModal()?.error ?? ""} />
+          <If when={!docCtrl.modal()?.loading && Boolean(docCtrl.modal()?.error)}>
+            <InlineBanner tone="warn" testID="skill-doc-error" title={docCtrl.modal()?.error ?? ""} />
           </If>
-          <If when={!docModal()?.loading && Boolean(docModal()?.content)}>
+          <If when={!docCtrl.modal()?.loading && Boolean(docCtrl.modal()?.content)}>
             <Scroll style={{ maxHeight: 420, borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surface }}>
               <View style={{ padding: SPACE.md }}>
                 <Text testID="skill-doc-content" style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 20, color: palette().ink }}>
-                  {docModal()?.content ?? ""}
+                  {docCtrl.modal()?.content ?? ""}
                 </Text>
               </View>
             </Scroll>

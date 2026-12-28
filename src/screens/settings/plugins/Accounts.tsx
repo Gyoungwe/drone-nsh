@@ -3,6 +3,7 @@ import { Input } from "nsh/base";
 import { EditorialModal, fieldStyle, InlineBanner, inputFocusStyle, InsetScrollArea, V2Button } from "../../../primitives";
 import { CARBON_DENSITY, palette, SPACE } from "../../../theme";
 import { Badge, grow, Mark, note, rule, type, wrap } from "./HubParts";
+import { formatSafeDriftDiff, parseSafeHttpsUrl, sanitizePluginError } from "./plugin-security";
 import { local, copy } from "./strings-plugins";
 import type { Grant, PackProviderAccount } from "./types";
 import type { HubProps, PackProps } from "./use-plugin-hub-state";
@@ -15,21 +16,11 @@ const PROVIDER_KEY_GUIDE_URLS: Readonly<Record<string, string>> = {
   Zotero: "https://www.zotero.org/settings/keys",
 };
 
-function resolveSafeHttpsUrl(raw: string | undefined): string | null {
-  if (!raw) return null;
-  const trimmed = raw.trim();
-  return /^https:\/\/[^\s"'<>]+$/i.test(trimmed) ? trimmed : null;
-}
-
 function formatDriftSummary(grant: Grant | undefined): string {
-  const diff = grant?.driftDiff;
-  if (!diff) return "";
-  const parts: string[] = [];
-  if (diff.addedDomains.length) parts.push(`${copy("addedDomains")}: ${diff.addedDomains.join(", ")}`);
-  if (diff.removedDomains.length) parts.push(`${copy("removedDomains")}: ${diff.removedDomains.join(", ")}`);
-  if (diff.addedEnvKeys.length) parts.push(`+env: ${diff.addedEnvKeys.join(", ")}`);
-  if (diff.removedEnvKeys.length) parts.push(`-env: ${diff.removedEnvKeys.join(", ")}`);
-  return parts.join("   ·   ");
+  return formatSafeDriftDiff(grant?.driftDiff, {
+    addedDomains: copy("addedDomains"),
+    removedDomains: copy("removedDomains"),
+  });
 }
 
 function SelectAccount(props: PackProps & { provider: string }) {
@@ -60,6 +51,7 @@ function Provider(props: PackProps & { service: PackProviderAccount }) {
   const oauthWaiting = signal(false);
   const connectError = signal<string | null>(null);
   let lastPackId = props.pack.id;
+  let lastProjectKey = hub.projectKey();
   const clearSecrets = () => {
     if (untracked(() => secretValue() !== "")) secretValue.set("");
     if (untracked(() => labelValue() !== "")) labelValue.set("");
@@ -67,13 +59,16 @@ function Provider(props: PackProps & { service: PackProviderAccount }) {
   };
   effect(() => {
     const packChanged = props.pack.id !== lastPackId;
+    const projectChanged = hub.projectKey() !== lastProjectKey;
     lastPackId = props.pack.id;
-    if (packChanged || hub.tab() !== "accounts" || hub.view() !== "installed" || paused() || hub.disconnected()) {
+    lastProjectKey = hub.projectKey();
+    if (packChanged || projectChanged || hub.tab() !== "accounts" || hub.view() !== "installed" || paused() || hub.disconnected()) {
       clearSecrets();
     }
     cleanup(clearSecrets);
   });
   const submitConnect = async () => {
+    if (submitting()) return;
     const raw = secretValue().trim();
     const label = labelValue().trim() || undefined;
     const isEmail = props.service.method === "email";
@@ -93,12 +88,17 @@ function Provider(props: PackProps & { service: PackProviderAccount }) {
         email: isEmail && raw ? raw : undefined,
       });
       if (!outcome.ok) {
-        connectError.set(outcome.error ?? copy("rpcLoadFailed"));
+        connectError.set(sanitizePluginError(outcome.error, copy("rpcLoadFailed"), [raw]));
         oauthWaiting.set(false);
       } else if (outcome.authorizationUrl) {
-        const safeUrl = resolveSafeHttpsUrl(outcome.authorizationUrl);
-        if (safeUrl) void openUrl(safeUrl);
-        oauthWaiting.set(true);
+        const safeUrl = parseSafeHttpsUrl(outcome.authorizationUrl);
+        if (safeUrl) {
+          void openUrl(safeUrl);
+          oauthWaiting.set(true);
+        } else {
+          oauthWaiting.set(false);
+          connectError.set(copy("invalidAuthUrl"));
+        }
       } else {
         oauthWaiting.set(false);
       }
@@ -107,7 +107,7 @@ function Provider(props: PackProps & { service: PackProviderAccount }) {
     }
   };
   const oauth = () => props.service.method === "oauth";
-  const keyGuideUrl = () => resolveSafeHttpsUrl(props.service.keyGuideUrl ?? PROVIDER_KEY_GUIDE_URLS[provider()]);
+  const keyGuideUrl = () => parseSafeHttpsUrl(props.service.keyGuideUrl ?? PROVIDER_KEY_GUIDE_URLS[provider()]);
   return <View style={{ ...rule(), gap: SPACE.sm }}>
     <View style={wrap}>
       <Mark index={6} size={32} />

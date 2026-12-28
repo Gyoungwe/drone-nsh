@@ -242,6 +242,27 @@ test("rpc hub supports real previewImport, installImport, connectAccount, and re
   expect(calls.includes("preview")).toBe(true);
   expect(calls.includes("install")).toBe(true);
   expect(calls.includes("accounts.connect")).toBe(true);
+
+  // Rejects empty previewDigest on installImport.
+  let emptyDigestRejected = false;
+  try {
+    await source.installImport?.({ source: "google-deepmind/science-skills", previewDigest: "   " });
+  } catch {
+    emptyDigestRejected = true;
+  }
+  expect(emptyDigestRejected).toBe(true);
+
+  // Redacts secret if accounts.connect fails and backend echoes it.
+  (client.plugins!.accounts as unknown as { connect: () => Promise<never> }).connect = async () => {
+    throw new Error("Invalid api_key=my-live-secret-7777 for provider");
+  };
+  const failedConn = await source.connectAccount?.("literature", {
+    provider: "NCBI",
+    method: "key",
+    secret: "my-live-secret-7777",
+  });
+  expect(failedConn?.ok).toBe(false);
+  expect(failedConn?.error?.includes("my-live-secret-7777")).toBe(false);
   source.dispose?.();
 });
 

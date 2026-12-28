@@ -15,6 +15,7 @@ import {
   mergeDetailIntoPack,
   type PackRpcMeta,
 } from "./rpc-hub-mappers";
+import { sanitizePluginError } from "./plugin-security";
 import type {
   ConnectAccountInput,
   ConnectAccountOutcome,
@@ -25,8 +26,8 @@ import type {
   Viewer,
 } from "./types";
 
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+function errorMessage(err: unknown, secrets: readonly (string | undefined)[] = []): string {
+  return sanitizePluginError(err, "Request failed", secrets);
 }
 
 export function createRpcPluginHubDataSource(
@@ -318,7 +319,7 @@ export function createRpcPluginHubDataSource(
         }
         return { ok: true, authorizationUrl: res.authorizationUrl };
       } catch (err) {
-        return { ok: false, error: errorMessage(err) };
+        return { ok: false, error: errorMessage(err, [input.secret]) };
       }
     },
     previewImport: async (input) => {
@@ -334,10 +335,11 @@ export function createRpcPluginHubDataSource(
     installImport: async (input) => {
       const api = client.plugins;
       if (!api || disposed) throw new Error("Host unavailable");
+      if (!input.previewDigest?.trim()) throw new Error("Missing preview digest");
       const res = await api.install({
         source: input.source,
         subPackage: input.subPackage || undefined,
-        previewDigest: input.previewDigest,
+        previewDigest: input.previewDigest.trim(),
         scope: input.scope ?? "project",
         projectCwd: resolveCwd(),
       });

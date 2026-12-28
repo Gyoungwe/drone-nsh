@@ -19,6 +19,7 @@ export function gridColumns(width: number) {
 
 export interface PluginHubLaunchOptions {
   readonly activeProjectName?: () => string | undefined;
+  readonly activeProjectKey?: () => string;
   readonly onLaunchPrompt?: (input: {
     readonly pack: SciencePackDetail;
     readonly message: string;
@@ -123,9 +124,10 @@ export function usePluginHubState(
   const disconnected = () => source.disconnected?.() ?? false;
   const refresh = () => { void source.refresh?.(); };
   const projectName = () => launchOptions?.activeProjectName?.();
+  const projectKey = () => launchOptions?.activeProjectKey?.() ?? "";
   return {
     data, view, width, size, compact, split, inset, query, category, free, interactive, selected,
-    detail, tab, menu, importMode, notice, loading, error, disconnected, refresh, projectName,
+    detail, tab, menu, importMode, notice, loading, error, disconnected, refresh, projectName, projectKey,
     installed, results, index, current, grant, paused, go, open, act, connectAccount, launch, openView,
     disconnect: source.disconnect,
     readSkillDoc: source.readSkillDoc,

@@ -106,11 +106,14 @@ test("native discovery, real driftDiff resign, SKILL.md modal, import wizard, an
   await app.press("id:sign-AlphaGenome");
   await app.waitUntil(() => !app.shows("id:breaker-AlphaGenome"));
 
-  // Open real import wizard and navigate to GitHub source input.
+  // Open real import wizard, reject malicious URL, and cancel cleanly.
   await app.press("id:hub-add");
   await app.waitFor("id:import-0");
   await app.press("id:import-0");
   await app.waitFor("id:import-source-input");
+  await app.type("id:import-source-input", "javascript:alert(1)");
+  await app.press("id:import-preview-btn");
+  await app.waitFor("id:import-error");
   await app.press("id:import-cancel");
 
   // Switch to legacy components view and back.

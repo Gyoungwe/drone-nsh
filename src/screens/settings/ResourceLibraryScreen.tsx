@@ -26,6 +26,7 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
   }
   const hub = usePluginHubState(seeded ? "components" : props.initialHubView, source, {
     activeProjectName: () => (props.activeProjectCwd ? pathBasename(props.activeProjectCwd) : undefined),
+    activeProjectKey: () => props.activeProjectCwd?.trim() ?? "",
     onLaunchPrompt: ({ pack, message, viewer, requiredAccountMissing, openAccountTab }) => {
       if (!props.onLaunchPluginPrompt) return;
       void Promise.resolve(props.onLaunchPluginPrompt({
