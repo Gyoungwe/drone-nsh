@@ -1,6 +1,6 @@
 import { signal } from "nsh";
 import type { DroneClient } from "../client";
-import type { PluginSidecarState, PluginViewerKind, PluginsOpenSidecarInput, PluginsSidecarStatusDto } from "../client/protocol.generated";
+import type { PluginSidecarState, PluginViewerKind, PluginsSidecarStatusDto } from "../client/protocol.generated";
 import { extractLoopbackOrigin, isOpaqueSidecarId, validateSidecarEndpoint } from "../screens/literature/lazy-webview-html";
 import { panelKeyFor } from "../screens/shell/panel-registry";
 import { focusPanelKey, insertPanelKey, layoutHasPanelKey } from "../screens/shell/window-layout-ops";
@@ -147,16 +147,15 @@ export async function openSidecarInDock(input: {
   if (pending) return pending;
 
   const themeMode: "warm" | "glass" = input.themeMode ?? (droneThemePreset() === "light-glass" ? "glass" : "warm");
-  const openPayload: PluginsOpenSidecarInput & { readonly themeMode?: "warm" | "glass" } = {
-    pluginKey: ownerPluginKey,
-    viewId: input.viewId,
-    cwd: input.cwd,
-    sessionId: normSession || undefined,
-    themeMode,
-  };
 
   const task = (async (): Promise<SidecarInstanceRecord | null> => {
-    const status: PluginsSidecarStatusDto = await api.openSidecar(openPayload);
+    const status: PluginsSidecarStatusDto = await api.openSidecar({
+      pluginKey: ownerPluginKey,
+      viewId: input.viewId,
+      cwd: input.cwd,
+      sessionId: normSession || undefined,
+      themeMode,
+    });
     const staleProject =
       epoch !== projectSwitchEpoch ||
       (activeProjectCwd !== undefined && (!activeProjectCwd || !normCwd || !isSameProjectScope(normCwd, activeProjectCwd)));

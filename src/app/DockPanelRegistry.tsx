@@ -1,6 +1,5 @@
 import { openUrl, View, type JSX } from "nsh";
 import { isSidecarStatusChangedEvent } from "../client";
-import type { SidecarStatusChangedEvent } from "../client/protocol.generated";
 import { ActiveSwarmPill, ConversationScreen } from "../screens/conversation";
 import { classifyAttachmentKind } from "../screens/conversation/files";
 import { dispatchConversationLink } from "./artifact-path-resolver";
@@ -161,20 +160,16 @@ export function registerDroneDockPanels(deps: DockPanelRendererDeps): () => void
   });
   const unsubscribeSidecar = deps.app.client().events.subscribe((event) => {
     if (!isSidecarStatusChangedEvent(event) || event.status !== "running") return;
-    const ext = event as SidecarStatusChangedEvent & {
-      readonly sessionId?: string;
-      readonly pluginKey?: string;
-    };
     const activeSid = deps.app.activeSessionId();
-    if (!ext.sessionId || !activeSid || ext.sessionId !== activeSid) return;
-    const pluginKey = normalizeSidecarOwnerPluginKey(ext.pluginKey ?? "", event.viewId);
+    if (!event.sessionId || !activeSid || event.sessionId !== activeSid) return;
+    const pluginKey = normalizeSidecarOwnerPluginKey(event.pluginKey ?? "", event.viewId);
     void openSidecarInDock({
       registry: workbenchWindowRegistry,
       client: deps.app.client(),
       pluginKey,
       viewId: event.viewId,
       cwd: deps.app.activeCwd(),
-      sessionId: ext.sessionId,
+      sessionId: event.sessionId,
     });
   });
   return () => {
