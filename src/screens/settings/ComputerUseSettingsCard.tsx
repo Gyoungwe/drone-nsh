@@ -64,7 +64,9 @@ export function ComputerUseSettingsCard(props: ComputerUseSettingsCardProps) {
 
   let cardRef: ViewRef | null = null;
   let disposed = false;
-  let reqSeq = 0;
+  let snapshotSeq = 0;
+  let mutationToken = 0;
+  let testingToken = 0;
   let inFlightRefresh: Promise<void> | null = null;
 
   const revealCard = () => {
@@ -87,18 +89,18 @@ export function ComputerUseSettingsCard(props: ComputerUseSettingsCardProps) {
     const getStatus = props.client.settings.getComputerUseStatus;
     if (!getStatus) return Promise.resolve();
     if (inFlightRefresh) return inFlightRefresh;
-    const seq = ++reqSeq;
+    const snapSeq = ++snapshotSeq;
     if (!silent) refreshingPerms.set(true);
     const task = (async () => {
       try {
         const next = await getStatus();
-        if (disposed || seq !== reqSeq) return;
+        if (disposed || snapSeq !== snapshotSeq) return;
         status.set(next);
         loadFailed.set(false);
         inlineError.set(null);
         if (!hasPendingMacPermission(next) && activeFocus() !== "install") activeFocus.set(null);
       } catch (err) {
-        if (disposed || seq !== reqSeq) return;
+        if (disposed || snapSeq !== snapshotSeq) return;
         if (status() === null) loadFailed.set(true);
         inlineError.set(extractErrorMessage(err, computerUseT("loadErrorFallback"), computerUseT("loadErrorFallback")));
       } finally {
@@ -116,7 +118,7 @@ export function ComputerUseSettingsCard(props: ComputerUseSettingsCardProps) {
 
   const unsubEvents = props.client.events.subscribe((event) => {
     if (disposed || !isComputerUseProgressEvent(event)) return;
-    reqSeq++;
+    snapshotSeq++;
     testResult.set(null);
     status.set(event.status);
     loadFailed.set(false);
@@ -151,22 +153,24 @@ export function ComputerUseSettingsCard(props: ComputerUseSettingsCardProps) {
   });
 
   const runMutation = async (fn: () => Promise<ComputerUseStatusSnapshot>, fallbackKey: "downloadErrorFallback" | "toggleErrorFallback") => {
-    const seq = ++reqSeq;
+    const token = ++mutationToken;
+    snapshotSeq++;
     inlineError.set(null);
     testResult.set(null);
     busy.set(true);
     try {
       const next = await fn();
-      if (!disposed && seq === reqSeq) {
+      if (!disposed && token === mutationToken) {
+        snapshotSeq++;
         status.set(next);
         if (next.effectiveEnabled && activeFocus() === "install") activeFocus.set(null);
       }
     } catch (err) {
-      if (!disposed && seq === reqSeq) {
+      if (!disposed && token === mutationToken) {
         inlineError.set(extractErrorMessage(err, computerUseT(fallbackKey), computerUseT(fallbackKey)));
       }
     } finally {
-      if (!disposed && seq === reqSeq) busy.set(false);
+      if (!disposed && token === mutationToken) busy.set(false);
     }
   };
 
@@ -189,12 +193,18 @@ export function ComputerUseSettingsCard(props: ComputerUseSettingsCardProps) {
   const handleCancelDownload = async () => {
     const cancelFn = props.client.settings.cancelComputerUseDownload;
     if (!cancelFn) return;
-    const seq = ++reqSeq;
+    const token = ++mutationToken;
+    snapshotSeq++;
     testResult.set(null);
     try {
       const next = await cancelFn();
-      if (!disposed && seq === reqSeq) status.set(next);
-    } catch { /* Host emits updated status. */ }
+      if (!disposed && token === mutationToken) {
+        snapshotSeq++;
+        status.set(next);
+      }
+    } catch { /* Host emits updated status. */ } finally {
+      if (!disposed && token === mutationToken) busy.set(false);
+    }
   };
 
   const handleGrant = async (target: ComputerUsePermissionTarget) => {
@@ -211,20 +221,23 @@ export function ComputerUseSettingsCard(props: ComputerUseSettingsCardProps) {
   const handleTest = async () => {
     const testFn = props.client.settings.testComputerUse;
     if (!testFn) return;
-    const seq = ++reqSeq;
+    const token = ++testingToken;
     inlineError.set(null);
     testing.set(true);
     try {
       const res = await testFn();
-      if (disposed || seq !== reqSeq) return;
+      if (disposed || token !== testingToken) return;
       testResult.set(res);
       const cur = status();
-      if (cur) status.set({ ...cur, permissions: res.permissions });
+      if (cur) {
+        snapshotSeq++;
+        status.set({ ...cur, permissions: res.permissions });
+      }
       activeFocus.set(res.errorCode === "ax_not_granted" ? "accessibility" : res.errorCode === "sc_not_granted" ? "screen-recording" : null);
     } catch (err) {
-      if (!disposed && seq === reqSeq) inlineError.set(extractErrorMessage(err, computerUseT("testFailGeneric"), computerUseT("testFailGeneric")));
+      if (!disposed && token === testingToken) inlineError.set(extractErrorMessage(err, computerUseT("testFailGeneric"), computerUseT("testFailGeneric")));
     } finally {
-      if (!disposed && seq === reqSeq) testing.set(false);
+      if (!disposed && token === testingToken) testing.set(false);
     }
   };
 

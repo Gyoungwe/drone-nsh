@@ -41,6 +41,7 @@ export default function ComputerUseCardHarness() {
       | "macos-unknown"
       | "load-fail-retry"
       | "req-seq-race"
+      | "progress-before-rpc"
       | "windows-uipi"
       | "mcp-override";
     language?: Language;
@@ -89,10 +90,13 @@ export default function ComputerUseCardHarness() {
 
   const statusCalls = signal(0);
   const installCalls = signal(0);
+  const toggleCalls = signal(0);
+  const testCalls = signal(0);
   const grantLog = signal<string[]>([]);
   const testMode = signal<"ok" | "fail">("ok");
   let resolveInstall: ((snap: ComputerUseStatusSnapshot) => void) | null = null;
   let resolveSlowStatus: ((snap: ComputerUseStatusSnapshot) => void) | null = null;
+  let resolveSlowTest: ((res: ComputerUseTestResult) => void) | null = null;
 
   client.settings.getComputerUseStatus = async () => {
     const n = statusCalls() + 1;
@@ -108,7 +112,12 @@ export default function ComputerUseCardHarness() {
     return current;
   };
   client.settings.setComputerUseEnabled = async (enabled: boolean) => {
+    toggleCalls.set(toggleCalls() + 1);
     current = { ...current, enabled, effectiveEnabled: enabled };
+    if (mode === "progress-before-rpc") {
+      emit({ type: "computer_use_progress", status: current });
+      await new Promise((r) => setTimeout(r, 15));
+    }
     return current;
   };
   client.settings.installComputerUseBinary = () => {
@@ -134,6 +143,12 @@ export default function ComputerUseCardHarness() {
     return { ok: true };
   };
   client.settings.testComputerUse = async (): Promise<ComputerUseTestResult> => {
+    testCalls.set(testCalls() + 1);
+    if (mode === "progress-before-rpc" && testCalls() === 1) {
+      return new Promise<ComputerUseTestResult>((resolve) => {
+        resolveSlowTest = resolve;
+      });
+    }
     if (testMode() === "fail") {
       return {
         ok: false,
@@ -157,7 +172,7 @@ export default function ComputerUseCardHarness() {
     <View style={{ flex: 1, padding: SPACE.lg, gap: SPACE.md, backgroundColor: palette().canvas }}>
       <ComputerUseSettingsCard client={client} />
       <Text testID="harness-telemetry" style={{ fontSize: 12, color: palette().inkSubtle }}>
-        {`status:${statusCalls()} install:${installCalls()} grants:${grantLog().join(",")}`}
+        {`status:${statusCalls()} install:${installCalls()} toggle:${toggleCalls()} test:${testCalls()} grants:${grantLog().join(",")}`}
       </Text>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.sm }}>
         <V2Button
@@ -182,13 +197,29 @@ export default function ComputerUseCardHarness() {
               binarySource: "managed",
               installState: "ready",
               progressPct: 100,
-              permissions: { accessibility: "granted", screenRecording: "granted" },
+              permissions: { accessibility: "granted", screenRecording: "denied" },
             });
-            resolveInstall?.(done);
             emit({ type: "computer_use_progress", status: done });
+            resolveInstall?.(done);
           }}
         >
           finish-install
+        </V2Button>
+        <V2Button
+          testID="harness-resolve-slow-test"
+          size="xs"
+          variant="ghost"
+          onPress={() => {
+            resolveSlowTest?.({
+              ok: true,
+              latencyMs: 36,
+              appCount: 12,
+              permissions: { accessibility: "granted", screenRecording: "granted" },
+              message: "ok",
+            });
+          }}
+        >
+          resolve-slow-test
         </V2Button>
         <V2Button
           testID="harness-grant-and-focus"

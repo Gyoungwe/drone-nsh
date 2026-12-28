@@ -220,4 +220,78 @@ describe("ComputerUseSettingsCard UI", () => {
     await ovApp.waitFor("id:settings-computer-use-mcp-override");
     expect(ovApp.texts().join("\n")).toContain("mcp.json");
   });
+
+  test("R2 regression 1: install emits computer_use_progress before RPC resolves -> grant & switch stay unlocked", async () => {
+    const app = await open(HARNESS, {
+      width: 820,
+      height: 680,
+      host: { params: { mode: "missing-download", language: "zh" } },
+    });
+    await app.waitFor("id:settings-computer-use-badge");
+    await app.press("id:settings-computer-use-switch");
+    await app.waitFor("id:settings-computer-use-progress-track");
+    // Emit progress(ready) BEFORE resolving install RPC
+    await app.press("id:harness-finish-install");
+    await app.wait(30);
+    expect(app.texts().join("\n")).toContain("已就绪 v1.4.1");
+
+    // Immediately click grant button & toggle switch OFF -> neither is locked by busy
+    await app.press("id:settings-computer-use-grant-screen-recording");
+    await app.press("id:settings-computer-use-switch");
+    await app.wait(30);
+    const texts = app.texts().join("\n");
+    expect(texts).toContain("grants:screen-recording:true");
+    expect(texts).toContain("toggle:1");
+  });
+
+  test("R2 regression 2: switch toggle emits progress before RPC resolves -> consecutive toggle succeeds", async () => {
+    const app = await open(HARNESS, {
+      width: 820,
+      height: 680,
+      host: { params: { mode: "progress-before-rpc", language: "zh" } },
+    });
+    await app.waitFor("id:settings-computer-use-switch");
+    await app.press("id:settings-computer-use-switch");
+    await app.wait(40);
+    await app.press("id:settings-computer-use-switch");
+    await app.wait(40);
+    expect(app.texts().join("\n")).toContain("toggle:2");
+  });
+
+  test("R2 regression 3: cancel download releases busy and immediately allows retrying install", async () => {
+    const app = await open(HARNESS, {
+      width: 820,
+      height: 680,
+      host: { params: { mode: "missing-download", language: "zh" } },
+    });
+    await app.waitFor("id:settings-computer-use-switch");
+    await app.press("id:settings-computer-use-switch");
+    await app.waitFor("id:settings-computer-use-cancel");
+    await app.press("id:settings-computer-use-cancel");
+    await app.wait(30);
+    // Immediately retry by toggling switch ON again
+    await app.press("id:settings-computer-use-switch");
+    await app.wait(30);
+    expect(app.texts().join("\n")).toContain("install:2");
+  });
+
+  test("R2 regression 4: connectivity test in flight + window focus refresh -> testing releases cleanly", async () => {
+    const app = await open(HARNESS, {
+      width: 820,
+      height: 680,
+      host: { params: { mode: "progress-before-rpc", language: "zh" } },
+    });
+    await app.waitFor("id:settings-computer-use-test");
+    await app.press("id:settings-computer-use-test");
+    await app.wait(15);
+    // Trigger window focus refresh while testComputerUse is in flight
+    await app.press("id:harness-grant-and-focus");
+    await app.wait(15);
+    // Resolve the slow test RPC -> testing must release cleanly so we can click test again
+    await app.press("id:harness-resolve-slow-test");
+    await app.waitFor("id:settings-computer-use-test-result");
+    await app.press("id:settings-computer-use-test");
+    await app.wait(30);
+    expect(app.texts().join("\n")).toContain("test:2");
+  });
 });
