@@ -3,6 +3,7 @@ import type { TextViewStyles } from "nsh/base";
 import { InlineBanner, UiIcon, V2Button } from "../../primitives";
 import { createEditorialMarkdownStyles, palette, RADIUS, SPACE, TYPOGRAPHY, type SemanticPalette } from "../../theme";
 import { MarkdownBody } from "../conversation/MarkdownBody";
+import { openSafePreviewLink, sanitizeBotDocPreviewMarkdown } from "../ops/doc-preview";
 import {
   buildMarkdownDiffModel,
   type MarkdownDiffBlock,
@@ -107,7 +108,7 @@ export function KbMarkdownDiffView(props: KbMarkdownDiffViewProps) {
   );
 
   const renderBlocks = () => (
-    <View style={{ gap: SPACE.sm, minWidth: 0, maxWidth: "100%" }}>
+    <View style={{ width: "100%", gap: SPACE.sm, minWidth: 0, maxWidth: "100%" }}>
       <If when={model().truncated}>
         <InlineBanner
           testID="diff-rendered-truncated-banner"
@@ -153,6 +154,34 @@ export function KbMarkdownDiffView(props: KbMarkdownDiffViewProps) {
         </View>
       </If>
 
+      <If when={!model().truncated && model().hasChanges && model().blocks.length === 0}>
+        <View
+          testID="diff-rendered-whitespace-only"
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: SPACE.sm,
+            padding: SPACE.md,
+          }}
+        >
+          <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>
+            {kt("kb.diffWhitespaceOnly")}
+          </Text>
+          <If when={Boolean(props.onSwitchToRaw)}>
+            <V2Button
+              testID="diff-whitespace-switch-raw-btn"
+              size="xs"
+              variant="secondary"
+              onPress={props.onSwitchToRaw}
+            >
+              {kt("kb.diffSwitchToRaw")}
+            </V2Button>
+          </If>
+        </View>
+      </If>
+
       <Each of={model().blocks} key={(block) => block.id}>
         {(block) => {
           const kind = () => block().kind;
@@ -165,9 +194,16 @@ export function KbMarkdownDiffView(props: KbMarkdownDiffViewProps) {
                   style={blockContainerStyle(palette(), kind())}
                 >
                   <MarkdownBody
-                    markdown={block().markdown}
+                    markdown={sanitizeBotDocPreviewMarkdown(block().markdown)}
                     selectable={true}
-                    options={{ math: true, alerts: true, links: true }}
+                    options={{ html: false, images: false, math: true, alerts: true, links: true }}
+                    links="report"
+                    onLinkPress={(e) => openSafePreviewLink(e.url)}
+                    renderImage={(img) => (
+                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
+                        {img.alt?.trim() ? `[image: ${img.alt.trim()}]` : "[image]"}
+                      </Text>
+                    )}
                     styles={createDiffMarkdownStyles(
                       palette(),
                       kind() === "added" ? "added" : kind() === "removed" ? "removed" : "context",
@@ -233,13 +269,15 @@ export function KbMarkdownDiffView(props: KbMarkdownDiffViewProps) {
         testID={props.testID ?? "diff-rendered-scroll"}
         style={{
           flex: 1,
+          width: "100%",
+          minWidth: 0,
           minHeight: 220,
           borderRadius: RADIUS.control,
           borderWidth: 1,
           borderColor: palette().border,
           backgroundColor: palette().canvas,
         }}
-        contentStyle={{ padding: SPACE.md, gap: SPACE.sm }}
+        contentStyle={{ width: "100%", minWidth: 0, padding: SPACE.md, gap: SPACE.sm }}
       >
         {renderBlocks()}
       </Scroll>

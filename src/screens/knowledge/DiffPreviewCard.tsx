@@ -1,4 +1,4 @@
-import { computed, Scroll, signal, Text, View } from "nsh";
+import { computed, linkedSignal, Scroll, Text, View } from "nsh";
 import { DiffView } from "nsh/base";
 import { language } from "../../i18n";
 import { MetaTag, Segmented, V2Button } from "../../primitives";
@@ -106,7 +106,10 @@ type DiffRenderMode = "rendered" | "raw";
 
 /** Semantic Diff preview card with default Rich Markdown Diff view and one-click Raw Diff toggle. */
 export function DiffPreviewCard(props: DiffPreviewCardProps) {
-  const mode = signal<DiffRenderMode>("rendered");
+  const mode = linkedSignal<DiffRenderMode>(() => {
+    void props.path;
+    return "rendered";
+  });
   const isRawUnifiedInput = computed(
     () => props.before.trim().length === 0 && looksLikeUnifiedDiff(props.after),
   );
@@ -125,6 +128,8 @@ export function DiffPreviewCard(props: DiffPreviewCardProps) {
       testID={props.testID ?? "diff-preview-card"}
       style={{
         flex: 1,
+        minWidth: 0,
+        minHeight: 0,
         borderRadius: RADIUS.panel,
         borderWidth: 1,
         borderColor: palette().border,
