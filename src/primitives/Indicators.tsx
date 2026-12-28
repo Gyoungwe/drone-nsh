@@ -197,7 +197,7 @@ export function ActionChip(props: ActionChipProps) {
 
 export interface MetaTagProps {
   framed?: boolean;
-  tone?: "default" | "accent" | "warn";
+  tone?: "default" | "accent" | "warn" | "info" | "destructive";
   truncate?: boolean;
   onPress?: () => void;
   testID?: string;
@@ -214,13 +214,25 @@ export function MetaTag(props: MetaTagProps) {
     const p = palette();
     if (tone() === "accent") return p.stream.mid;
     if (tone() === "warn") return p.warn;
+    if (tone() === "info") return p.info;
+    if (tone() === "destructive") return p.destructive;
     return p.border;
   };
   const textColor = () => {
     const p = palette();
     if (tone() === "accent") return p.ok;
     if (tone() === "warn") return p.warn;
+    if (tone() === "info") return p.info;
+    if (tone() === "destructive") return p.destructive;
     return p.inkMuted;
+  };
+  const backgroundColor = () => {
+    const p = palette();
+    if (tone() === "default") return "transparent";
+    if (tone() === "info") return p.infoSurface;
+    if (tone() === "destructive") return p.destructiveSurface;
+    if (tone() === "warn") return p.warnSurface;
+    return p.surfaceSubtle;
   };
 
   const inner = (
@@ -230,7 +242,7 @@ export function MetaTag(props: MetaTagProps) {
         borderRadius: RADIUS.tag,
         borderWidth: tone() === "default" && !props.framed ? 0 : 1,
         borderColor: borderColor(),
-        backgroundColor: tone() === "default" ? "transparent" : palette().surfaceSubtle,
+        backgroundColor: backgroundColor(),
         paddingHorizontal: 6,
         paddingVertical: 2,
         alignSelf: "flex-start",

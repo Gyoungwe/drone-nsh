@@ -7,6 +7,9 @@ import { CopyActionButton, LabelTooltip, MetaTag } from "../../primitives";
 import { formatClock } from "../../text";
 import { type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { AssistantMarkdown } from "./AssistantMarkdown";
+import { ComputerUseGuidanceBanner } from "./ComputerUseGuidanceBanner";
+import { extractComputerUseBannerAction, parseComputerUseBanner } from "./computer-use-banner-parser";
+import type { ComputerUseBannerAction } from "./computer-use-banner-parser";
 import { MessageAuthorHeader } from "./MessageAuthorHeader";
 import type { KnownFilePathContext } from "./bare-filename-resolver";
 import { parseUserMessageAttachments } from "./attachment-format";
@@ -58,6 +61,7 @@ export interface MessageRowProps {
   readonly onOpenSubagent?: (handoff: SubagentHandoffSnapshot) => void;
   readonly onOpenLink?: (url: string) => void;
   readonly onOpenAttachment?: (attachment: { path: string; name: string }) => void;
+  readonly onOpenComputerUseSettings?: (action: ComputerUseBannerAction) => void;
 }
 
 /**
@@ -87,7 +91,9 @@ export function MessageRow(props: MessageRowProps) {
 
   const processSteps = () => m().processSteps ?? [];
   const hasProcessSteps = () => processSteps().length > 0;
-  const hasContent = () => m().content.trim().length > 0;
+  const parsedContent = () => parseComputerUseBanner(m().content);
+  const computerUseAction = () => extractComputerUseBannerAction(m().content, processSteps());
+  const hasContent = () => parsedContent().cleanedText.trim().length > 0;
   const hasRunningStep = () => processSteps().some((s) => s.status === "running");
   const isProcessRunning = () => hasRunningStep() || (isStreaming() && !hasContent());
   const hasProcessError = () => processSteps().some((s) => s.status === "error");
@@ -309,7 +315,7 @@ export function MessageRow(props: MessageRowProps) {
 
           <If when={hasContent() || isStreaming()}>
             <AssistantMarkdown
-              markdown={m().content}
+              markdown={parsedContent().cleanedText}
               streaming={isStreaming()}
               client={props.client}
               cwd={props.cwd}
@@ -317,6 +323,14 @@ export function MessageRow(props: MessageRowProps) {
               onOpenEntity={handleOpenInlineEntity}
               onOpenFile={(path) => openPath(path, path.split(/[\\/]/).pop() || path)}
               onOpenLink={props.onOpenLink}
+            />
+          </If>
+
+          <If when={computerUseAction() !== null}>
+            <ComputerUseGuidanceBanner
+              testID={`msg-computer-use-banner-${m().id}`}
+              action={computerUseAction()!}
+              onOpenSettings={props.onOpenComputerUseSettings}
             />
           </If>
 

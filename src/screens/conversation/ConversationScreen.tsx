@@ -5,6 +5,8 @@ import { InlineBanner, MetaTag, V2Button } from "../../primitives";
 import { hasOptimisticDismiss, triggerOptimisticDismiss } from "../shell/reveal-new-stage";
 import { palette } from "../../theme";
 import { ConversationComposer } from "./ConversationComposer";
+import { ComputerUseGuidanceBanner } from "./ComputerUseGuidanceBanner";
+import { parseComputerUseBanner } from "./computer-use-banner-parser";
 import { ConversationMessageStream } from "./ConversationMessageStream";
 import { createQueueActions } from "./conversation-queue-actions";
 import type { ConversationScreenProps } from "./conversation-screen-types";
@@ -141,11 +143,25 @@ export function ConversationScreen(props: ConversationScreenProps) {
             <V2Button testID="select-original-workspace" variant="secondary" onPress={()=>void files.reselect(actions.handleRetry)}>{language()==="zh"?"重新选择工作区":"Select workspace again"}</V2Button>
           </If>
           <If when={errorMessage() !== null}>
-            <InlineBanner tone="err" title={ct("conv.errorTitle")} testID="conv-error-banner" actions={failedPrompt() ? (
-              <V2Button variant="secondary" size="xs" testID="conv-retry-btn" onPress={actions.handleRetry}>{ct("conv.retry")}</V2Button>
-            ) : undefined}>
-              {errorMessage() ?? ""}
-            </InlineBanner>
+            {() => {
+              const parsedErr = parseComputerUseBanner(errorMessage() ?? "");
+              if (parsedErr.action) {
+                return (
+                  <ComputerUseGuidanceBanner
+                    testID="conv-error-computer-use-banner"
+                    action={parsedErr.action}
+                    onOpenSettings={props.onOpenComputerUseSettings}
+                  />
+                );
+              }
+              return (
+                <InlineBanner tone="err" title={ct("conv.errorTitle")} testID="conv-error-banner" actions={failedPrompt() ? (
+                  <V2Button variant="secondary" size="xs" testID="conv-retry-btn" onPress={actions.handleRetry}>{ct("conv.retry")}</V2Button>
+                ) : undefined}>
+                  {parsedErr.cleanedText}
+                </InlineBanner>
+              );
+            }}
           </If>
 
           {/* Up-to-3 Pending Follow-up Queue */}

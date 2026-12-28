@@ -43,6 +43,7 @@ export type {
   RemoveSkillRepoInput, RemoveSkillRepoResult, RemoveSkillScopedInput,
 };
 import type { LocalEmbedActionOptions } from "./local-embed-client";
+import type { DroneComputerUseSettingsApi } from "./computer-use-client";
 import type { AddComputeHostInput, ComputeRemoteRpcApi, SetProjectRemoteBindingInput, UpdateComputeHostPatch } from "./remote-workspace-client";
 import type {
   AddMcpServerInput, LocalLayaStatusView, LocalLayaUpdateCheckResult, McpToolInfo,
@@ -277,7 +278,7 @@ export interface DroneClient {
 
   readonly updates?: DroneUpdatesClient;
 
-  readonly settings: {
+  readonly settings: Partial<DroneComputerUseSettingsApi> & {
     getFastBrain(): Promise<FastBrainStatus>;
     setFastBrainMode(mode: FastBrainStatus["mode"]): Promise<FastBrainStatus>;
     setFastBrainKey(key: string | null): Promise<FastBrainStatus>;

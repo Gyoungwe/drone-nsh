@@ -153,6 +153,7 @@ export function ConversationMessageStream(p: ConversationMessageStreamProps) {
               onForkMessage={props.onForkMessage}
               onOpenSubagent={(handoff) => {rt.restoreY=rt.scrollY;activeSubagent.set(handoff);}}
               onOpenLink={props.onOpenLink}
+              onOpenComputerUseSettings={props.onOpenComputerUseSettings}
               onOpenAttachment={(att) => {
                 if (props.onOpenAttachment) {
                   props.onOpenAttachment({
