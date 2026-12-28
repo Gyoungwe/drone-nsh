@@ -14,7 +14,9 @@ import { pathBasename as pathTail } from "../lib/format";
 import { renderWiredArtifactPreviewSlot } from "./i576-inspector-wiring";
 import type { DockPanelRendererDeps } from "./DockPanelRegistry";
 import { isSameProjectScope } from "./job-project-scope";
+import { launchPluginPrompt } from "./plugin-launch";
 import { resolveSessionProjectCwd } from "./session-workspace-focus";
+import { openSidecarInDock } from "./sidecar-layout";
 
 /** Full-bleed artifact preview (`artifact:<path>`): editor, table + plot, Markdown, PDF, image, SVG. */
 function DockArtifactPanel(props: { readonly deps: DockPanelRendererDeps; readonly path: string }) {
@@ -226,6 +228,26 @@ export function DockRegistryPanelContent(props: {
           client={app.client()}
           connectionState={app.connectionState()}
           activeProjectCwd={app.activeCwd()}
+          onLaunchPluginPrompt={(req, openAccountTab) =>
+            launchPluginPrompt({
+              ...req,
+              createNewSession: app.createNewSession,
+              openSession: deps.onRevealSession,
+              openAccountTab,
+              openSidecarView: async ({ pluginKey, viewId, cwd, sessionId }) => {
+                await openSidecarInDock({ registry: workbenchWindowRegistry, client: app.client(), pluginKey, viewId, cwd, sessionId });
+              },
+            })}
+          onOpenSidecar={async ({ pluginKey, viewId, cwd }) => {
+            await openSidecarInDock({
+              registry: workbenchWindowRegistry,
+              client: app.client(),
+              pluginKey,
+              viewId,
+              cwd: cwd ?? app.activeCwd(),
+              sessionId: app.activeSessionId() ?? undefined,
+            });
+          }}
           onPreviewSkill={app.openSkillPreview}
           onOpenUsageStats={() => app.openSettings("usage")}
           onTabChange={(tab) => { if (tab !== "skill") app.closeCustomInspector(); }}

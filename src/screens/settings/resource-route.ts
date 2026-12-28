@@ -1,7 +1,8 @@
 import { signal, type Signal } from "nsh";
 import type { ConnectionState, DroneClient, SkillCatalogEntry } from "../../client";
+import type { PluginPromptLaunchRequest, PluginPromptLaunchResult } from "../../app/plugin-launch";
 import { normalizeSettingsTab, type SettingsTabId } from "./helpers";
-import type { HubView } from "./plugins/types";
+import type { HubView, PluginHubDataSource, Viewer } from "./plugins/types";
 
 /** The four shelves of the 资源库 (Resources) page, in the order the owner asked for. */
 export type ResourceLibraryTab = "skill" | "mcp" | "extensions" | "acp";
@@ -57,6 +58,16 @@ export interface ResourceLibraryScreenProps {
   readonly connectionState: ConnectionState;
   readonly active?: boolean;
   readonly activeProjectCwd?: string;
+  readonly dataSource?: PluginHubDataSource;
+  readonly onLaunchPluginPrompt?: (
+    req: PluginPromptLaunchRequest,
+    openAccountTab: () => void,
+  ) => Promise<PluginPromptLaunchResult | void> | void;
+  readonly onOpenSidecar?: (input: {
+    readonly pluginKey: string;
+    readonly viewId: Viewer;
+    readonly cwd?: string;
+  }) => Promise<void> | void;
   readonly onPreviewSkill?: (skill: SkillCatalogEntry) => void;
   readonly onOpenUsageStats?: () => void;
   /** Fired when the viewer switches shelves (the host closes a skill preview off the skills shelf). */

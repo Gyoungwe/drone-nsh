@@ -8,7 +8,25 @@ export function gridColumns(width: number) {
   return Math.max(1, Math.min(max, Math.floor((width + SPACE.lg) / (248 + SPACE.lg))));
 }
 
-export function usePluginHubState(initial: HubView = "discover", source: PluginHubDataSource = mockHubData()) {
+export interface PluginHubLaunchOptions {
+  readonly onLaunchPrompt?: (input: {
+    readonly pack: SciencePackDetail;
+    readonly message: string;
+    readonly viewer?: Viewer;
+    readonly requiredAccountMissing: boolean;
+    readonly openAccountTab: () => void;
+  }) => void;
+  readonly onOpenSidecar?: (input: {
+    readonly pack: SciencePackDetail;
+    readonly viewer: Viewer;
+  }) => void;
+}
+
+export function usePluginHubState(
+  initial: HubView = "discover",
+  source: PluginHubDataSource = mockHubData(),
+  launchOptions?: PluginHubLaunchOptions,
+) {
   const data = source.snapshot;
   const view = signal(initial);
   const width = signal<number | undefined>(undefined);
@@ -26,6 +44,7 @@ export function usePluginHubState(initial: HubView = "discover", source: PluginH
   const menu = signal<"more" | "add" | "options" | null>(null);
   const preview = signal<number | null>(null);
   const session = signal<{ message: string; viewer: Viewer } | null>(null);
+  const notice = signal<string | null>(null);
   const installed = () => data().packs.filter(p => p.installed);
   const matches = (p: SciencePackDetail) => [
     ...p.name, ...p.category, ...p.description, p.sources, ...p.commands.flatMap(c => [c.name, ...c.task]),
@@ -38,9 +57,12 @@ export function usePluginHubState(initial: HubView = "discover", source: PluginH
     index().find(p => p.id === selected()) ?? index()[0];
   const grant = (id: string, provider: string) => data().grants[id + "/" + provider];
   const paused = (p: SciencePackDetail) => p.providers.some(s => grant(p.id, s.provider)?.paused);
+  const missingRequiredAccount = (p: SciencePackDetail) =>
+    p.providers.some(s => s.required && (!grant(p.id, s.provider)?.accountId || grant(p.id, s.provider)?.paused));
   const go = (next: HubView) => {
     menu.set(null);
     session.set(null);
+    notice.set(null);
     query.set("");
     detail.set(false);
     tab.set("overview");
@@ -51,17 +73,46 @@ export function usePluginHubState(initial: HubView = "discover", source: PluginH
     if (view() !== "installed") go("installed");
     detail.set(true);
     tab.set("overview");
+    void source.loadDetail?.(id);
   };
   const act = (id: string, action: PackAction) => {
     source.dispatch(id, action);
     if (action.type === "install" && !action.installed && id === selected()) detail.set(false);
   };
   const launch = (message: string, viewer: Viewer) => {
-    if (!session() && current()?.installed) session.set({ message, viewer });
+    const pack = current();
+    if (!pack?.installed) return;
+    if (source.isRpc && launchOptions?.onLaunchPrompt) {
+      launchOptions.onLaunchPrompt({
+        pack,
+        message,
+        viewer,
+        requiredAccountMissing: missingRequiredAccount(pack),
+        openAccountTab: () => {
+          open(pack.id);
+          tab.set("accounts");
+        },
+      });
+      return;
+    }
+    if (!session()) session.set({ message, viewer });
   };
+  const openView = (viewer: Viewer) => {
+    const pack = current();
+    if (!pack?.installed) return;
+    if (source.isRpc && launchOptions?.onOpenSidecar) {
+      launchOptions.onOpenSidecar({ pack, viewer });
+      return;
+    }
+    launch(viewer, viewer);
+  };
+  const loading = () => source.loading?.() ?? false;
+  const error = () => source.error?.() ?? null;
+  const disconnected = () => source.disconnected?.() ?? false;
+  const refresh = () => { void source.refresh?.(); };
   return { data, view, width, size, compact, split, inset, query, category, free, interactive, selected,
-    detail, tab, menu, preview, session, installed, results, index, current, grant, paused, go, open, act,
-    launch, disconnect: source.disconnect };
+    detail, tab, menu, preview, session, notice, loading, error, disconnected, refresh, installed, results,
+    index, current, grant, paused, go, open, act, launch, openView, disconnect: source.disconnect };
 }
 export type Hub = ReturnType<typeof usePluginHubState>;
 export interface HubProps { hub: Hub }

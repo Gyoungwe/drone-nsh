@@ -28,12 +28,19 @@ function Provider(props: PackProps & { service: PackProviderAccount }) {
   const provider = () => props.service.provider;
   const paused = () => !!hub.grant(props.pack.id, provider())?.paused;
   const adding = signal(false);
-  const filled = signal(false);
+  const secretValue = signal("");
   const help = signal(false);
   const add = () => {
-    hub.act(props.pack.id, { type: "addAccount", provider: provider() });
-    filled.set(false);
+    const raw = secretValue().trim();
+    const isEmail = props.service.method === "email";
+    secretValue.set("");
     adding.set(false);
+    hub.act(props.pack.id, {
+      type: "addAccount",
+      provider: provider(),
+      secret: !isEmail && raw ? raw : undefined,
+      email: isEmail && raw ? raw : undefined,
+    });
   };
   const oauth = () => props.service.method === "oauth";
   return <View style={{ ...rule(), gap: SPACE.sm }}>
@@ -45,7 +52,7 @@ function Provider(props: PackProps & { service: PackProviderAccount }) {
       <View style={grow} />
       <If when={!paused()}>
         <V2Button variant="link" disabled={!props.pack.installed} testID={"pause-" + provider()}
-          onPress={() => { adding.set(false); filled.set(false); hub.act(props.pack.id, { type: "pause", provider: provider() }); }}>
+          onPress={() => { adding.set(false); secretValue.set(""); hub.act(props.pack.id, { type: "pause", provider: provider() }); }}>
           {copy("simulateADomainChange")}
         </V2Button>
       </If>
@@ -66,7 +73,7 @@ function Provider(props: PackProps & { service: PackProviderAccount }) {
     <If when={!paused()}>
       <View style={wrap}>
         <V2Button variant="secondary" size="sm" disabled={!props.pack.installed} testID={"add-" + provider()}
-          onPress={() => { if (oauth()) add(); else { filled.set(false); adding.update(v => !v); } }}>
+          onPress={() => { if (oauth()) add(); else { secretValue.set(""); adding.update(v => !v); } }}>
           {oauth() ? copy("demoConnection") : adding() ? copy("cancel") : props.service.method === "email" ? copy("testEmail") : copy("addTestKey")}
         </V2Button>
         <If when={props.service.method === "key"}>
@@ -76,9 +83,9 @@ function Provider(props: PackProps & { service: PackProviderAccount }) {
       <If when={help()}><Text style={note()}>{provider() + copy("requestAKeyInProviderSettings")}</Text></If>
       <If when={adding()}>
         <View style={wrap}>
-          <Input masked autoComplete="off" placeholder={copy("dummyValuesOnly")}
-            testID="demo-secret" style={{ ...fieldStyle(), width: 212 }} focusVisibleStyle={inputFocusStyle()} onChange={e => filled.set(!!e.value.trim())} />
-          <V2Button disabled={!filled()} onPress={add} testID="demo-save">{copy("addTestAccount")}</V2Button>
+          <Input masked={props.service.method !== "email"} autoComplete="off" value={secretValue()} placeholder={copy("dummyValuesOnly")}
+            testID="demo-secret" style={{ ...fieldStyle(), width: 212 }} focusVisibleStyle={inputFocusStyle()} onChange={e => secretValue.set(e.value)} />
+          <V2Button disabled={!secretValue().trim()} onPress={add} testID="demo-save">{copy("addTestAccount")}</V2Button>
         </View>
       </If>
     </If>

@@ -121,6 +121,12 @@ const labels = {
   clearPackPermissionsLabel: ["清空本包权限？", "Clear pack permissions?"],
   confirm: ["确认清空", "Confirm"],
   onlyExclusiveRulesWillBeRevoked: ["仅撤销独占规则，共 ", "Only exclusive rules will be revoked · "],
+  rpcLoadFailed: ["无法加载插件中心数据，请检查连接后重试。", "Failed to load plugins. Check connection and retry."],
+  rpcDisconnected: ["与后台断开连接，已暂停本地授权状态，重连后自动恢复。", "Disconnected from host. Local grants are cleared until reconnected."],
+  rpcRetry: ["重试", "Retry"],
+  legacyFallbackNotice: ["当前后台版本暂不支持科研插件包，已自动切换到组件视图。", "Current host version does not support plugin packs; showing component shelves."],
+  selectProjectFirst: ["请先在左侧选择一个项目空间，再运行科研示例。", "Select a project workspace first before launching an example."],
+  accountRequiredToLaunch: ["此示例需要先连接必需账号，已为你打开账号配置。", "Connect the required account first; opened the Accounts tab."],
  } as const satisfies Record<string, Localized>;
 
 export const copy = (key: keyof typeof labels) => local(labels[key]);

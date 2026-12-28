@@ -10,6 +10,7 @@ import { restoreStage } from "../screens/shell/stage-dismiss";
 import { workbenchWindowRegistry } from "../screens/shell/workbench-window-registry";
 import { surfaceProps } from "../theme";
 import { DockRegistryPanelContent } from "./DockPanelContent";
+import { SidecarDockPanel } from "./SidecarDockPanel";
 import type { DroneAppController } from "./use-drone-app";
 import type { createMemoryLifecycleWiring } from "./memory-lifecycle-wiring";
 import { resolveSessionProjectCwd } from "./session-workspace-focus";
@@ -122,6 +123,19 @@ export function createDockPanelRenderer(deps: DockPanelRendererDeps): PanelRende
           linkage={deps.linkage}
           memoryWiring={deps.memoryWiring}
           sessionId={parsed.arg}
+        />
+      );
+    }
+    if (parsed.kind === "sidecar" && parsed.arg) {
+      return (
+        <SidecarDockPanel
+          testID={ctx.windowId === "main" ? undefined : `tearoff-sidecar-${parsed.arg}`}
+          instanceId={parsed.arg}
+          app={deps.app}
+          onReviewSnippet={({ text, locator }) => {
+            const label = locator ? `[${locator}] ${text}` : text;
+            deps.linkage.pendingQuote.set({ text: label, source: "sidecar" } as never);
+          }}
         />
       );
     }

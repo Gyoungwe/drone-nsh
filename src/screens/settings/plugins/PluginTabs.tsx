@@ -63,7 +63,7 @@ export function PluginTabs(props: PackProps) {
           <Text style={note()}>{viewer().owner === props.pack.id ? copy("includedIdle") : copy("sharedIdle")}</Text>
         </View>
         <V2Button variant={props.pack.views[0]?.id === viewer().id ? "primary" : "secondary"} disabled={disabled()}
-          testID={"open-" + viewer().id} onPress={() => hub.launch(copy("openTheProjectDemoRecord"), viewer().id)}>
+          testID={"open-" + viewer().id} onPress={() => hub.openView(viewer().id)}>
           {copy("openSplitView")}
         </V2Button>
       </View>}</Each>

@@ -49,7 +49,8 @@ export interface PluginHubState {
 export type PackAction =
   | { type: "install"; installed: boolean }
   | { type: "switch"; provider: string; accountId?: string }
-  | { type: "pause" | "sign" | "addAccount"; provider: string }
+  | { type: "pause" | "sign"; provider: string }
+  | { type: "addAccount"; provider: string; secret?: string; email?: string; label?: string }
   | { type: "skill" | "refresh"; id: string }
   | { type: "revoke"; id?: string };
 
@@ -59,4 +60,23 @@ export interface PluginHubDataSource {
   snapshot: () => PluginHubState;
   dispatch: (packId: string, action: PackAction) => void;
   disconnect: (provider: string) => void;
+  readonly isRpc?: boolean;
+  readonly loading?: () => boolean;
+  readonly error?: () => string | null;
+  readonly unsupported?: () => boolean;
+  readonly disconnected?: () => boolean;
+  readonly refresh?: () => Promise<void> | void;
+  readonly loadDetail?: (packId: string) => Promise<void> | void;
+  readonly readSkillDoc?: (packId: string, skillId: string) => Promise<string | null>;
+  readonly openSidecar?: (packId: string, viewId: Viewer, sessionId?: string) => Promise<{
+    readonly instanceId: string;
+    readonly pluginKey: string;
+    readonly viewId: string;
+    readonly panelKey: string;
+    readonly state: string;
+    readonly url?: string;
+    readonly error?: string;
+  } | null>;
+  readonly stopSidecar?: (input: { readonly instanceId?: string; readonly pluginKey?: string; readonly viewId?: Viewer }) => Promise<void>;
+  readonly dispose?: () => void;
 }

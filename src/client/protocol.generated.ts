@@ -2081,6 +2081,558 @@ export interface NshBotsRpcMethods {
 	"ops.setBotAvatar": (botId: InsectId, avatar: InsectId | null) => Promise<BotSquadronMember>;
 }
 
+// --- types-plugin-accounts.ts ---
+export type PluginAuthMethod = "api_key" | "oauth" | "email";
+export type PluginSecretDelivery = "bearer" | "env" | "header" | "email_param";
+export type PluginGrantStatus = "active" | "paused_domain_drift" | "revoked" | "expired";
+export type PluginConsumerKind = "plugin" | "mcp_server" | "connector";
+export type PluginPermissionBucket = "exclusive" | "shared" | "system";
+export type PluginLocalizedText = readonly [zh: string, en: string];
+
+export interface DomainDriftDiff {
+	readonly addedDomains: readonly string[];
+	readonly removedDomains: readonly string[];
+	readonly addedEnvKeys: readonly string[];
+	readonly removedEnvKeys: readonly string[];
+	readonly previousDelivery?: PluginSecretDelivery;
+	readonly nextDelivery?: PluginSecretDelivery;
+	readonly previousDomainsHash: string;
+	readonly nextDomainsHash: string;
+}
+
+/** Sanitized account DTO: never includes raw secrets, tokens, or credentials. */
+export interface AccountSummaryDto {
+	readonly accountId: string;
+	readonly provider: string;
+	readonly label: string;
+	readonly maskedHint: string;
+	readonly method: PluginAuthMethod;
+	readonly issuer?: string;
+	readonly subject?: string;
+	readonly tenant?: string;
+	readonly createdAt: string;
+	readonly updatedAt?: string;
+	readonly isDefault?: boolean;
+	readonly consumerCount?: number;
+}
+
+export interface GrantSummaryDto {
+	readonly grantId: string;
+	readonly accountId: string;
+	readonly provider: string;
+	readonly consumerKind: PluginConsumerKind;
+	readonly consumerId: string;
+	readonly projectCwd?: string | null;
+	readonly scope: "global" | "project";
+	readonly domains: readonly string[];
+	readonly domainsHash: string;
+	readonly delivery: PluginSecretDelivery;
+	readonly envKeys: readonly string[];
+	readonly revision: string;
+	readonly status: PluginGrantStatus;
+	readonly driftDiff?: DomainDriftDiff | null;
+	readonly grantedAt: string;
+	readonly updatedAt?: string;
+}
+
+export interface PluginPermissionRuleDto {
+	readonly ruleId: string;
+	readonly label: PluginLocalizedText;
+	readonly scope: PluginPermissionBucket;
+	readonly action: string;
+	readonly subject: string;
+	readonly source?: string;
+	readonly createdAt?: string;
+	readonly revocable: boolean;
+}
+
+export type AccountsListInput = {
+	readonly provider?: string;
+	readonly cwd?: string;
+	readonly consumerId?: string;
+};
+export type AccountsListResult = {
+	readonly revision: number;
+	readonly accounts: readonly AccountSummaryDto[];
+	readonly grants: readonly GrantSummaryDto[];
+};
+
+export interface AccountsConnectInput {
+	readonly provider: string;
+	readonly label?: string;
+	readonly method: PluginAuthMethod;
+	readonly secret?: string;
+	readonly email?: string;
+	readonly metadata?: Readonly<Record<string, string>>;
+	readonly consumerKind?: PluginConsumerKind;
+	readonly consumerId?: string;
+	readonly projectCwd?: string;
+	readonly scope?: "global" | "project";
+	readonly domains?: readonly string[];
+	readonly envKeys?: readonly string[];
+	readonly delivery?: PluginSecretDelivery;
+	readonly revision?: string;
+}
+
+export interface AccountsConnectResult {
+	readonly ok: true;
+	readonly account: AccountSummaryDto;
+	readonly grant?: GrantSummaryDto;
+	readonly authorizationUrl?: string;
+}
+export interface AccountsSwitchInput {
+	readonly provider: string;
+	readonly accountId: string;
+	readonly consumerKind: PluginConsumerKind;
+	readonly consumerId: string;
+	readonly projectCwd?: string;
+	readonly scope?: "global" | "project";
+}
+export interface AccountsSwitchResult {
+	readonly ok: true;
+	readonly grant: GrantSummaryDto;
+	readonly generation: number;
+}
+
+export interface AccountsRevokeInput {
+	readonly grantId?: string;
+	readonly provider?: string;
+	readonly consumerId?: string;
+	readonly projectCwd?: string;
+}
+
+export interface AccountsRevokeResult {
+	readonly ok: true;
+	readonly revokedGrantIds: readonly string[];
+}
+
+export interface AccountsResignInput {
+	readonly grantId: string;
+	readonly expectedDomainsHash: string;
+	readonly revision?: string;
+}
+
+export interface AccountsResignResult {
+	readonly ok: true;
+	readonly grant: GrantSummaryDto;
+}
+
+export interface AccountsDisconnectProviderInput {
+	readonly provider: string;
+	readonly accountId?: string;
+}
+
+export interface AccountsDisconnectProviderResult {
+	readonly ok: true;
+	readonly provider: string;
+	readonly removedAccountIds: readonly string[];
+	readonly revokedGrantIds: readonly string[];
+	readonly remoteRevokeStatus: "revoked" | "not_applicable" | "failed";
+	readonly remoteRevokeError?: string;
+}
+
+export interface AccountMigrationItemDto {
+	readonly itemId: string;
+	readonly sourceKind: "mcp_json" | "connector" | "oauth_store" | "zotero_v1";
+	readonly sourcePath: string;
+	readonly provider: string;
+	readonly serverOrConsumerId: string;
+	readonly secretKeys: readonly string[];
+	readonly referenceCount: number;
+	readonly canAutoMigrate: boolean;
+	readonly reason?: string;
+}
+
+export interface AccountsMigrationPlanResult {
+	readonly planId: string;
+	readonly generatedAt: string;
+	readonly items: readonly AccountMigrationItemDto[];
+	readonly totalSecrets: number;
+}
+
+export interface AccountsRunMigrationInput {
+	readonly planId: string;
+	readonly itemIds?: readonly string[];
+}
+
+export interface AccountsRunMigrationResult {
+	readonly ok: boolean;
+	readonly migratedIds: readonly string[];
+	readonly skippedIds: readonly string[];
+	readonly failed: ReadonlyArray<{ readonly itemId: string; readonly error: string }>;
+}
+
+export interface PluginsListPermissionsInput {
+	readonly installId?: string;
+	readonly pluginKey?: string;
+	readonly cwd?: string;
+}
+
+export interface PluginsListPermissionsResult {
+	readonly mtimeMs: number;
+	readonly rules: readonly PluginPermissionRuleDto[];
+}
+
+export interface PluginsRevokePermissionInput {
+	readonly installId: string;
+	readonly ruleId: string;
+	readonly expectedMtimeMs: number;
+}
+
+export interface PluginsRevokePermissionResult {
+	readonly ok: true;
+	readonly ruleId: string;
+	readonly mtimeMs: number;
+}
+
+export interface PluginsClearPermissionsInput {
+	readonly installId: string;
+	readonly expectedMtimeMs: number;
+}
+
+export interface PluginsClearPermissionsResult {
+	readonly ok: true;
+	readonly clearedCount: number;
+	readonly mtimeMs: number;
+}
+
+export interface AccountsChangedEvent {
+	readonly type: "accounts.changed";
+	readonly scope: "global" | "project";
+	readonly revision: number;
+	readonly provider?: string;
+	readonly accountId?: string;
+	readonly grantId?: string;
+	readonly status?: PluginGrantStatus;
+}
+
+export interface NshPluginAccountsRpcMethods {
+	"accounts.list": (input?: AccountsListInput) => Promise<AccountsListResult>;
+	"accounts.connect": (input: AccountsConnectInput) => Promise<AccountsConnectResult>;
+	"accounts.switch": (input: AccountsSwitchInput) => Promise<AccountsSwitchResult>;
+	"accounts.revoke": (input: AccountsRevokeInput) => Promise<AccountsRevokeResult>;
+	"accounts.resign": (input: AccountsResignInput) => Promise<AccountsResignResult>;
+	"accounts.disconnectProvider": (
+		input: AccountsDisconnectProviderInput,
+	) => Promise<AccountsDisconnectProviderResult>;
+	"accounts.migrationPlan": () => Promise<AccountsMigrationPlanResult>;
+	"accounts.runMigration": (input: AccountsRunMigrationInput) => Promise<AccountsRunMigrationResult>;
+	"plugins.listPermissions": (input: PluginsListPermissionsInput) => Promise<PluginsListPermissionsResult>;
+	"plugins.revokePermission": (input: PluginsRevokePermissionInput) => Promise<PluginsRevokePermissionResult>;
+	"plugins.clearPermissions": (input: PluginsClearPermissionsInput) => Promise<PluginsClearPermissionsResult>;
+}
+
+// --- types-plugins.ts ---
+export type PluginSourceKind = "builtin_pack" | "github" | "local_dir";
+export type PluginScope = "global" | "project";
+export type PluginAccountStatus = "not_required" | "ready" | "missing" | "paused_drift" | "expired";
+export type PluginHealthStatus = "healthy" | "degraded" | "stopped" | "error";
+export type PluginViewerKind = "citations" | "dataset" | (string & {});
+export type PluginSidecarState = "idle" | "starting" | "running" | "failed" | "stopped";
+
+export interface PluginCommandDto {
+	readonly name: string;
+	readonly task: PluginLocalizedText;
+	readonly description?: PluginLocalizedText;
+	readonly skillIds?: readonly string[];
+	readonly requiresProvider?: string;
+}
+
+export interface PluginProviderRequirementDto {
+	readonly provider: string;
+	readonly displayName?: PluginLocalizedText;
+	readonly domains: readonly string[];
+	readonly method: PluginAuthMethod;
+	readonly delivery: PluginSecretDelivery;
+	readonly envKeys: readonly string[];
+	readonly required: boolean;
+	readonly keyGuideUrl?: string;
+	readonly privacyNote?: string;
+}
+
+export interface PluginSkillItemDto {
+	readonly id: string;
+	readonly name: string;
+	readonly enabled: boolean;
+	readonly hasScripts: boolean;
+	readonly description?: string;
+	readonly summary?: string;
+	readonly license?: string;
+	readonly readableDoc: boolean;
+	readonly ownerCount?: number;
+}
+
+export interface PluginMcpServerDto {
+	readonly id: string;
+	readonly transport: "stdio" | "streamable-http" | "https";
+	readonly exposure: "deferred" | "codemode";
+	readonly state: "idle" | "running" | "error";
+	readonly provider?: string;
+	readonly url?: string;
+	readonly command?: string;
+	readonly args?: readonly string[];
+	readonly toolCount: number;
+	readonly toolsLoaded: boolean;
+	readonly tools?: readonly string[];
+	readonly error?: string;
+}
+
+export interface PluginUiViewDto {
+	readonly id: PluginViewerKind;
+	readonly name: string;
+	readonly ownerPluginKey: string;
+	readonly state: PluginSidecarState;
+	readonly compatible: boolean;
+	readonly unavailableReason?: string;
+	readonly panelKey?: string;
+}
+
+export interface PluginAvailabilityDto {
+	readonly installed: boolean;
+	readonly enabledInProject: boolean;
+	readonly accountStatus: PluginAccountStatus;
+	readonly health: PluginHealthStatus;
+	readonly unavailableReasons?: readonly string[];
+}
+
+export interface PluginBaseMeta {
+	readonly pluginKey: string;
+	readonly sourceKey: string;
+	readonly name: PluginLocalizedText;
+	readonly category: PluginLocalizedText;
+	readonly description: PluginLocalizedText;
+	readonly version: string;
+	readonly license: string;
+}
+
+export interface PluginCatalogPackDto extends PluginBaseMeta {
+	readonly packId: string;
+	readonly iconIndex: number;
+	readonly sourcesSummary: string;
+	readonly prompts: readonly PluginLocalizedText[];
+	readonly commands: readonly PluginCommandDto[];
+	readonly skillCount: number;
+	readonly mcpCount: number;
+	readonly viewCount: number;
+	readonly requiresAccount: boolean;
+	readonly installed: boolean;
+	readonly installId?: string;
+}
+
+export interface PluginInstalledSummaryDto extends PluginBaseMeta {
+	readonly installId: string;
+	readonly sourceKind: PluginSourceKind;
+	readonly revision: string;
+	readonly scope: PluginScope;
+	readonly enabled: boolean;
+	readonly installedAt: string;
+	readonly updatedAt: string;
+	readonly availability: PluginAvailabilityDto;
+	readonly skillCount: number;
+	readonly mcpCount: number;
+	readonly viewCount: number;
+}
+
+export interface PluginDetailDto extends PluginBaseMeta {
+	readonly installId?: string;
+	readonly revision?: string;
+	readonly sourcesSummary: string;
+	readonly availability: PluginAvailabilityDto;
+	readonly prompts: readonly PluginLocalizedText[];
+	readonly commands: readonly PluginCommandDto[];
+	readonly providers: readonly PluginProviderRequirementDto[];
+	readonly accounts: readonly AccountSummaryDto[];
+	readonly grants: readonly GrantSummaryDto[];
+	readonly skills: readonly PluginSkillItemDto[];
+	readonly mcpServers: readonly PluginMcpServerDto[];
+	readonly permissions: readonly PluginPermissionRuleDto[];
+	readonly permissionsMtimeMs?: number;
+	readonly views: readonly PluginUiViewDto[];
+}
+
+export interface PluginPreviewRiskDto {
+	readonly severity: "block" | "warn" | "info";
+	readonly code: string;
+	readonly path?: string;
+	readonly message: string;
+}
+
+export interface PluginPreviewDiffDto {
+	readonly previousRevision?: string;
+	readonly nextRevision: string;
+	readonly addedSkills: readonly string[];
+	readonly removedSkills: readonly string[];
+	readonly addedDomains: readonly string[];
+	readonly removedDomains: readonly string[];
+}
+
+export interface PluginPreviewResult {
+	readonly previewDigest: string;
+	readonly sourceKind: PluginSourceKind;
+	readonly sourceKey: string;
+	readonly pluginKey: string;
+	readonly name: PluginLocalizedText;
+	readonly version: string;
+	readonly license: string;
+	readonly blocked: boolean;
+	readonly domains: readonly string[];
+	readonly executableFiles: readonly string[];
+	readonly writePermissions: readonly string[];
+	readonly risks: readonly PluginPreviewRiskDto[];
+	readonly prompts: readonly PluginLocalizedText[];
+	readonly commands: readonly PluginCommandDto[];
+	readonly skillIds: readonly string[];
+	readonly mcpServerIds: readonly string[];
+	readonly viewIds: readonly string[];
+	readonly diff?: PluginPreviewDiffDto;
+	readonly subPackages?: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+}
+
+export type PluginsCatalogInput = {
+	readonly category?: string;
+	readonly query?: string;
+	readonly requiresAccount?: boolean;
+	readonly hasViews?: boolean;
+	readonly refresh?: boolean;
+};
+export type PluginsCatalogResult = {
+	readonly catalogRevision: string;
+	readonly packs: readonly PluginCatalogPackDto[];
+};
+export type PluginsListInput = { readonly cwd?: string; readonly includeDisabled?: boolean };
+export type PluginsListResult = {
+	readonly revision: number;
+	readonly items: readonly PluginInstalledSummaryDto[];
+	readonly looseComponentCount: number;
+	readonly summary: {
+		readonly total: number;
+		readonly ready: number;
+		readonly needsAttention: number;
+		readonly disabled: number;
+	};
+};
+export type PluginsGetDetailInput = {
+	readonly pluginKey?: string;
+	readonly installId?: string;
+	readonly cwd?: string;
+	readonly includeMcpTools?: boolean;
+};
+export type PluginsPreviewInput = {
+	readonly source: string;
+	readonly subPackage?: string;
+	readonly scope?: PluginScope;
+	readonly projectCwd?: string;
+};
+export type PluginsInstallInput = PluginsPreviewInput & { readonly previewDigest: string };
+export type PluginsUpdateInput = {
+	readonly installId: string;
+	readonly previewDigest: string;
+	readonly source?: string;
+};
+export type PluginsRemoveInput = { readonly installId: string; readonly removeUserArtifacts?: boolean };
+export type PluginsToggleInput = {
+	readonly installId: string;
+	readonly enabled: boolean;
+	readonly cwd?: string;
+	readonly skillId?: string;
+};
+export type PluginsReadSkillDocInput = {
+	readonly pluginKey: string;
+	readonly skillId: string;
+	readonly maxBytes?: number;
+};
+export type PluginsOpenSidecarInput = {
+	readonly pluginKey: string;
+	readonly viewId: PluginViewerKind;
+	readonly cwd?: string;
+	readonly sessionId?: string;
+};
+export type PluginsStopSidecarInput = {
+	readonly instanceId?: string;
+	readonly pluginKey?: string;
+	readonly viewId?: PluginViewerKind;
+};
+export type PluginsSidecarActionInput = {
+	readonly instanceId: string;
+	readonly action: string;
+	readonly payload?: Readonly<Record<string, unknown>>;
+	readonly expectedRevision?: number;
+};
+export type PluginsSidecarActionResult = {
+	readonly ok: boolean;
+	readonly revision?: number;
+	readonly data?: unknown;
+	readonly error?: string;
+};
+export type PluginsInstallResult = {
+	readonly ok: true;
+	readonly installId: string;
+	readonly pluginKey: string;
+	readonly revision: string;
+	readonly registryRevision: number;
+	readonly summary: PluginInstalledSummaryDto;
+};
+export type PluginsRemoveResult = {
+	readonly ok: true;
+	readonly installId: string;
+	readonly removedComponents: readonly string[];
+	readonly retainedSharedComponents: readonly string[];
+	readonly registryRevision: number;
+};
+export type PluginsToggleResult = {
+	readonly ok: true;
+	readonly installId: string;
+	readonly enabled: boolean;
+	readonly registryRevision: number;
+};
+export type PluginsReadSkillDocResult = {
+	readonly pluginKey: string;
+	readonly skillId: string;
+	readonly content: string;
+	readonly truncated: boolean;
+	readonly totalBytes: number;
+};
+export type PluginsSidecarStatusDto = {
+	readonly instanceId: string;
+	readonly pluginKey: string;
+	readonly viewId: PluginViewerKind;
+	readonly panelKey: string;
+	readonly state: PluginSidecarState;
+	readonly url?: string;
+	readonly error?: string;
+};
+export type PluginRpcScopeRef = {
+	readonly scope: PluginScope;
+	readonly revision: number;
+	readonly installId?: string;
+};
+export type PluginsChangedEvent = PluginRpcScopeRef & {
+	readonly type: "plugins.changed";
+	readonly pluginKey?: string;
+	readonly status?: "installed" | "updated" | "removed" | "toggled";
+};
+export type SidecarStatusChangedEvent = PluginRpcScopeRef & {
+	readonly type: "sidecar.statusChanged";
+	readonly instanceId: string;
+	readonly viewId: PluginViewerKind;
+	readonly status: PluginSidecarState;
+};
+export interface NshPluginsRpcMethods {
+	"plugins.catalog": (input?: PluginsCatalogInput) => Promise<PluginsCatalogResult>;
+	"plugins.list": (input?: PluginsListInput) => Promise<PluginsListResult>;
+	"plugins.getDetail": (input: PluginsGetDetailInput) => Promise<PluginDetailDto>;
+	"plugins.preview": (input: PluginsPreviewInput) => Promise<PluginPreviewResult>;
+	"plugins.install": (input: PluginsInstallInput) => Promise<PluginsInstallResult>;
+	"plugins.update": (input: PluginsUpdateInput) => Promise<PluginsInstallResult>;
+	"plugins.remove": (input: PluginsRemoveInput) => Promise<PluginsRemoveResult>;
+	"plugins.toggle": (input: PluginsToggleInput) => Promise<PluginsToggleResult>;
+	"plugins.readSkillDoc": (input: PluginsReadSkillDocInput) => Promise<PluginsReadSkillDocResult>;
+	"plugins.openSidecar": (input: PluginsOpenSidecarInput) => Promise<PluginsSidecarStatusDto>;
+	"plugins.stopSidecar": (input: PluginsStopSidecarInput) => Promise<{ readonly ok: true }>;
+	"plugins.sidecarStatus": (input?: PluginsStopSidecarInput) => Promise<readonly PluginsSidecarStatusDto[]>;
+	"plugins.sidecarAction": (input: PluginsSidecarActionInput) => Promise<PluginsSidecarActionResult>;
+}
+
 // --- host-types.ts ---
 export interface StatusBarItem {
 	readonly id: string;
@@ -2353,7 +2905,10 @@ export type DroneEvent =
 	| SlideRuntimeProgressEvent
 	| MemoryLedgerChangedEvent
 	| KnowledgeActivityEvent
-	| RemoteBindingUpdatedEvent;
+	| RemoteBindingUpdatedEvent
+	| PluginsChangedEvent
+	| AccountsChangedEvent
+	| SidecarStatusChangedEvent;
 
 export interface NshRpcV0403Methods
 	extends NshAuthRpcMethods,
@@ -2361,6 +2916,8 @@ export interface NshRpcV0403Methods
 		NshKnowledgeRpcMethods,
 		NshLocalEmbedRpcMethods,
 		NshMemoryLifecycleRpcMethods,
+		NshPluginAccountsRpcMethods,
+		NshPluginsRpcMethods,
 		NshRemoteRpcMethods,
 		NshResearchLedgerRpcMethods,
 		NshSlidesRpcMethods,
