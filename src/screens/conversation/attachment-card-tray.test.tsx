@@ -5,8 +5,10 @@ import {
   classifyAttachmentCategory,
   clearAttachmentThumbnailCache,
   COMPOSER_THUMB_MAX_WIDTH,
+  evictAttachmentThumbnail,
   getAttachmentThumbnailCacheSize,
   NATIVE_FALLBACK_MAX_BYTES,
+  peekAttachmentThumbnailSrc,
   resolveAttachmentIconName,
   resolveAttachmentThumbnailSrc,
 } from "./attachment-card-model";
@@ -94,6 +96,19 @@ describe("Item #675 attachment-card-model unit tests", () => {
     expect(r2.src).toBe(TINY_PNG);
     expect(rpcCalls).toBe(1);
     expect(getAttachmentThumbnailCacheSize()).toBeGreaterThanOrEqual(2);
+
+    // 5. Rejects SVG data URIs (strict raster-only), isolates cache across clients, and supports peek/evict
+    const svgRes = await resolveAttachmentThumbnailSrc({
+      path: "data:image/svg+xml;base64,PHN2Zy8+",
+    });
+    expect(svgRes.src).toBeNull();
+    expect(svgRes.error).toBe("unsupported_data_uri");
+
+    expect(peekAttachmentThumbnailSrc({ path: cjkPath, client })?.src).toBe(TINY_PNG);
+    const otherClient = { workspace: {} } as unknown as DroneClient;
+    expect(peekAttachmentThumbnailSrc({ path: cjkPath, client: otherClient })).toBeNull();
+    evictAttachmentThumbnail({ path: cjkPath, client });
+    expect(peekAttachmentThumbnailSrc({ path: cjkPath, client })).toBeNull();
   });
 });
 
@@ -110,10 +125,10 @@ describe("Item #675 AttachmentCardTray & SentMessageAttachments UI harness", () 
     await app.waitFor("id:attachment-image-img-hash");
     await app.waitFor("id:attachment-image-fallback-img-broken");
 
-    // 1. CJK + spaces/parens/hash images call readAttachmentThumbnail(maxWidth: 160), never file://
+    // 1. CJK + spaces/parens/hash images call readAttachmentThumbnail(maxWidth: 160) with sessionId+cwd, never file://
     const probeText = app.texts().join("\n");
-    expect(probeText).toContain("/Users/test/Downloads/微信图片_2026122720 (副本 1).jpg@160");
-    expect(probeText).toContain("/tmp/Fig #1 [final] 100%.png@160");
+    expect(probeText).toContain("/Users/test/Downloads/微信图片_2026122720 (副本 1).jpg@160|sid=sess-tray|cwd=/Users/test/workspace");
+    expect(probeText).toContain("/tmp/Fig #1 [final] 100%.png@160|sid=sess-tray|cwd=/Users/test/workspace");
     expect(probeText).not.toContain("file://");
 
     // 2. All 3 image + 3 document cards strictly equal height 56px, distinct semantic badges, zero underline
@@ -154,28 +169,35 @@ describe("Item #675 AttachmentCardTray & SentMessageAttachments UI harness", () 
     await new Promise((r) => setTimeout(r, 20));
     expect(app.shows("id:inline-gallery-lightbox")).toBe(false);
 
-    // 5. Removing single item does not trigger preview and keeps remaining items intact
+    // 5. Removing single item (crossing 9 -> 8 reflow) does not trigger preview or re-fetch cached thumbnails
+    const thumbsBeforeRemove = app.texts("id:probe-thumb-calls").join("");
     await app.press("id:attachment-remove-doc-csv");
-    await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 30));
     expect(app.shows("id:attachment-chip-doc-csv")).toBe(false);
     expect(app.shows("id:attachment-chip-doc-pdf")).toBe(true);
     expect(app.shows("id:attachment-chip-img-wechat")).toBe(true);
+    expect(app.shows("id:attachment-image-img-wechat")).toBe(true);
     expect(app.texts().join("\n")).not.toContain("preview:doc-csv");
+    expect(app.texts("id:probe-thumb-calls").join("")).toBe(thumbsBeforeRemove);
 
-    // 6. Home ResearchComposer can pick an image attachment and open Lightbox too
+    // 6. Home ResearchComposer can pick an image attachment and open Lightbox too (and close via Escape)
     await app.press("id:research-composer-card >> id:composer-attach-btn");
     await app.waitFor("id:research-composer-card >> id:attachment-chip-home-img-1");
     await app.press("id:research-composer-card >> id:attachment-chip-home-img-1");
     await app.waitFor("id:inline-gallery-lightbox");
-    await app.press("id:inline-gallery-lightbox-close");
-    await new Promise((r) => setTimeout(r, 20));
+    await app.keyboard.press("escape");
+    await new Promise((r) => setTimeout(r, 30));
+    expect(app.shows("id:inline-gallery-lightbox")).toBe(false);
 
-    // 7. Sent MessageRow & MobileChatMessageRow render msg-attachments without raw [Attachments: ...] leakage
+    // 7. Sent MessageRow & MobileChatMessageRow render msg-attachments (incl. bracketed filenames) without raw path leaks,
+    //    and forged prose `[Attachments: none]` is preserved verbatim without fabricating attachment cards
     expect(app.shows("id:msg-attachments-msg-sent-1")).toBe(true);
     expect(app.shows("id:msg-attachments-msg-mobile-1")).toBe(true);
+    expect(app.shows("id:msg-attachments-msg-mobile-forged")).toBe(false);
     const allTexts = app.texts().join("\n");
-    expect(allTexts).not.toContain("[Attachments:");
+    expect(allTexts).not.toContain("[Attachments: /");
     expect(allTexts).toContain("移动端查看附件");
+    expect(allTexts).toContain("普通正文保留 [Attachments: none]");
 
     // Clicking sent image opens Lightbox; clicking sent PDF triggers onOpenAttachment
     await app.press("id:msg-attachment-msg-sent-1-0");

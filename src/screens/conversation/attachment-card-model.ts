@@ -14,7 +14,7 @@ const THUMB_CACHE_MAX_ENTRIES = 96;
 const THUMB_CACHE_MAX_BYTES = 8 * 1024 * 1024;
 
 const SAFE_DATA_IMAGE_RE =
-  /^data:image\/(?:(?:png|jpeg|jpg|webp|gif|bmp|x-icon|svg\+xml);base64,[A-Za-z0-9+/=]+|svg\+xml;utf8,[^<>]+)$/i;
+  /^data:image\/(?:png|jpeg|jpg|webp|gif|bmp|avif|x-icon);base64,[A-Za-z0-9+/=]+$/i;
 
 const IMAGE_EXTS = new Set([
   "png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff", "avif", "heic", "ico",
@@ -90,10 +90,28 @@ interface CacheEntry {
 
 const thumbCache = new Map<string, CacheEntry>();
 const inflightRequests = new Map<string, Promise<AttachmentThumbnailResult>>();
+const clientIds = new WeakMap<object, number>();
+let nextClientId = 1;
 let thumbCacheBytes = 0;
 
-function makeCacheKey(decodedPath: string, maxWidth: number, sessionId?: string, cwd?: string): string {
-  return `${decodedPath}|${maxWidth}|${sessionId ?? ""}|${cwd ?? ""}`;
+function getClientCacheId(client?: DroneClient): number {
+  if (!client || typeof client !== "object") return 0;
+  let id = clientIds.get(client);
+  if (id === undefined) {
+    id = nextClientId++;
+    clientIds.set(client, id);
+  }
+  return id;
+}
+
+function makeCacheKey(
+  decodedPath: string,
+  maxWidth: number,
+  sessionId?: string,
+  cwd?: string,
+  client?: DroneClient,
+): string {
+  return JSON.stringify([getClientCacheId(client), decodedPath, maxWidth, sessionId ?? "", cwd ?? ""]);
 }
 
 function writeThumbCache(key: string, result: AttachmentThumbnailResult): void {
@@ -134,6 +152,42 @@ function isValidDataImage(value: unknown): value is string {
 }
 
 /**
+ * Synchronous LRU cache peek so remounted/reflowed cards reuse cached thumbnails
+ * immediately with zero loading flicker and zero duplicate RPCs.
+ */
+export function peekAttachmentThumbnailSrc(
+  input: Pick<ResolveAttachmentThumbnailInput, "path" | "sessionId" | "cwd" | "maxWidth" | "client">,
+): AttachmentThumbnailResult | null {
+  const raw = input.path.trim();
+  if (!raw) return null;
+  if (/^data:/i.test(raw)) {
+    return isValidDataImage(raw) ? { src: raw, error: null } : null;
+  }
+  const decoded = decodeFileUri(raw);
+  if (!decoded) return null;
+  const key = makeCacheKey(decoded, input.maxWidth ?? COMPOSER_THUMB_MAX_WIDTH, input.sessionId, input.cwd, input.client);
+  const cached = thumbCache.get(key);
+  if (!cached) return null;
+  thumbCache.delete(key);
+  thumbCache.set(key, cached);
+  return cached.result;
+}
+
+/** Evicts a cached thumbnail (e.g. after `<Image onError>`) so corrupt data does not persist. */
+export function evictAttachmentThumbnail(
+  input: Pick<ResolveAttachmentThumbnailInput, "path" | "sessionId" | "cwd" | "maxWidth" | "client">,
+): void {
+  const decoded = decodeFileUri(input.path.trim());
+  if (!decoded) return;
+  const key = makeCacheKey(decoded, input.maxWidth ?? COMPOSER_THUMB_MAX_WIDTH, input.sessionId, input.cwd, input.client);
+  const existing = thumbCache.get(key);
+  if (existing) {
+    thumbCacheBytes -= existing.bytes;
+    thumbCache.delete(key);
+  }
+}
+
+/**
  * Zero-OOM 3-tier attachment thumbnail resolver:
  * 1) Never returns a `file://` URI (avoids NSH fs-sandbox transparent holes & CJK encoding bugs).
  * 2) Prefers `client.workspace.readAttachmentThumbnail({ path, sessionId, cwd, maxWidth })`.
@@ -155,7 +209,7 @@ export async function resolveAttachmentThumbnailSrc(
   if (!decoded) return { src: null, error: "invalid_path" };
 
   const maxWidth = input.maxWidth ?? COMPOSER_THUMB_MAX_WIDTH;
-  const key = makeCacheKey(decoded, maxWidth, input.sessionId, input.cwd);
+  const key = makeCacheKey(decoded, maxWidth, input.sessionId, input.cwd, input.client);
 
   const cached = thumbCache.get(key);
   if (cached) {

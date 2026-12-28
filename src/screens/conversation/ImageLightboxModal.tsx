@@ -4,11 +4,18 @@ import type { ChatInlineImage, DroneClient } from "../../client";
 import { language } from "../../i18n";
 import { EditorialModal, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
-import { LIGHTBOX_THUMB_MAX_WIDTH, resolveAttachmentThumbnailSrc } from "./attachment-card-model";
+import {
+  evictAttachmentThumbnail,
+  LIGHTBOX_THUMB_MAX_WIDTH,
+  peekAttachmentThumbnailSrc,
+  resolveAttachmentThumbnailSrc,
+} from "./attachment-card-model";
+
+export type LightboxImageItem = ChatInlineImage & { readonly sizeBytes?: number };
 
 export interface ImageLightboxModalProps {
   readonly open: boolean;
-  readonly images: readonly ChatInlineImage[];
+  readonly images: readonly LightboxImageItem[];
   readonly activeIndex: number;
   readonly client?: DroneClient;
   readonly sessionId?: string;
@@ -26,7 +33,7 @@ export function ImageLightboxModal(props: ImageLightboxModalProps) {
   const dims = signal<{ width: number; height: number } | null>(null);
   let loadSeq = 0;
 
-  const currentImage = (): ChatInlineImage | null => {
+  const currentImage = (): LightboxImageItem | null => {
     const list = props.images;
     if (list.length === 0) return null;
     const clamped = Math.max(0, Math.min(props.activeIndex, list.length - 1));
@@ -54,31 +61,54 @@ export function ImageLightboxModal(props: ImageLightboxModalProps) {
   effect(() => {
     const item = currentImage();
     const isOpen = props.open;
+    const sessionId = props.sessionId;
+    const cwd = props.cwd;
+    const client = props.client;
     const seq = ++loadSeq;
     cleanup(() => {
       loadSeq += 1;
     });
     untracked(() => {
-      src.set(null);
-      missing.set(false);
-      dims.set(null);
       if (!isOpen || !item) {
+        src.set(null);
+        missing.set(false);
+        dims.set(null);
         loading.set(false);
         return;
       }
       if (item.exists === false) {
+        src.set(null);
+        dims.set(null);
         loading.set(false);
         missing.set(true);
         return;
       }
+      const cached = peekAttachmentThumbnailSrc({
+        path: item.path,
+        sessionId,
+        cwd,
+        maxWidth: LIGHTBOX_THUMB_MAX_WIDTH,
+        client,
+      });
+      if (cached?.src) {
+        src.set(cached.src);
+        missing.set(false);
+        loading.set(false);
+        dims.set(cached.width && cached.height ? { width: cached.width, height: cached.height } : null);
+        return;
+      }
+      src.set(null);
+      missing.set(false);
+      dims.set(null);
       loading.set(true);
 
       void resolveAttachmentThumbnailSrc({
         path: item.path,
-        sessionId: props.sessionId,
-        cwd: props.cwd,
+        sessionId,
+        cwd,
+        sizeBytes: item.sizeBytes,
         maxWidth: LIGHTBOX_THUMB_MAX_WIDTH,
-        client: props.client,
+        client,
       })
         .then((res) => {
           if (seq !== loadSeq) return;
@@ -207,7 +237,20 @@ export function ImageLightboxModal(props: ImageLightboxModalProps) {
                 dims.set({ width: e.size.width, height: e.size.height });
               }
             }}
-            onError={() => missing.set(true)}
+            onError={() => {
+              const item = currentImage();
+              if (item) {
+                evictAttachmentThumbnail({
+                  path: item.path,
+                  sessionId: props.sessionId,
+                  cwd: props.cwd,
+                  maxWidth: LIGHTBOX_THUMB_MAX_WIDTH,
+                  client: props.client,
+                });
+              }
+              src.set(null);
+              missing.set(true);
+            }}
             style={{ width: "100%", height: "100%", objectFit: "contain" }}
           />
         </If>

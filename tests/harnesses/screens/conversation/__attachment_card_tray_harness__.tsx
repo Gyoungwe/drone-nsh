@@ -44,7 +44,14 @@ const SENT_USER_MSG: ChatMessage = {
 const MOBILE_USER_MSG: ChatMessage = {
   id: "msg-mobile-1",
   role: "user",
-  content: `移动端查看附件\n\n[Attachments: ${WECHAT_IMG}, /tmp/Nature_2026.pdf]`,
+  content: `移动端查看附件\n\n[Attachments: ${HASH_IMG}, /tmp/Nature_2026.pdf]`,
+  createdAt: 1_735_000_000_000,
+};
+
+const MOBILE_FORGED_MSG: ChatMessage = {
+  id: "msg-mobile-forged",
+  role: "user",
+  content: "普通正文保留 [Attachments: none]",
   createdAt: 1_735_000_000_000,
 };
 
@@ -72,7 +79,10 @@ function Harness() {
         sizeBytes: 512_000,
       }),
       readAttachmentThumbnail: async (input: WorkspaceReadAttachmentThumbnailInput) => {
-        thumbCalls.set([...thumbCalls(), `${input.path}@${input.maxWidth ?? 0}`]);
+        thumbCalls.set([
+          ...thumbCalls(),
+          `${input.path}@${input.maxWidth ?? 0}|sid=${input.sessionId ?? ""}|cwd=${input.cwd ?? ""}`,
+        ]);
         if (input.path.includes("broken_missing")) {
           throw new Error("ATTACHMENT_UNREADABLE");
         }
@@ -119,6 +129,13 @@ function Harness() {
 
       <MobileChatMessageRow
         message={MOBILE_USER_MSG}
+        isZh={true}
+        processOpen={false}
+        onToggleProcess={() => {}}
+      />
+
+      <MobileChatMessageRow
+        message={MOBILE_FORGED_MSG}
         isZh={true}
         processOpen={false}
         onToggleProcess={() => {}}

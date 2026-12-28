@@ -29,7 +29,45 @@ const UNQUOTED_LOCAL_PATH_RE = new RegExp(
   "gi",
 );
 
-const ATTACHMENTS_BLOCK_RE = /\n*\[Attachments:\s*([^\]]+)\]\s*$/;
+const ATTACHMENTS_BLOCK_PREFIX = "[Attachments:";
+const ATTACHMENT_PATH_PREFIX_RE = /^(?:file:\/\/|\/|~[\\/]|[A-Za-z]:[\\/])/i;
+
+/**
+ * Pure O(N) linear scanner for a trailing `[Attachments: ...]` line.
+ * Avoids polynomial regex backtracking on repeated newlines or spaces.
+ */
+function extractTrailingAttachmentsBlock(
+  content: string,
+): { readonly body: string; readonly payload: string } | null {
+  let end = content.length;
+  while (end > 0) {
+    const ch = content.charCodeAt(end - 1);
+    if (ch === 32 || ch === 9 || ch === 10 || ch === 13) end -= 1;
+    else break;
+  }
+  if (end === 0 || content[end - 1] !== "]") return null;
+
+  const lastNewline = content.lastIndexOf("\n", end - 1);
+  const lineStart = lastNewline + 1;
+  if (!content.startsWith(ATTACHMENTS_BLOCK_PREFIX, lineStart)) return null;
+
+  const payloadStart = lineStart + ATTACHMENTS_BLOCK_PREFIX.length;
+  const payloadEnd = end - 1;
+  if (payloadEnd <= payloadStart) return null;
+
+  const payload = content.slice(payloadStart, payloadEnd);
+  if (payload.includes("\r") || payload.includes("\n")) return null;
+  if (payload.trim().length === 0) return null;
+
+  let bodyEnd = lineStart;
+  while (bodyEnd > 0 && (content[bodyEnd - 1] === "\n" || content[bodyEnd - 1] === "\r")) {
+    bodyEnd -= 1;
+  }
+  return {
+    body: content.slice(0, bodyEnd).trimEnd(),
+    payload,
+  };
+}
 
 /** Returns the final path segment (basename) for Unix or Windows paths. */
 export const fileBasename = pathBasename;
@@ -185,13 +223,21 @@ export function parseUserMessageAttachments(
   };
 
   let body = content;
-  const blockMatch = body.match(ATTACHMENTS_BLOCK_RE);
-  if (blockMatch?.[1]) {
-    body = body.slice(0, blockMatch.index).trimEnd();
+  const block = extractTrailingAttachmentsBlock(body);
+  if (block) {
     // Split on comma followed by a path start so filenames containing commas remain intact.
-    const rawItems = blockMatch[1].split(/,\s*(?=(?:file:\/\/|\/|~\/|[A-Za-z]:[\\/]))/);
-    for (const raw of rawItems) {
-      addPath(raw);
+    const rawItems = block.payload
+      .trim()
+      .split(/,\s*(?=(?:file:\/\/|\/|~[\\/]|[A-Za-z]:[\\/]))/i)
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0);
+    // Only strip and parse when every segment starts with a real local path prefix,
+    // so forged or prose `[Attachments: none]` tags are never swallowed.
+    if (rawItems.length > 0 && rawItems.every((item) => ATTACHMENT_PATH_PREFIX_RE.test(item))) {
+      body = block.body;
+      for (const raw of rawItems) {
+        addPath(raw);
+      }
     }
   }
 

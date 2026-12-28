@@ -1,31 +1,20 @@
 import { cleanup, effect, Image, Scroll, signal, Text, untracked, View, windowSize } from "nsh";
-import type { ChatInlineImage, DroneClient } from "../../client";
+import type { DroneClient } from "../../client";
 import { language } from "../../i18n";
 import { LabelTooltip, PressableRow, UiIcon } from "../../primitives";
-import {
-  attachmentTones,
-  focusRingStyle,
-  palette,
-  RADIUS,
-  resolveWindowSizeClass,
-  SPACE,
-  TYPOGRAPHY,
-} from "../../theme";
+import { attachmentTones, focusRingStyle, palette, RADIUS, resolveWindowSizeClass, SPACE, TYPOGRAPHY } from "../../theme";
 import { abbreviateFileName, formatAttachmentMetaLine } from "./attachment-format";
 import {
-  classifyAttachmentCategory,
-  COMPOSER_THUMB_MAX_WIDTH,
-  resolveAttachmentIconName,
-  resolveAttachmentThumbnailSrc,
+  classifyAttachmentCategory, COMPOSER_THUMB_MAX_WIDTH, evictAttachmentThumbnail,
+  peekAttachmentThumbnailSrc, resolveAttachmentIconName, resolveAttachmentThumbnailSrc,
 } from "./attachment-card-model";
 import type { AttachmentChipItem } from "./composer-state";
 import { isImageAttachment } from "./files";
-import { ImageLightboxModal } from "./ImageLightboxModal";
+import { ImageLightboxModal, type LightboxImageItem } from "./ImageLightboxModal";
 
 export const ATTACHMENT_CARD_HEIGHT = 56;
 const REMOVE_BTN_SIZE = 18;
 const DOC_BADGE_SIZE = 32;
-const WRAP_SCROLL_THRESHOLD = 8;
 
 export interface AttachmentCardTrayProps {
   readonly attachments: readonly AttachmentChipItem[];
@@ -46,10 +35,14 @@ function ComposerImageCard(props: {
   readonly onRemove?: () => void;
 }) {
   const zh = () => language() === "zh";
-  const thumbSrc = signal<string | null>(null);
-  const loading = signal(true);
+  const initialCached = peekAttachmentThumbnailSrc({
+    path: props.att.path, sessionId: props.sessionId, cwd: props.cwd, maxWidth: COMPOSER_THUMB_MAX_WIDTH, client: props.client,
+  });
+  const thumbSrc = signal<string | null>(initialCached?.src ?? null);
+  const loading = signal(!initialCached?.src);
   const failed = signal(false);
   const hovered = signal(false);
+  const removeHovered = signal(false);
   let loadSeq = 0;
 
   effect(() => {
@@ -58,6 +51,13 @@ function ComposerImageCard(props: {
     const seq = ++loadSeq;
     cleanup(() => { loadSeq += 1; });
     untracked(() => {
+      const cached = peekAttachmentThumbnailSrc({ path, sessionId, cwd, maxWidth: COMPOSER_THUMB_MAX_WIDTH, client });
+      if (cached?.src) {
+        thumbSrc.set(cached.src);
+        loading.set(false);
+        failed.set(false);
+        return;
+      }
       loading.set(true);
       failed.set(false);
       thumbSrc.set(null);
@@ -98,7 +98,14 @@ function ComposerImageCard(props: {
           <Image
             testID={`attachment-image-${props.att.id}`}
             src={thumbSrc() ?? ""}
-            onError={() => { thumbSrc.set(null); failed.set(true); }}
+            onError={() => {
+              evictAttachmentThumbnail({
+                path: props.att.path, sessionId: props.sessionId, cwd: props.cwd,
+                maxWidth: COMPOSER_THUMB_MAX_WIDTH, client: props.client,
+              });
+              thumbSrc.set(null);
+              failed.set(true);
+            }}
             style={{ width: ATTACHMENT_CARD_HEIGHT, height: ATTACHMENT_CARD_HEIGHT, objectFit: "cover" }}
           />
         </If>
@@ -121,6 +128,8 @@ function ComposerImageCard(props: {
           accessibilityLabel={zh() ? `移除 ${props.att.name}` : `Remove ${props.att.name}`}
           focusVisibleStyle={focusRingStyle({ offset: 1 })}
           hoverBackground={tones().imageRemoveScrim.bgHover}
+          onMouseEnter={() => removeHovered.set(true)}
+          onMouseLeave={() => removeHovered.set(false)}
           onPress={props.onRemove}
           style={{
             position: "absolute", top: SPACE.xs, right: SPACE.xs,
@@ -128,7 +137,7 @@ function ComposerImageCard(props: {
             borderRadius: RADIUS.pill, borderWidth: 1,
             borderColor: tones().imageRemoveScrim.border,
             backgroundColor: tones().imageRemoveScrim.bg,
-            opacity: props.compact || hovered() ? 1 : 0.85,
+            opacity: props.compact || hovered() || removeHovered() ? 1 : 0.85,
             alignItems: "center", justifyContent: "center",
           }}
         >
@@ -234,12 +243,7 @@ function ComposerDocumentCard(props: {
             alignItems: "center", justifyContent: "center",
           }}
         >
-          <UiIcon
-            name="x"
-            size={10}
-            color={removeHovered() ? tones().docRemoveButton.fgHover : tones().docRemoveButton.fg}
-            strokeWidth={2.2}
-          />
+          <UiIcon name="x" size={10} color={removeHovered() ? tones().docRemoveButton.fgHover : tones().docRemoveButton.fg} strokeWidth={2.2} />
         </PressableRow>
       </If>
     </View>
@@ -247,18 +251,24 @@ function ComposerDocumentCard(props: {
 }
 
 export function AttachmentCardTray(props: AttachmentCardTrayProps) {
-  const lightboxIndex = signal<number | null>(null);
+  const scopeKey = () => props.sessionId ?? "";
+  const lightboxState = signal<{ readonly scope: string; readonly index: number } | null>(null);
+  const lightboxIndex = () => { const s = lightboxState(); return s && s.scope === scopeKey() ? s.index : null; };
+  const setLightboxIndex = (next: number | null) =>
+    lightboxState.set(next === null ? null : { scope: scopeKey(), index: next });
   const sizeClass = () => resolveWindowSizeClass(windowSize().width);
   const isCompact = () => sizeClass() === "compact";
   const isNarrow = () => sizeClass() === "compact" || sizeClass() === "medium";
 
   const imageAttachments = () => props.attachments.filter((att) => isImageAttachment(att));
-  const lightboxImages = (): readonly ChatInlineImage[] =>
-    imageAttachments().map((att) => ({ path: att.path, title: att.name, source: "deliver_files" as const, exists: true }));
+  const lightboxImages = (): readonly LightboxImageItem[] =>
+    imageAttachments().map((att) => ({
+      path: att.path, title: att.name, source: "deliver_files" as const, exists: true, sizeBytes: att.sizeBytes,
+    }));
 
   const openLightboxFor = (att: AttachmentChipItem) => {
     const idx = imageAttachments().findIndex((item) => item.id === att.id);
-    lightboxIndex.set(idx >= 0 ? idx : 0);
+    setLightboxIndex(idx >= 0 ? idx : 0);
   };
 
   const renderCards = () => (
@@ -268,19 +278,14 @@ export function AttachmentCardTray(props: AttachmentCardTrayProps) {
           when={isImageAttachment(att())}
           else={
             <ComposerDocumentCard
-              att={att()}
-              compact={isCompact()}
+              att={att()} compact={isCompact()}
               onPreview={() => props.onPreviewAttachment?.(att())}
               onRemove={props.onRemove ? () => props.onRemove?.(att().id) : undefined}
             />
           }
         >
           <ComposerImageCard
-            att={att()}
-            compact={isCompact()}
-            client={props.client}
-            sessionId={props.sessionId}
-            cwd={props.cwd}
+            att={att()} compact={isCompact()} client={props.client} sessionId={props.sessionId} cwd={props.cwd}
             onOpenLightbox={() => openLightboxFor(att())}
             onRemove={props.onRemove ? () => props.onRemove?.(att().id) : undefined}
           />
@@ -294,18 +299,9 @@ export function AttachmentCardTray(props: AttachmentCardTrayProps) {
       <If
         when={isNarrow()}
         else={
-          <If
-            when={props.attachments.length > WRAP_SCROLL_THRESHOLD}
-            else={
-              <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.sm }}>
-                {renderCards()}
-              </View>
-            }
-          >
-            <Scroll style={{ maxHeight: 124 }} contentStyle={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.sm }}>
-              {renderCards()}
-            </Scroll>
-          </If>
+          <Scroll style={{ maxHeight: 124 }} contentStyle={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.sm }}>
+            {renderCards()}
+          </Scroll>
         }
       >
         <Scroll horizontal={true} style={{ maxHeight: 60 }} contentStyle={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm }}>
@@ -315,14 +311,10 @@ export function AttachmentCardTray(props: AttachmentCardTrayProps) {
 
       <If when={lightboxIndex() !== null && lightboxImages().length > 0}>
         <ImageLightboxModal
-          open={lightboxIndex() !== null}
-          images={lightboxImages()}
-          activeIndex={lightboxIndex() ?? 0}
-          client={props.client}
-          sessionId={props.sessionId}
-          cwd={props.cwd}
-          onChangeIndex={(next) => lightboxIndex.set(next)}
-          onClose={() => lightboxIndex.set(null)}
+          open={lightboxIndex() !== null} images={lightboxImages()} activeIndex={lightboxIndex() ?? 0}
+          client={props.client} sessionId={props.sessionId} cwd={props.cwd}
+          onChangeIndex={(next) => setLightboxIndex(next)}
+          onClose={() => setLightboxIndex(null)}
           onOpenFile={
             props.onPreviewAttachment
               ? (path, title) => {

@@ -18,6 +18,8 @@ import {
 import {
   classifyAttachmentCategory,
   COMPOSER_THUMB_MAX_WIDTH,
+  evictAttachmentThumbnail,
+  peekAttachmentThumbnailSrc,
   resolveAttachmentIconName,
   resolveAttachmentThumbnailSrc,
 } from "./attachment-card-model";
@@ -52,8 +54,12 @@ function SentImageCard(props: {
   readonly cwd?: string;
   readonly onPress: () => void;
 }) {
-  const thumbSrc = signal<string | null>(null);
-  const loading = signal(true);
+  const initialCached = peekAttachmentThumbnailSrc({
+    path: props.item.att.path, sessionId: props.sessionId, cwd: props.cwd,
+    maxWidth: COMPOSER_THUMB_MAX_WIDTH, client: props.client,
+  });
+  const thumbSrc = signal<string | null>(initialCached?.src ?? null);
+  const loading = signal(!initialCached?.src);
   const failed = signal(false);
   let loadSeq = 0;
 
@@ -67,6 +73,13 @@ function SentImageCard(props: {
       loadSeq += 1;
     });
     untracked(() => {
+      const cached = peekAttachmentThumbnailSrc({ path, sessionId, cwd, maxWidth: COMPOSER_THUMB_MAX_WIDTH, client });
+      if (cached?.src) {
+        thumbSrc.set(cached.src);
+        loading.set(false);
+        failed.set(false);
+        return;
+      }
       loading.set(true);
       failed.set(false);
       thumbSrc.set(null);
@@ -114,6 +127,10 @@ function SentImageCard(props: {
         <Image
           src={thumbSrc() ?? ""}
           onError={() => {
+            evictAttachmentThumbnail({
+              path: props.item.att.path, sessionId: props.sessionId, cwd: props.cwd,
+              maxWidth: COMPOSER_THUMB_MAX_WIDTH, client: props.client,
+            });
             thumbSrc.set(null);
             failed.set(true);
           }}
@@ -218,7 +235,14 @@ function SentDocumentCard(props: {
 }
 
 export function SentMessageAttachments(props: SentMessageAttachmentsProps) {
-  const lightboxIndex = signal<number | null>(null);
+  const scopeKey = () => `${props.sessionId ?? ""}\0${props.messageId}`;
+  const lightboxState = signal<{ readonly scope: string; readonly index: number } | null>(null);
+  const lightboxIndex = () => {
+    const s = lightboxState();
+    return s && s.scope === scopeKey() ? s.index : null;
+  };
+  const setLightboxIndex = (next: number | null) =>
+    lightboxState.set(next === null ? null : { scope: scopeKey(), index: next });
   const compact = () => props.compact || resolveWindowSizeClass(windowSize().width) === "compact";
   const imageSize = () => (compact() ? COMPACT_SENT_IMAGE_SIZE : DESKTOP_SENT_IMAGE_SIZE);
 
@@ -254,7 +278,7 @@ export function SentMessageAttachments(props: SentMessageAttachmentsProps) {
                 client={props.client}
                 sessionId={props.sessionId}
                 cwd={props.cwd}
-                onPress={() => lightboxIndex.set(imgIdx())}
+                onPress={() => setLightboxIndex(imgIdx())}
               />
             )}
           </Each>
@@ -287,8 +311,8 @@ export function SentMessageAttachments(props: SentMessageAttachmentsProps) {
           client={props.client}
           sessionId={props.sessionId}
           cwd={props.cwd}
-          onChangeIndex={(next) => lightboxIndex.set(next)}
-          onClose={() => lightboxIndex.set(null)}
+          onChangeIndex={(next) => setLightboxIndex(next)}
+          onClose={() => setLightboxIndex(null)}
           onOpenFile={
             props.onOpenAttachment
               ? (path, title) => props.onOpenAttachment?.({ path, name: title })

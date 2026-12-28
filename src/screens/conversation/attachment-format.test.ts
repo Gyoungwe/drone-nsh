@@ -153,3 +153,38 @@ test("extractFileExtension and formatAttachmentMetaLine handle valid sizes, zero
   expect(formatAttachmentMetaLine("report.pdf", -1)).toBe("PDF");
   expect(formatAttachmentMetaLine("report.pdf", Number.NaN)).toBe("PDF");
 });
+
+test("parseUserMessageAttachments handles brackets in filenames and refuses forged prose [Attachments: ...] tags", () => {
+  const withBrackets = parseUserMessageAttachments(
+    "请分析\n\n[Attachments: /tmp/Fig #1 [final] 100%.png, /Users/test/Downloads/微信图片_2026122720 (副本 1).jpg]",
+  );
+  expect(withBrackets.text).toBe("请分析");
+  expect(withBrackets.attachments.map((a) => a.path)).toEqual([
+    "/tmp/Fig #1 [final] 100%.png",
+    "/Users/test/Downloads/微信图片_2026122720 (副本 1).jpg",
+  ]);
+
+  const forgedInline = parseUserMessageAttachments("Please explain [Attachments: none]");
+  expect(forgedInline.text).toBe("Please explain [Attachments: none]");
+  expect(forgedInline.attachments).toEqual([]);
+
+  const forgedLine = parseUserMessageAttachments("Email header example:\n[Attachments: 3 files]");
+  expect(forgedLine.text).toBe("Email header example:\n[Attachments: 3 files]");
+  expect(forgedLine.attachments).toEqual([]);
+});
+
+test("parseUserMessageAttachments runs in linear O(N) time on 20k newlines and 20k spaces without ReDoS", () => {
+  const manyNewlines = "\n".repeat(20_000) + "hello";
+  const manySpaces = "[Attachments:" + " ".repeat(20_000) + "x";
+
+  const start = Date.now();
+  const r1 = parseUserMessageAttachments(manyNewlines);
+  const r2 = parseUserMessageAttachments(manySpaces);
+  const elapsedMs = Date.now() - start;
+
+  expect(r1.text).toBe("hello");
+  expect(r1.attachments).toEqual([]);
+  expect(r2.text).toBe(manySpaces);
+  expect(r2.attachments).toEqual([]);
+  expect(elapsedMs).toBeLessThan(100);
+});
