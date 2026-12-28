@@ -50,10 +50,10 @@ export function I668InspectorRemoteFilesHarness() {
           },
         ];
 
-  const initialBinding: ProjectRemoteBinding | null =
+  const initialBinding: ProjectRemoteBinding | undefined =
     scenario === "stateC" || scenario === "offline"
       ? { hostId: "hpc-gpu", remoteDir: "/data/projects/lung-atlas", source: "manual" }
-      : null;
+      : undefined;
 
   const projects = signal<ProjectSpaceWithRemoteBinding[]>([
     {
@@ -94,9 +94,9 @@ export function I668InspectorRemoteFilesHarness() {
       ...baseClient.ops,
       setProjectRemoteBinding: async (projectId: string, binding: SetProjectRemoteBindingInput | null) => {
         lastBound.set(JSON.stringify({ projectId, binding }));
-        const nextBinding: ProjectRemoteBinding | null = binding
+        const nextBinding: ProjectRemoteBinding | undefined = binding
           ? { hostId: binding.hostId, remoteDir: binding.remoteDir, source: "manual" }
-          : null;
+          : undefined;
         const updated: ProjectSpaceWithRemoteBinding = {
           ...projects()[0]!,
           remoteBinding: nextBinding,

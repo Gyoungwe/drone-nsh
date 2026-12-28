@@ -40,7 +40,7 @@ export interface ProjectRemoteBinding {
 }
 
 export interface ProjectSpaceWithRemoteBinding extends ProjectSpace {
-  readonly remoteBinding?: ProjectRemoteBinding | null;
+  readonly remoteBinding?: ProjectRemoteBinding;
 }
 
 export interface SetProjectRemoteBindingInput {
@@ -287,7 +287,7 @@ export function applyRemoteBindingUpdatedEvent(
     changed = true;
     const extended: ProjectSpaceWithRemoteBinding = {
       ...project,
-      remoteBinding: event.remoteBinding,
+      remoteBinding: event.remoteBinding ?? undefined,
     };
     return extended;
   });
