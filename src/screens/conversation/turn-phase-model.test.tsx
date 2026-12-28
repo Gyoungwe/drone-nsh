@@ -6,6 +6,12 @@ import type {
   SubagentHandoffSnapshot,
 } from "../../client";
 import { LIGHT_GLASS_PALETTE, WARM_ALABASTER_PALETTE } from "../../theme/tokens";
+import { resolveSessionDisplayActivity } from "../../app/session-activity-store";
+import { stripInlineMarkdown } from "../../lib/strip-markdown";
+import { resolveVisibleStageSummary } from "../shell/InspectorTaskCard";
+import { resolveReceiptSummary } from "./receipt-reducer";
+import { formatRunningHeartbeat } from "./stage-heartbeat";
+import { recentSteps } from "./turn";
 import {
   deriveStageSnapshot,
   deriveTurnPhase,
@@ -642,4 +648,236 @@ test("review regressions E2E: ConversationScreen clears stale step-less stage on
   await app.waitUntil(() => !app.shows("id:conv-active-stage"));
   await wait(60);
   expect(app.shows("id:conv-active-stage")).toBe(false);
+});
+
+test("stripInlineMarkdown & deriveTurnPhase strip Markdown in thinking summaries while preserving math/filenames", () => {
+  // Paired inline Markdown
+  expect(stripInlineMarkdown("**Presenting missing PDF findings**")).toBe("Presenting missing PDF findings");
+  expect(stripInlineMarkdown("__title__")).toBe("title");
+  expect(stripInlineMarkdown("*title*")).toBe("title");
+  expect(stripInlineMarkdown("_title_")).toBe("title");
+  expect(stripInlineMarkdown("`foo.pdf`")).toBe("foo.pdf");
+  expect(stripInlineMarkdown("~~old~~")).toBe("old");
+
+  // Streaming unclosed markers
+  expect(stripInlineMarkdown("**Presenting missing")).toBe("Presenting missing");
+  expect(stripInlineMarkdown("**Presenting missing*")).toBe("Presenting missing");
+  expect(stripInlineMarkdown("__Presenting missing")).toBe("Presenting missing");
+  expect(stripInlineMarkdown("~~Presenting missing")).toBe("Presenting missing");
+  expect(stripInlineMarkdown("`paper.pdf")).toBe("paper.pdf");
+  expect(stripInlineMarkdown("*Presenting missing")).toBe("Presenting missing");
+  expect(stripInlineMarkdown("**")).toBe("");
+  expect(stripInlineMarkdown("### ")).toBe("");
+  expect(stripInlineMarkdown("> ")).toBe("");
+  expect(stripInlineMarkdown("- ")).toBe("");
+
+  // Block prefixes & links & mixed syntax
+  expect(stripInlineMarkdown("### Heading")).toBe("Heading");
+  expect(stripInlineMarkdown("> quote")).toBe("quote");
+  expect(stripInlineMarkdown("- item")).toBe("item");
+  expect(stripInlineMarkdown("[Title](https://example.com)")).toBe("Title");
+  expect(stripInlineMarkdown("**Step 1**: reading `paper.pdf` & [ref](https://x)")).toBe(
+    "Step 1: reading paper.pdf & ref",
+  );
+
+  // Protect normal math expressions & snake_case filenames
+  expect(stripInlineMarkdown("a_b_c.pdf")).toBe("a_b_c.pdf");
+  expect(stripInlineMarkdown("2 * 3 = 6")).toBe("2 * 3 = 6");
+  expect(stripInlineMarkdown("Checking a_b_c.pdf with 2 * 3 = 6")).toBe(
+    "Checking a_b_c.pdf with 2 * 3 = 6",
+  );
+
+  const runThinking = (label: string, detail?: string, zh = true) =>
+    deriveTurnPhase({
+      running: true,
+      activeStage: null,
+      pendingReviews: [],
+      activeSubagents: [],
+      activeMessage: makeMsg({
+        processSteps: [{ id: "t-md", kind: "thinking", label, detail, status: "running" }],
+      }),
+      zh,
+    })!;
+
+  // Screenshot bug: **Presenting missing PDF findings** in detail or label
+  const boldDetail = runThinking("思考中", "**Presenting missing PDF findings**\nChecking missing files...");
+  expect(boldDetail.kind).toBe("thinking");
+  expect(boldDetail.detail).toBe("Presenting missing PDF findings");
+  expect(boldDetail.detail).not.toContain("**");
+
+  const boldLabel = runThinking("**Presenting missing PDF findings**");
+  expect(boldLabel.detail).toBe("Presenting missing PDF findings");
+  expect(boldLabel.detail).not.toContain("**");
+
+  // Streaming unclosed bold marker in thinking detail & inline <think>
+  const unclosedDetail = runThinking("思考中", "**Presenting missing");
+  expect(unclosedDetail.detail).toBe("Presenting missing");
+  expect(unclosedDetail.detail).not.toContain("**");
+
+  const unclosedInline = deriveTurnPhase({
+    running: true,
+    activeStage: null,
+    pendingReviews: [],
+    activeSubagents: [],
+    activeMessage: makeMsg({ content: "<think>\n**Presenting missing" }),
+    zh: true,
+  })!;
+  expect(unclosedInline.kind).toBe("thinking");
+  expect(unclosedInline.detail).toBe("Presenting missing");
+  expect(unclosedInline.detail).not.toContain("**");
+
+  // Mixed inline Markdown
+  const mixed = runThinking("思考中", "**Step 1**: reading `paper.pdf` & [ref](https://x)");
+  expect(mixed.detail).toBe("Step 1: reading paper.pdf & ref");
+
+  // Protected math & snake_case filenames
+  const protectedText = runThinking("思考中", "Verifying a_b_c.pdf where 2 * 3 = 6");
+  expect(protectedText.detail).toBe("Verifying a_b_c.pdf where 2 * 3 = 6");
+
+  // Markdown-only tokens fall back to default stage copy (zh & en)
+  expect(runThinking("思考中", "**", true).detail).toBe("正在推演分析…");
+  expect(runThinking("思考中", "### ", true).detail).toBe("正在推演分析…");
+  expect(runThinking("thinking", "**", false).detail).toBe("Reasoning through the problem…");
+  expect(runThinking("thinking", "### ", false).detail).toBe("Reasoning through the problem…");
+
+  // ProcessHeader running heartbeat also strips raw Markdown from thinking label
+  const hb = formatRunningHeartbeat(
+    [{ id: "t-hb", kind: "thinking", label: "**Presenting missing PDF findings**", status: "running" }],
+    false,
+    102,
+    true,
+  );
+  expect(hb).toBe("Presenting missing PDF findings · 1m 42s");
+  expect(hb).not.toContain("**");
+
+  const hbEmpty = formatRunningHeartbeat(
+    [{ id: "t-hb2", kind: "thinking", label: "**", status: "running" }],
+    false,
+    5,
+    true,
+  );
+  expect(hbEmpty).not.toContain("**");
+  expect(hbEmpty).toContain("5s");
+});
+
+test("I678 review regressions: strict O(N) adversarial inputs, balanced-paren links, globs, and full-chain fallbacks", () => {
+  // 1. Strict O(N) zero-ReDoS verification (< 20ms per 20k+ adversarial payload)
+  const adversarialPayloads = [
+    "*".repeat(20_000),
+    "_".repeat(20_000),
+    "[".repeat(20_000),
+    "`".repeat(20_000),
+    " ".repeat(20_000),
+    "- ".repeat(10_000),
+    "[a](x".repeat(4_000),
+  ];
+  for (const payload of adversarialPayloads) {
+    const t0 = performance.now();
+    stripInlineMarkdown(payload);
+    expect(performance.now() - t0 < 20).toBe(true);
+  }
+
+  // 2. CJK punctuation, balanced-paren links inside parens, globs, filenames, half-closed streaming tails
+  expect(stripInlineMarkdown("**分析基因表达**，准备输出")).toBe("分析基因表达，准备输出");
+  expect(stripInlineMarkdown("**Step 1**：检查")).toBe("Step 1：检查");
+  expect(stripInlineMarkdown("See ([paper](https://example.com/a))")).toBe("See (paper)");
+  expect(stripInlineMarkdown("See ([paper](https://en.wikipedia.org/wiki/Gene_(biology)))")).toBe(
+    "See (paper)",
+  );
+  expect(stripInlineMarkdown("（[标题](https://example.com/a_(b))）")).toBe("（标题）");
+  expect(stripInlineMarkdown("RNA_seq_v2.csv")).toBe("RNA_seq_v2.csv");
+  expect(stripInlineMarkdown("*.fastq")).toBe("*.fastq");
+  expect(stripInlineMarkdown("Match *.fastq, log*")).toBe("Match *.fastq, log*");
+  expect(stripInlineMarkdown("Checking *.fastq (3*)")).toBe("Checking *.fastq (3*)");
+  expect(stripInlineMarkdown("**Checking** match log*")).toBe("Checking match log*");
+  expect(stripInlineMarkdown("__Presenting missing_")).toBe("Presenting missing");
+  expect(stripInlineMarkdown("*Checking")).toBe("Checking");
+
+  // 3. recentSteps never leaks raw "**" or empty lines
+  const stepLines = recentSteps({
+    childSessionId: "c-md",
+    title: "t",
+    botId: "bee",
+    status: "running",
+    summary: "",
+    stepCount: 2,
+    childMessages: [
+      {
+        id: "m1",
+        role: "assistant",
+        content: "",
+        createdAt: 0,
+        processSteps: [{ id: "p1", kind: "thinking", label: "**", status: "running" }],
+      },
+      { id: "m2", role: "assistant", content: "**\n**Checking RNA_seq_v2.csv**", createdAt: 1 },
+      { id: "m3", role: "assistant", content: "### ", createdAt: 2 },
+    ],
+  });
+  expect(stepLines.length).toBe(2);
+  expect(stepLines[0]).not.toContain("**");
+  expect(stepLines[1]).toBe("Checking RNA_seq_v2.csv");
+
+  // 4. Hydrated session.liveActivity strips raw Markdown & falls back on empty
+  const hydratedBold = resolveSessionDisplayActivity(
+    {
+      id: "sess-md-1",
+      title: "S1",
+      cwd: "/tmp",
+      botId: "dragonfly",
+      messageCount: 1,
+      updatedAt: 1,
+      running: true,
+      liveActivity: { kind: "thinking", label: "**Presenting missing PDF findings**" },
+    },
+    null,
+  );
+  expect(hydratedBold?.label).toBe("Presenting missing PDF findings");
+  const hydratedEmpty = resolveSessionDisplayActivity(
+    {
+      id: "sess-md-2",
+      title: "S2",
+      cwd: "/tmp",
+      botId: "dragonfly",
+      messageCount: 1,
+      updatedAt: 1,
+      running: true,
+      liveActivity: { kind: "thinking", label: "**" },
+    },
+    null,
+  );
+  expect(hydratedEmpty?.label.length).toBeGreaterThan(0);
+  expect(hydratedEmpty?.label).not.toContain("**");
+
+  // 5. SubBotReceiptRow collapsed summary strips Markdown & falls through on "**"
+  const receiptSummary = resolveReceiptSummary(
+    {
+      childSessionId: "c-r1",
+      title: "t",
+      botId: "bee",
+      status: "completed",
+      summary: "**结论**：已完成 `RNA_seq_v2.csv` 核对",
+      stepCount: 1,
+      childMessages: [],
+    },
+    true,
+  );
+  expect(receiptSummary).toBe("结论：已完成 RNA_seq_v2.csv 核对");
+  const receiptFallback = resolveReceiptSummary(
+    {
+      childSessionId: "c-r2",
+      title: "",
+      botId: "bee",
+      status: "completed",
+      summary: "**",
+      task: "### ",
+      stepCount: 1,
+      childMessages: [],
+    },
+    true,
+  );
+  expect(receiptFallback).toBe("子任务");
+
+  // 6. InspectorTaskCard rejects orphan progress separator after Markdown-only stage
+  expect(resolveVisibleStageSummary("** · 50%", true)).toBeUndefined();
+  expect(resolveVisibleStageSummary("**分析基因表达** · 50%", true)).toBe("分析基因表达 · 50%");
 });

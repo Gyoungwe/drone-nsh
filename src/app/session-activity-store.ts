@@ -1,6 +1,7 @@
 import { cleanup, effect, signal } from "nsh";
 import type { DroneEvent, SessionActivityKind, SessionLiveActivity, SessionSummary } from "../client";
 import { taskLabel } from "../i18n/feedback";
+import { stripInlineMarkdown } from "../lib/strip-markdown";
 import { defaultActivityLabel } from "../motion";
 import { isPendingCreateSessionId, toolStageIndicatesRunning } from "./session-running-state";
 
@@ -73,6 +74,11 @@ function isNonRunningValidActivity(activity: SessionLiveActivity): boolean {
   return activity.kind === "waiting_user" || activity.kind === "error";
 }
 
+function sanitizeActivity(activity: SessionLiveActivity): SessionLiveActivity {
+  const label = stripInlineMarkdown(activity.label) || defaultActivityLabel(activity.kind);
+  return label === activity.label ? activity : { ...activity, label };
+}
+
 function notify(sessionId: string): void {
   for (const fn of Array.from(sessionListeners.get(sessionId) ?? [])) { try { fn(); } catch { /* isolate */ } }
   for (const fn of Array.from(anyListeners)) { try { fn(); } catch { /* isolate */ } }
@@ -141,9 +147,9 @@ export function resolveSessionDisplayActivity(
 ): SessionLiveActivity | null {
   if (!session || session.archived || isPendingCreateSessionId(session.id)) return null;
   const live = liveActivity !== undefined ? liveActivity : getSessionActivity(session.id);
-  if (live) return live;
+  if (live) return sanitizeActivity(live);
   if (locallyCleared.has(session.id)) return null;
-  if (session.liveActivity && (session.running || isNonRunningValidActivity(session.liveActivity))) return session.liveActivity;
+  if (session.liveActivity && (session.running || isNonRunningValidActivity(session.liveActivity))) return sanitizeActivity(session.liveActivity);
   return session.running ? { kind: "thinking", label: defaultActivityLabel("thinking") } : null;
 }
 
@@ -216,7 +222,7 @@ export function hydrateSessionActivities(sessions: readonly SessionSummary[], si
     present.add(s.id);
     if (sinceVersion !== undefined && (localMutations.get(s.id) ?? 0) > sinceVersion) continue;
     const prev = slots.get(s.id);
-    const snap = s.liveActivity && (s.running || isNonRunningValidActivity(s.liveActivity)) ? s.liveActivity : null;
+    const snap = s.liveActivity && (s.running || isNonRunningValidActivity(s.liveActivity)) ? sanitizeActivity(s.liveActivity) : null;
     if (prev?.transientDone && !s.running && snap?.kind !== "waiting_user") continue;
     if (prev?.activity.kind === "waiting_user" && hasPendingWaits(s.id) && snap?.kind !== "waiting_user") continue;
     if (prev?.activity.updatedAt !== undefined && snap?.updatedAt !== undefined && prev.activity.updatedAt > snap.updatedAt) continue;
@@ -265,25 +271,28 @@ export function ingestDroneActivityEvent(event: DroneEvent, activeSessionId?: st
     }
   } else if (event.type === "tool_stage") {
     if (event.phase === "error" || event.activityKind === "error") {
-      commitNow(event.sessionId, { kind: "error", label: event.activityLabel?.trim() || defaultActivityLabel("error"), updatedAt: now }, { local: true });
+      commitNow(event.sessionId, { kind: "error", label: stripInlineMarkdown(event.activityLabel ?? "") || defaultActivityLabel("error"), updatedAt: now }, { local: true });
     } else if (event.activityKind === "waiting_user") {
-      commitNow(event.sessionId, { kind: "waiting_user", label: event.activityLabel?.trim() || defaultActivityLabel("waiting_user"), updatedAt: now }, { local: true });
+      commitNow(event.sessionId, { kind: "waiting_user", label: stripInlineMarkdown(event.activityLabel ?? "") || defaultActivityLabel("waiting_user"), updatedAt: now }, { local: true });
     } else if (toolStageIndicatesRunning(event)) {
       if (hasPendingWaits(event.sessionId)) return;
       const kind: SessionActivityKind = event.activityKind ?? "thinking";
-      const label = event.activityLabel?.trim() || (event.stage ? taskLabel(event.stage) : defaultActivityLabel(kind));
+      const label =
+        stripInlineMarkdown(event.activityLabel ?? "") ||
+        (event.stage ? stripInlineMarkdown(taskLabel(event.stage)) : "") ||
+        defaultActivityLabel(kind);
       scheduleActivity(event.sessionId, { kind, label, updatedAt: now });
     } else if (!event.handoff && event.phase === "done") {
       if (event.activityKind === "done") {
         clearPendingWaits(event.sessionId);
         if (event.sessionId && event.sessionId !== activeSessionId) {
-          commitNow(event.sessionId, { kind: "done", label: event.activityLabel?.trim() || defaultActivityLabel("done"), updatedAt: now }, { transientDone: true, local: true });
+          commitNow(event.sessionId, { kind: "done", label: stripInlineMarkdown(event.activityLabel ?? "") || defaultActivityLabel("done"), updatedAt: now }, { transientDone: true, local: true });
         } else {
           clearSessionActivity(event.sessionId, { local: true });
         }
       } else if (!hasPendingWaits(event.sessionId)) {
         const kind: SessionActivityKind = event.activityKind ?? "thinking";
-        const label = event.activityLabel?.trim() || defaultActivityLabel(kind);
+        const label = stripInlineMarkdown(event.activityLabel ?? "") || defaultActivityLabel(kind);
         scheduleActivity(event.sessionId, { kind, label, updatedAt: now });
       }
     }
