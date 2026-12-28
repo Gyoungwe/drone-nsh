@@ -491,6 +491,29 @@ describe("Item #634 silky auto-update UI (T6 + T7)", () => {
     expect(groups[0]!.markdown).toContain("Fallback EN");
     expect(groups[0]!.markdown).not.toContain("https://evil.example/x.png");
     expect(resolveFlatChangelogMarkdown({ ...snapBase, notesZh: "   ", notesEn: "English fallback" }, null, true)).toBe("English fallback");
+
+    // 8. Equal-SemVer tie-breaker: formal v0.45.0 release notes appear before same-version rolling pushes (rolling pushes still sorted by seq desc)
+    const tieGroups = resolveGroupedChangelogEntries(
+      {
+        ...snapBase,
+        changelogEntries: [
+          { version: "0.45.0", seq: 1798390100, publishedAt: "2026-12-28T08:30:00Z", notesZh: "- 滚动推送 1", notesEn: "- Rolling 1", isRolling: true },
+          { version: "0.45.0", seq: 1798390200, publishedAt: "2026-12-28T09:00:00Z", notesZh: "- 滚动推送 2", notesEn: "- Rolling 2", isRolling: true },
+          { version: "0.45.0", publishedAt: "2026-12-28T08:00:00Z", notesZh: "### v0.45.0 正式版亮点", notesEn: "### v0.45.0 Release Highlights", isRolling: false },
+          { version: "0.44.0", publishedAt: "2026-12-27T08:00:00Z", notesZh: "### v0.44.0 正式版", notesEn: "### v0.44.0 Release", isRolling: false },
+        ],
+      },
+      null,
+      true,
+    );
+    expect(tieGroups.map((g) => `${g.versionTag}${g.seqLabel ?? ""}`)).toEqual([
+      "v0.45.0",
+      "v0.45.0#1798390200",
+      "v0.45.0#1798390100",
+      "v0.44.0",
+    ]);
+    expect(tieGroups[0]!.markdown).toContain("v0.45.0 正式版亮点");
+    expect(tieGroups[1]!.markdown).toContain("滚动推送 2");
   });
 
   test("I660 viewport geometry: short (900x560) and narrow (390x844) keep changelog visible and footer buttons inside modal", async () => {

@@ -146,9 +146,16 @@ function finiteSeq(seq: number | undefined): number {
   return typeof seq === "number" && Number.isFinite(seq) && seq > 0 ? seq : 0;
 }
 
+function isFormalReleaseEntry(entry: UpdateChangelogEntry): boolean {
+  return entry.isRolling !== true && finiteSeq(entry.seq) === 0;
+}
+
 function compareEntriesNewestFirst(a: UpdateChangelogEntry, b: UpdateChangelogEntry): number {
   const verCmp = compareSemver(b.version, a.version);
   if (verCmp !== null && verCmp !== 0) return verCmp;
+  const aFormal = isFormalReleaseEntry(a);
+  const bFormal = isFormalReleaseEntry(b);
+  if (aFormal !== bFormal) return aFormal ? -1 : 1;
   const seqDiff = finiteSeq(b.seq) - finiteSeq(a.seq);
   if (seqDiff !== 0) return seqDiff;
   const ta = Date.parse(a.publishedAt || "");
