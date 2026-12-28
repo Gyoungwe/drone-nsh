@@ -8,6 +8,29 @@ export {
   type ActivityRingProps,
 } from "./ActivityRing";
 export { defaultActivityLabel, resolveActivityGlyph, type ActivityGlyphSpec } from "./activity-icons";
+export {
+  BLOUB_EYE_MOODS,
+  DEG_TO_RAD,
+  projectSphericalEye,
+  resolveEyeMood,
+  resolveEyeMoodSpec,
+  resolveEyePixelAnchor,
+  resolveInsectEyesLayout,
+  shouldRenderHappyArc,
+  SPHERICAL_PITCH_GAIN,
+  SPHERICAL_YAW_GAIN,
+  type BloubEyeMood,
+  type EyeMoodSpec,
+  type EyePixelAnchor,
+  type InsectEyesLayout,
+  type SphericalEyeProjection,
+} from "./bloub-eye-math";
+export {
+  BloubAmbientBreath,
+  BloubLiveEyes,
+  type BloubAmbientBreathProps,
+  type BloubLiveEyesProps,
+} from "./BloubLiveEyes";
 export { BreathingPulse, type BreathingPulseProps } from "./BreathingPulse";
 export { DigitColumn, type DigitColumnProps } from "./DigitColumn";
 export { HorizonStreamBar, type HorizonStreamBarProps } from "./HorizonStreamBar";

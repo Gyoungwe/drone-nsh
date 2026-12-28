@@ -1,4 +1,11 @@
 export {
+  BLOUB_DEFAULT_AVATAR_SIZE,
+  BLOUB_LIVE_EYES_MIN_SIZE,
+  BloubInsectAvatar,
+  shouldUseBloubLiveEyes,
+  type BloubInsectAvatarProps,
+} from "./BloubInsectAvatar";
+export {
   CLOSE_BUTTON_DEFAULT_HIT_SLOP,
   CLOSE_BUTTON_MIN_SIZE,
   CloseButton,
