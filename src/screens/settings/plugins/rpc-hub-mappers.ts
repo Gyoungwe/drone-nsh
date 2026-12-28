@@ -29,8 +29,6 @@ export const EMPTY_HUB_STATE: PluginHubState = {
   packs: [],
   accounts: {},
   grants: {},
-  claims: [],
-  rows: [],
 };
 
 function mapAuthMethod(method: PluginProviderRequirementDto["method"]): PackProviderAccount["method"] {
@@ -86,6 +84,10 @@ export function mergeDetailIntoPack(base: SciencePackDetail | undefined, detail:
     tools: [...(m.tools ?? [])],
     refreshed: m.state === "running" || m.toolsLoaded,
     provider: m.provider,
+    transport: m.transport,
+    exposure: m.exposure,
+    state: m.state,
+    error: m.error,
   }));
   return {
     id,
@@ -102,12 +104,18 @@ export function mergeDetailIntoPack(base: SciencePackDetail | undefined, detail:
     recent: base?.recent ?? false,
     prompts: [...detail.prompts],
     commands: detail.commands.map((c) => ({ name: c.name, task: c.task })),
-    skills: detail.skills.map((s) => ({ id: s.id, enabled: s.enabled })),
+    skills: detail.skills.map((s) => ({
+      id: s.id,
+      enabled: s.enabled,
+      hasScripts: s.hasScripts,
+      readableDoc: s.readableDoc,
+    })),
     providers: detail.providers.map((p) => ({
       provider: p.provider,
       domains: [...p.domains],
       method: mapAuthMethod(p.method),
       required: p.required,
+      keyGuideUrl: p.keyGuideUrl,
     })),
     servers,
     permissions: detail.permissions.map((r) => ({ id: r.ruleId, label: r.label, scope: r.scope })),
@@ -138,6 +146,7 @@ export function mapGrantsRecord(
       out[`${packId}/${g.provider}`] = {
         accountId: g.accountId,
         paused: g.status === "paused_domain_drift" || g.status === "expired",
+        driftDiff: g.driftDiff ?? null,
       };
     }
   }

@@ -215,6 +215,36 @@ test("rpc hub epoch guard discards stale late refresh responses", async () => {
   source.dispose?.();
 });
 
+test("rpc hub supports real previewImport, installImport, connectAccount, and readSkillDoc", async () => {
+  const { client, calls } = makeStubClient();
+  const source = createRpcPluginHubDataSource(client, "/workspace/proj-a");
+  await new Promise((r) => setTimeout(r, 10));
+
+  const preview = await source.previewImport?.({ source: "google-deepmind/science-skills", subPackage: "literature" });
+  expect(preview?.previewDigest).toBe("dig-1");
+  const installed = await source.installImport?.({
+    source: "google-deepmind/science-skills",
+    subPackage: "literature",
+    previewDigest: "dig-1",
+  });
+  expect(installed).toBeTruthy();
+
+  const conn = await source.connectAccount?.("literature", {
+    provider: "NCBI",
+    method: "key",
+    label: "Lab Key",
+    secret: "secret-key-val",
+  });
+  expect(conn?.ok).toBe(true);
+
+  const doc = await source.readSkillDoc?.("literature", "pubmed_database");
+  expect(doc).toBe("# Doc");
+  expect(calls.includes("preview")).toBe(true);
+  expect(calls.includes("install")).toBe(true);
+  expect(calls.includes("accounts.connect")).toBe(true);
+  source.dispose?.();
+});
+
 test("rpc hub invalidates in-flight refresh on disconnect, clears grants on timeout error, and removes revoked grants on detail reload", async () => {
   let resolveSlow!: (v: PluginsCatalogResult) => void;
   let catalogCall = 0;

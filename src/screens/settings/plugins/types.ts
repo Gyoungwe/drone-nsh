@@ -1,3 +1,4 @@
+import type { DomainDriftDiff, PluginPreviewResult } from "../../../client/protocol.generated";
 
 export type HubView = "discover" | "installed" | "accounts" | "components";
 export type DetailTab = "overview" | "accounts" | "skills" | "mcp" | "permissions" | "ui";
@@ -9,13 +10,26 @@ export interface PackProviderAccount {
   domains: string[];
   method: "key" | "oauth" | "email";
   required: boolean;
+  keyGuideUrl?: string;
 }
-export interface PackSkillItem { id: string; enabled: boolean }
-export interface PackMcpServer { id: string; tools: string[]; refreshed: boolean; provider?: string }
+export interface PackSkillItem {
+  id: string;
+  enabled: boolean;
+  hasScripts?: boolean;
+  readableDoc?: boolean;
+}
+export interface PackMcpServer {
+  id: string;
+  tools: string[];
+  refreshed: boolean;
+  provider?: string;
+  transport?: "stdio" | "streamable-http" | "https";
+  exposure?: "deferred" | "codemode";
+  state?: "idle" | "running" | "error";
+  error?: string;
+}
 export interface PackPermissionRule { id: string; label: Localized; scope: "exclusive" | "shared" | "system" }
 export interface PackUiView { id: Viewer; name: string; owner: string }
-export interface CitationAuditClaim { id: string; status: Localized; page: number; claim: Localized; quote: Localized }
-export interface DatasetCurationRow { field: Localized; unit: Localized; missing: string; status: Localized; page: string }
 export interface SciencePackSummary {
   id: string;
   pluginKey?: string;
@@ -39,22 +53,38 @@ export interface SciencePackDetail extends SciencePackSummary {
   permissions: PackPermissionRule[];
   views: PackUiView[];
 }
-export interface Grant { accountId?: string; paused: boolean }
+export interface Grant {
+  accountId?: string;
+  paused: boolean;
+  driftDiff?: DomainDriftDiff | null;
+}
 export interface Account { id: string; label: Localized }
 export interface PluginHubState {
   packs: SciencePackDetail[];
   accounts: Record<string, Account[]>;
   grants: Record<string, Grant>;
-  claims: CitationAuditClaim[];
-  rows: DatasetCurationRow[];
 }
 export type PackAction =
   | { type: "install"; installed: boolean }
   | { type: "switch"; provider: string; accountId?: string }
-  | { type: "pause" | "sign"; provider: string }
+  | { type: "sign"; provider: string }
   | { type: "addAccount"; provider: string; secret?: string; email?: string; label?: string }
   | { type: "skill" | "refresh"; id: string }
   | { type: "revoke"; id?: string };
+
+export interface ConnectAccountInput {
+  readonly provider: string;
+  readonly method: "key" | "oauth" | "email";
+  readonly secret?: string;
+  readonly email?: string;
+  readonly label?: string;
+}
+
+export interface ConnectAccountOutcome {
+  readonly ok: boolean;
+  readonly authorizationUrl?: string;
+  readonly error?: string;
+}
 
 // A project-scoped adapter publishes sanitized snapshots after each accepted mutation.
 // The UI never sees credentials or relies on the ordering of asynchronous responses.
@@ -69,6 +99,19 @@ export interface PluginHubDataSource {
   readonly disconnected?: () => boolean;
   readonly refresh?: () => Promise<void> | void;
   readonly loadDetail?: (packId: string) => Promise<void> | void;
+  readonly connectAccount?: (packId: string, input: ConnectAccountInput) => Promise<ConnectAccountOutcome>;
+  readonly previewImport?: (input: {
+    readonly source: string;
+    readonly subPackage?: string;
+    readonly scope?: "global" | "project";
+  }) => Promise<PluginPreviewResult>;
+  readonly installImport?: (input: {
+    readonly source: string;
+    readonly subPackage?: string;
+    readonly previewDigest: string;
+    readonly scope?: "global" | "project";
+  }) => Promise<{ readonly installId: string; readonly pluginKey: string }>;
+  readonly pickLocalDirectory?: () => Promise<string | null>;
   readonly readSkillDoc?: (packId: string, skillId: string) => Promise<string | null>;
   readonly openSidecar?: (packId: string, viewId: Viewer, sessionId?: string) => Promise<{
     readonly instanceId: string;

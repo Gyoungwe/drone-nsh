@@ -1,7 +1,16 @@
 import { signal, windowSize } from "nsh";
 import { resolveWindowSizeClass, SPACE } from "../../../theme";
 import { mockHubData } from "./demo-hub-data";
-import type { DetailTab, HubView, PackAction, PluginHubDataSource, SciencePackDetail, Viewer } from "./types";
+import type {
+  ConnectAccountInput,
+  ConnectAccountOutcome,
+  DetailTab,
+  HubView,
+  PackAction,
+  PluginHubDataSource,
+  SciencePackDetail,
+  Viewer,
+} from "./types";
 
 export function gridColumns(width: number) {
   const max = resolveWindowSizeClass(width) === "compact" ? 1 : width < 3 * 248 + SPACE.lg * 2 ? 2 : 3;
@@ -9,6 +18,7 @@ export function gridColumns(width: number) {
 }
 
 export interface PluginHubLaunchOptions {
+  readonly activeProjectName?: () => string | undefined;
   readonly onLaunchPrompt?: (input: {
     readonly pack: SciencePackDetail;
     readonly message: string;
@@ -42,8 +52,7 @@ export function usePluginHubState(
   const detail = signal(false);
   const tab = signal<DetailTab>("overview");
   const menu = signal<"more" | "add" | "options" | null>(null);
-  const preview = signal<number | null>(null);
-  const session = signal<{ message: string; viewer: Viewer } | null>(null);
+  const importMode = signal<"github" | "local" | null>(null);
   const notice = signal<string | null>(null);
   const installed = () => data().packs.filter(p => p.installed);
   const matches = (p: SciencePackDetail) => [
@@ -67,7 +76,7 @@ export function usePluginHubState(
   };
   const go = (next: HubView) => {
     menu.set(null);
-    session.set(null);
+    importMode.set(null);
     notice.set(null);
     query.set("");
     detail.set(false);
@@ -85,40 +94,45 @@ export function usePluginHubState(
     source.dispatch(id, action);
     if (action.type === "install" && !action.installed && id === selected()) detail.set(false);
   };
+  const connectAccount = async (packId: string, input: ConnectAccountInput): Promise<ConnectAccountOutcome> => {
+    if (source.connectAccount) return source.connectAccount(packId, input);
+    source.dispatch(packId, { type: "addAccount", provider: input.provider, secret: input.secret, email: input.email, label: input.label });
+    return { ok: true };
+  };
   const launch = (message: string, viewer?: Viewer) => {
     const pack = current();
     if (!pack?.installed) return;
-    if (source.isRpc && launchOptions?.onLaunchPrompt) {
-      launchOptions.onLaunchPrompt({
-        pack,
-        message,
-        viewer,
-        requiredAccountMissing: missingRequiredAccount(pack),
-        openAccountTab: () => {
-          open(pack.id);
-          tab.set("accounts");
-        },
-      });
-      return;
-    }
-    if (!session()) session.set({ message, viewer: viewer ?? "citations" });
+    launchOptions?.onLaunchPrompt?.({
+      pack,
+      message,
+      viewer,
+      requiredAccountMissing: missingRequiredAccount(pack),
+      openAccountTab: () => {
+        open(pack.id);
+        tab.set("accounts");
+      },
+    });
   };
   const openView = (viewer: Viewer) => {
     const pack = current();
     if (!pack?.installed) return;
-    if (source.isRpc && launchOptions?.onOpenSidecar) {
-      launchOptions.onOpenSidecar({ pack, viewer });
-      return;
-    }
-    launch(viewer, viewer);
+    launchOptions?.onOpenSidecar?.({ pack, viewer });
   };
   const loading = () => source.loading?.() ?? false;
   const error = () => source.error?.() ?? null;
   const disconnected = () => source.disconnected?.() ?? false;
   const refresh = () => { void source.refresh?.(); };
-  return { data, view, width, size, compact, split, inset, query, category, free, interactive, selected,
-    detail, tab, menu, preview, session, notice, loading, error, disconnected, refresh, installed, results,
-    index, current, grant, paused, go, open, act, launch, openView, disconnect: source.disconnect };
+  const projectName = () => launchOptions?.activeProjectName?.();
+  return {
+    data, view, width, size, compact, split, inset, query, category, free, interactive, selected,
+    detail, tab, menu, importMode, notice, loading, error, disconnected, refresh, projectName,
+    installed, results, index, current, grant, paused, go, open, act, connectAccount, launch, openView,
+    disconnect: source.disconnect,
+    readSkillDoc: source.readSkillDoc,
+    previewImport: source.previewImport,
+    installImport: source.installImport,
+    pickLocalDirectory: source.pickLocalDirectory,
+  };
 }
 export type Hub = ReturnType<typeof usePluginHubState>;
 export interface HubProps { hub: Hub }

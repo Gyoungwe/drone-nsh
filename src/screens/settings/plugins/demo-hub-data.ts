@@ -11,16 +11,25 @@ function service(provider: string, domains: string[], required = false,
   return { provider, domains, required, method };
 }
 const providers: Record<string, PackProviderAccount[]> = {
-  literature: [service("NCBI", ncbi), service("OpenAlex", ["api.openalex.org", "content.openalex.org"])],
-  genomics: [service("AlphaGenome", ["gdmscience.googleapis.com"], true), service("NCBI", ncbi)],
-  clinical: [service("openFDA", ["api.fda.gov"])],
+  literature: [
+    { ...service("NCBI", ncbi), keyGuideUrl: "https://account.ncbi.nlm.nih.gov/settings/" },
+    { ...service("OpenAlex", ["api.openalex.org", "content.openalex.org"]), keyGuideUrl: "https://openalex.org/settings/api" },
+  ],
+  genomics: [
+    { ...service("AlphaGenome", ["gdmscience.googleapis.com"], true), keyGuideUrl: "https://deepmind.google.com/science/alphagenome" },
+    { ...service("NCBI", ncbi), keyGuideUrl: "https://account.ncbi.nlm.nih.gov/settings/" },
+  ],
+  clinical: [{ ...service("openFDA", ["api.fda.gov"]), keyGuideUrl: "https://open.fda.gov/apis/authentication/" }],
   workspace: [
-    service("Zotero", ["api.zotero.org"], true),
+    { ...service("Zotero", ["api.zotero.org"], true), keyGuideUrl: "https://www.zotero.org/settings/keys" },
     service("GitHub", ["api.githubcopilot.com"], true, "oauth"),
     service("Notion", ["mcp.notion.com"], true, "oauth"),
     service("Drive", ["drivemcp.googleapis.com"], true, "oauth"),
   ],
-  compute: [service("NCBI", [ncbi[0]!]), service("EBI", ["www.ebi.ac.uk"], false, "email")],
+  compute: [
+    { ...service("NCBI", [ncbi[0]!]), keyGuideUrl: "https://account.ncbi.nlm.nih.gov/settings/" },
+    service("EBI", ["www.ebi.ac.uk"], false, "email"),
+  ],
 };
 const citations: PackUiView = { id: "citations", name: "Citations Viewer", owner: "literature" };
 const dataset: PackUiView = { id: "dataset", name: "Curated Dataset Viewer", owner: "compute" };
@@ -46,7 +55,7 @@ function sampleState(): PluginHubState {
     providers: providers[pack.id] ?? [], servers: servers[pack.id] ?? [],
     views: pack.id === "clinical" ? [citations, dataset] :
       ["literature", "workspace"].includes(pack.id) ? [citations] : [dataset],
-    skills: skills.map(id => ({ id, enabled: true })),
+    skills: skills.map(id => ({ id, enabled: true, readableDoc: true })),
     permissions: [
       { id: "read", label: ["读取选定的项目文件", "Read selected project files"], scope: "exclusive" },
       { id: "report", label: ["生成审阅副本", "Create review copies"], scope: "exclusive" },
@@ -66,31 +75,21 @@ function sampleState(): PluginHubState {
     grants: {
       "literature/NCBI": { accountId: "lab", paused: false },
       "genomics/NCBI": { accountId: "personal", paused: false },
-      "genomics/AlphaGenome": { accountId: "lab", paused: true },
+      "genomics/AlphaGenome": {
+        accountId: "lab",
+        paused: true,
+        driftDiff: {
+          addedDomains: ["batch.gdmscience.googleapis.com"],
+          removedDomains: [],
+          addedEnvKeys: [],
+          removedEnvKeys: [],
+          previousDomainsHash: "sha256:old",
+          nextDomainsHash: "sha256:new",
+        },
+      },
       "compute/NCBI": { accountId: "lab", paused: false },
       "workspace/Zotero": { accountId: "personal", paused: false },
     },
-    claims: [
-      { id: "07", status: ["部分支持", "Partial"], page: 14,
-        claim: ["绿地暴露与更长的睡眠时间相关。", "Green space exposure correlates with longer sleep."],
-        quote: ["调整年龄与收入后，关联仅在工作日仍显著，周末未观察到一致差异。", "After adjusting for age and income, the association persisted only on weekdays."] },
-      { id: "02", status: ["支持", "Supported"], page: 6,
-        claim: ["研究采用纵向设计。", "The study was longitudinal."],
-        quote: ["我们对同一队列连续随访了三年。", "We followed the same cohort for three years."] },
-      { id: "09", status: ["相悖", "Contradicted"], page: 21,
-        claim: ["所有参与者均完成随访。", "All participants completed follow-up."],
-        quote: ["失访比例为 8.2%，主要原因是迁居。", "Loss to follow-up was 8.2%, mostly due to relocation."] },
-      { id: "10", status: ["待核", "Pending"], page: 32,
-        claim: ["社区噪声得到充分控制。", "Neighborhood noise was controlled."],
-        quote: ["仅有摘要，未报告噪声测量方法。", "Abstract only. Noise measures were not reported."] },
-    ],
-    rows: [
-      { field: ["睡眠时长", "Sleep"], unit: ["h","h"], missing: "3.2%", status: ["单位冲突","Conflict"], page: "p.14" },
-      { field: ["绿地距离", "Distance"], unit: ["m","m"], missing: "0%", status: ["一致","Match"], page: "p.7" },
-      { field: ["受试者年龄", "Age"], unit: ["岁","yr"], missing: "1.5%", status: ["一致","Match"], page: "p.8" },
-      { field: ["随访时长", "Follow-up"], unit: ["月","mo"], missing: "4%", status: ["单位冲突","Conflict"], page: "p.16" },
-      { field: ["问卷得分", "Score"], unit: ["分","pt"], missing: "7%", status: ["待核","Pending"], page: "p.21" },
-    ],
   };
 }
 
@@ -119,15 +118,16 @@ export function mockHubData(): PluginHubDataSource {
         if (!pack.providers.some(s => s.provider === provider)) return;
         const key = id + "/" + provider;
         const grant: Grant = { ...(state.grants[key] ?? { paused: false }) };
-        if (action.type === "pause" || action.type === "sign") grant.paused = action.type === "pause";
+        if (action.type === "sign") { grant.paused = false; grant.driftDiff = null; }
         if (action.type === "switch") {
           if (action.accountId && (grant.paused || !accounts[provider]?.some(a => a.id === action.accountId))) return;
           grant.accountId = action.accountId;
         }
         if (action.type === "addAccount" && !grant.paused) {
-          grant.accountId = "demo-" + ++sequence;
-          accounts[provider] = [...accounts[provider]!, {
-            id: grant.accountId, label: ["测试账号 " + sequence, "Test account " + sequence],
+          grant.accountId = "acct-" + ++sequence;
+          const label = action.label?.trim() || `Account ${sequence}`;
+          accounts[provider] = [...(accounts[provider] ?? []), {
+            id: grant.accountId, label: [label, label],
           }];
         }
         grants[key] = grant;

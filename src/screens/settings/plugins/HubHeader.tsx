@@ -1,10 +1,12 @@
 import { Text, View } from "nsh";
 import { Input } from "nsh/base";
-import { EditorialModal, fieldStyle, inputFocusStyle, SlidingTabBar, UiIcon, V2Button } from "../../../primitives";
+import { fieldStyle, inputFocusStyle, SlidingTabBar, UiIcon, V2Button } from "../../../primitives";
 import { CONTROL_HEIGHT, editorialTitleStyle, palette, SPACE } from "../../../theme";
-import { grow, note, row, type, wrap } from "./HubParts";
+import { grow, row, type, wrap } from "./HubParts";
 import { copy } from "./strings-plugins";
 import type { HubProps } from "./use-plugin-hub-state";
+
+export { ImportPluginModal } from "./ImportPluginModal";
 
 export function HubHeader(props: HubProps) {
   const hub = props.hub;
@@ -30,29 +32,4 @@ export function HubHeader(props: HubProps) {
         accessibilityLabel={copy("more")} onPress={() => hub.menu.set("more")} />
     </View>
   </View>;
-}
-
-export function ImportPreviewModal(props: HubProps) {
-  const hub = props.hub;
-  const options = () => [copy("importFromGithub"), copy("importLocalFolder"),
-    copy("addAComponent")];
-  const close = () => { hub.preview.set(null); hub.menu.set(null); };
-  return <EditorialModal open={!!hub.menu()} size="sm" onClose={close} testID="hub-modal"
-    title={hub.preview() !== null ? options()[hub.preview()!]! : hub.menu() === "add" ? copy("add") : copy("managePlugins")}>
-    <View style={{ gap: SPACE.md }}>
-      <If when={hub.menu() !== "add"}>
-        <V2Button testID="hub-accounts" onPress={() => hub.go("accounts")}>{copy("accountsAndGrants")}</V2Button>
-        <V2Button testID="hub-components" onPress={() => hub.go("components")}>{copy("advancedComponents")}</V2Button>
-      </If>
-      <If when={hub.menu() === "add" && hub.preview() === null}>
-        <Each of={[0, 1, 2]}>{i => <V2Button testID={"import-" + i()} onPress={() => hub.preview.set(i())}>{options()[i()]!}</V2Button>}</Each>
-      </If>
-      <If when={hub.preview() !== null}>
-        <Text style={note()}>{copy("previewOnlyNoNetworkOrFile")}</Text>
-        <Text style={type()}>{["google-deepmind/science-skills @ 370f8f33", "~/Plugins/scientific-literature/", "skills/pubmed_database"][hub.preview() ?? 0]}</Text>
-        <Text style={note()}>{copy("apache20NewDomainEutils")}</Text>
-        <V2Button onPress={close}>{copy("closePreview")}</V2Button>
-      </If>
-    </View>
-  </EditorialModal>;
 }

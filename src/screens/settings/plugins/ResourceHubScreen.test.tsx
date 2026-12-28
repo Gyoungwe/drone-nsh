@@ -1,49 +1,67 @@
 import { expect, open, test } from "nsh/test";
 import { mockHubData } from "./demo-hub-data";
+import { copy } from "./strings-plugins";
 import { gridColumns, usePluginHubState } from "./use-plugin-hub-state";
 
-test("catalog exposes 18 full prompts and keeps explicit actions separate from installation", () => {
-  const hub = usePluginHubState();
+test("catalog exposes 18 full prompts, zero demo copy, and launches through onLaunchPrompt", () => {
+  const launched: string[] = [];
+  const hub = usePluginHubState("discover", mockHubData(), {
+    onLaunchPrompt: ({ message }) => { launched.push(message); },
+  });
   expect(hub.view()).toBe("discover");
   expect(hub.results().length).toBe(6);
   expect(hub.data().packs.flatMap(p => p.skills).length).toBe(37);
-  expect(hub.data().claims.length).toBe(4);
-  expect(hub.data().rows.length).toBe(5);
   expect(hub.data().packs[4]!.providers[3]!.domains).toEqual(["drivemcp.googleapis.com"]);
+
+  // Verify zero demo/drill/mock strings remain in production labels.
+  const prodLabels = [
+    copy("resignGrant"), copy("connectAccount"), copy("addApiKey"), copy("addContactEmail"),
+    copy("saveAndAuthorize"), copy("pasteApiKey"), copy("removeAllAccountsAndLinked"),
+    copy("startProjectConversation"), copy("fetchSecurityPreview"), copy("confirmInstall"),
+  ].join(" ");
+  for (const banned of ["演练", "模拟", "测试 Key", "测试账号", "虚构值", "演示", "静态预览", "evil.example"]) {
+    expect(prodLabels.includes(banned)).toBe(false);
+  }
+
   for (const pack of hub.data().packs) {
     hub.open(pack.id);
     expect(pack.prompts.length).toBe(3);
     if (!pack.installed) {
-      hub.launch("preview", pack.views[0]!.id);
-      expect(hub.session()).toBe(null);
+      hub.launch("preview", pack.views[0]?.id);
+      expect(launched.includes("preview")).toBe(false);
       hub.act(pack.id, { type: "install", installed: true });
     }
     for (const [text] of pack.prompts) {
-      hub.launch(text, pack.views[0]!.id);
-      hub.launch("duplicate", "dataset");
-      expect(hub.session()?.message).toBe(text);
-      hub.session.set(null);
+      hub.launch(text, pack.views[0]?.id);
     }
   }
+  expect(launched.length).toBe(18);
 });
 
-test("domain pause locks only the affected grant and cannot be bypassed by switching accounts", () => {
+test("paused domain drift grant blocks account switching until re-signed, and disconnect isolates providers", async () => {
   const source = mockHubData();
-  const { act, grant, disconnect } = usePluginHubState("installed", source);
-  const provider = "NCBI";
-  act("literature", { type: "pause", provider });
-  act("literature", { type: "switch", provider, accountId: "personal" });
-  expect(grant("literature", provider)?.accountId).toBe("lab");
-  expect(grant("compute", provider)?.paused).toBe(false);
-  act("literature", { type: "sign", provider });
-  act("literature", { type: "addAccount", provider });
+  const hub = usePluginHubState("installed", source);
+  // genomics/AlphaGenome starts in paused_domain_drift with real driftDiff.
+  expect(hub.grant("genomics", "AlphaGenome")?.paused).toBe(true);
+  expect(hub.grant("genomics", "AlphaGenome")?.driftDiff?.addedDomains).toEqual(["batch.gdmscience.googleapis.com"]);
+  hub.act("genomics", { type: "switch", provider: "AlphaGenome", accountId: "personal" });
+  expect(hub.grant("genomics", "AlphaGenome")?.accountId).toBe("lab");
+  expect(hub.grant("compute", "NCBI")?.paused).toBe(false);
+
+  // Re-signing clears paused state and driftDiff.
+  hub.act("genomics", { type: "sign", provider: "AlphaGenome" });
+  expect(hub.grant("genomics", "AlphaGenome")?.paused).toBe(false);
+  expect(hub.grant("genomics", "AlphaGenome")?.driftDiff).toBe(null);
+
+  await hub.connectAccount("literature", { provider: "NCBI", method: "key", label: "Workstation", secret: "sk-123" });
   expect(source.snapshot().accounts.NCBI!.length).toBe(3);
-  act("literature", { type: "switch", provider });
-  expect(grant("compute", provider)?.accountId).toBe("lab");
-  disconnect(provider);
-  expect(grant("compute", provider)?.accountId).toBe(undefined);
+  hub.act("literature", { type: "switch", provider: "NCBI" });
+  expect(hub.grant("compute", "NCBI")?.accountId).toBe("lab");
+
+  hub.disconnect("NCBI");
+  expect(hub.grant("compute", "NCBI")?.accountId).toBe(undefined);
   expect(source.snapshot().accounts.NCBI!.length).toBe(0);
-  expect(grant("workspace", "Zotero")?.accountId).toBe("personal");
+  expect(hub.grant("workspace", "Zotero")?.accountId).toBe("personal");
 });
 
 test("search, filters, independent capability state and exclusive permission reset", () => {
@@ -65,23 +83,37 @@ test("search, filters, independent capability state and exclusive permission res
   expect(hub.current()?.servers[0]?.refreshed).toBe(true);
 });
 
-test("native discovery to citation review, account drill and advanced components", async () => {
+test("native discovery, real driftDiff resign, SKILL.md modal, import wizard, and advanced components", async () => {
   const app = await open("../../../../__app_harness__.tsx", { platform: "macos", width: 1440, height: 900 });
   await app.waitFor("id:screen-home");
   await app.press("id:sidebar-nav-resources");
   await app.waitFor("id:featured-task");
   await app.press("id:featured-task");
-  await app.press("id:prompt-1");
-  await app.press("id:claim-02");
-  await app.press("id:review-claim");
-  await app.waitFor("id:review");
-  expect(app.texts("id:review").join("")).toContain("02 · 支持 · p.6");
-  await app.press("id:back-pack");
+  await app.waitFor("id:tab-skills");
+  await app.press("id:tab-skills");
+  await app.waitFor("id:skill-doc-pubmed_database");
+  await app.press("id:skill-doc-pubmed_database");
+  await app.waitFor("id:skill-doc-modal");
+  await app.press("关闭");
+
+  // Switch to genomics pack and verify real driftDiff banner (zero evil.example) and resign flow.
+  await app.press("id:index-genomics");
   await app.press("id:tab-accounts");
-  await app.press("id:pause-NCBI");
-  await app.waitFor("id:breaker-NCBI");
-  await app.press("id:sign-NCBI");
-  await app.waitUntil(() => !app.shows("id:breaker-NCBI"));
+  await app.waitFor("id:breaker-AlphaGenome");
+  const breakerText = app.texts("id:breaker-AlphaGenome").join(" ");
+  expect(breakerText.includes("batch.gdmscience.googleapis.com")).toBe(true);
+  expect(breakerText.includes("evil.example")).toBe(false);
+  await app.press("id:sign-AlphaGenome");
+  await app.waitUntil(() => !app.shows("id:breaker-AlphaGenome"));
+
+  // Open real import wizard and navigate to GitHub source input.
+  await app.press("id:hub-add");
+  await app.waitFor("id:import-0");
+  await app.press("id:import-0");
+  await app.waitFor("id:import-source-input");
+  await app.press("id:import-cancel");
+
+  // Switch to legacy components view and back.
   await app.press("id:hub-more");
   await app.press("id:hub-components");
   await app.waitFor("id:resources-header");

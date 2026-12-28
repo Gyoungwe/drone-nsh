@@ -83,7 +83,11 @@ function PluginHero(props: PackProps) {
       <V2Button icon="more-horizontal" iconOnly variant="ghost" touchSlop accessibilityLabel={copy("managePlugins")}
         onPress={() => hub.menu.set("options")} />
     </View>
-    <Text style={type("sm", palette().inkMuted, true)}>{props.pack.installed ? copy("startADemoConversation") : copy("addToUseTheseExamples")}</Text>
+    <Text style={type("sm", palette().inkMuted, true)}>
+      {props.pack.installed
+        ? (hub.projectName() ? `${copy("startProjectConversation")} · ${hub.projectName()}` : copy("startProjectConversation"))
+        : copy("addToUseTheseExamples")}
+    </Text>
     <View style={{ flexDirection: stack() ? "column" : "row", gap: SPACE.md }}>
       <Each of={props.pack.prompts}>{(prompt, i) =>
         <PressableRow testID={"prompt-" + i()} disabled={!props.pack.installed} onPress={() => hub.launch(local(prompt()), props.pack.views[0]?.id)}

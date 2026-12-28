@@ -1,6 +1,7 @@
 import { cleanup, effect, signal, View } from "nsh";
 import { InlineBanner } from "../../primitives";
 import { SPACE } from "../../theme";
+import { pathBasename } from "../../lib/format";
 import { countDetectedAcpAgents } from "./helpers";
 import { ResourceComponentsPage } from "./ResourceComponentsPage";
 import { mockHubData } from "./plugins/demo-hub-data";
@@ -24,6 +25,7 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
     effect(() => { cleanup(() => source.dispose?.()); });
   }
   const hub = usePluginHubState(seeded ? "components" : props.initialHubView, source, {
+    activeProjectName: () => (props.activeProjectCwd ? pathBasename(props.activeProjectCwd) : undefined),
     onLaunchPrompt: ({ pack, message, viewer, requiredAccountMissing, openAccountTab }) => {
       if (!props.onLaunchPluginPrompt) return;
       void Promise.resolve(props.onLaunchPluginPrompt({

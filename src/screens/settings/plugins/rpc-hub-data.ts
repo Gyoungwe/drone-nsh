@@ -15,7 +15,15 @@ import {
   mergeDetailIntoPack,
   type PackRpcMeta,
 } from "./rpc-hub-mappers";
-import type { PackAction, PluginHubDataSource, PluginHubState, SciencePackDetail, Viewer } from "./types";
+import type {
+  ConnectAccountInput,
+  ConnectAccountOutcome,
+  PackAction,
+  PluginHubDataSource,
+  PluginHubState,
+  SciencePackDetail,
+  Viewer,
+} from "./types";
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -133,6 +141,7 @@ export function createRpcPluginHubDataSource(
           grants[`${packId}/${g.provider}`] = {
             accountId: g.accountId,
             paused: g.status === "paused_domain_drift" || g.status === "expired",
+            driftDiff: g.driftDiff ?? null,
           };
         }
         return { ...prev, packs, accounts, grants };
@@ -210,7 +219,7 @@ export function createRpcPluginHubDataSource(
 
   const dispatch = (packId: string, action: PackAction) => {
     const api = client.plugins;
-    if (!api || disposed || action.type === "pause") return;
+    if (!api || disposed) return;
     const meta = metaByPackId.get(packId);
     const pluginKey = meta?.pluginKey ?? packId;
     const installId = meta?.installId;
@@ -281,6 +290,63 @@ export function createRpcPluginHubDataSource(
     disconnect: (provider) => {
       if (!client.plugins || disposed) return;
       void runMutation(null, async () => { await client.plugins!.accounts.disconnectProvider({ provider }); });
+    },
+    connectAccount: async (packId: string, input: ConnectAccountInput): Promise<ConnectAccountOutcome> => {
+      const api = client.plugins;
+      if (!api || disposed) return { ok: false, error: "Host unavailable" };
+      const meta = metaByPackId.get(packId);
+      const pluginKey = meta?.pluginKey ?? packId;
+      const req = meta?.providers.find((p) => p.provider === input.provider);
+      try {
+        error.set(null);
+        const res = await api.accounts.connect({
+          provider: input.provider,
+          label: input.label,
+          method: req?.method ?? (input.method === "key" ? "api_key" : input.method),
+          secret: input.secret,
+          email: input.email,
+          consumerKind: "plugin",
+          consumerId: meta?.installId ?? pluginKey,
+          projectCwd: resolveCwd(),
+          domains: req?.domains,
+          envKeys: req?.envKeys,
+          delivery: req?.delivery,
+        });
+        if (!disposed) {
+          await refresh();
+          if (activeDetailPackId === packId) await loadDetail(packId);
+        }
+        return { ok: true, authorizationUrl: res.authorizationUrl };
+      } catch (err) {
+        return { ok: false, error: errorMessage(err) };
+      }
+    },
+    previewImport: async (input) => {
+      const api = client.plugins;
+      if (!api || disposed) throw new Error("Host unavailable");
+      return api.preview({
+        source: input.source,
+        subPackage: input.subPackage || undefined,
+        scope: input.scope ?? "project",
+        projectCwd: resolveCwd(),
+      });
+    },
+    installImport: async (input) => {
+      const api = client.plugins;
+      if (!api || disposed) throw new Error("Host unavailable");
+      const res = await api.install({
+        source: input.source,
+        subPackage: input.subPackage || undefined,
+        previewDigest: input.previewDigest,
+        scope: input.scope ?? "project",
+        projectCwd: resolveCwd(),
+      });
+      if (!disposed) await refresh();
+      return { installId: res.installId, pluginKey: res.pluginKey };
+    },
+    pickLocalDirectory: async () => {
+      const picker = client.workspace.pickProjectFolder ?? client.settings.pickExtensionFolder;
+      return picker ? picker() : null;
     },
     readSkillDoc: async (packId, skillId) => {
       if (!client.plugins || disposed) return null;
