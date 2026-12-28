@@ -1,5 +1,5 @@
 import { Text, View, windowSize } from "nsh";
-import type { DroneClient } from "../../client";
+import type { DroneClient, DroneSettingsSnapshot } from "../../client";
 import { motionReduced } from "../../motion";
 import { BloubInsectAvatar, PressableRow, Switch } from "../../primitives";
 import {
@@ -34,10 +34,9 @@ export function BotAvatarStyleCard(props: BotAvatarStyleCardProps) {
   const twoCol = () => sizeClass() === "compact" || sizeClass() === "medium";
   const tileBasis = () => (twoCol() ? "48%" : "23%");
 
-  const patchHostSettings = (patch: Record<string, unknown>) => {
-    const fn = props.client?.settings?.patch as ((p: Record<string, unknown>) => Promise<unknown>) | undefined;
-    if (!fn) return;
-    void fn(patch).catch(() => {
+  const patchHostSettings = (patch: Partial<DroneSettingsSnapshot>) => {
+    if (!props.client?.settings?.patch) return;
+    void props.client.settings.patch(patch).catch(() => {
       // Backwards-compatible with older hosts that do not yet recognize botAvatarStyle/botAvatarLiveEyes
     });
   };

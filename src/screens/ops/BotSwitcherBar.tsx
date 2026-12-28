@@ -80,7 +80,7 @@ export function BotSwitcherBar(props: BotSwitcherBarProps) {
         props.selectedBot ? (
           <BloubInsectAvatar
             id={props.selectedBot.id}
-            avatar={resolveBotMemberInsect(props.selectedBot.id, (props.selectedBot as { avatar?: string }).avatar)}
+            avatar={resolveBotMemberInsect(props.selectedBot.id, props.selectedBot.avatar)}
             size={24}
             liveEyes={false}
             accessibilityLabel={botDisplayName(props.selectedBot)}
@@ -113,7 +113,7 @@ export function BotSwitcherBar(props: BotSwitcherBarProps) {
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
                 <BloubInsectAvatar
                   id={bot().id}
-                  avatar={resolveBotMemberInsect(bot().id, (bot() as { avatar?: string }).avatar)}
+                  avatar={resolveBotMemberInsect(bot().id, bot().avatar)}
                   size={24}
                   liveEyes={false}
                   accessibilityLabel={botDisplayName(bot())}

@@ -39,12 +39,12 @@ export interface BotAvatarPickerRowProps {
  */
 export function BotAvatarPickerRow(props: BotAvatarPickerRowProps) {
   const defaultInsect = () => normalizeInsectId(props.bot.id);
-  const explicitAvatar = () => (props.bot as { avatar?: string }).avatar;
+  const explicitAvatar = () => props.bot.avatar;
   const currentInsect = () => resolveBotMemberInsect(props.bot.id, explicitAvatar());
   const isOverridden = () => currentInsect() !== defaultInsect();
   const isBuiltin = () =>
     isBuiltinInsectBot(props.bot.id, {
-      isBuiltin: (props.bot as { isBuiltin?: boolean }).isBuiltin,
+      isBuiltin: props.bot.isBuiltin,
       displayName: language() === "zh" ? props.bot.nameZh : props.bot.nameEn,
     });
 

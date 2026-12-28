@@ -54,7 +54,7 @@ export function BotListRail(props: {
               <View style={{ flexDirection: "row", alignItems: "center", gap: 9, flex: 1, minWidth: 0 }}>
                 <BloubInsectAvatar
                   id={bot().id}
-                  avatar={resolveBotMemberInsect(bot().id, (bot() as { avatar?: string }).avatar)}
+                  avatar={resolveBotMemberInsect(bot().id, bot().avatar)}
                   size={28}
                   liveEyes={false}
                   accessibilityLabel={botDisplayName(bot())}

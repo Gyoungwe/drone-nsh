@@ -233,7 +233,7 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
         onClose={handleRequestClose}
         titleID="inspector-botdoc-title"
         title={assistantName(isZh() ? activeBot().nameZh : activeBot().nameEn, isZh())}
-        leading={<BloubInsectAvatar id={activeBot().id} avatar={resolveBotMemberInsect(activeBot().id, (activeBot() as { avatar?: string }).avatar)} size={22} liveEyes={false} />}
+        leading={<BloubInsectAvatar id={activeBot().id} avatar={resolveBotMemberInsect(activeBot().id, activeBot().avatar)} size={22} liveEyes={false} />}
         tag={<MetaTag testID="inspector-botdoc-tag" style={{ flexShrink: 1 }}>{`${fileName()} · ${subtitleHint()}`}</MetaTag>}
       />
 

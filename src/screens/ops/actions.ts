@@ -69,14 +69,11 @@ export function createOpsActions(props: { client: DroneClient; epoch?: () => num
     bots.update((rows) =>
       rows.map((b) => (b.id === botId ? ({ ...b, avatar: optimisticAvatar } as BotSquadronMember) : b)),
     );
-    const opsWithAvatar = client.ops as typeof client.ops & {
-      readonly setBotAvatar?: (id: InsectId, next: string | null) => Promise<BotSquadronMember>;
-    };
-    if (!opsWithAvatar.setBotAvatar) return;
+    if (!client.ops.setBotAvatar) return;
     try {
-      const updated = await opsWithAvatar.setBotAvatar(botId, avatar);
+      const updated = await client.ops.setBotAvatar(botId, avatar);
       if (isCurrent() && updated) {
-        const persistedAvatar = (updated as { avatar?: string | null }).avatar ?? null;
+        const persistedAvatar = updated.avatar ?? null;
         setLocalBotAvatarOverride(updated.id, persistedAvatar);
         bots.update((rows) => rows.map((b) => (b.id === updated.id ? updated : b)));
       }

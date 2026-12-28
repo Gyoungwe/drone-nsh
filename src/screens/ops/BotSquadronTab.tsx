@@ -286,7 +286,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                       }}
                     >
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1, minWidth: 180 }}>
-                        <BloubInsectAvatar id={bot().id} avatar={resolveBotMemberInsect(bot().id, (bot() as { avatar?: string }).avatar)} size={44} liveEyes={true} activityKind={bot().status === "running" ? "subagent" : undefined} accessibilityLabel={botDisplayName(bot())} />
+                        <BloubInsectAvatar id={bot().id} avatar={resolveBotMemberInsect(bot().id, bot().avatar)} size={44} liveEyes={true} activityKind={bot().status === "running" ? "subagent" : undefined} accessibilityLabel={botDisplayName(bot())} />
                         <View style={{ gap: 2, flex: 1, minWidth: 0 }}>
                           <Text
                             style={{

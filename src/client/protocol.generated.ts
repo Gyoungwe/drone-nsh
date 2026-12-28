@@ -81,6 +81,9 @@ export interface SessionLiveActivity {
 	readonly updatedAt?: number;
 }
 
+export type BotAvatarStyle = "plush" | "flat" | "sticker" | "led";
+export const BOT_AVATAR_STYLES = ["plush", "flat", "sticker", "led"] as const;
+
 // --- types-inline-media.ts ---
 export interface ChatInlineImage {
 	readonly path: string;
@@ -102,11 +105,28 @@ export interface WorkspaceImageThumbnail {
 	readonly isThumbnail: boolean;
 }
 
+export interface PickedAttachment {
+	readonly id: string;
+	readonly name: string;
+	readonly path: string;
+	readonly kind: "image" | "file";
+	readonly sizeBytes?: number;
+}
+
 export interface WorkspaceReadImageThumbnailInput {
 	readonly path: string;
 	readonly cwd?: string;
 	readonly maxWidth?: number;
 }
+
+export interface WorkspaceReadAttachmentThumbnailInput {
+	readonly path: string;
+	readonly sessionId?: string;
+	readonly cwd?: string;
+	readonly maxWidth?: number;
+}
+
+export type WorkspaceReadAttachmentThumbnailResult = WorkspaceImageThumbnail;
 
 export interface WorkspacePathInput {
 	readonly path: string;
@@ -128,6 +148,9 @@ export interface NshRpcV043Methods {
 		input: WorkspaceReadImageThumbnailInput | string,
 		cwd?: string,
 	) => Promise<WorkspaceImageThumbnail>;
+	"workspace.readAttachmentThumbnail": (
+		input: WorkspaceReadAttachmentThumbnailInput,
+	) => Promise<WorkspaceReadAttachmentThumbnailResult>;
 	"workspace.revealInFolder": (
 		input: WorkspacePathInput | string,
 		cwd?: string,
@@ -307,7 +330,7 @@ export interface NshRemoteRpcMethods {
 }
 
 // --- client-types.ts ---
-export type InsectId = "bee" | "ant" | "beetle" | "butterfly" | "mantis" | (string & {});
+export type InsectId = "bee" | "dragonfly" | "beetle" | "mantis" | "ant" | "butterfly" | (string & {});
 
 export type ConnectionState = "connecting" | "connected" | "reconnecting" | "revoked" | "disconnected";
 export type MobileAccessMode = "readonly" | "collaborate";
@@ -1994,6 +2017,70 @@ export interface KnowledgeActivityEvent {
 	readonly succeededIds?: readonly string[];
 }
 
+// --- types-bots.ts ---
+export interface BotRunRecord {
+	readonly id: string;
+	readonly title: string;
+	readonly taskTitle?: string;
+	readonly status: "running" | "done" | "failed" | "queued" | "skipped";
+	readonly projectDir?: string;
+	readonly startedAt?: string;
+	readonly finishedAt?: string;
+	readonly durationMs?: number;
+	readonly durationText?: string;
+	readonly summary?: string;
+}
+
+export interface BotHandoffRecord {
+	readonly id: string;
+	readonly peerBotId?: string;
+	readonly peerName: string;
+	readonly direction: "in" | "out";
+	readonly title: string;
+	readonly status: string;
+	readonly projectDir?: string;
+	readonly summary?: string;
+	readonly updatedAt?: string;
+	readonly toBotId?: InsectId;
+	readonly at?: string;
+}
+
+export interface BotSquadronMember {
+	model: string | null;
+	modelFallback: boolean;
+	id: InsectId;
+	nameZh: string;
+	nameEn: string;
+	role: string;
+	avatar?: InsectId;
+	isBuiltin?: boolean;
+	status: "idle" | "running" | "blocked";
+	progressText: string;
+	handoffSummary?: string;
+	soulContent?: string;
+	memoryContent?: string;
+	recentRuns?: readonly BotRunRecord[];
+	handoffs?: readonly BotHandoffRecord[];
+}
+
+export interface ScheduleEntry {
+	id: string;
+	botId: InsectId;
+	title: string;
+	task?: string;
+	rhythm: string;
+	enabled: boolean;
+	nextRunAt: string;
+	lastRunAt?: string;
+	lastOutcome?: "passed" | "failed" | "running" | "idle" | "skipped";
+	lastError?: string;
+	recentRuns?: readonly ScheduleRunRecord[];
+}
+
+export interface NshBotsRpcMethods {
+	"ops.setBotAvatar": (botId: InsectId, avatar: InsectId | null) => Promise<BotSquadronMember>;
+}
+
 // --- host-types.ts ---
 export interface StatusBarItem {
 	readonly id: string;
@@ -2052,63 +2139,6 @@ export interface ComputeJob {
 	elapsed: string;
 	command?: string;
 	logSnippet?: string;
-}
-
-export interface BotRunRecord {
-	readonly id: string;
-	readonly title: string;
-	readonly taskTitle?: string;
-	readonly status: "running" | "done" | "failed" | "queued" | "skipped";
-	readonly projectDir?: string;
-	readonly startedAt?: string;
-	readonly finishedAt?: string;
-	readonly durationMs?: number;
-	readonly durationText?: string;
-	readonly summary?: string;
-}
-
-export interface BotHandoffRecord {
-	readonly id: string;
-	readonly peerBotId?: string;
-	readonly peerName: string;
-	readonly direction: "in" | "out";
-	readonly title: string;
-	readonly status: string;
-	readonly projectDir?: string;
-	readonly summary?: string;
-	readonly updatedAt?: string;
-	readonly toBotId?: InsectId;
-	readonly at?: string;
-}
-
-export interface BotSquadronMember {
-	model: string | null;
-	modelFallback: boolean;
-	id: InsectId;
-	nameZh: string;
-	nameEn: string;
-	role: string;
-	status: "idle" | "running" | "blocked";
-	progressText: string;
-	handoffSummary?: string;
-	soulContent?: string;
-	memoryContent?: string;
-	recentRuns?: readonly BotRunRecord[];
-	handoffs?: readonly BotHandoffRecord[];
-}
-
-export interface ScheduleEntry {
-	id: string;
-	botId: InsectId;
-	title: string;
-	task?: string;
-	rhythm: string;
-	enabled: boolean;
-	nextRunAt: string;
-	lastRunAt?: string;
-	lastOutcome?: "passed" | "failed" | "running" | "idle" | "skipped";
-	lastError?: string;
-	recentRuns?: readonly ScheduleRunRecord[];
 }
 
 export interface ModelInfo {
@@ -2240,6 +2270,8 @@ export interface DroneSettingsSnapshot {
 	defaultModel: string;
 	autoCompact: boolean;
 	permissionMode: "default" | "full";
+	botAvatarStyle?: BotAvatarStyle;
+	botAvatarLiveEyes?: boolean;
 	fastBrainEnabled?: boolean;
 	fastBrainModel?: string;
 	fastBrainLatencyMs?: number;
@@ -2325,6 +2357,7 @@ export type DroneEvent =
 
 export interface NshRpcV0403Methods
 	extends NshAuthRpcMethods,
+		NshBotsRpcMethods,
 		NshKnowledgeRpcMethods,
 		NshLocalEmbedRpcMethods,
 		NshMemoryLifecycleRpcMethods,

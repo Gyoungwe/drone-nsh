@@ -215,6 +215,7 @@ export interface DroneClient {
   readonly ops: {
     listBots(filter?: OpsProjectFilter): Promise<BotSquadronMember[]>;
     setBotModel?(botId: InsectId, providerAndId: string | null): Promise<void>;
+    setBotAvatar?(botId: InsectId, avatar: InsectId | null): Promise<BotSquadronMember>;
     updateBotDoc(botId: InsectId, docKind: "soul" | "memory", content: string): Promise<BotSquadronMember>;
     listProjects(): Promise<ProjectSpace[]>;
     createProject(input: { name: string; cwd?: string; trusted?: boolean; background?: string }): Promise<ProjectSpace>;

@@ -88,7 +88,7 @@ export function BotSelect(props: BotSelectProps) {
       isBuiltin: true,
     }));
     const extraBots = (props.bots ?? []).filter(
-      (b) => !isBuiltinInsectBot(b.id, { isBuiltin: (b as { isBuiltin?: boolean }).isBuiltin, displayName: language() === "zh" ? b.nameZh : b.nameEn }),
+      (b) => !isBuiltinInsectBot(b.id, { isBuiltin: b.isBuiltin, displayName: language() === "zh" ? b.nameZh : b.nameEn }),
     );
     for (const bot of extraBots) {
       const displayName = (language() === "zh" ? bot.nameZh : bot.nameEn) || bot.id;
@@ -96,7 +96,7 @@ export function BotSelect(props: BotSelectProps) {
         value: bot.id,
         title: displayName,
         specialty: bot.role || defaultSpecialty(resolveBotInsect(bot.id)),
-        avatar: (bot as { avatar?: string }).avatar,
+        avatar: bot.avatar,
         isBuiltin: false,
       });
     }
