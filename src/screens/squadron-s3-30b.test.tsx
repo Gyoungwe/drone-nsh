@@ -478,7 +478,7 @@ describe("S3-30b Squadron, Schedules & Compute Paper Light redesign", () => {
     await app.host.send("set_fail_add_host", true);
     await app.press("id:ops-host-add-toggle");
     await app.type("id:ops-host-label-input", "Broken Node");
-    await app.type("id:ops-host-address-input", "bad host");
+    await app.type("id:ops-host-address-input", "bad-host.invalid");
     await app.press("id:ops-host-add-submit");
     await app.waitFor("id:ops-compute-error-banner");
     await app.press("id:ops-host-add-cancel");
