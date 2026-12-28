@@ -87,7 +87,127 @@ export default function SilkyUpdatesHarness() {
       subscribe(fn) {
         queueMicrotask(() => subCalls.update((n) => n + 1));
         listeners.add(fn);
-        return () => listeners.delete(fn);
+        const pushDowngrade = () => {
+    currentSnap = {
+      ...currentSnap,
+      channel: "rolling",
+      currentVersion: "0.45.0",
+      shellVersion: "0.45.0",
+      runningVersion: "0.45.0",
+      runningSlot: null,
+      runningSeq: 0,
+      stagedSlot: "0.43.0-seq1798384309-abc",
+      stagedVersion: "0.43.0",
+      stagedSeq: 1798384309,
+      restartRecommended: true,
+      stage: "ready",
+      lastResult: null,
+      notesZh: "",
+      notesEn: "",
+      changelogEntries: [],
+    };
+    emit({
+      type: "update_state_changed",
+      stage: "ready",
+      channel: "rolling",
+      isRolling: true,
+      version: "0.43.0",
+      seq: 1798384309,
+      runningVersion: "0.45.0",
+      runningSeq: 0,
+      notesZh: "",
+      notesEn: "",
+      changelogMarkdown: "",
+      changelogCount: 0,
+      activeSessionsCount: 0,
+      notify: true,
+      snapshot: { ...currentSnap },
+    });
+  };
+
+  const pushColdOverStaged = () => {
+    const entries = [
+      {
+        version: "0.45.0",
+        publishedAt: "2026-12-28T08:00:00.000Z",
+        notesZh: "### 原生壳升级\n- 升级桌面客户端内核与更新体验",
+        notesEn: "### Native Shell Upgrade\n- Upgraded desktop shell and update experience",
+        isRolling: false,
+      },
+      {
+        version: "0.44.0",
+        publishedAt: "2026-12-27T10:00:00.000Z",
+        notesZh: "### 研究台改进\n- 优化文献阅读器排版",
+        notesEn: "### Workbench Refinements\n- Polished literature reader typography",
+        isRolling: false,
+      },
+      {
+        version: "0.43.0",
+        seq: 1798384309,
+        publishedAt: "2026-12-26T09:00:00.000Z",
+        notesZh: "### 滚动修复\n- 修复侧边栏状态同步",
+        notesEn: "### Rolling Fix\n- Fixed sidebar state sync",
+        isRolling: true,
+      },
+    ];
+    const lastResult = {
+      currentVersion: "0.43.0",
+      latestVersion: "0.45.0",
+      updateAvailable: true,
+      hotUpdateAvailable: false,
+      homebrewUpgradeAvailable: installMethod === "homebrew-cask",
+      installMethod,
+      releaseNotes: "### 原生壳升级\n- 升级桌面客户端内核与更新体验",
+      notesZh: "### 原生壳升级\n- 升级桌面客户端内核与更新体验",
+      notesEn: "### Native Shell Upgrade\n- Upgraded desktop shell and update experience",
+      changelogEntries: entries,
+      assetBytes: null,
+      verified: true,
+      checkedAt: "2026-12-28T08:10:00.000Z",
+      channel: "rolling" as const,
+      minShellVersion: "0.45.0",
+      shellUpgradeRequired: true,
+      releaseUrl: "https://github.com/Gyoungwe/Drone/releases/tag/v0.45.0",
+      downloadUrl: "https://github.com/Gyoungwe/Drone/releases/download/v0.45.0/Drone-0.45.0.dmg",
+    };
+    currentSnap = {
+      ...currentSnap,
+      channel: "rolling",
+      currentVersion: "0.43.0",
+      shellVersion: "0.43.0",
+      runningVersion: "0.43.0",
+      runningSeq: 1798384000,
+      stagedSlot: "0.43.0-seq1798384309-abc",
+      stagedVersion: "0.43.0",
+      stagedSeq: 1798384309,
+      restartRecommended: true,
+      stage: "ready",
+      lastResult,
+      notesZh: lastResult.notesZh,
+      notesEn: lastResult.notesEn,
+      changelogEntries: entries,
+      activeSessionsCount: 0,
+    };
+    emit({
+      type: "update_state_changed",
+      stage: "cold-update-available",
+      channel: "rolling",
+      isRolling: true,
+      version: "0.45.0",
+      seq: 0,
+      runningVersion: "0.43.0",
+      runningSeq: 1798384000,
+      notesZh: lastResult.notesZh,
+      notesEn: lastResult.notesEn,
+      changelogMarkdown: lastResult.notesZh,
+      changelogCount: entries.length,
+      activeSessionsCount: 0,
+      notify: true,
+      snapshot: { ...currentSnap },
+    });
+  };
+
+  return () => listeners.delete(fn);
       },
     },
     updates: {
@@ -270,6 +390,126 @@ export default function SilkyUpdatesHarness() {
     });
   };
 
+  const pushDowngrade = () => {
+    currentSnap = {
+      ...currentSnap,
+      channel: "rolling",
+      currentVersion: "0.45.0",
+      shellVersion: "0.45.0",
+      runningVersion: "0.45.0",
+      runningSlot: null,
+      runningSeq: 0,
+      stagedSlot: "0.43.0-seq1798384309-abc",
+      stagedVersion: "0.43.0",
+      stagedSeq: 1798384309,
+      restartRecommended: true,
+      stage: "ready",
+      lastResult: null,
+      notesZh: "",
+      notesEn: "",
+      changelogEntries: [],
+    };
+    emit({
+      type: "update_state_changed",
+      stage: "ready",
+      channel: "rolling",
+      isRolling: true,
+      version: "0.43.0",
+      seq: 1798384309,
+      runningVersion: "0.45.0",
+      runningSeq: 0,
+      notesZh: "",
+      notesEn: "",
+      changelogMarkdown: "",
+      changelogCount: 0,
+      activeSessionsCount: 0,
+      notify: true,
+      snapshot: { ...currentSnap },
+    });
+  };
+
+  const pushColdOverStaged = () => {
+    const entries = [
+      {
+        version: "0.45.0",
+        publishedAt: "2026-12-28T08:00:00.000Z",
+        notesZh: "### 原生壳升级\n- 升级桌面客户端内核与更新体验",
+        notesEn: "### Native Shell Upgrade\n- Upgraded desktop shell and update experience",
+        isRolling: false,
+      },
+      {
+        version: "0.44.0",
+        publishedAt: "2026-12-27T10:00:00.000Z",
+        notesZh: "### 研究台改进\n- 优化文献阅读器排版",
+        notesEn: "### Workbench Refinements\n- Polished literature reader typography",
+        isRolling: false,
+      },
+      {
+        version: "0.43.0",
+        seq: 1798384309,
+        publishedAt: "2026-12-26T09:00:00.000Z",
+        notesZh: "### 滚动修复\n- 修复侧边栏状态同步",
+        notesEn: "### Rolling Fix\n- Fixed sidebar state sync",
+        isRolling: true,
+      },
+    ];
+    const lastResult = {
+      currentVersion: "0.43.0",
+      latestVersion: "0.45.0",
+      updateAvailable: true,
+      hotUpdateAvailable: false,
+      homebrewUpgradeAvailable: installMethod === "homebrew-cask",
+      installMethod,
+      releaseNotes: "### 原生壳升级\n- 升级桌面客户端内核与更新体验",
+      notesZh: "### 原生壳升级\n- 升级桌面客户端内核与更新体验",
+      notesEn: "### Native Shell Upgrade\n- Upgraded desktop shell and update experience",
+      changelogEntries: entries,
+      assetBytes: null,
+      verified: true,
+      checkedAt: "2026-12-28T08:10:00.000Z",
+      channel: "rolling" as const,
+      minShellVersion: "0.45.0",
+      shellUpgradeRequired: true,
+      releaseUrl: "https://github.com/Gyoungwe/Drone/releases/tag/v0.45.0",
+      downloadUrl: "https://github.com/Gyoungwe/Drone/releases/download/v0.45.0/Drone-0.45.0.dmg",
+    };
+    currentSnap = {
+      ...currentSnap,
+      channel: "rolling",
+      currentVersion: "0.43.0",
+      shellVersion: "0.43.0",
+      runningVersion: "0.43.0",
+      runningSeq: 1798384000,
+      stagedSlot: "0.43.0-seq1798384309-abc",
+      stagedVersion: "0.43.0",
+      stagedSeq: 1798384309,
+      restartRecommended: true,
+      stage: "ready",
+      lastResult,
+      notesZh: lastResult.notesZh,
+      notesEn: lastResult.notesEn,
+      changelogEntries: entries,
+      activeSessionsCount: 0,
+    };
+    emit({
+      type: "update_state_changed",
+      stage: "cold-update-available",
+      channel: "rolling",
+      isRolling: true,
+      version: "0.45.0",
+      seq: 0,
+      runningVersion: "0.43.0",
+      runningSeq: 1798384000,
+      notesZh: lastResult.notesZh,
+      notesEn: lastResult.notesEn,
+      changelogMarkdown: lastResult.notesZh,
+      changelogCount: entries.length,
+      activeSessionsCount: 0,
+      notify: true,
+      snapshot: { ...currentSnap },
+    });
+  };
+
   return (
     <View style={{ flex: 1, backgroundColor: palette().canvas, padding: 12, gap: 10 }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
@@ -277,6 +517,8 @@ export default function SilkyUpdatesHarness() {
         <V2Button testID="btn-push-ready" size="xs" onPress={() => pushReady(true, false, 1766892)}>Push Ready</V2Button>
         <V2Button testID="btn-push-supersede" size="xs" onPress={() => pushReady(false, true, 1766999)}>Push Supersede</V2Button>
         <V2Button testID="btn-push-cold" size="xs" onPress={pushCold}>Push Cold</V2Button>
+        <V2Button testID="btn-push-downgrade" size="xs" onPress={pushDowngrade}>Push Downgrade</V2Button>
+        <V2Button testID="btn-push-cold-over-staged" size="xs" onPress={pushColdOverStaged}>Push Cold Over Staged</V2Button>
         <V2Button testID="btn-set-en" size="xs" onPress={() => setLanguage("en")}>EN</V2Button>
         <V2Button testID="btn-toggle-settings" size="xs" onPress={() => showSettings.update((v) => !v)}>Toggle Settings</V2Button>
         <V2Button testID="btn-toggle-conn" size="xs" onPress={() => connected.update((v) => !v)}>Toggle Conn</V2Button>

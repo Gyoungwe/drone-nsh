@@ -3,7 +3,8 @@ import { parseDroneDeepLink, registerDesktopIntegration } from "../../app/deskto
 import { bindGlobalUpdatesClient, isUpdateSkipped, resetGlobalUpdatesForTests, setPreferences, skipCurrentUpdate, useGlobalUpdates } from "../../app/use-global-updates";
 import { createUpdatesRpcApi } from "../../client/rust-pipe-updates";
 import { clampPct } from "../settings/helpers";
-import { formatUpdateError, sanitizeUpdateDiagnosticText } from "../settings/update-helpers";
+import { formatUpdateError, isValidForwardUpdate, sanitizeUpdateDiagnosticText } from "../settings/update-helpers";
+import { buildUpdateCountBadge, buildUpdateVersionArrow } from "./update-modal-model";
 
 const HARNESS = "../../../tests/harnesses/screens/shell/__i634_silky_updates_harness__.tsx";
 
@@ -39,6 +40,10 @@ describe("Item #634 silky auto-update UI (T6 + T7)", () => {
     // Clicking expanded pill opens SoftwareUpdateModal with superseded rolling seq arrow + combined notes
     await app.press("id:sidebar-update-pill-row");
     await app.waitFor("id:software-update-modal");
+    const scrollBox = app.layout("id:update-modal-changelog-scroll")!;
+    expect(scrollBox.height).toBeGreaterThanOrEqual(140);
+    const contentBox = app.layout("id:update-modal-changelog-content") ?? app.layout("id:update-modal-changelog-md")!;
+    expect(contentBox.height).toBeGreaterThan(20);
     const modalText = app.texts().join("\n");
     expect(modalText).toContain("软件更新");
     expect(modalText).toContain("滚动预览");
@@ -321,5 +326,66 @@ describe("Item #634 silky auto-update UI (T6 + T7)", () => {
     await s1;
     unbind();
     resetGlobalUpdatesForTests();
+  });
+
+  test("I660: SemVer downgrade guard blocks v0.45.0 -> v0.43.0 (#1798384309), cold shell supersedes stale staged hot slot, and grouped changelog >= 140px", async () => {
+    // 1. Pure guard matrix
+    expect(isValidForwardUpdate("0.45.0", 0, "0.43.0", 1798384309, true)).toBe(false);
+    expect(isValidForwardUpdate("0.45.0", 0, "0.43.0", 0, false)).toBe(false);
+    expect(isValidForwardUpdate("0.45.0", 100, "0.45.0", 100, true)).toBe(false);
+    expect(isValidForwardUpdate("0.45.0", 100, "0.45.0", 101, true)).toBe(true);
+    expect(isValidForwardUpdate("0.45.0", 0, "0.45.0", 101, false)).toBe(false);
+    expect(isValidForwardUpdate("0.43.0", 1798384309, "0.45.0", 0, true)).toBe(true);
+
+    const downgradeArrow = buildUpdateVersionArrow(
+      {
+        currentVersion: "0.45.0", shellVersion: "0.45.0", runningVersion: "0.45.0", runningSeq: 0,
+        stagedSlot: "0.43.0-seq1798384309-abc", stagedVersion: "0.43.0", stagedSeq: 1798384309,
+        installMethod: "homebrew-cask", activeSlot: null, previousSlot: null, highWaterSeq: 1798384309,
+        homebrewAvailable: true, lastCheckedAt: null, lastAppliedAt: null, lastResult: null,
+        restartRecommended: true, channel: "rolling", stage: "ready",
+      },
+      null,
+      "ready",
+      true,
+    );
+    expect(downgradeArrow.isDowngradeBlocked).toBe(true);
+    expect(downgradeArrow.text).toBe("v0.45.0");
+    expect(downgradeArrow.text).not.toContain("0.43.0");
+
+    // 2. Live UI: stale 0.43.0 staged slot on 0.45.0 shell must stay idle (zero pill, zero toast)
+    const app = await open(HARNESS, { width: 1120, height: 860, platform: "macos" });
+    await app.waitFor("id:btn-push-downgrade");
+    await app.press("id:btn-push-downgrade");
+    await app.wait(120);
+    expect(app.shows("id:sidebar-update-pill-row")).toBe(false);
+    expect(app.shows("id:sidebar-update-pill-rail")).toBe(false);
+    expect(app.shows("id:drone-toast-drone-update-ready")).toBe(false);
+    expect(app.texts().join("\n")).not.toContain("v0.45.0 → v0.43.0");
+
+    // 3. Live UI: cold shell 0.45.0 supersedes stale staged 0.43.0 hot slot -> one-step cold upgrade + grouped changelog >= 140px
+    await app.press("id:btn-push-cold-over-staged");
+    await app.waitFor("id:sidebar-update-pill-row");
+    const pillText = app.texts("id:sidebar-update-pill-row").join(" ");
+    expect(pillText).toContain("有新版本");
+    expect(pillText).toContain("v0.45.0");
+    expect(pillText).not.toContain("重启以更新");
+
+    await app.press("id:sidebar-update-pill-row");
+    await app.waitFor("id:software-update-modal");
+    await app.waitFor("id:update-modal-brew-btn");
+    expect(app.shows("id:update-modal-restart-btn")).toBe(false);
+
+    const scrollBox = app.layout("id:update-modal-changelog-scroll")!;
+    expect(scrollBox.height).toBeGreaterThanOrEqual(140);
+    const contentBox = app.layout("id:update-modal-changelog-content") ?? app.layout("id:update-modal-changelog-md")!;
+    expect(contentBox.height).toBeGreaterThan(20);
+
+    const modalText = app.texts().join("\n");
+    expect(modalText).toContain("v0.43.0 → v0.45.0");
+    expect(modalText).toContain("跨 3 个版本");
+    expect(modalText).toContain("升级桌面客户端内核与更新体验");
+    expect(modalText).toContain("优化文献阅读器排版");
+    expect(buildUpdateCountBadge(null, null, "cold-update-available", true, true)).toBe("客户端大版本更新");
   });
 });

@@ -719,6 +719,12 @@ pub(crate) fn rollback_active_hot_slot_in(
     obj.insert("activeVersion".to_string(), serde_json::Value::Null);
     obj.insert("activeSeq".to_string(), serde_json::Value::from(0));
     obj.insert("activeCommitSha".to_string(), serde_json::Value::Null);
+    obj.insert("stagedSlot".to_string(), serde_json::Value::Null);
+    obj.insert("stagedVersion".to_string(), serde_json::Value::Null);
+    obj.insert("stagedSeq".to_string(), serde_json::Value::from(0));
+    obj.insert("stagedCommitSha".to_string(), serde_json::Value::Null);
+    obj.insert("stagedAt".to_string(), serde_json::Value::Null);
+    obj.insert("stagedUiReady".to_string(), serde_json::Value::Bool(false));
     if ui_restored {
         obj.insert("uiHotApplied".to_string(), serde_json::Value::Bool(false));
         obj.insert("uiBundleSha256".to_string(), serde_json::Value::Null);
@@ -1240,6 +1246,12 @@ mod tests {
             "activeVersion": "0.40.5",
             "activeSeq": 18,
             "activeCommitSha": "a8f3c19",
+            "stagedSlot": "slot-c",
+            "stagedVersion": "0.40.6",
+            "stagedSeq": 19,
+            "stagedCommitSha": "b9e4d20",
+            "stagedAt": "2026-12-28T00:00:00Z",
+            "stagedUiReady": true,
             "highWaterSeq": 18,
             "rollingHighWaterSeq": 18,
             "channel": "rolling",
@@ -1278,6 +1290,12 @@ mod tests {
         assert!(updated["activeVersion"].is_null());
         assert_eq!(updated["activeSeq"], 0);
         assert!(updated["activeCommitSha"].is_null());
+        assert!(updated["stagedSlot"].is_null());
+        assert!(updated["stagedVersion"].is_null());
+        assert_eq!(updated["stagedSeq"], 0);
+        assert!(updated["stagedCommitSha"].is_null());
+        assert!(updated["stagedAt"].is_null());
+        assert_eq!(updated["stagedUiReady"], false);
         assert_eq!(updated["uiHotApplied"], false);
         assert!(updated["uiBundleSha256"].is_null());
         assert!(updated.get("uiBackupDir").is_none());

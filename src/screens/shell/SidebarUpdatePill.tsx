@@ -3,7 +3,8 @@ import { useGlobalUpdates } from "../../app/use-global-updates";
 import { language } from "../../i18n";
 import { LabelTooltip, PressableRow, UiIcon } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
-import { formatVersionTag } from "../settings/update-summary-model";
+import { formatVersionTag, resolveTargetClientVersion } from "../settings/update-summary-model";
+import { isValidForwardUpdate, resolveRunningFloorVersion } from "../settings/update-helpers";
 import { RAIL_BUTTON_SIZE } from "./ShellMotion";
 
 export interface SidebarUpdatePillProps {
@@ -24,8 +25,19 @@ export function SidebarUpdatePill(props: SidebarUpdatePillProps) {
   const versionTag = () => {
     const snap = updates.snapshot();
     const check = updates.checkResult();
-    const raw = snap?.stagedVersion ?? check?.latestVersion ?? null;
-    return raw ? formatVersionTag(raw) : "";
+    const st = updates.stage();
+    const isRolling = (snap?.channel ?? check?.channel) === "rolling";
+    const runningVer = resolveRunningFloorVersion(snap?.runningVersion, snap?.shellVersion, snap?.currentVersion ?? check?.currentVersion);
+    const runningSeq = snap?.runningSeq ?? 0;
+    const raw =
+      st === "cold-update-available"
+        ? (resolveTargetClientVersion(check) ?? check?.latestVersion ?? null)
+        : st === "ready"
+          ? (snap?.stagedVersion ?? check?.latestVersion ?? null)
+          : (check?.latestVersion ?? snap?.stagedVersion ?? null);
+    const seq = st === "cold-update-available" ? 0 : (snap?.stagedSeq ?? check?.latestSeq ?? 0);
+    if (!raw || !isValidForwardUpdate(runningVer, runningSeq, raw, seq, isRolling)) return "";
+    return formatVersionTag(raw);
   };
 
   const label = () => {

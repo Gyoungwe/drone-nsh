@@ -112,6 +112,51 @@ export function compareSemver(a: string | null | undefined, b: string | null | u
   return 0;
 }
 
+/**
+ * Strict forward-only update guard.
+ * - Rejects any target version strictly lower than the running version (never downgrade).
+ * - For equal semver, permits only rolling builds with a strictly higher positive seq.
+ */
+export function isValidForwardUpdate(
+  runningVer: string | null | undefined,
+  runningSeq: number | null | undefined,
+  targetVer: string | null | undefined,
+  targetSeq: number | null | undefined,
+  isRolling: boolean,
+): boolean {
+  const toVer = targetVer?.trim();
+  if (!toVer) return false;
+  const fromVer = runningVer?.trim();
+  if (!fromVer) return compareSemver(toVer, toVer) !== null;
+  const cmp = compareSemver(toVer, fromVer);
+  if (cmp === null || cmp < 0) return false;
+  if (cmp > 0) return true;
+  const toSeq = typeof targetSeq === "number" && Number.isFinite(targetSeq) ? targetSeq : 0;
+  const fromSeq = typeof runningSeq === "number" && Number.isFinite(runningSeq) ? runningSeq : 0;
+  return Boolean(isRolling && toSeq > 0 && toSeq > fromSeq);
+}
+
+/** Resolves the highest known currently running version floor (shellVersion vs runningVersion vs currentVersion). */
+export function resolveRunningFloorVersion(
+  runningVersion: string | null | undefined,
+  shellVersion: string | null | undefined,
+  currentVersion: string | null | undefined,
+): string | null {
+  const candidates = [runningVersion, shellVersion, currentVersion]
+    .map((v) => v?.trim() || null)
+    .filter((v): v is string => Boolean(v));
+  let best: string | null = null;
+  for (const cand of candidates) {
+    if (!best) {
+      best = cand;
+      continue;
+    }
+    const cmp = compareSemver(cand, best);
+    if (cmp !== null && cmp > 0) best = cand;
+  }
+  return best;
+}
+
 const SAFE_RELEASE_PATH_SEGMENT_RE = /^[A-Za-z0-9._+-]+$/;
 
 /**

@@ -7,9 +7,9 @@ import type {
 import { language } from "../i18n";
 import {
   clearAppliedCheckResult, compareSemver, formatUpdateError, isOfficialColdReleaseWithoutHotManifest,
-  isShellUpgradeRequired, sanitizeUpdateDiagnosticText,
+  isShellUpgradeRequired, isValidForwardUpdate, resolveRunningFloorVersion, sanitizeUpdateDiagnosticText,
 } from "../screens/settings/update-helpers";
-import { isHomebrewUpgradeVerified, resolveHomebrewInstalledVersion, resolveTargetClientVersion } from "../screens/settings/update-summary-model";
+import { hasValidStagedUpdate, isColdUpgradeSupersedingStaged, isHomebrewUpgradeVerified, resolveHomebrewInstalledVersion, resolveTargetClientVersion } from "../screens/settings/update-summary-model";
 
 export type GlobalUpdateActionKind = "check" | "hot" | "brew" | "channel" | "prefs" | "skip" | "restart" | null;
 export interface UpdateReadyNotice {
@@ -75,12 +75,34 @@ function resolveStage(): UpdateLifecycleStage {
   if (act === "hot" || act === "brew") return "downloading";
   if (act === "check" || act === "channel") return "checking";
   const snap = snapshotSig();
-  if (isUpdateSkipped(snap, checkResultSig())) return "idle";
-  if (snap?.restartRecommended || snap?.stagedSlot) return "ready";
-  if (snap?.stage && snap.stage !== "idle") return snap.stage;
-  if (coldUpgradeAvailable()) return "cold-update-available";
-  if (canHotUpdate() && checkResultSig()?.verified) return "available";
-  return snap?.stage ?? "idle";
+  const check = checkResultSig();
+  if (isUpdateSkipped(snap, check)) return "idle";
+  const isRolling = (snap?.channel ?? check?.channel) === "rolling";
+  const runningVer = resolveRunningFloorVersion(snap?.runningVersion, snap?.shellVersion, snap?.currentVersion ?? check?.currentVersion);
+  const runningSeq = snap?.runningSeq ?? 0;
+  const validStaged = hasValidStagedUpdate(snap, check);
+  const coldAvail = coldUpgradeAvailable();
+  if (isColdUpgradeSupersedingStaged(snap, check, coldAvail)) return "cold-update-available";
+  if (validStaged) return "ready";
+  if (coldAvail) {
+    const coldTarget = resolveTargetClientVersion(check);
+    if (isValidForwardUpdate(runningVer, runningSeq, coldTarget, 0, isRolling)) return "cold-update-available";
+  }
+  if (canHotUpdate() && check?.verified) {
+    if (isValidForwardUpdate(runningVer, runningSeq, check.latestVersion, check.latestSeq ?? 0, isRolling)) return "available";
+  }
+  if (snap?.stage === "checking" || snap?.stage === "downloading" || snap?.stage === "restarting" || snap?.stage === "error") {
+    return snap.stage;
+  }
+  if (snap?.stage === "cold-update-available") {
+    const coldTarget = resolveTargetClientVersion(check) ?? check?.latestVersion ?? null;
+    if (isValidForwardUpdate(runningVer, runningSeq, coldTarget, 0, isRolling)) return "cold-update-available";
+  }
+  if (snap?.stage === "available") {
+    const hotTarget = check?.latestVersion ?? null;
+    if (isValidForwardUpdate(runningVer, runningSeq, hotTarget, check?.latestSeq ?? 0, isRolling)) return "available";
+  }
+  return "idle";
 }
 
 function clearTransient(): void {
@@ -106,6 +128,9 @@ function handleStateChanged(ev: UpdateStateChangedEvent): void {
   if (ev.stage === "ready" || ev.stage === "idle" || ev.stage === "cold-update-available") progressSig.set(null);
   const notifiable = ev.stage === "ready" || ev.stage === "cold-update-available" || ev.stage === "available";
   if (!ev.notify || !notifiable || isUpdateSkipped(snap, snap.lastResult ?? checkResultSig())) return;
+  const runningVer = resolveRunningFloorVersion(ev.runningVersion || snap.runningVersion, snap.shellVersion, snap.currentVersion);
+  const runningSeq = ev.runningSeq ?? snap.runningSeq ?? 0;
+  if (!isValidForwardUpdate(runningVer, runningSeq, ev.version, ev.seq, ev.isRolling)) return;
   const key = `${ev.channel}:${ev.version}:${ev.seq}`;
   if (!rememberNoticeKey(key)) return;
   pendingNoticeSig.set({ key, stage: ev.stage, channel: ev.channel, isRolling: ev.isRolling, version: ev.version, seq: ev.seq });
@@ -201,7 +226,13 @@ export async function upgradeHomebrew(): Promise<HomebrewUpgradeResult | null> {
     const installed = resolveHomebrewInstalledVersion(res);
     if (res.status) {
       const needsRestart = verified && Boolean(installed && (compareSemver(installed, res.status.shellVersion) ?? 0) > 0);
-      snapshotSig.set(needsRestart ? { ...res.status, restartRecommended: true, stage: "ready", stagedVersion: installed } : res.status);
+      snapshotSig.set(
+        needsRestart
+          ? { ...res.status, restartRecommended: true, stage: "ready", stagedVersion: installed, stagedSlot: null, stagedSeq: 0 }
+          : verified
+            ? { ...res.status, restartRecommended: false, stage: "idle", stagedVersion: null, stagedSlot: null, stagedSeq: 0 }
+            : res.status,
+      );
       const cleared = verified ? clearAppliedCheckResult(res.status.lastResult ?? checkResultSig(), installed ?? res.status.currentVersion) : null;
       checkResultSig.set(verified ? (cleared ? { ...cleared, minShellVersion: null } : null) : (checkResultSig() ?? res.status.lastResult));
     } else if (verified && installed) { const cleared = clearAppliedCheckResult(checkResultSig(), installed); checkResultSig.set(cleared ? { ...cleared, minShellVersion: null } : null); }

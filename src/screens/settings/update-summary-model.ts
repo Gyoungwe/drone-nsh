@@ -1,6 +1,6 @@
 import type { HomebrewUpgradeResult, UpdateChannel, UpdateCheckResult, UpdateStatusSnapshot } from "../../client";
 import type { StatusTone } from "../../primitives";
-import { compareSemver, formatUpdateError, type UpdateBannerCopy } from "./update-helpers";
+import { compareSemver, formatUpdateError, isValidForwardUpdate, resolveRunningFloorVersion, type UpdateBannerCopy } from "./update-helpers";
 import type { UpdateActionKind } from "./use-app-updates";
 
 export function formatVersionTag(version: string | null | undefined): string {
@@ -53,6 +53,41 @@ export interface UpdatesStatusBadgeModel {
   readonly label: string;
 }
 
+/** True only when a staged/restart-ready update is strictly forward relative to the running version. */
+export function hasValidStagedUpdate(
+  status: UpdateStatusSnapshot | null,
+  checkResult: UpdateCheckResult | null,
+): boolean {
+  if (!status) return false;
+  const stagedVer = status.stagedVersion?.trim() || null;
+  const isRolling = (status.channel ?? checkResult?.channel) === "rolling";
+  const runningVer = resolveRunningFloorVersion(status.runningVersion, status.shellVersion, status.currentVersion);
+  const runningSeq = status.runningSeq ?? 0;
+  if (stagedVer) {
+    if (!status.restartRecommended && !status.stagedSlot) return false;
+    return isValidForwardUpdate(runningVer, runningSeq, stagedVer, status.stagedSeq ?? 0, isRolling);
+  }
+  return Boolean(status.restartRecommended);
+}
+
+/** True when a cold-shell upgrade target strictly supersedes any staged hot update (one-step jump). */
+export function isColdUpgradeSupersedingStaged(
+  status: UpdateStatusSnapshot | null,
+  checkResult: UpdateCheckResult | null,
+  coldUpgradeAvailable: boolean,
+): boolean {
+  if (!coldUpgradeAvailable || !checkResult) return false;
+  const coldTarget = resolveTargetClientVersion(checkResult);
+  const runningVer = resolveRunningFloorVersion(status?.runningVersion, status?.shellVersion, status?.currentVersion ?? checkResult.currentVersion);
+  const isRolling = (status?.channel ?? checkResult.channel) === "rolling";
+  if (!isValidForwardUpdate(runningVer, status?.runningSeq ?? 0, coldTarget, 0, isRolling)) return false;
+  if (!hasValidStagedUpdate(status, checkResult)) return true;
+  const stagedVer = status?.stagedVersion?.trim() || null;
+  if (!stagedVer || !coldTarget) return false;
+  const cmp = compareSemver(coldTarget, stagedVer);
+  return cmp !== null && cmp > 0;
+}
+
 export function resolveUpdatesStatusBadge(input: {
   readonly action: UpdateActionKind;
   readonly status: UpdateStatusSnapshot | null;
@@ -68,8 +103,14 @@ export function resolveUpdatesStatusBadge(input: {
   if (action === "hot") return { tone: "working", label: isZh ? "热更新中" : "Updating" };
   if (action === "brew") return { tone: "working", label: isZh ? "升级中" : "Upgrading" };
   if (action === "restart") return { tone: "working", label: isZh ? "正在重启" : "Restarting" };
-  if (status?.restartRecommended) return { tone: "warn", label: isZh ? "待重启生效" : "Restart to apply" };
-  if (shellUpgradeNeeded || coldUpgradeAvailable) {
+  const coldAvail = shellUpgradeNeeded || coldUpgradeAvailable;
+  const validStaged = hasValidStagedUpdate(status, checkResult);
+  if (isColdUpgradeSupersedingStaged(status, checkResult, coldAvail)) {
+    const target = formatVersionTag(resolveTargetClientVersion(checkResult));
+    return { tone: "warn", label: isZh ? `需升级客户端至 ${target}` : `Upgrade client to ${target}` };
+  }
+  if (validStaged) return { tone: "warn", label: isZh ? "待重启生效" : "Restart to apply" };
+  if (coldAvail) {
     const target = formatVersionTag(resolveTargetClientVersion(checkResult));
     return { tone: "warn", label: isZh ? `需升级客户端至 ${target}` : `Upgrade client to ${target}` };
   }
@@ -104,17 +145,35 @@ export function resolvePrimaryCta(input: {
   readonly isZh: boolean;
 }): PrimaryCtaModel {
   const { connected, busy, action, status, checkResult, shellUpgradeNeeded, coldUpgradeAvailable, canHotUpdate, showBrewBtn, isZh } = input;
-  if (status?.restartRecommended || action === "restart") {
+  const coldAvail = shellUpgradeNeeded || coldUpgradeAvailable;
+  const validStaged = hasValidStagedUpdate(status, checkResult);
+  if (action === "restart") {
     return {
       kind: "restart",
       testID: "updates-restart-btn",
-      label: action === "restart" ? (isZh ? "正在重启…" : "Restarting…") : (isZh ? "立即重启生效" : "Restart to Apply"),
+      label: isZh ? "正在重启…" : "Restarting…",
       variant: "primary",
       disabled: !connected || busy,
-      busy: action === "restart",
+      busy: true,
     };
   }
-  if (shellUpgradeNeeded || coldUpgradeAvailable) {
+  if (isColdUpgradeSupersedingStaged(status, checkResult, coldAvail)) {
+    const target = formatVersionTag(resolveTargetClientVersion(checkResult));
+    return showBrewBtn
+      ? { kind: "brew", testID: "updates-upgrade-brew-btn", label: isZh ? `升级客户端至 ${target}` : `Upgrade Client to ${target}`, variant: "primary", disabled: !connected || busy, busy: action === "brew" }
+      : { kind: "download", testID: "updates-download-shell-btn", label: isZh ? `升级客户端至 ${target}` : `Upgrade Client to ${target}`, variant: "primary", disabled: busy, busy: false };
+  }
+  if (validStaged) {
+    return {
+      kind: "restart",
+      testID: "updates-restart-btn",
+      label: isZh ? "立即重启生效" : "Restart to Apply",
+      variant: "primary",
+      disabled: !connected || busy,
+      busy: false,
+    };
+  }
+  if (coldAvail) {
     const target = formatVersionTag(resolveTargetClientVersion(checkResult));
     return showBrewBtn
       ? { kind: "brew", testID: "updates-upgrade-brew-btn", label: isZh ? `升级客户端至 ${target}` : `Upgrade Client to ${target}`, variant: "primary", disabled: !connected || busy, busy: action === "brew" }

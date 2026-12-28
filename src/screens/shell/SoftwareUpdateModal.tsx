@@ -1,19 +1,21 @@
 import { openUrl, signal, Text, View } from "nsh";
 import { useGlobalUpdates } from "../../app/use-global-updates";
 import { language } from "../../i18n";
-import { CloseButton, EditorialModal, InlineBanner, ScrollArea, StatusChip, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { CloseButton, EditorialModal, InlineBanner, SCROLL_AREA_BAR, ScrollArea, StatusChip, V2Button } from "../../primitives";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { MarkdownBody } from "../conversation/MarkdownBody";
-import { sanitizeBotDocPreviewMarkdown } from "../ops/doc-preview";
-import { stripControlAndAnsiText } from "../settings/local-embed-model";
 import { OFFICIAL_RELEASE_PREFIX, sanitizeUpdateDiagnosticText, validateOfficialReleaseUrl } from "../settings/update-helpers";
 import {
-  buildHomebrewOutcomeBanner, formatVersionTag, getHomebrewReleaseUrl,
+  buildHomebrewOutcomeBanner, getHomebrewReleaseUrl,
   isHomebrewUpgradeVerified, resolveTargetClientVersion,
 } from "../settings/update-summary-model";
 import { UpdateProgressRow } from "../settings/UpdateChannelToggle";
-
-const MAX_CHANGELOG_CHARS = 16_000;
+import {
+  buildUpdateCountBadge,
+  buildUpdateVersionArrow,
+  resolveFlatChangelogMarkdown,
+  resolveGroupedChangelogEntries,
+} from "./update-modal-model";
 
 interface ModalNoticeState {
   readonly tone: "warn" | "err" | "info" | "ok";
@@ -36,31 +38,10 @@ export function SoftwareUpdateModal() {
   const isHomebrew = () => Boolean(snap()?.installMethod === "homebrew-cask" || snap()?.homebrewAvailable);
   const isColdOrBrew = () => stage() === "cold-update-available" || u.action() === "brew";
 
-  const versionArrowText = () => {
-    const fromVer = formatVersionTag(snap()?.runningVersion ?? snap()?.currentVersion ?? check()?.currentVersion);
-    const toVer = formatVersionTag(snap()?.stagedVersion ?? resolveTargetClientVersion(check()) ?? check()?.latestVersion ?? snap()?.currentVersion);
-    const runSeq = snap()?.runningSeq ?? 0;
-    const toSeq = snap()?.stagedSeq ?? check()?.latestSeq ?? 0;
-    if (isRolling() && toSeq > 0) return `${runSeq > 0 ? `${fromVer} (#${runSeq})` : fromVer} → ${toVer} (#${toSeq})`;
-    return `${fromVer} → ${toVer}`;
-  };
-
-  const countBadge = () => {
-    const entries = snap()?.changelogEntries ?? check()?.changelogEntries;
-    const n = Array.isArray(entries) ? entries.length : 0;
-    if (n <= 1) return null;
-    return isRolling() ? (isZh() ? `含 ${n} 次推送` : `${n} builds`) : (isZh() ? `含 ${n} 个版本` : `${n} releases`);
-  };
-
-  const notesMarkdown = () => {
-    const s = snap(); const c = check();
-    const preferred = isZh() ? (s?.notesZh || c?.notesZh || s?.notesEn || c?.notesEn) : (s?.notesEn || c?.notesEn || s?.notesZh || c?.notesZh);
-    const raw = (preferred || s?.changelogMarkdown || c?.changelogMarkdown || c?.releaseNotes || "").trim();
-    if (!raw) return isZh() ? "### 更新说明\n- 包含稳定性改进与体验优化。" : "### What's New\n- Includes stability improvements and experience refinements.";
-    const capped = raw.length > MAX_CHANGELOG_CHARS ? `${raw.slice(0, MAX_CHANGELOG_CHARS - 1)}…` : raw;
-    const cleaned = stripControlAndAnsiText(capped, true).replace(/\p{Cf}/gu, "");
-    return sanitizeBotDocPreviewMarkdown(cleaned) || (isZh() ? "### 更新说明\n- 包含稳定性改进与体验优化。" : "### What's New\n- Includes stability improvements and experience refinements.");
-  };
+  const versionArrowText = () => buildUpdateVersionArrow(snap(), check(), stage(), isRolling()).text;
+  const countBadge = () => buildUpdateCountBadge(snap(), check(), stage(), isRolling(), isZh());
+  const groupedEntries = () => resolveGroupedChangelogEntries(snap(), check(), isZh());
+  const notesMarkdown = () => resolveFlatChangelogMarkdown(snap(), check(), isZh());
 
   const handleClose = () => { localNotice.set(null); u.clearError(); u.closeModal(); };
 
@@ -159,19 +140,83 @@ export function SoftwareUpdateModal() {
         </View>
       }
     >
-      <View testID="update-modal-version-row" style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+      <View testID="update-modal-version-row" style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: SPACE.sm }}>
         <Text testID="update-modal-version-arrow" style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontFamily: "monospace", fontWeight: "600", color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
           {versionArrowText()}
         </Text>
         <If when={Boolean(countBadge())}>
-          <Text testID="update-modal-count-badge" style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, backgroundColor: palette().paperTint, borderRadius: RADIUS.tag, paddingHorizontal: 7, paddingVertical: 2 }}>
+          <Text testID="update-modal-count-badge" style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, backgroundColor: palette().paperTint, borderRadius: RADIUS.tag, paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xxs, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
             {countBadge()!}
           </Text>
         </If>
       </View>
 
-      <ScrollArea testID="update-modal-changelog-scroll" style={{ maxHeight: 300, borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().paperTint, padding: 12 }}>
-        <MarkdownBody testID="update-modal-changelog-md" markdown={notesMarkdown()} onLinkPress={(e) => openOfficialLink(e.url)} />
+      <ScrollArea
+        testID="update-modal-changelog-scroll"
+        style={{
+          height: 260,
+          minHeight: 160,
+          maxHeight: 340,
+          flex: 0,
+          borderRadius: RADIUS.control,
+          borderWidth: 1,
+          borderColor: palette().border,
+          backgroundColor: palette().paperTint,
+        }}
+        contentStyle={{
+          paddingVertical: SPACE.md,
+          paddingLeft: SPACE.lg,
+          paddingRight: SPACE.lg + SCROLL_AREA_BAR.gutterRight,
+          gap: SPACE.md,
+        }}
+      >
+        <View testID="update-modal-changelog-content" style={{ gap: SPACE.md }}>
+          <If when={groupedEntries().length > 0}>
+            <Each of={groupedEntries()} key={(entry) => entry.key}>
+              {(entry, index) => (
+                <View
+                  testID={`update-modal-changelog-entry-${index()}`}
+                  style={index() > 0 ? { paddingTop: SPACE.md, borderTopWidth: 1, borderTopColor: palette().border, gap: SPACE.sm } : { gap: SPACE.sm }}
+                >
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: SPACE.sm }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: SPACE.smOptical }}>
+                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: "monospace", fontWeight: "600", color: palette().ink, backgroundColor: palette().surfaceSubtle, borderRadius: RADIUS.tag, paddingHorizontal: SPACE.smOptical, paddingVertical: SPACE.xxs, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                        {entry().versionTag}
+                      </Text>
+                      <If when={Boolean(entry().seqLabel)}>
+                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontFamily: "monospace", color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                          {entry().seqLabel!}
+                        </Text>
+                      </If>
+                      <If when={Boolean(entry().kindLabel)}>
+                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted }}>
+                          {entry().kindLabel!}
+                        </Text>
+                      </If>
+                    </View>
+                    <If when={Boolean(entry().dateLabel)}>
+                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                        {entry().dateLabel!}
+                      </Text>
+                    </If>
+                  </View>
+                  <MarkdownBody
+                    testID={index() === 0 ? "update-modal-changelog-md" : undefined}
+                    markdown={entry().markdown}
+                    onLinkPress={(e) => openOfficialLink(e.url)}
+                  />
+                </View>
+              )}
+            </Each>
+          </If>
+          <If when={groupedEntries().length === 0}>
+            <MarkdownBody
+              testID="update-modal-changelog-md"
+              markdown={notesMarkdown()}
+              onLinkPress={(e) => openOfficialLink(e.url)}
+            />
+          </If>
+        </View>
       </ScrollArea>
 
       <If when={stage() === "ready" || stage() === "restarting"}>
