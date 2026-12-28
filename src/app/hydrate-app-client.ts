@@ -18,6 +18,7 @@ import {
 } from "../client/model-options";
 import { mergeMemoryItems } from "../screens/knowledge/SharedMemoryItemRow";
 import { isSameNormalizedProjectPath } from "../screens/shell/memory-proposal-scope";
+import { syncBotAvatarPrefsFromHost } from "../theme/bot-avatar-prefs";
 import {
   extractLoggedInAccountLabel,
   pickEnabledModelId,
@@ -144,6 +145,9 @@ export function hydrateAppClient(opts: {
       ) {
         state.fastBrainEnabled.set(Boolean(settingsSnap.fastBrainEnabled));
       }
+      syncBotAvatarPrefsFromHost(
+        settingsSnap as { botAvatarStyle?: unknown; botAvatarLiveEyes?: unknown } | null,
+      );
     });
   });
 

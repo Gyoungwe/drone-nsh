@@ -1,6 +1,7 @@
 import { cleanup, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { motionTransition } from "../../motion";
+import type { SessionActivityKind } from "../../client";
+import { ActivityRing, motionTransition } from "../../motion";
 import { LabelTooltip, UiIcon, type UiIconName } from "../../primitives";
 import { capsuleTone, focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import {
@@ -27,6 +28,9 @@ export interface PaneTabCapsuleProps {
   readonly tooltipText?: string;
   /** Small leading icon (function-page tabs: settings, literature, knowledge…). */
   readonly icon?: UiIconName;
+  /** Optional live session activity ring shown on the leading edge of active/waiting session tabs. */
+  readonly activityKind?: SessionActivityKind;
+  readonly activityLabel?: string;
   /** Show a `×` inside the tab while the pointer is over it. */
   readonly closable: boolean;
   readonly onClose?: () => void;
@@ -77,7 +81,7 @@ export function PaneTabCapsule(props: PaneTabCapsuleProps) {
       groupFocused: props.groupFocused ?? true,
       accent: Boolean(props.accent),
       closable: props.closable,
-      hasIcon: Boolean(props.icon),
+      hasIcon: Boolean(props.icon || props.activityKind),
     });
   };
 
@@ -93,7 +97,15 @@ export function PaneTabCapsule(props: PaneTabCapsuleProps) {
 
   const label = (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 5, minWidth: 0, flexShrink: 1 }}>
-      <If when={Boolean(props.icon)}>
+      <If when={Boolean(props.activityKind)}>
+        <ActivityRing
+          testID={props.testID ? `${props.testID}-activity` : undefined}
+          kind={props.activityKind!}
+          size={18}
+          accessibilityLabel={props.activityLabel}
+        />
+      </If>
+      <If when={!props.activityKind && Boolean(props.icon)}>
         <UiIcon
           name={props.icon ?? "layers"}
           size={dockSpec()?.iconSize ?? 12}

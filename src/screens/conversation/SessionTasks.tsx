@@ -1,10 +1,10 @@
 import { effect, signal, Text, View } from "nsh";
+import { shouldHideBotTextLabel } from "../../app/bot-avatar-store";
 import type { ComputeJob, DroneClient, SubagentHandoffSnapshot } from "../../client";
 import { language } from "../../i18n";
-import { BreathingPulse, IconSwap, RevealCard } from "../../motion";
-import { ActionChip, Fold } from "../../primitives";
-import { assistantName, palette, RADIUS, TYPOGRAPHY } from "../../theme";
-import { BotAvatar } from "../home/BotSelect";
+import { ActivityRing, BreathingPulse, IconSwap, RevealCard } from "../../motion";
+import { ActionChip, BloubInsectAvatar, Fold } from "../../primitives";
+import { assistantName, CONTROL_HEIGHT, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { TaskCard } from "../ops/TaskCard";
 
 const isActiveJob = (job: ComputeJob) => job.state === "running" || job.state === "queued";
@@ -207,13 +207,13 @@ export function SessionTasks(props: SessionTasksProps) {
                         testID={"active-child-" + bot().childSessionId}
                         onPress={() => props.onOpenSubagent?.(bot())}
                         style={{
-                          minHeight: 32,
+                          minHeight: CONTROL_HEIGHT.md,
                           flexDirection: "row",
                           alignItems: "center",
                           justifyContent: "space-between",
                           gap: 8,
                           paddingHorizontal: 10,
-                          paddingVertical: 5,
+                          paddingVertical: 4,
                           borderTopWidth: idx() === 0 ? 0 : 1,
                           borderTopColor: palette().border,
                         }}
@@ -227,18 +227,27 @@ export function SessionTasks(props: SessionTasksProps) {
                             minWidth: 0,
                           }}
                         >
-                          <BotAvatar id={bot().botId} size={18} />
-                          <Text
-                            testID={"active-child-role-" + bot().childSessionId}
-                            style={{
-                              fontSize: 12,
-                              fontWeight: "600",
-                              color: palette().ink,
-                              flexShrink: 0,
-                            }}
-                          >
-                            {roleName()}
-                          </Text>
+                          <BloubInsectAvatar
+                            id={bot().botId}
+                            size={28}
+                            liveEyes={true}
+                            activityKind={bot().status === "blocked" ? "waiting_user" : "subagent"}
+                            accessibilityLabel={roleName()}
+                            tooltipLabel={roleName()}
+                          />
+                          <If when={!shouldHideBotTextLabel("receipt", bot().botId, { displayName: roleName() })}>
+                            <Text
+                              testID={"active-child-role-" + bot().childSessionId}
+                              style={{
+                                fontSize: 12,
+                                fontWeight: "600",
+                                color: palette().ink,
+                                flexShrink: 0,
+                              }}
+                            >
+                              {roleName()}
+                            </Text>
+                          </If>
                           <Text
                             testID={"active-child-task-" + bot().childSessionId}
                             style={{
@@ -286,15 +295,10 @@ export function SessionTasks(props: SessionTasksProps) {
                           >
                             {elapsed()}
                           </Text>
-                          <View
+                          <ActivityRing
                             testID={"active-child-dot-" + bot().childSessionId}
-                            style={{
-                              width: 6,
-                              height: 6,
-                              borderRadius: RADIUS.pill,
-                              backgroundColor:
-                                bot().status === "blocked" ? palette().warn : palette().ok,
-                            }}
+                            kind={bot().status === "blocked" ? "waiting_user" : "subagent"}
+                            size={18}
                           />
                         </View>
                       </View>

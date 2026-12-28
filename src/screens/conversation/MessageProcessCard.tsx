@@ -227,6 +227,7 @@ export function MessageProcessCard(props: MessageProcessCardProps) {
         header={
           <ProcessHeader
             messageId={props.messageId}
+            sessionId={props.session}
             bot={props.bot}
             child={props.childBot}
             open={props.open}

@@ -1,16 +1,16 @@
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { basenameOfPath } from "../../app/artifact-path-resolver";
-import { matchesProjectScope, normalizeScopePath } from "../../app/job-project-scope";
+import { shouldHideBotTextLabel } from "../../app/bot-avatar-store";
 import type { ScientificVerdict, SubBotReceiptArtifact, SubagentHandoffSnapshot } from "../../client";
 import { language } from "../../i18n";
-import { ActionChip, MetaTag, StatusChip, UiIcon, V2Button, type StatusTone } from "../../primitives";
+import { ActionChip, BloubInsectAvatar, MetaTag, StatusChip, UiIcon, V2Button, type StatusTone } from "../../primitives";
 import { formatClock, formatDurationCompact } from "../../text";
-import { assistantInsect, focusRingStyle, type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
-import { BotAvatar } from "../home/BotSelect";
+import { focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { safePreviewLinkUrl } from "../ops/doc-preview";
 import { handoffStatusTone } from "./handoff";
 import { MarkdownBody } from "./MarkdownBody";
+import { resolveSafeReceiptArtifactPath } from "./receipt-artifact-path";
 import {
   resolveReceiptBody,
   resolveReceiptDisplayName,
@@ -18,6 +18,8 @@ import {
 } from "./receipt-reducer";
 import { ct } from "./strings";
 import { receiptLabel } from "./turn";
+
+export { resolveSafeReceiptArtifactPath } from "./receipt-artifact-path";
 
 export interface SubBotReceiptRowProps {
   readonly messageId: string;
@@ -49,39 +51,6 @@ function statusDotColor(handoff: SubagentHandoffSnapshot): string {
   if (handoff.status === "failed") return palette().destructive;
   if (handoff.status === "blocked") return palette().warn;
   return palette().ok;
-}
-
-const ARTIFACT_CTRL_RE = /[\u0000-\u001f\u007f\p{Cf}]/u;
-const ARTIFACT_URI_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
-const ARTIFACT_WIN_DRIVE_RE = /^[A-Za-z]:[\\/]/;
-
-/** Validate and resolve a receipt artifact path strictly within `cwd` (or enclosing `projectRoot`). */
-export function resolveSafeReceiptArtifactPath(rawPath: string, cwd?: string, projectRoot?: string): string | null {
-  if (typeof rawPath !== "string") return null;
-  const trimmed = rawPath.trim();
-  if (!trimmed || ARTIFACT_CTRL_RE.test(trimmed)) return null;
-  if (ARTIFACT_URI_SCHEME_RE.test(trimmed) && !ARTIFACT_WIN_DRIVE_RE.test(trimmed)) return null;
-  const normCwd = normalizeScopePath(cwd);
-  const normRoot = normalizeScopePath(projectRoot);
-  const allowedRoot = normRoot && (!normCwd || matchesProjectScope(normCwd, normRoot)) ? normRoot : "";
-  const isRooted = trimmed.startsWith("/") || ARTIFACT_WIN_DRIVE_RE.test(trimmed) || trimmed.startsWith("\\\\");
-  const cleanRel = isRooted ? trimmed : trimmed.replace(/^(?:\.[\\/])+/, "");
-  if (normCwd || allowedRoot) {
-    const base = normCwd || allowedRoot;
-    const candidate = isRooted ? cleanRel : `${base.replace(/\/+$/, "")}/${cleanRel.replace(/^\/+/, "")}`;
-    const resolved = normalizeScopePath(candidate);
-    if (!resolved) return null;
-    if (normCwd && matchesProjectScope(resolved, normCwd)) return resolved;
-    return allowedRoot && matchesProjectScope(resolved, allowedRoot) ? resolved : null;
-  }
-  if (isRooted || cleanRel.startsWith("~")) return null;
-  const segments = cleanRel.replace(/\\/g, "/").split("/");
-  if (segments.some((s) => s === "..")) return null;
-  return segments.filter((s) => s && s !== ".").join("/") || null;
-}
-
-function avatarInsect(botId?: string): InsectId {
-  return botId ? assistantInsect(botId) : "dragonfly";
 }
 
 function scientificVerdictBadge(v: ScientificVerdict | undefined, zh: boolean): { tone: StatusTone; label: string } | null {
@@ -172,32 +141,40 @@ export function SubBotReceiptRow(props: SubBotReceiptRowProps) {
           }}
         >
           <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 0 }}>
-            <BotAvatar id={avatarInsect(receipt()?.botId ?? h().botId)} />
+            <BloubInsectAvatar
+              id={receipt()?.botId ?? h().botId ?? "dragonfly"}
+              size={28}
+              liveEyes={false}
+              accessibilityLabel={displayName()}
+              tooltipLabel={displayName()}
+            />
             <View
               testID={`subbot-receipt-dot-${props.messageId}`}
               style={{
                 width: 7,
                 height: 7,
                 borderRadius: RADIUS.pill,
-                marginLeft: -5,
-                marginTop: 12,
+                marginLeft: -6,
+                marginTop: 16,
                 borderWidth: 1.5,
                 borderColor: palette().canvas,
                 backgroundColor: statusDotColor(h()),
               }}
             />
           </View>
-          <Text
-            testID={`subbot-receipt-name-${props.messageId}`}
-            style={{
-              fontSize: TYPOGRAPHY.fontSize.sm,
-              fontWeight: "600",
-              color: palette().ink,
-              flexShrink: 0,
-            }}
-          >
-            {displayName()}
-          </Text>
+          <If when={!shouldHideBotTextLabel("receipt", receipt()?.botId ?? h().botId, { displayName: displayName() })}>
+            <Text
+              testID={`subbot-receipt-name-${props.messageId}`}
+              style={{
+                fontSize: TYPOGRAPHY.fontSize.sm,
+                fontWeight: "600",
+                color: palette().ink,
+                flexShrink: 0,
+              }}
+            >
+              {displayName()}
+            </Text>
+          </If>
           <Text
             testID={`subbot-receipt-summary-${props.messageId}`}
             style={{

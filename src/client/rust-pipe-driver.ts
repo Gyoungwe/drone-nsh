@@ -281,6 +281,7 @@ export class RustPipeDriver implements DroneClient {
   readonly ops: DroneClient["ops"] = {
     listBots: (filter) => this.invoke("ops.listBots", filter ? [filter] : []),
     setBotModel: (...args) => this.invoke("ops.setBotModel", args),
+    setBotAvatar: (...args) => this.invoke("ops.setBotAvatar", args),
     updateBotDoc: (...args) => this.invoke("ops.updateBotDoc", args),
     listProjects: (...args) => this.invoke("ops.listProjects", args),
     createProject: (...args) => this.invoke("ops.createProject", args),

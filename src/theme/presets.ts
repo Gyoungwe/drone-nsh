@@ -1,5 +1,6 @@
 import { platform, setColorScheme, setTheme, signal, Storage, type Theme, type ViewStyle } from "nsh";
 import { hydrateMotionPreference } from "../motion/env";
+import { hydrateBotAvatarPrefs } from "./bot-avatar-prefs";
 import {
   LIGHT_GLASS_PALETTE,
   RADIUS,
@@ -198,6 +199,7 @@ export function applyDroneTheme(): void {
         .catch(() => {});
       hydrateFontSize();
       hydrateMotionPreference();
+      hydrateBotAvatarPrefs();
     } catch {
       // Ignore storage unavailability
     }

@@ -1,10 +1,13 @@
 import { actionError } from "../../i18n/feedback";
 import { effect, signal, Text, View } from "nsh";
+import { resolveBotMemberInsect } from "../../app/bot-avatar-store";
+import type { CanonicalInsectId } from "../../assets/insects/registry";
 import type { BotSquadronMember, ModelInfo } from "../../client";
 import { language } from "../../i18n";
-import { StatusChip, V2Button } from "../../primitives";
-import { assistantTheme, palette, RADIUS, type InsectId } from "../../theme";
+import { BloubInsectAvatar, StatusChip, V2Button } from "../../primitives";
+import { palette, RADIUS, type InsectId } from "../../theme";
 import { BotActivitySections } from "./BotActivitySections";
+import { BotAvatarPickerRow } from "./BotAvatarPickerRow";
 import { BotListRail } from "./BotListRail";
 import {
   AssistantModel,
@@ -24,6 +27,8 @@ export interface BotSquadronTabProps {
   hasPendingApprovals?: boolean;
   models?: readonly ModelInfo[];
   onSaveModel?: (id: InsectId, model: string | null) => Promise<void>;
+  onSaveBotAvatar?: (id: InsectId, avatar: CanonicalInsectId | null) => Promise<void> | void;
+  onOpenAppearanceSettings?: () => void;
   compact?: boolean;
   /** Center stage width in points; switches to top compact switcher below 720. */
   stageWidth?: number;
@@ -255,7 +260,6 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
           <If when={selectedBot() !== undefined}>
             {() => {
               const bot = () => selectedBot()!;
-              const colors = () => assistantTheme(bot().id);
               const status = () => mapBotStatus(resolveBotDisplayStatus(bot(), { hasPendingApprovals: props.hasPendingApprovals }));
               const runs = () => bot().recentRuns ?? [];
               const handoffs = () => bot().handoffs ?? [];
@@ -282,17 +286,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                       }}
                     >
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1, minWidth: 180 }}>
-                        <View
-                          style={{
-                            width: 12,
-                            height: 12,
-                            borderRadius: RADIUS.pill,
-                            backgroundColor: colors().fill,
-                            borderWidth: 1.5,
-                            borderColor: colors().stroke,
-                            flexShrink: 0,
-                          }}
-                        />
+                        <BloubInsectAvatar id={bot().id} avatar={resolveBotMemberInsect(bot().id, bot().avatar)} size={44} liveEyes={true} activityKind={bot().status === "running" ? "subagent" : undefined} accessibilityLabel={botDisplayName(bot())} />
                         <View style={{ gap: 2, flex: 1, minWidth: 0 }}>
                           <Text
                             style={{
@@ -346,6 +340,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                         <AssistantModel bot={member()} models={props.models ?? []} save={props.onSaveModel} />
                       )}
                     </Each>
+                    <BotAvatarPickerRow bot={bot()} onSaveAvatar={props.onSaveBotAvatar} onOpenAppearanceSettings={props.onOpenAppearanceSettings} />
 
                     <View style={{ gap: 7, paddingTop: 10, borderTopWidth: 1, borderTopColor: palette().border }}>
                       <Text style={{ fontSize: 11, fontWeight: "600", color: palette().inkSubtle }}>

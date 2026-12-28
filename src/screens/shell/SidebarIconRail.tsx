@@ -1,10 +1,11 @@
-import { View } from "nsh";
+import { cleanup, effect, signal, Text, View } from "nsh";
 import { TitleBar } from "nsh/base";
+import { resolvePriorityRailActivity, subscribeAnySessionActivity } from "../../app/session-activity-store";
 import type { SessionSummary } from "../../client/types";
 import { t } from "../../i18n";
-import { BreathingPulse, SlidingIndicator } from "../../motion";
-import { PressableRow, UiIcon } from "../../primitives";
-import { palette } from "../../theme";
+import { ActivityRing, SlidingIndicator } from "../../motion";
+import { LabelTooltip, PressableRow, UiIcon } from "../../primitives";
+import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { computeRailIndicatorY, RAIL_BUTTON_GAP, RAIL_BUTTON_SIZE, RAIL_INDICATOR_HEIGHT } from "./ShellMotion";
 import { NAV_ROUTES, type ShellRoute } from "./nav-routes";
 import { SidebarSettingsButton } from "./SidebarSettingsButton";
@@ -29,11 +30,20 @@ export interface SidebarIconRailProps {
 /**
  * Desktop 52px collapsed icon rail rendered inside the same 14px rounded floating panel card
  * as the expanded sidebar, center stage, and right inspector.
- * Uses a 120Hz solid sliding indicator for route selection and a 30Hz `BreathingPulse`
- * for active running sessions (static under `reduceMotion`).
+ * Uses a 120Hz solid sliding indicator for route selection and a priority-driven 18x18 `<ActivityRing />`
+ * (`waiting_user > error > tool > thinking`) with a compact parallel-session count badge.
  */
 export function SidebarIconRail(props: SidebarIconRailProps) {
-  const runningSession = () => (props.sessions ?? []).find((s) => !s.archived && s.running) ?? null;
+  const activityTick = signal(0);
+  effect(() => {
+    const unsub = subscribeAnySessionActivity(() => activityTick.update((n) => n + 1));
+    cleanup(unsub);
+  });
+
+  const priorityActivity = () => {
+    activityTick();
+    return resolvePriorityRailActivity(props.sessions);
+  };
   const activeIndicatorY = () => computeRailIndicatorY(props.route);
 
   return (
@@ -144,31 +154,67 @@ export function SidebarIconRail(props: SidebarIconRailProps) {
         </Each>
       </View>
 
-      {/* Optional running-session 30Hz BreathingPulse indicator */}
-      <If when={runningSession() !== null}>
+      {/* Priority live-activity ring (`waiting_user > error > tool > thinking`) with parallel session badge */}
+      <If when={priorityActivity() !== null}>
         <View style={{ width: 24, height: 1, backgroundColor: palette().border, marginTop: 2 }} />
-        <PressableRow
-          testID="sidebar-icon-rail-running"
-          accessibilityLabel={runningSession()?.title ?? t("nav.conversation")}
-          onPress={() => {
-            const s = runningSession();
-            if (s && props.onSelectSession) props.onSelectSession(s.id);
-            else props.onExpandSidebar?.();
-          }}
-          style={{
-            width: RAIL_BUTTON_SIZE,
-            height: RAIL_BUTTON_SIZE,
-            alignItems: "center",
-            justifyContent: "center",
-          }}
+        <View
+          tooltip={<LabelTooltip label={`${priorityActivity()!.session.title} · ${priorityActivity()!.activity.label}`} />}
+          style={{ position: "relative" }}
         >
-          <BreathingPulse
-            testID="sidebar-icon-rail-running-dot"
-            active={true}
-            color={palette().stream.mid}
-            size={8}
-          />
-        </PressableRow>
+          <PressableRow
+            testID="sidebar-icon-rail-running"
+            accessibilityLabel={`${priorityActivity()!.session.title} · ${priorityActivity()!.activity.label}`}
+            onPress={() => {
+              const target = priorityActivity();
+              if (target && props.onSelectSession) props.onSelectSession(target.session.id);
+              else props.onExpandSidebar?.();
+            }}
+            style={{
+              width: RAIL_BUTTON_SIZE,
+              height: RAIL_BUTTON_SIZE,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <ActivityRing
+              testID="sidebar-icon-rail-running-ring"
+              kind={priorityActivity()!.activity.kind}
+              size={18}
+              accessibilityLabel={priorityActivity()!.activity.label}
+            />
+          </PressableRow>
+          <If when={(priorityActivity()?.activeCount ?? 0) > 1}>
+            <View
+              testID="sidebar-icon-rail-running-count"
+              style={{
+                position: "absolute",
+                right: -2,
+                top: -2,
+                minWidth: 16,
+                height: 16,
+                paddingHorizontal: 4,
+                borderRadius: RADIUS.pill,
+                borderWidth: 1,
+                borderColor: palette().surface,
+                backgroundColor: palette().primary,
+                alignItems: "center",
+                justifyContent: "center",
+                pointerEvents: "none",
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: TYPOGRAPHY.fontSize.dense,
+                  fontWeight: "600",
+                  color: palette().primaryForeground,
+                  fontVariant: [...TYPOGRAPHY.tabularNums],
+                }}
+              >
+                {String(priorityActivity()!.activeCount)}
+              </Text>
+            </View>
+          </If>
+        </View>
       </If>
 
       <View style={{ flex: 1, minHeight: 0 }} />

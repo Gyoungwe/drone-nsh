@@ -1,6 +1,7 @@
 import { formatClock, formatDurationCompact } from "../../text";
-import { handoffStatusLabel, handoffStatusTone, resolveInsect } from "./handoff";
-import { BotAvatar } from "../home/BotSelect";
+import { resolveInsect } from "./handoff";
+import { MessageAuthorHeader } from "./MessageAuthorHeader";
+import { SubagentChildHeader } from "./SubagentChildHeader";
 import {childEvent} from "./turn";
 import { actionError } from "../../i18n/feedback";
 import { batch, effect, Scroll, signal, Text, untracked, View } from "nsh";
@@ -8,7 +9,7 @@ import { ConversationComposer } from "./ConversationComposer";
 import { MarkdownBody } from "./MarkdownBody";
 import type { ChatMessage, DroneClient, SubagentHandoffSnapshot } from "../../client";
 import { language } from "../../i18n";
-import { InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
+import { InlineBanner } from "../../primitives";
 import {
   createEditorialMarkdownStyles,
   type InsectId,
@@ -181,63 +182,11 @@ export function SubagentChildView(props: SubagentChildViewProps) {
       }}
     >
       {/* Coplanar Header: ← 返回父会话 / 子 Bot 名称 / 状态点 */}
-      <View
-        testID="subagent-child-header"
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 8,
-          paddingBottom: 8,
-          borderBottomWidth: 1,
-          borderBottomColor: palette().border,
-        }}
-      >
-        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 }}>
-          <V2Button
-            variant="ghost"
-            size="xs"
-            testID="subagent-back-btn"
-            onPress={props.onBack}
-          >
-            {ct("conv.subagentBack")}
-          </V2Button>
-          <Text style={{ fontSize: 12, color: palette().inkSubtle }}>/</Text>
-          <BotAvatar id={current().botId} />
-          <Text
-            style={{
-              fontSize: 12,
-              fontWeight: "600",
-              color: palette().ink,
-            }}
-          >
-            {botLabel()}
-          </Text>
-          <Text
-            style={{
-              flex: 1,
-              fontSize: 12,
-              color: palette().inkMuted,
-              numberOfLines: 1,
-              textOverflow: "ellipsis",
-            }}
-          >
-            {current().title}
-          </Text>
-        </View>
-
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <StatusChip tone={handoffStatusTone(current().status)} testID="subagent-child-status">
-            {handoffStatusLabel(current().status)}
-          </StatusChip>
-          <MetaTag>
-            {ct("conv.subagentSteps", { count: current().stepCount })}
-          </MetaTag>
-          <If when={formatDurationCompact(current().durationMs) !== null}>
-            <MetaTag>{formatDurationCompact(current().durationMs) ?? ""}</MetaTag>
-          </If>
-        </View>
-      </View>
+      <SubagentChildHeader
+        handoff={current()}
+        botLabel={botLabel()}
+        onBack={props.onBack}
+      />
 
       {/* Quiet Handoff Conclusion Strip */}
       <If when={Boolean(current().summary)}>
@@ -319,23 +268,12 @@ export function SubagentChildView(props: SubagentChildViewProps) {
                     borderBottomColor: palette().border,
                   }}
                 >
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                    <BotAvatar id={msg().botId ?? current().botId} />
-                    <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
-                      {language() === "en"
-                        ? resolveInsect(msg().botId ?? current().botId).labelEn
-                        : resolveInsect(msg().botId ?? current().botId).labelZh}
-                    </Text>
-                    <Text
-                      style={{
-                        fontSize: 10,
-                        color: palette().inkSubtle,
-                        fontVariant: [...TYPOGRAPHY.tabularNums],
-                      }}
-                    >
-                      {formatClock(msg().createdAt)}
-                    </Text>
-                  </View>
+                  <MessageAuthorHeader
+                    botId={msg().botId ?? current().botId}
+                    createdAt={msg().createdAt}
+                    size={28}
+                    liveEyes={false}
+                  />
                   <Each of={msg().processSteps??[]} key={(s,i)=>s.id??String(i)}>
                     {s=><Text style={{fontSize:12,color:palette().inkMuted}}>{s().label} {s().detail??""}</Text>}
                   </Each>

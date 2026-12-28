@@ -8,6 +8,7 @@ import type {
 import type { CalendarItem } from "../../client/protocol.generated";
 import { listCalendarItems } from "../../client/calendar-client";
 import { language } from "../../i18n";
+import { hydrateBotAvatarMapFromBots } from "../../app/bot-avatar-store";
 import { actionError } from "../../i18n/feedback";
 import { InlineBanner, SCROLL_AREA_BAR, ScrollArea, SlidingTabBar, SlidingTabPanel, type SlidingTabItem } from "../../primitives";
 import { palette, type InsectId } from "../../theme";
@@ -37,6 +38,7 @@ export interface SquadronScheduleScreenProps {
   onSelectBot?: (botId: InsectId) => void;
   onChatWithBot?: (botId: InsectId) => void;
   onEditBotDoc?: (bot: BotSquadronMember, kind: "soul" | "memory") => void;
+  onOpenAppearanceSettings?: () => void;
   onInspectJobLog?: (job: ComputeJob, logText: string, result?: boolean) => void;
   onLaunchSwarm?: (prompt: string) => void;
   /** Refresh assignments after changes to models or bot documents. */
@@ -188,7 +190,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
     let cancelled = false;
     void props.client.ops
       .listBots()
-      .then((nextBots) => { if (!cancelled) bots.set(nextBots); })
+      .then((nextBots) => { if (!cancelled) { hydrateBotAvatarMapFromBots(nextBots); bots.set(nextBots); } })
       .catch((err: unknown) => {
         if (!cancelled) {
           botsLoadError.set(actionError(err, "编队数据加载失败，请检查宿主连接或记忆文件权限。", "Failed to load squadron bots. Check the host connection or MEMORY.md permissions."));
@@ -311,15 +313,12 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
           <ScrollArea testID="squadron-content-scroll" contentStyle={{ paddingRight: SCROLL_AREA_BAR.gutterRight, paddingBottom: PAGE.scrollBottom, gap: PAGE.gap }}>
             <If when={currentTab() === "bots"}>
               <BotSquadronTab
-                models={props.models}
-                stageWidth={props.stageWidth}
+                models={props.models} stageWidth={props.stageWidth}
                 onSaveModel={props.client.ops.setBotModel ? saveBotModel : undefined}
-                bots={bots()}
-                hasPendingApprovals={pendingApprovalIds().length > 0}
-                onSelectBot={(botId) => props.onSelectBot?.(botId)}
-                onChatWithBot={props.onChatWithBot}
-                onEditBotDoc={props.onEditBotDoc}
-                onSaveBotDoc={actions.handleSaveBotDoc}
+                onSaveBotAvatar={actions.handleSaveBotAvatar} onOpenAppearanceSettings={props.onOpenAppearanceSettings}
+                bots={bots()} hasPendingApprovals={pendingApprovalIds().length > 0}
+                onSelectBot={(botId) => props.onSelectBot?.(botId)} onChatWithBot={props.onChatWithBot}
+                onEditBotDoc={props.onEditBotDoc} onSaveBotDoc={actions.handleSaveBotDoc}
               />
             </If>
             <If when={currentTab() === "schedules"}>

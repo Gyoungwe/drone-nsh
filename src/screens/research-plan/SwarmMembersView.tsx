@@ -137,7 +137,7 @@ export function SwarmMembersView(props: SwarmMembersViewProps) {
               // The capsule already names the member: show a display name only when it says more.
               const distinctName = () => {
                 const name = (member().displayName ?? "").trim();
-                return name && name.toLowerCase() !== cleanId().toLowerCase() ? name : "";
+                return name && normalizeMemberId(name) !== cleanId().toLowerCase() ? name : "";
               };
               const headline = () => distinctName() || truncateText(role(), 64);
               const roleAside = () => (distinctName() && role() && role() !== distinctName() ? truncateText(role(), 52) : "");
@@ -167,7 +167,20 @@ export function SwarmMembersView(props: SwarmMembersViewProps) {
                   }}
                 >
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 11, flex: 1, minWidth: 200 }}>
-                    <MemberCapsule memberId={member().memberId} />
+                    <MemberCapsule
+                      memberId={member().memberId}
+                      presetBotId={member().presetBotId}
+                      ephemeral={member().ephemeral}
+                      size="md"
+                      liveEyes={member().status === "working" || member().status === "waiting"}
+                      activityKind={
+                        member().status === "waiting"
+                          ? "waiting_user"
+                          : member().status === "working"
+                            ? "subagent"
+                            : undefined
+                      }
+                    />
 
                     <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>

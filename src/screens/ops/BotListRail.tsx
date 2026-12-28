@@ -1,8 +1,10 @@
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
+import { resolveBotMemberInsect } from "../../app/bot-avatar-store";
 import type { BotSquadronMember } from "../../client";
 import { language } from "../../i18n";
-import { assistantTheme, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { BloubInsectAvatar } from "../../primitives";
+import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { botDisplayName, mapBotStatus, resolveBotDisplayStatus } from "./BotSwitcherBar";
 
 export function BotListRail(props: {
@@ -29,7 +31,6 @@ export function BotListRail(props: {
     >
       <Each of={props.bots} key={(b) => b.id}>
         {(bot, idx) => {
-          const colors = () => assistantTheme(bot().id);
           const status = () => mapBotStatus(resolveBotDisplayStatus(bot(), { hasPendingApprovals: props.hasPendingApprovals }));
           const isSelected = () => props.selectedBotId === bot().id;
 
@@ -51,16 +52,12 @@ export function BotListRail(props: {
               }}
             >
               <View style={{ flexDirection: "row", alignItems: "center", gap: 9, flex: 1, minWidth: 0 }}>
-                <View
-                  style={{
-                    width: 9,
-                    height: 9,
-                    borderRadius: RADIUS.pill,
-                    backgroundColor: colors().fill,
-                    borderWidth: 1.5,
-                    borderColor: colors().stroke,
-                    flexShrink: 0,
-                  }}
+                <BloubInsectAvatar
+                  id={bot().id}
+                  avatar={resolveBotMemberInsect(bot().id, bot().avatar)}
+                  size={28}
+                  liveEyes={false}
+                  accessibilityLabel={botDisplayName(bot())}
                 />
                 <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
                   <Text

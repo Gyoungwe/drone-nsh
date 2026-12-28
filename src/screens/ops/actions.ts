@@ -1,5 +1,7 @@
 import type { Signal } from "nsh";
-import type { AddComputeHostInput, BotSquadronMember, ComputeHost, ComputeJob, DroneClient, ScheduleEntry, UpdateComputeHostPatch } from "../../client";
+import { botAvatarOverrides, setLocalBotAvatarOverride } from "../../app/bot-avatar-store";
+import { normalizeInsectId, type CanonicalInsectId } from "../../assets/insects/registry";
+import { isMethodMissingError, type AddComputeHostInput, type BotSquadronMember, type ComputeHost, type ComputeJob, type DroneClient, type ScheduleEntry, type UpdateComputeHostPatch } from "../../client";
 import type {
   CalendarItem,
   CreateCalendarItemInput,
@@ -52,6 +54,38 @@ export function createOpsActions(props: { client: DroneClient; epoch?: () => num
     const updated = await client.ops.updateBotDoc(botId, kind, content);
     if (isCurrent()) bots.update((rows) => rows.map((b) => (b.id === updated.id ? updated : b)));
     return updated;
+  };
+
+  const handleSaveBotAvatar = async (
+    botId: InsectId,
+    avatar: CanonicalInsectId | null,
+  ): Promise<void> => {
+    const { client, isCurrent } = begin();
+    const key = botId.trim().toLowerCase();
+    const prevOverride = botAvatarOverrides()[key] ?? null;
+    const prevBot = bots().find((b) => b.id === botId);
+    const optimisticAvatar = avatar ?? normalizeInsectId(botId);
+    setLocalBotAvatarOverride(botId, avatar);
+    bots.update((rows) =>
+      rows.map((b) => (b.id === botId ? ({ ...b, avatar: optimisticAvatar } as BotSquadronMember) : b)),
+    );
+    if (!client.ops.setBotAvatar) return;
+    try {
+      const updated = await client.ops.setBotAvatar(botId, avatar);
+      if (isCurrent() && updated) {
+        const persistedAvatar = updated.avatar ?? null;
+        setLocalBotAvatarOverride(updated.id, persistedAvatar);
+        bots.update((rows) => rows.map((b) => (b.id === updated.id ? updated : b)));
+      }
+    } catch (err) {
+      if (isMethodMissingError(err)) return;
+      if (isCurrent()) {
+        setLocalBotAvatarOverride(botId, prevOverride);
+        if (prevBot) {
+          bots.update((rows) => rows.map((b) => (b.id === botId ? prevBot : b)));
+        }
+      }
+    }
   };
 
   const pending = new Map<string, { client: DroneClient; start: number | undefined; token: symbol }>();
@@ -216,6 +250,7 @@ export function createOpsActions(props: { client: DroneClient; epoch?: () => num
 
   return {
     handleSaveBotDoc,
+    handleSaveBotAvatar,
     handleToggleSchedule,
     handleCreateSchedule,
     handleUpdateSchedule,

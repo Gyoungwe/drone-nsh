@@ -1,13 +1,13 @@
 import { Clipboard, signal, Text, View } from "nsh";
 import { artifactBasename, requestJumpToComment } from "../../app/artifact-comments-store";
+import { useSessionActivity } from "../../app/session-activity-store";
 import { resolveWorkspaceFilePath } from "../projects/project-helpers";
 import type { ChatMessage, DroneClient, SubagentHandoffSnapshot } from "../../client";
-import { language } from "../../i18n";
 import { CopyActionButton, LabelTooltip, MetaTag, PressableRow, UiIcon } from "../../primitives";
 import { formatClock } from "../../text";
 import { type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
-import { BotAvatar } from "../home/BotSelect";
 import { AssistantMarkdown } from "./AssistantMarkdown";
+import { MessageAuthorHeader } from "./MessageAuthorHeader";
 import type { KnownFilePathContext } from "./bare-filename-resolver";
 import { parseUserMessageAttachments } from "./attachment-format";
 import { MessageCommentRefsStrip } from "./CommentRefChip";
@@ -18,7 +18,6 @@ import {
   extractDeliveryArtifacts,
 } from "./DeliveryArtifactCard";
 import { isImageAttachment, openLocalAttachment } from "./files";
-import { resolveInsect } from "./handoff";
 import type { InlineEntityRef } from "./InlineEntityChips";
 import { InlineImageGallery } from "./InlineImageGallery";
 import { MessageAction } from "./MessageAction";
@@ -46,6 +45,8 @@ export interface MessageRowProps {
   readonly turnDeliverables?: readonly DeliveryArtifactItem[];
   /** True when this message is the selected tail of its user turn. */
   readonly isTurnTail?: boolean;
+  /** True only for the single latest visible assistant message in the session (gates 3s `done` live-eye smile). */
+  readonly isLatestAssistant?: boolean;
   readonly knownFileContext?: KnownFilePathContext;
   readonly onCopy?: (message: ChatMessage) => void;
   readonly onResend?: (message: ChatMessage) => void;
@@ -76,6 +77,11 @@ export function MessageRow(props: MessageRowProps) {
   const userParsed = () => parseUserMessageAttachments(m().content);
   const isAssistant = () => m().role === "assistant";
   const isStreaming = () => isAssistant() && props.streamingMessageId?.() === m().id;
+  const sessionActivity = useSessionActivity(() => props.session);
+  const liveEyeActive = () =>
+    isStreaming() || (Boolean(props.isLatestAssistant) && sessionActivity()?.kind === "done");
+  const liveActivityKind = () =>
+    liveEyeActive() ? (sessionActivity()?.kind ?? (isStreaming() ? "thinking" : undefined)) : undefined;
   const isCopied = () => props.copiedMessageId?.() === m().id;
 
   const processSteps = () => m().processSteps ?? [];
@@ -130,11 +136,6 @@ export function MessageRow(props: MessageRowProps) {
     } catch {
       return false;
     }
-  };
-
-  const authorName = () => {
-    const insect = resolveInsect(m().botId ?? props.defaultBot, "bee");
-    return language() === "en" ? insect.labelEn : insect.labelZh;
   };
 
   const openPath = (path: string, name: string) => {
@@ -296,15 +297,14 @@ export function MessageRow(props: MessageRowProps) {
           }}
         >
           <If when={hasContent() || !handoff()}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
-              <BotAvatar id={m().botId ?? props.defaultBot} />
-              <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
-                {authorName()}
-              </Text>
-              <Text style={{ fontSize: 11, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                {formatClock(m().createdAt)}
-              </Text>
-            </View>
+            <MessageAuthorHeader
+              testID={`msg-author-${m().id}`}
+              botId={m().botId ?? props.defaultBot}
+              createdAt={m().createdAt}
+              size={32}
+              liveEyes={liveEyeActive()}
+              activityKind={liveActivityKind()}
+            />
           </If>
 
           <If when={hasProcessSteps()}>

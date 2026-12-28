@@ -15,6 +15,7 @@ import {
   setFocusedDockPanelKey,
 } from "./dock-tab-appearance";
 import { dividerBeforeTab, functionTabIcon, isSessionTabKey } from "./pane-tab-groups";
+import { resolveSessionDisplayActivity, useSessionActivity } from "../../app/session-activity-store";
 import { PaneTabCapsule } from "./PaneTabCapsule";
 import { sessionForPanel, buildMergedDockTabMenuGroups } from "./session-tab-menu";
 import {
@@ -196,8 +197,12 @@ export function DockTabItem(props: {
   readonly groupFocused?: boolean;
   readonly onMeasureWidth?: (width: number) => void;
 }) {
+  const tabSession = () => sessionForPanel(props.tab.panel, props.route, props.activeSessionId);
+  const tabSessionId = () => props.tab.panel.startsWith("session:") ? props.tab.panel.slice(8) : props.tab.panel === "stage" && props.route === "conversation" ? props.activeSessionId : null;
+  const tabLive = useSessionActivity(tabSessionId);
+  const tabActivity = () => tabLive() ?? resolveSessionDisplayActivity(tabSession(), null);
   const menuGroups = () => {
-    const session = sessionForPanel(props.tab.panel, props.route, props.activeSessionId);
+    const session = tabSession();
     return buildMergedDockTabMenuGroups(props.tab.panel, props.menuActions, {
       session,
       groupPanels: props.groupPanels,
@@ -238,9 +243,11 @@ export function DockTabItem(props: {
             variant={variant()}
             groupFocused={groupFocused()}
             accent={!isSessionTabKey(props.tab.panel, props.route)}
-            tooltipText={display().title}
+            tooltipText={tabActivity() ? `${display().title} · ${tabActivity()!.label}` : display().title}
             label={display().title}
             icon={functionTabIcon(props.tab.panel, props.route, display().icon)}
+            activityKind={tabActivity()?.kind}
+            activityLabel={tabActivity()?.label}
             selected={props.tab.active}
             closable={closable()}
             closeLabel={props.menuActions.isZh ? "关闭面板" : "Close panel"}

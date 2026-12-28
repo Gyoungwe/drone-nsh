@@ -1,14 +1,16 @@
 import { signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
+import { resolveBotMemberInsect } from "../../app/bot-avatar-store";
 import type { BotSquadronMember } from "../../client";
 import { language } from "../../i18n";
 import {
+  BloubInsectAvatar,
   NarrowSwitcherBar,
   narrowSwitcherItemStyle,
   StatusChip,
   type StatusTone,
 } from "../../primitives";
-import { assistantName, assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
+import { assistantName, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { opsT } from "./strings";
 
 export interface BotSwitcherBarProps {
@@ -58,8 +60,6 @@ export function botDisplayName(bot: BotSquadronMember): string {
 export function BotSwitcherBar(props: BotSwitcherBarProps) {
   const menuOpen = signal(false);
 
-  const activeAccent = () =>
-    props.selectedBot ? assistantTheme(props.selectedBot.id as InsectId) : null;
   const activeStatus = () =>
     props.selectedBot
       ? mapBotStatus(resolveBotDisplayStatus(props.selectedBot, { hasPendingApprovals: props.hasPendingApprovals }))
@@ -77,17 +77,13 @@ export function BotSwitcherBar(props: BotSwitcherBarProps) {
       selectionKey={props.selectedBot?.id ?? null}
       menuGap={2}
       leading={
-        activeAccent() !== null ? (
-          <View
-            style={{
-              width: 9,
-              height: 9,
-              borderRadius: RADIUS.pill,
-              backgroundColor: activeAccent()?.fill ?? palette().surfaceSubtle,
-              borderWidth: 1.5,
-              borderColor: activeAccent()?.stroke ?? palette().borderStrong,
-              flexShrink: 0,
-            }}
+        props.selectedBot ? (
+          <BloubInsectAvatar
+            id={props.selectedBot.id}
+            avatar={resolveBotMemberInsect(props.selectedBot.id, props.selectedBot.avatar)}
+            size={24}
+            liveEyes={false}
+            accessibilityLabel={botDisplayName(props.selectedBot)}
           />
         ) : undefined
       }
@@ -101,7 +97,6 @@ export function BotSwitcherBar(props: BotSwitcherBarProps) {
     >
       <Each of={props.bots} key={(b) => b.id}>
         {(bot) => {
-          const colors = () => assistantTheme(bot().id);
           const status = () => mapBotStatus(resolveBotDisplayStatus(bot(), { hasPendingApprovals: props.hasPendingApprovals }));
           const isSelected = () => props.selectedBot?.id === bot().id;
 
@@ -116,16 +111,12 @@ export function BotSwitcherBar(props: BotSwitcherBarProps) {
               style={narrowSwitcherItemStyle(isSelected())}
             >
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
-                <View
-                  style={{
-                    width: 9,
-                    height: 9,
-                    borderRadius: RADIUS.pill,
-                    backgroundColor: colors().fill,
-                    borderWidth: 1.5,
-                    borderColor: colors().stroke,
-                    flexShrink: 0,
-                  }}
+                <BloubInsectAvatar
+                  id={bot().id}
+                  avatar={resolveBotMemberInsect(bot().id, bot().avatar)}
+                  size={24}
+                  liveEyes={false}
+                  accessibilityLabel={botDisplayName(bot())}
                 />
                 <Text
                   style={{
