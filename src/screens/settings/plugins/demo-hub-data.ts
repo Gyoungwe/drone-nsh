@@ -1,3 +1,4 @@
+/** @internal test-only fixture — never import from production code. */
 import { signal } from "nsh";
 import { catalog } from "./catalog";
 import type {

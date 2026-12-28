@@ -181,6 +181,7 @@ export function registerDroneDockPanels(deps: DockPanelRendererDeps): () => void
       cwd,
       sessionId: evSid,
       expectedSessionId: () => (deps.app.activeSessionId() ?? "").trim(),
+      focusIfOpen: false,
     });
   });
   return () => {

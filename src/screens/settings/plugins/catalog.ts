@@ -1,3 +1,4 @@
+/** @internal test-only fixture — never import from production code. */
 import type { Localized, PackCommand } from "./types";
 
 export interface CatalogEntry {

@@ -107,15 +107,17 @@ export function findMatchingSidecarRecord(
 export function focusOrInsertSidecarPanel(
   registry: WorkbenchWindowRegistry,
   panelKey: string,
+  options?: { readonly focusIfOpen?: boolean },
 ): "focused-secondary" | "focused-main" | "opened-right" {
+  const focusIfOpen = options?.focusIfOpen ?? true;
   const owner = registry.ownerOf(panelKey);
   if (owner && owner !== "main") {
-    registry.focusOrRevealPanel(panelKey);
+    if (focusIfOpen) registry.focusOrRevealPanel(panelKey);
     return "focused-secondary";
   }
   const layout = registry.mainLayout();
   if (owner === "main" || layoutHasPanelKey(layout, panelKey)) {
-    registry.setMainLayout(focusPanelKey(layout, panelKey));
+    if (focusIfOpen) registry.setMainLayout(focusPanelKey(layout, panelKey));
     return "focused-main";
   }
   registry.setMainLayout(insertPanelKey(layout, panelKey, "right"));
@@ -131,6 +133,7 @@ export async function openSidecarInDock(input: {
   readonly sessionId?: string;
   readonly themeMode?: "warm" | "glass";
   readonly expectedSessionId?: () => string;
+  readonly focusIfOpen?: boolean;
 }): Promise<SidecarInstanceRecord | null> {
   const normCwd = normalizeProjectKey(input.cwd);
   if (!normCwd) return null;
@@ -138,7 +141,7 @@ export async function openSidecarInDock(input: {
   const normSession = normalizeSessionKey(input.sessionId);
   const existing = findMatchingSidecarRecord(ownerPluginKey, input.viewId, normCwd, normSession || undefined);
   if (existing) {
-    focusOrInsertSidecarPanel(input.registry, existing.panelKey);
+    focusOrInsertSidecarPanel(input.registry, existing.panelKey, { focusIfOpen: input.focusIfOpen });
     return existing;
   }
   const api = input.client.plugins;

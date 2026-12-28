@@ -71,10 +71,16 @@ function formatSourceLabel(
 ): string {
   const cleanKey = (sourceKey ?? "").trim();
   const shortRev = revision?.trim() ? revision.trim().slice(0, 8) : "";
-  if ((!cleanKey || cleanKey === "builtin") && packId === "workspace") {
-    return "Drone Connectors";
+  const isBuiltin = !cleanKey || cleanKey === "builtin" || cleanKey.startsWith("drone-builtin://");
+  if (isBuiltin) {
+    const isConnectors =
+      packId === "workspace" ||
+      packId === "connectors" ||
+      cleanKey === "drone-builtin://connectors" ||
+      cleanKey === "drone-builtin://workspace";
+    if (isConnectors) return "MIT · Zotero / GitHub";
+    return shortRev ? `science-skills @ ${shortRev}` : "science-skills @ 370f8f33";
   }
-  if (!cleanKey) return shortRev ? `builtin @ ${shortRev}` : "builtin";
   return shortRev ? `${cleanKey} @ ${shortRev}` : cleanKey;
 }
 

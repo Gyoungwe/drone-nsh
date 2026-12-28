@@ -576,3 +576,30 @@ test("accounts.resign fails closed when driftDiff.nextDomainsHash is missing/emp
   expect(stoppedPlugins).toEqual(["builtin:literature"]);
   source.dispose?.();
 });
+
+test("Opus R2 P2: built-in drone-builtin:// sourceKey formats human-readable labels while preserving third-party sources", () => {
+  const basePack = {
+    sourceKey: "drone-builtin://literature",
+    pluginKey: "builtin:literature",
+    packId: "literature",
+    name: ["科研文献", "Literature"] as const,
+    category: ["文献", "Literature"] as const,
+    description: ["检索", "Search"] as const,
+    version: "1.0.0",
+    license: "Apache-2.0",
+    iconIndex: 0,
+    sourcesSummary: "PubMed",
+    prompts: [],
+    commands: [],
+    skillCount: 5,
+    mcpCount: 1,
+    viewCount: 1,
+    requiresAccount: false,
+    installed: true,
+  };
+  expect(mapCatalogPack(basePack, undefined, undefined).sourceLabel).toBe("science-skills @ 370f8f33");
+  expect(mapCatalogPack({ ...basePack, packId: "connectors", sourceKey: "drone-builtin://connectors" }, undefined, undefined).sourceLabel)
+    .toBe("MIT · Zotero / GitHub");
+  expect(mapCatalogPack({ ...basePack, packId: "ext", pluginKey: "github:acme/bio", sourceKey: "github:acme/bio" }, undefined, undefined).sourceLabel)
+    .toBe("github:acme/bio");
+});

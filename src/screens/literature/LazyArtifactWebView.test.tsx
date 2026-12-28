@@ -398,6 +398,16 @@ test("sidecar:export_csv strictly validates filename/data bounds, and sidecar-la
     registry, client, pluginKey: "builtin:literature", viewId: "citations", cwd: "/proj/a", sessionId: "s2",
   });
   expect(live?.instanceId).toBe("sc-guard-2");
+
+  // Streaming update_run with focusIfOpen: false does not mutate mainLayout focus when panel is already open.
+  const layoutBefore = registry.mainLayout();
+  const sameNoFocus = await openSidecarInDock({
+    registry, client, pluginKey: "builtin:literature", viewId: "citations", cwd: "/proj/a", sessionId: "s2",
+    focusIfOpen: false,
+  });
+  expect(sameNoFocus?.instanceId).toBe("sc-guard-2");
+  expect(registry.mainLayout()).toBe(layoutBefore);
+
   expect(closeSidecarsForPlugin({ registry, client, pluginKey: "builtin:literature" })).toBe(1);
   expect(collectLayoutPanelKeys(registry.mainLayout()).includes("sidecar:sc-guard-2")).toBe(false);
   expect(stopped).toEqual(["sc-guard-1", "sc-guard-2"]);
