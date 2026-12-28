@@ -3,6 +3,7 @@ import { publishSessionRecentArtifacts } from "../../app/i576-inspector-wiring";
 import { publishSessionPlanHints } from "../research-plan/session-plan-links";
 import { ActionChip, EmptyState } from "../../primitives";
 import { palette, RADIUS } from "../../theme";
+import { buildKnownFilePathContext } from "./bare-filename-resolver";
 import type { ConversationState } from "./conversation-state";
 import type { QueueActions } from "./conversation-queue-actions";
 import type { ConversationScreenProps } from "./conversation-screen-types";
@@ -43,6 +44,17 @@ export function ConversationMessageStream(p: ConversationMessageStreamProps) {
   const turnDeliverablesById = computed(() =>
     computeTurnDeliverablesByMessageId(visibleMessages(), sessionMeta()?.cwd),
   );
+  const knownFileContext = computed(() => {
+    const meta = sessionMeta();
+    if (meta && meta.id && meta.id !== props.sessionId) {
+      return buildKnownFilePathContext({});
+    }
+    return buildKnownFilePathContext({
+      messages: visibleMessages(),
+      workspaceFiles: props.workspaceFiles,
+      cwd: meta?.cwd,
+    });
+  });
   effect(() => {
     if (props.active === false) return;
     const msgs = visibleMessages();
@@ -106,6 +118,7 @@ export function ConversationMessageStream(p: ConversationMessageStreamProps) {
               copiedMessageId={copiedMessageId}
               turnDeliverables={turnDeliverablesById().get(item().id) ?? []}
               isTurnTail={turnDeliverablesById().has(item().id)}
+              knownFileContext={knownFileContext()}
               onCopy={actions.handleCopyMessage}
               onResend={actions.handleResendMessage}
               onForkMessage={props.onForkMessage}
