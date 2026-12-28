@@ -106,7 +106,7 @@ function PluginPromptStrip(props: PackProps) {
     </Text>
     <View style={{ flexDirection: stack() ? "column" : "row", gap: SPACE.md }}>
       <Each of={props.pack.prompts}>{(prompt, i) =>
-        <PressableRow testID={"prompt-" + i()} disabled={!props.pack.installed} onPress={() => hub.launch(local(prompt()), resolvePromptViewer(props.pack, local(prompt())))}
+        <PressableRow testID={"prompt-" + i()} disabled={!props.pack.installed} onPress={() => hub.launch(local(prompt()), resolvePromptViewer(props.pack, local(prompt()), i()))}
           style={{ flex: stack() ? undefined : 1, padding: SPACE.lg, gap: SPACE.sm, borderRadius: RADIUS.avatar, backgroundColor: palette().surface }}>
           <View style={{ ...row, justifyContent: "space-between" }}>
             <Text style={type("xs", palette().primary, true)}>{"0" + (i() + 1)}</Text>

@@ -2,6 +2,7 @@ import type {
   DomainDriftDiff,
   PluginAccountStatus,
   PluginPreviewResult,
+  PluginPromptDto,
   PluginSecretDelivery,
   PluginViewerKind,
 } from "../../../client/protocol.generated";
@@ -66,6 +67,7 @@ export interface SciencePackSummary {
 }
 export interface SciencePackDetail extends SciencePackSummary {
   prompts: Localized[];
+  promptItems?: PluginPromptDto[];
   commands: PackCommand[];
   skills: PackSkillItem[];
   providers: PackProviderAccount[];

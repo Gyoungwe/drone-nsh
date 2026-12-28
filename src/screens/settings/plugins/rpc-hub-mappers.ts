@@ -93,9 +93,6 @@ export function mapCatalogPack(
   prev: SciencePackDetail | undefined,
 ): SciencePackDetail {
   const packId = pack.packId || pack.pluginKey;
-  const sourceDisplay =
-    (installed as (PluginInstalledSummaryDto & { readonly sourceDisplay?: string }) | undefined)?.sourceDisplay ??
-    (pack as PluginCatalogPackDto & { readonly sourceDisplay?: string }).sourceDisplay;
   return {
     id: packId,
     pluginKey: pack.pluginKey,
@@ -104,7 +101,7 @@ export function mapCatalogPack(
     skillCount: installed?.skillCount ?? pack.skillCount,
     mcpCount: installed?.mcpCount ?? pack.mcpCount,
     viewCount: installed?.viewCount ?? pack.viewCount,
-    sourceLabel: formatSourceLabel(installed?.sourceKey ?? pack.sourceKey, installed?.revision, packId, sourceDisplay),
+    sourceLabel: formatSourceLabel(installed?.sourceKey ?? pack.sourceKey, installed?.revision, packId, pack.sourceDisplay),
     icon: pack.iconIndex,
     name: pack.name,
     category: pack.category,
@@ -115,6 +112,7 @@ export function mapCatalogPack(
     installed: Boolean(installed ?? pack.installed),
     recent: prev?.recent ?? false,
     prompts: [...pack.prompts],
+    promptItems: pack.promptItems ? [...pack.promptItems] : prev?.promptItems,
     commands: pack.commands.map((c) => ({ name: c.name, task: c.task })),
     skills: prev?.skills ?? [],
     providers: prev?.providers ?? [],
@@ -149,12 +147,7 @@ export function mergeDetailIntoPack(base: SciencePackDetail | undefined, detail:
     skillCount: detail.skills.length,
     mcpCount: detail.mcpServers.length,
     viewCount: detail.views.length,
-    sourceLabel: formatSourceLabel(
-      detail.sourceKey,
-      detail.revision,
-      id,
-      (detail as PluginDetailDto & { readonly sourceDisplay?: string }).sourceDisplay,
-    ),
+    sourceLabel: formatSourceLabel(detail.sourceKey, detail.revision, id, detail.sourceDisplay),
     icon: base?.icon ?? 0,
     name: detail.name,
     category: detail.category,
@@ -165,22 +158,19 @@ export function mergeDetailIntoPack(base: SciencePackDetail | undefined, detail:
     installed: detail.availability.installed,
     recent: base?.recent ?? false,
     prompts: [...detail.prompts],
+    promptItems: detail.promptItems ? [...detail.promptItems] : base?.promptItems,
     commands: detail.commands.map((c) => ({ name: c.name, task: c.task })),
-    skills: detail.skills.map((s) => {
-      const ext = s as typeof s & { readonly nameEn?: string; readonly descriptionEn?: string; readonly summaryEn?: string };
-      return {
-        id: s.id,
-        name: s.name,
-        nameEn: ext.nameEn,
-        description: s.description,
-        descriptionEn: ext.descriptionEn,
-        summary: s.summary,
-        summaryEn: ext.summaryEn,
-        enabled: s.enabled,
-        hasScripts: s.hasScripts,
-        readableDoc: s.readableDoc,
-      };
-    }),
+    skills: detail.skills.map((s) => ({
+      id: s.id,
+      name: s.name,
+      nameEn: s.nameEn,
+      description: s.description,
+      descriptionEn: s.descriptionEn,
+      summary: s.summary,
+      enabled: s.enabled,
+      hasScripts: s.hasScripts,
+      readableDoc: s.readableDoc,
+    })),
     providers: detail.providers.map((p) => ({
       provider: p.provider,
       displayName: p.displayName,

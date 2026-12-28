@@ -610,15 +610,26 @@ test("Opus R2 P2: built-in drone-builtin:// sourceKey formats human-readable lab
   expect(mapCatalogPack({ ...basePack, packId: "ext", pluginKey: "github:acme/bio", sourceKey: "github:acme/bio" }, undefined, undefined).sourceLabel)
     .toBe("github:acme/bio");
 
-  // Clinical pack with both citations and dataset views routes dataset/trial prompts to dataset and paper prompts to citations.
+  // Clinical pack with both citations and dataset views routes dataset/trial prompts to dataset and paper prompts to citations,
+  // and explicit DTO promptItems[index].viewId always takes precedence.
   const clinicalPack = {
-    ...mapCatalogPack(basePack, undefined, undefined),
+    ...mapCatalogPack({
+      ...basePack,
+      sourceDisplay: "science-skills @ 370f8f33",
+      promptItems: [
+        { text: ["第一条示例", "Prompt 1"], viewId: "dataset" },
+        { text: ["第二条示例", "Prompt 2"], viewId: "citations" },
+      ],
+    }, undefined, undefined),
     id: "clinical",
     views: [
       { id: "citations", name: "Citations Viewer", owner: "literature" },
       { id: "dataset", name: "Curated Dataset Viewer", owner: "compute" },
     ],
   };
+  expect(clinicalPack.sourceLabel).toBe("science-skills @ 370f8f33");
+  expect(resolvePromptViewer(clinicalPack, "第一条示例", 0)).toBe("dataset");
+  expect(resolvePromptViewer(clinicalPack, "第二条示例", 1)).toBe("citations");
   expect(resolvePromptViewer(clinicalPack, "比对临床试验终点与 FDA 不良事件报告")).toBe("dataset");
   expect(resolvePromptViewer(clinicalPack, "核对这篇临床综述稿件中的全部参考文献引文")).toBe("citations");
 });

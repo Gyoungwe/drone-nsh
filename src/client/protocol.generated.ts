@@ -2351,12 +2351,19 @@ export interface PluginProviderRequirementDto {
 	readonly privacyNote?: string;
 }
 
+export interface PluginPromptDto {
+	readonly text: PluginLocalizedText;
+	readonly viewId?: PluginViewerKind;
+}
+
 export interface PluginSkillItemDto {
 	readonly id: string;
 	readonly name: string;
+	readonly nameEn?: string;
 	readonly enabled: boolean;
 	readonly hasScripts: boolean;
 	readonly description?: string;
+	readonly descriptionEn?: string;
 	readonly summary?: string;
 	readonly license?: string;
 	readonly readableDoc: boolean;
@@ -2410,7 +2417,9 @@ export interface PluginCatalogPackDto extends PluginBaseMeta {
 	readonly packId: string;
 	readonly iconIndex: number;
 	readonly sourcesSummary: string;
+	readonly sourceDisplay?: string;
 	readonly prompts: readonly PluginLocalizedText[];
+	readonly promptItems?: readonly PluginPromptDto[];
 	readonly commands: readonly PluginCommandDto[];
 	readonly skillCount: number;
 	readonly mcpCount: number;
@@ -2438,8 +2447,10 @@ export interface PluginDetailDto extends PluginBaseMeta {
 	readonly installId?: string;
 	readonly revision?: string;
 	readonly sourcesSummary: string;
+	readonly sourceDisplay?: string;
 	readonly availability: PluginAvailabilityDto;
 	readonly prompts: readonly PluginLocalizedText[];
+	readonly promptItems?: readonly PluginPromptDto[];
 	readonly commands: readonly PluginCommandDto[];
 	readonly providers: readonly PluginProviderRequirementDto[];
 	readonly accounts: readonly AccountSummaryDto[];

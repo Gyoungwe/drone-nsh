@@ -78,7 +78,7 @@ export function PluginTabs(props: PackProps) {
             <View style={wrap}><Text style={note()}>{props.pack.sources}</Text>
               <V2Button disabled={disabled()} onPress={() => {
                 const msg = local(props.pack.prompts[i()] ?? command().task);
-                hub.launch(msg, resolvePromptViewer(props.pack, msg));
+                hub.launch(msg, resolvePromptViewer(props.pack, msg, i()));
               }}>{copy("try")}</V2Button>
             </View>
           </If>

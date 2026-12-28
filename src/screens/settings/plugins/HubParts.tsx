@@ -96,7 +96,11 @@ export function stats(pack: PackProps["pack"]) {
 const DATASET_PROMPT_RE = /数据|表格|试验|不良事件|靶点|药物|对比|csv|tsv|vcf|dataset|trial|fda|adverse|table|cohort/i;
 const CITATION_PROMPT_RE = /引文|文献|稿件|论文|引用|预印本|citation|manuscript|paper|literature|preprint|bibtex/i;
 
-export function resolvePromptViewer(pack: PackProps["pack"], promptText: string) {
+export function resolvePromptViewer(pack: PackProps["pack"], promptText: string, index?: number) {
+  if (index !== undefined) {
+    const explicit = pack.promptItems?.[index]?.viewId;
+    if (explicit) return explicit;
+  }
   if (!pack.views.length) return undefined;
   if (pack.views.length === 1) return pack.views[0]!.id;
   if (DATASET_PROMPT_RE.test(promptText) && !CITATION_PROMPT_RE.test(promptText)) {
