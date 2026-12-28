@@ -3,7 +3,7 @@ import { artifactBasename, requestJumpToComment } from "../../app/artifact-comme
 import { useSessionActivity } from "../../app/session-activity-store";
 import { resolveWorkspaceFilePath } from "../projects/project-helpers";
 import type { ChatMessage, DroneClient, SubagentHandoffSnapshot } from "../../client";
-import { CopyActionButton, LabelTooltip, MetaTag, PressableRow, UiIcon } from "../../primitives";
+import { CopyActionButton, LabelTooltip, MetaTag } from "../../primitives";
 import { formatClock } from "../../text";
 import { type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { AssistantMarkdown } from "./AssistantMarkdown";
@@ -17,7 +17,8 @@ import {
   type DeliveryOpenMode,
   extractDeliveryArtifacts,
 } from "./DeliveryArtifactCard";
-import { isImageAttachment, openLocalAttachment } from "./files";
+import { openLocalAttachment } from "./files";
+import { SentMessageAttachments } from "./SentMessageAttachments";
 import type { InlineEntityRef } from "./InlineEntityChips";
 import { InlineImageGallery } from "./InlineImageGallery";
 import { MessageAction } from "./MessageAction";
@@ -194,40 +195,14 @@ export function MessageRow(props: MessageRowProps) {
               </Text>
             </If>
             <If when={userParsed().attachments.length > 0}>
-              <View
-                testID={`msg-attachments-${m().id}`}
-                style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}
-              >
-                <Each of={userParsed().attachments} key={(att) => att.path}>
-                  {(att, idx) => (
-                    <PressableRow
-                      testID={`msg-attachment-${m().id}-${idx()}`}
-                      radius={RADIUS.pill}
-                      onPress={() => openPath(att().path, att().name)}
-                      style={{
-                        height: 24,
-                        paddingHorizontal: 8,
-                        borderWidth: 1,
-                        borderColor: palette().border,
-                        backgroundColor: palette().infoSurface,
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 4,
-                      }}
-                    >
-                      <UiIcon
-                        name={isImageAttachment({ kind: "file", name: att().name, path: att().path }) ? "image" : "file-text"}
-                        size={11}
-                        color={palette().info}
-                        strokeWidth={1.7}
-                      />
-                      <Text style={{ fontSize: 11, fontWeight: "500", color: palette().info, textDecorationLine: "underline" }}>
-                        {att().displayName}
-                      </Text>
-                    </PressableRow>
-                  )}
-                </Each>
-              </View>
+              <SentMessageAttachments
+                messageId={m().id}
+                attachments={userParsed().attachments}
+                client={props.client}
+                sessionId={props.session}
+                cwd={props.cwd}
+                onOpenAttachment={(att) => openPath(att.path, att.name)}
+              />
             </If>
             <If when={(m().commentRefs?.length ?? 0) > 0}>
               <MessageCommentRefsStrip

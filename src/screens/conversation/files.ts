@@ -102,6 +102,7 @@ export function useFiles(
       name,
       path: file.path,
       kind: classifyAttachmentKind(name || file.path, file.kind),
+      ...(typeof file.sizeBytes === "number" ? { sizeBytes: file.sizeBytes } : {}),
     };
     if (!attachments().some((a) => a.path === item.path)) {
       attachments.set([...attachments(), item]);

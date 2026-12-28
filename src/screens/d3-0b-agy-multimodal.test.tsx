@@ -69,11 +69,12 @@ test("D3-0b: real workspace.pickAttachment replaces demo data, supports cancel n
   expect(app.shows("id:composer-attachments")).toBe(false);
   expect(app.shows("id:conv-error-banner")).toBe(false);
 
-  // 2nd click returns real PNG screenshot -> chip appears with image icon and remove button
+  // 2nd click returns real PNG screenshot -> 56x56 square image card appears with embedded remove button
   await app.press("id:composer-attach-btn");
   await app.waitFor("id:composer-attachments");
   await app.waitFor("id:attachment-chip-att-real-2");
-  expect(app.texts().join("\n")).toContain("fig2b-umap-cluster.png");
+  expect(app.shows("id:attachment-remove-att-real-2")).toBe(true);
+  expect(Math.round(app.layout("id:attachment-chip-att-real-2")?.height ?? 0)).toBe(56);
   // Vision-capable Antigravity model (Gemini 3.1 Pro) -> NO vision warning banner & NO redundant thinking selector
   expect(app.shows("id:composer-vision-warning")).toBe(false);
   expect(app.shows("id:composer-thinking-select")).toBe(false);

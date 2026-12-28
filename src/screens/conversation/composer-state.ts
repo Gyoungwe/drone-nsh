@@ -20,6 +20,7 @@ export interface AttachmentChipItem {
   readonly name: string;
   readonly path: string;
   readonly kind: "file" | "image" | "table" | "code";
+  readonly sizeBytes?: number;
 }
 
 export interface ConversationComposerProps {

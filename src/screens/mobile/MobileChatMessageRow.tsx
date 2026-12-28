@@ -3,7 +3,9 @@ import type { TextViewStyles } from "nsh/base";
 import type { ChatMessage } from "../../client";
 import { Fold, MetaTag } from "../../primitives";
 import { createEditorialMarkdownStyles, palette, RADIUS, TYPOGRAPHY, type SemanticPalette } from "../../theme";
+import { parseUserMessageAttachments } from "../conversation/attachment-format";
 import { MarkdownBody } from "../conversation/MarkdownBody";
+import { SentMessageAttachments } from "../conversation/SentMessageAttachments";
 import { openSafePreviewLink, sanitizeBotDocPreviewMarkdown } from "../ops/doc-preview";
 
 function parseColorChannel(raw: string): number {
@@ -170,6 +172,7 @@ export function MobileChatMessageRow(props: MobileChatMessageRowProps) {
   const steps = () => props.message.processSteps ?? [];
   const hasProcess = () => steps().length > 0 || Boolean(props.message.stage);
   const fallback = () => (isUser() ? null : resolveMobileMessageFallback(props.message, props.isZh));
+  const userParsed = () => (isUser() ? parseUserMessageAttachments(props.message.content) : null);
   const textContent = () => props.message.content.trim();
 
   return (
@@ -252,7 +255,7 @@ export function MobileChatMessageRow(props: MobileChatMessageRowProps) {
           overflow: "hidden",
         }}
       >
-        <If when={textContent().length > 0 && isUser()}>
+        <If when={isUser() && (userParsed()?.text.length ?? 0) > 0}>
           <Text
             style={{
               fontSize: TYPOGRAPHY.fontSize.md,
@@ -260,8 +263,16 @@ export function MobileChatMessageRow(props: MobileChatMessageRowProps) {
               color: mobileUserBubbleColors(palette()).textColor,
             }}
           >
-            {props.message.content}
+            {userParsed()?.text ?? ""}
           </Text>
+        </If>
+
+        <If when={isUser() && (userParsed()?.attachments.length ?? 0) > 0}>
+          <SentMessageAttachments
+            messageId={props.message.id}
+            attachments={userParsed()?.attachments ?? []}
+            compact={true}
+          />
         </If>
 
         <If when={textContent().length > 0 && !isUser()}>
