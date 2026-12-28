@@ -274,6 +274,7 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
                 });
               }}
               onOpenAttachment={(att) => app.openAttachmentPreview(att, app.activeSessionId())}
+              onOpenComputerUseSettings={() => app.openSettings("appearance")}
               onContextUsageChange={(usage) => { const sid = app.activeSessionId(); if (sid) app.syncContextUsage(sid, usage); }}
               onTodosChange={(items) => { const sid = app.activeSessionId(); if (sid) app.syncSessionTodos(sid, items); }}
               memoryTurnBindings={props.memoryWiring?.conversation}

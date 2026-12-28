@@ -56,6 +56,12 @@ export {
   type LocalEmbedModelId,
 } from "./local-embed-client";
 export {
+  createComputerUseSettingsRpcApi,
+  isComputerUseProgressEvent,
+  type ComputerUseOpenPermissionOptions,
+  type DroneComputerUseSettingsApi,
+} from "./computer-use-client";
+export {
   createPluginsClient,
   isAccountsChangedEvent,
   isPluginsChangedEvent,

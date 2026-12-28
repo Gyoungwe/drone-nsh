@@ -9,6 +9,7 @@ import { createCommentsRpcApi, createMemoryRpcApi } from "./rust-pipe-comments";
 import { createRsiRpcApi, createScheduleTemplatesRpcApi } from "./rust-pipe-rsi";
 import { createUpdatesRpcApi } from "./rust-pipe-updates";
 import { createLocalEmbedSettingsRpcApi } from "./local-embed-client";
+import { createComputerUseSettingsRpcApi } from "./computer-use-client";
 import { createPluginsClient } from "./plugins-client";
 import { createSlidesRpcApi } from "./slides-client";
 import { createExtensionsRpcApi, createStatusBarRpcApi } from "./updates-client";
@@ -324,6 +325,7 @@ export class RustPipeDriver implements DroneClient {
     checkLocalLayaUpdate: () => this.invoke("settings.checkLocalLayaUpdate", []),
     updateLocalLaya: () => this.invoke("settings.updateLocalLaya", []),
     ...createLocalEmbedSettingsRpcApi((method, args) => this.invoke(method, args)),
+    ...createComputerUseSettingsRpcApi((method, args) => this.invoke(method, args)),
     get: (...args) => this.invoke("settings.get", args),
     patch: (...args) => this.invoke("settings.patch", args),
     authorizeProvider: (...args) => this.invoke("settings.authorizeProvider", t(args)),

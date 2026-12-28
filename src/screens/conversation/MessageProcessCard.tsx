@@ -2,6 +2,7 @@ import { computed, Text, View } from "nsh";
 import type { ContextRecallSummary, DroneClient, ProcessTraceStep } from "../../client";
 import { language } from "../../i18n";
 import { stripInlineMarkdown } from "../../lib/strip-markdown";
+import { stripComputerUseBannerMarkers } from "./computer-use-banner-parser";
 import { HorizonStreamBar } from "../../motion";
 import { Fold, MetaTag } from "../../primitives";
 import { formatDurationCompact } from "../../text";
@@ -311,7 +312,7 @@ export function MessageProcessCard(props: MessageProcessCardProps) {
                         </Text>
                       </View>
                     </If>
-                    <If when={step().kind === "tool" && Boolean(step().detail)}>
+                    <If when={step().kind === "tool" && Boolean(stripComputerUseBannerMarkers(step().detail ?? ""))}>
                       <View
                         style={{
                           backgroundColor: palette().surfaceSubtle,
@@ -328,7 +329,7 @@ export function MessageProcessCard(props: MessageProcessCardProps) {
                             color: palette().inkSubtle,
                           }}
                         >
-                          {step().detail ?? ""}
+                          {stripComputerUseBannerMarkers(step().detail ?? "")}
                         </Text>
                       </View>
                     </If>

@@ -105,6 +105,7 @@ export function DockSessionPanel(props: {
           })
         }
         onOpenAttachment={(att) => app.openAttachmentPreview(att, props.sessionId)}
+        onOpenComputerUseSettings={() => app.openSettings("appearance")}
         onContextUsageChange={(usage) => app.syncContextUsage(props.sessionId, usage)}
         onTodosChange={(items) => app.syncSessionTodos(props.sessionId, items)}
         memoryTurnBindings={props.memoryWiring?.conversation}

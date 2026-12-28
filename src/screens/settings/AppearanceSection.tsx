@@ -5,6 +5,7 @@ import { InlineBanner, Segmented, Switch } from "../../primitives";
 import { droneToast } from "../../primitives/ToastHost";
 import { palette } from "../../theme";
 import { BotAvatarStyleCard } from "./BotAvatarStyleCard";
+import { ComputerUseSettingsCard } from "./ComputerUseSettingsCard";
 import { extractErrorMessage } from "./helpers";
 import { SETTINGS_CARD, SettingsSectionCard, settingsDividerStyle } from "./SettingsSectionCard";
 import { ShelfListHeader } from "./ShelfListHeader";
@@ -81,6 +82,7 @@ export function AppearanceSection(props: AppearanceSectionProps) {
       />
       <SystemPrefsCard hideHeader onLanguageChange={handleLanguage} />
       <BotAvatarStyleCard client={props.client} />
+      <ComputerUseSettingsCard client={props.client} />
 
       <SettingsSectionCard testID="settings-section-session" title={iaT("sessionTitle")}>
         <If when={prefError() !== null}>

@@ -14,6 +14,7 @@ import type { InsectId } from "../../theme";
 import type { ResearchComposerSubmitPayload } from "../home";
 import type { AttachmentChipItem } from "./ConversationComposer";
 import type { StreamBatcherMetrics } from "./stream-buffer";
+import type { ComputerUseBannerAction } from "./computer-use-banner-parser";
 
 export interface ConversationPerfMetrics {
   readonly batcher: StreamBatcherMetrics;
@@ -76,6 +77,8 @@ export interface ConversationScreenProps {
   readonly memoryTurnBindings?: ConversationMemoryBindings;
   /** Treat initial `NOT_FOUND` on `sessions.get` as an empty standby conversation (e.g. Slide Studio). */
   readonly allowEmptyMissingSession?: boolean;
+  /** Triggered when a computer-use permission/install guidance banner asks to open Settings -> Appearance. */
+  readonly onOpenComputerUseSettings?: (action: ComputerUseBannerAction) => void;
   readonly testID?: string;
 }
 
