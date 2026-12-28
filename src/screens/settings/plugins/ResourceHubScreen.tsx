@@ -11,7 +11,7 @@ import { copy, local } from "./strings-plugins";
 import type { HubView, PluginHubDataSource } from "./types";
 import { usePluginHubState, type Hub } from "./use-plugin-hub-state";
 
-export function ResourceHubScreen(props: { hub?: Hub; acpCount?: number; initialHubView?: HubView; source?: PluginHubDataSource }) {
+export function ResourceHubScreen(props: { hub?: Hub; initialHubView?: HubView; source?: PluginHubDataSource }) {
   const hub = props.hub ?? usePluginHubState(props.initialHubView, props.source);
   let lastProjectKey = hub.projectKey();
   effect(() => {
@@ -58,7 +58,7 @@ export function ResourceHubScreen(props: { hub?: Hub; acpCount?: number; initial
         <InlineBanner tone="info" testID="hub-notice" title={hub.notice() ?? ""} />
       </View>
     </If>
-    <If when={hub.view() === "discover"}><DiscoveryGrid hub={hub} acpCount={props.acpCount} /></If>
+    <If when={hub.view() === "discover"}><DiscoveryGrid hub={hub} /></If>
     <If when={hub.view() === "installed"}><InstalledSplit hub={hub} /></If>
     <If when={hub.view() === "accounts"}><UnifiedAccountsView hub={hub} /></If>
     <ImportPluginModal hub={hub} />

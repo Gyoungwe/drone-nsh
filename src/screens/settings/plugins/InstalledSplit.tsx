@@ -11,7 +11,9 @@ import type { HubProps, PackProps } from "./use-plugin-hub-state";
 
 export function InstalledSplit(props: HubProps) {
   const hub = props.hub;
-  const group = (p: SciencePackDetail) => hub.paused(p) ? 1 : p.recent ? 0 : 2;
+  const needsAttention = (p: SciencePackDetail) => hub.paused(p) || hub.missingRequiredAccount(p);
+  const group = (p: SciencePackDetail) => needsAttention(p) ? 1 : p.recent ? 0 : 2;
+  const activeGroupCount = () => [0, 1, 2].filter(i => hub.index().some(p => group(p) === i)).length;
   return <View style={{ ...grow, flexDirection: "row" }}>
     <If when={hub.split() || !hub.detail()}>
       <View style={{ width: hub.split() ? SPLIT_PANE_GEOMETRY.sidebar.default : "100%", backgroundColor: palette().surface,
@@ -19,12 +21,15 @@ export function InstalledSplit(props: HubProps) {
         <InsetScrollArea contentStyle={{ padding: SPACE.md, gap: SPACE.xl }}>
           <Each of={[0, 1, 2]}>{i => <If when={hub.index().some(p => group(p) === i())}>
             <View style={{ gap: SPACE.xs }}>
-              <View style={{ padding: SPACE.sm }}><Text style={type("xs", palette().inkMuted, true)}>
-                {[copy("recent"), copy("needsAttention"), copy("other")][i()]}
-              </Text></View>
+              <If when={activeGroupCount() > 1}>
+                <View style={{ padding: SPACE.sm }}><Text style={type("xs", palette().inkMuted, true)}>
+                  {[copy("recent"), copy("needsAttention"), copy("other")][i()]}
+                </Text></View>
+              </If>
               <Each of={hub.index().filter(p => group(p) === i())} key={p => p.id}>{p =>
                 <ResourceIndexRow name={local(p().name)} selected={hub.current()?.id === p().id} selectTestID={"index-" + p().id}
-                  dotTone={hub.paused(p()) ? "warn" : "ok"} meta={hub.paused(p()) ? copy("review") : undefined}
+                  dotTone={needsAttention(p()) ? "warn" : "ok"}
+                  meta={hub.paused(p()) ? copy("review") : hub.missingRequiredAccount(p()) ? copy("connect") : undefined}
                   metaTone="warn" onSelect={() => hub.open(p().id)} />}
               </Each>
             </View>
@@ -98,6 +103,10 @@ function PluginPromptStrip(props: PackProps) {
   const hub = props.hub;
   const stack = () => hub.size() - (hub.split() ? SPLIT_PANE_GEOMETRY.sidebar.default : 0) < HUB_LAYOUT.heroStackWidth;
   const sourceLabel = () => props.pack.sourceLabel || (props.pack.id === "workspace" ? "Drone Connectors" : "builtin");
+  const promptEntries = () =>
+    props.pack.promptItems?.length
+      ? props.pack.promptItems
+      : props.pack.prompts.map((text) => ({ text, viewId: resolvePromptViewer(props.pack, local(text)) }));
   return <View style={{ gap: SPACE.lg }}>
     <Text style={type("sm", palette().inkMuted, true)}>
       {props.pack.installed
@@ -105,14 +114,15 @@ function PluginPromptStrip(props: PackProps) {
         : copy("addToUseTheseExamples")}
     </Text>
     <View style={{ flexDirection: stack() ? "column" : "row", gap: SPACE.md }}>
-      <Each of={props.pack.prompts}>{(prompt, i) =>
-        <PressableRow testID={"prompt-" + i()} disabled={!props.pack.installed} onPress={() => hub.launch(local(prompt()), resolvePromptViewer(props.pack, local(prompt()), i()))}
+      <Each of={promptEntries()}>{(item, i) =>
+        <PressableRow testID={"prompt-" + i()} disabled={!props.pack.installed}
+          onPress={() => hub.launch(local(item().text), item().viewId ?? resolvePromptViewer(props.pack, local(item().text)))}
           style={{ flex: stack() ? undefined : 1, padding: SPACE.lg, gap: SPACE.sm, borderRadius: RADIUS.avatar, backgroundColor: palette().surface }}>
           <View style={{ ...row, justifyContent: "space-between" }}>
             <Text style={type("xs", palette().primary, true)}>{"0" + (i() + 1)}</Text>
             <UiIcon name="external-link" size={14} color={palette().primary} />
           </View>
-          <Text style={{ ...type(), lineHeight: 22 }}>{local(prompt())}</Text>
+          <Text style={{ ...type(), lineHeight: 22 }}>{local(item().text)}</Text>
         </PressableRow>}
       </Each>
     </View>

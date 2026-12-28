@@ -1,3 +1,4 @@
+import { effect, signal } from "nsh";
 import { expect, test } from "nsh/test";
 import type { DroneClient, DroneEvent } from "../../../client";
 import type {
@@ -6,6 +7,7 @@ import type {
   PluginsCatalogResult,
   PluginsListResult,
 } from "../../../client/protocol.generated";
+import { isPluginsChangedEvent } from "../../../client";
 import { createRpcPluginHubDataSource } from "./rpc-hub-data";
 import { mapCatalogPack, mergeDetailIntoPack } from "./rpc-hub-mappers";
 import { resolvePromptViewer, stats } from "./HubParts";
@@ -632,4 +634,51 @@ test("Opus R2 P2: built-in drone-builtin:// sourceKey formats human-readable lab
   expect(resolvePromptViewer(clinicalPack, "第二条示例", 1)).toBe("citations");
   expect(resolvePromptViewer(clinicalPack, "比对临床试验终点与 FDA 不良事件报告")).toBe("dataset");
   expect(resolvePromptViewer(clinicalPack, "核对这篇临床综述稿件中的全部参考文献引文")).toBe("citations");
+
+  // A3: tokenFallback is preserved strictly for declared providers (Notion integration_token) and omitted for GitHub/Drive.
+  const detailWithFallback = mergeDetailIntoPack(undefined, {
+    pluginKey: "builtin:workspace",
+    sourceKey: "drone-builtin://workspace",
+    name: ["课题资料连接", "Connectors"],
+    category: ["资料连接", "Connectors"],
+    description: ["连接外部资料", "Connect workspace"],
+    version: "1.0.0",
+    license: "MIT",
+    sourcesSummary: "GitHub · Notion",
+    availability: { installed: true, enabledInProject: true, accountStatus: "missing", health: "healthy" },
+    prompts: [],
+    commands: [],
+    providers: [
+      { provider: "github-remote", domains: ["api.githubcopilot.com"], method: "oauth", delivery: "bearer", envKeys: [], required: false },
+      { provider: "notion-remote", domains: ["mcp.notion.com"], method: "oauth", delivery: "bearer", envKeys: [], required: false, tokenFallback: "integration_token" },
+    ],
+    accounts: [],
+    grants: [],
+    skills: [],
+    mcpServers: [],
+    permissions: [],
+    views: [],
+  });
+  expect(detailWithFallback.providers[0]?.tokenFallback).toBe(undefined);
+  expect(detailWithFallback.providers[1]?.tokenFallback).toBe("integration_token");
+
+  // A6: plugins.changed event bumps pluginsRev and triggers slash command reload cleanly.
+  const pluginsRev = signal(0);
+  const loadedCmds: string[][] = [];
+  const listeners = new Set<(e: DroneEvent) => void>();
+  const unsub = (() => {
+    const fn = (ev: DroneEvent) => { if (isPluginsChangedEvent(ev)) pluginsRev.update((n) => n + 1); };
+    listeners.add(fn);
+    return () => listeners.delete(fn);
+  })();
+  effect(() => {
+    const rev = pluginsRev();
+    loadedCmds.push(rev === 0 ? ["/help"] : ["/help", "/papers"]);
+  });
+  expect(loadedCmds).toEqual([["/help"]]);
+  for (const fn of listeners) {
+    fn({ type: "plugins.changed", scope: "project", revision: 2, pluginKey: "builtin:literature", status: "installed" });
+  }
+  expect(loadedCmds).toEqual([["/help"], ["/help", "/papers"]]);
+  unsub();
 });

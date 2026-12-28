@@ -125,6 +125,9 @@ function Provider(props: PackProps & { service: PackProviderAccount }) {
     }
   };
   const oauth = () => props.service.method === "oauth";
+  const tokenFallback = () => props.service.tokenFallback;
+  const tokenFallbackLabel = () => tokenFallback() === "integration_token" ? copy("useIntegrationToken") : copy("usePersonalToken");
+  const tokenFallbackPlaceholder = () => tokenFallback() === "integration_token" ? copy("pasteIntegrationToken") : copy("pastePersonalToken");
   const keyGuideUrl = () => parseSafeHttpsUrl(props.service.keyGuideUrl ?? PROVIDER_KEY_GUIDE_URLS[provider()]);
   return <View style={{ ...rule(), gap: SPACE.sm }}>
     <View style={wrap}>
@@ -172,10 +175,10 @@ function Provider(props: PackProps & { service: PackProviderAccount }) {
             }}>
             {oauth() ? copy("connectAccount") : props.service.method === "email" ? copy("addContactEmail") : copy("addApiKey")}
           </V2Button>
-          <If when={oauth()}>
+          <If when={oauth() && Boolean(tokenFallback())}>
             <V2Button variant="ghost" size="sm" disabled={!props.pack.installed || submitting()} testID={"add-token-" + provider()}
               onPress={() => { secretValue.set(""); labelValue.set(""); connectError.set(null); adding.set(true); }}>
-              {copy("useAccessToken")}
+              {tokenFallbackLabel()}
             </V2Button>
           </If>
           <If when={props.service.method === "key" && Boolean(keyGuideUrl())}>
@@ -191,7 +194,7 @@ function Provider(props: PackProps & { service: PackProviderAccount }) {
             testID={"account-label-" + provider()} style={{ ...fieldStyle(), width: HUB_LAYOUT.accountLabelWidth }} focusVisibleStyle={inputFocusStyle()}
             onChange={e => labelValue.set(e.value)} />
           <Input masked={props.service.method !== "email"} autoComplete="off" value={secretValue()}
-            placeholder={props.service.method === "email" ? copy("enterEmail") : oauth() ? copy("pasteAccessToken") : copy("pasteApiKey")}
+            placeholder={props.service.method === "email" ? copy("enterEmail") : oauth() ? tokenFallbackPlaceholder() : copy("pasteApiKey")}
             testID={"account-secret-" + provider()} style={{ ...fieldStyle(), width: HUB_LAYOUT.accountSecretWidth }} focusVisibleStyle={inputFocusStyle()}
             onChange={e => secretValue.set(e.value)} />
           <V2Button variant="ghost" size="sm" testID={"account-cancel-" + provider()} disabled={submitting()}

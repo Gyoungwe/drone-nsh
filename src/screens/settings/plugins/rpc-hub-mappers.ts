@@ -178,6 +178,7 @@ export function mergeDetailIntoPack(base: SciencePackDetail | undefined, detail:
       method: mapAuthMethod(p.method),
       delivery: p.delivery,
       required: p.required,
+      tokenFallback: p.tokenFallback,
       keyGuideUrl: p.keyGuideUrl,
       privacyNote: p.privacyNote,
     })),

@@ -160,7 +160,7 @@ export function usePluginHubState(
     data, view, width, size, compact, split, inset, query, category, free, interactive, selected,
     detail, tab, menu, importMode, notice, uninstallTarget, loading, error, errorTitle, isBusy,
     disconnected, refresh, projectName, projectKey,
-    installed, results, index, current, grant, paused, go, open, act, connectAccount, launch, openView,
+    installed, results, index, current, grant, paused, missingRequiredAccount, go, open, act, connectAccount, launch, openView,
     requestUninstall, confirmUninstall,
     disconnect: source.disconnect,
     readSkillDoc: source.readSkillDoc,

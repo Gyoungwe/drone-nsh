@@ -6,7 +6,7 @@ import { FilterPill, grow, Install, Mark, note, row, stats, Status, type, wrap }
 import { local, copy } from "./strings-plugins";
 import { gridColumns, type HubProps, type PackProps } from "./use-plugin-hub-state";
 
-export function DiscoveryGrid(props: HubProps & { acpCount?: number }) {
+export function DiscoveryGrid(props: HubProps) {
   const hub = props.hub;
   const available = () => hub.size() - 2 * hub.inset();
   const columns = () => gridColumns(available());
@@ -15,9 +15,10 @@ export function DiscoveryGrid(props: HubProps & { acpCount?: number }) {
   const litPack = () => hub.data().packs.find(p => p.id === "literature");
   const heroStatusText = () => {
     const lit = litPack();
-    if (lit?.installed) return copy("heroLitReady");
-    const count = lit?.skills.length || lit?.skillCount || 5;
-    return `${count}${copy("heroLitSkillsSuffix")}`;
+    if (!lit) return "";
+    if (lit.installed) return copy("heroLitReady");
+    const count = lit.skills.length || lit.skillCount || 0;
+    return count > 0 ? `${count}${copy("heroLitSkillsSuffix")}` : "";
   };
   return <InsetScrollArea testID="discovery" contentStyle={{ padding: hub.inset(), gap: SPACE.xl }}>
     <View style={{ ...wrap, minHeight: 44, rowGap: SPACE.lg }}>
@@ -36,9 +37,11 @@ export function DiscoveryGrid(props: HubProps & { acpCount?: number }) {
           <Text style={type("xs", palette().primary, true)}>{copy("featuredTaskExample")}</Text>
           <Text style={{ ...editorialTitleStyle(hub.compact() ? "lg" : "title"), color: palette().ink }}>{copy("checkEveryCitationInYourManuscript")}</Text>
         </View>
-        <View style={{ paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm, backgroundColor: palette().canvas, borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border }}>
-          <Text testID="hero-status-pill" style={type("xs", palette().inkMuted, true)}>{heroStatusText()}</Text>
-        </View>
+        <If when={Boolean(heroStatusText())}>
+          <View style={{ paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm, backgroundColor: palette().canvas, borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border }}>
+            <Text testID="hero-status-pill" style={type("xs", palette().inkMuted, true)}>{heroStatusText()}</Text>
+          </View>
+        </If>
         <V2Button variant="primary" testID="featured-task" touchSlop onPress={() => hub.open("literature")}>{copy("exploreLiterature")}</V2Button>
       </View>
     </If>

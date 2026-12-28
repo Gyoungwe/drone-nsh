@@ -19,6 +19,7 @@ export interface PackProviderAccount {
   method: "key" | "oauth" | "email";
   delivery?: PluginSecretDelivery;
   required: boolean;
+  tokenFallback?: "pat" | "integration_token";
   keyGuideUrl?: string;
   privacyNote?: string;
 }

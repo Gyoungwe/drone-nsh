@@ -1,7 +1,7 @@
-import { batch, effect, untracked } from "nsh";
+import { batch, effect, signal, untracked } from "nsh";
 import { buildOptimisticMessages, isOptimisticSessionId } from "../../app/optimistic-session";
 import { getSessionMessageLru, mergeSessionMessages } from "../../app/session-message-lru";
-import type { ChatMessage, DroneEvent } from "../../client";
+import { isPluginsChangedEvent, type ChatMessage, type DroneEvent } from "../../client";
 import { actionError, taskLabel } from "../../i18n/feedback";
 import type { ConversationState } from "./conversation-state";
 import type { TurnActions } from "./conversation-turn-actions";
@@ -16,9 +16,11 @@ import { hydrateChild, updateChildren, upsertHandoff, upsertTrace } from "./turn
 export function useConversationSession(props: ConversationScreenProps, state: ConversationState, turn: TurnActions) {
   const { sessionMeta, messages, initialMaxTokens, contextUsage, running, streamingMessageId, activeStage, reviews, mentions, slashCommands, thinking, modelChoice, pendingQueue, queueLimitNotice, errorMessage, files, attachments, awayFromBottom, failedPrompt, stressBadge, activeSubagent, batchMetrics, rt, normalizeUsage, notifyMetrics } = state;
   const { applyFlushedBatch, dispatchPrompt } = turn;
+  const pluginsRev = signal(0);
 
   // Lifecycle: load session + subscribe to unified DroneEvent stream with 50ms batcher
   effect(() => {
+    void pluginsRev();
     const sid = props.sessionId;
     const activeClient = props.client;
     resetSource();
@@ -128,6 +130,7 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
 
     const unsubscribe = activeClient.events.subscribe((event: DroneEvent) => {
       if (cancelled) return;
+      if (isPluginsChangedEvent(event)) { pluginsRev.update((n) => n + 1); return; }
       if((event.type==="stream_delta"||event.type==="tool_stage") && event.sessionId!==sid){
         if(messages().some(m=>m.subagentHandoff?.childSessionId===event.sessionId)) messages.set(updateChildren(messages(),event));
         return;
@@ -365,6 +368,7 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
   });
 
   effect(() => {
+    void pluginsRev();
     const sid = props.sessionId;
     if (isOptimisticSessionId(sid)) { untracked(() => slashCommands.set([])); return; }
     const activeClient = props.client;
