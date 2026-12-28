@@ -143,7 +143,7 @@ export function useAppUpdatesController(props: { readonly client: DroneClient; r
   const checkWarning = () => Boolean(u.checkResult() && !u.checkResult()!.updateAvailable && u.checkResult()!.reason?.trim());
   const hasUpdateToShow = () => {
     const st = u.stage();
-    return st === "ready" || st === "cold-update-available" || st === "available" || Boolean(u.snapshot()?.restartRecommended);
+    return st === "ready" || st === "restarting" || st === "cold-update-available" || st === "available";
   };
 
   return {

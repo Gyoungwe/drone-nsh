@@ -3,9 +3,10 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use serde::Deserialize;
 use std::cmp::Ordering;
 use std::ffi::OsString;
-use std::fs;
+use std::fs::{self, OpenOptions};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 
 use crate::launcher;
 
@@ -667,6 +668,33 @@ fn restore_ui_backup(
     Ok(())
 }
 
+static ROLLBACK_TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn write_temp_file_exclusive(tmp_path: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    let mut opts = OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts
+        .open(tmp_path)
+        .map_err(|_| "cannot create temporary rollback state.json".to_string())?;
+    let write_res = (|| -> std::io::Result<()> {
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        Ok(())
+    })();
+    drop(file);
+    if write_res.is_err() {
+        let _ = fs::remove_file(tmp_path);
+        return Err("cannot write temporary rollback state.json".to_string());
+    }
+    Ok(())
+}
+
 pub(crate) fn rollback_active_hot_slot_in(
     slots_dir: &Path,
     expected_ui_target_dir: Option<&Path>,
@@ -719,6 +747,12 @@ pub(crate) fn rollback_active_hot_slot_in(
     obj.insert("activeVersion".to_string(), serde_json::Value::Null);
     obj.insert("activeSeq".to_string(), serde_json::Value::from(0));
     obj.insert("activeCommitSha".to_string(), serde_json::Value::Null);
+    obj.insert("stagedSlot".to_string(), serde_json::Value::Null);
+    obj.insert("stagedVersion".to_string(), serde_json::Value::Null);
+    obj.insert("stagedSeq".to_string(), serde_json::Value::from(0));
+    obj.insert("stagedCommitSha".to_string(), serde_json::Value::Null);
+    obj.insert("stagedAt".to_string(), serde_json::Value::Null);
+    obj.insert("stagedUiReady".to_string(), serde_json::Value::Bool(false));
     if ui_restored {
         obj.insert("uiHotApplied".to_string(), serde_json::Value::Bool(false));
         obj.insert("uiBundleSha256".to_string(), serde_json::Value::Null);
@@ -728,11 +762,19 @@ pub(crate) fn rollback_active_hot_slot_in(
 
     let serialized = serde_json::to_vec_pretty(&state_json)
         .map_err(|_| "cannot serialize updated state.json".to_string())?;
-    let tmp_path = canonical_slots_dir.join(format!("{STATE_FILE}.rollback.tmp"));
-    fs::write(&tmp_path, &serialized)
-        .map_err(|_| "cannot write temporary rollback state.json".to_string())?;
-    let pre_rename_meta = fs::symlink_metadata(&state_path)
-        .map_err(|_| "state.json disappeared before rollback rename".to_string())?;
+    let tmp_seq = ROLLBACK_TMP_COUNTER.fetch_add(1, AtomicOrdering::Relaxed);
+    let tmp_path = canonical_slots_dir.join(format!(
+        "{STATE_FILE}.rollback.{}.{tmp_seq}.tmp",
+        std::process::id()
+    ));
+    write_temp_file_exclusive(&tmp_path, &serialized)?;
+    let pre_rename_meta = match fs::symlink_metadata(&state_path) {
+        Ok(m) => m,
+        Err(_) => {
+            let _ = fs::remove_file(&tmp_path);
+            return Err("state.json disappeared before rollback rename".to_string());
+        }
+    };
     if pre_rename_meta.file_type().is_symlink() || !pre_rename_meta.file_type().is_file() {
         let _ = fs::remove_file(&tmp_path);
         return Err("refusing to overwrite symlink state.json".into());
@@ -1240,9 +1282,18 @@ mod tests {
             "activeVersion": "0.40.5",
             "activeSeq": 18,
             "activeCommitSha": "a8f3c19",
+            "stagedSlot": "slot-c",
+            "stagedVersion": "0.40.6",
+            "stagedSeq": 19,
+            "stagedCommitSha": "b9e4d20",
+            "stagedAt": "2026-12-28T00:00:00Z",
+            "stagedUiReady": true,
             "highWaterSeq": 18,
             "rollingHighWaterSeq": 18,
             "channel": "rolling",
+            "skippedVersion": "0.40.4",
+            "skippedSeq": 17,
+            "preferences": { "autoDownloadUpdates": false, "checkInterval": "daily" },
             "uiHotApplied": true,
             "uiBundleSha256": "deadbeef",
             "uiBackupDir": backup_dir.to_string_lossy(),
@@ -1278,6 +1329,12 @@ mod tests {
         assert!(updated["activeVersion"].is_null());
         assert_eq!(updated["activeSeq"], 0);
         assert!(updated["activeCommitSha"].is_null());
+        assert!(updated["stagedSlot"].is_null());
+        assert!(updated["stagedVersion"].is_null());
+        assert_eq!(updated["stagedSeq"], 0);
+        assert!(updated["stagedCommitSha"].is_null());
+        assert!(updated["stagedAt"].is_null());
+        assert_eq!(updated["stagedUiReady"], false);
         assert_eq!(updated["uiHotApplied"], false);
         assert!(updated["uiBundleSha256"].is_null());
         assert!(updated.get("uiBackupDir").is_none());
@@ -1285,6 +1342,17 @@ mod tests {
         assert_eq!(updated["highWaterSeq"], 18);
         assert_eq!(updated["rollingHighWaterSeq"], 18);
         assert_eq!(updated["channel"], "rolling");
+        assert_eq!(updated["skippedVersion"], "0.40.4");
+        assert_eq!(updated["skippedSeq"], 17);
+        assert_eq!(updated["preferences"]["autoDownloadUpdates"], false);
+        assert_eq!(updated["preferences"]["checkInterval"], "daily");
+        // Verify zero orphan rollback temp files remain in hot-slots dir.
+        let leftover_tmps: Vec<_> = fs::read_dir(&slots_dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(leftover_tmps.is_empty());
 
         fs::remove_dir_all(root).unwrap();
     }

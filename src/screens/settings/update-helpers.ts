@@ -112,6 +112,43 @@ export function compareSemver(a: string | null | undefined, b: string | null | u
   return 0;
 }
 
+/**
+ * Strict forward-only update guard: fails closed on missing/invalid versions or corrupt seq,
+ * rejects lower semver, and allows equal semver only on rolling builds with strictly higher seq.
+ */
+export function isValidForwardUpdate(
+  runningVer: string | null | undefined,
+  runningSeq: number | null | undefined,
+  targetVer: string | null | undefined,
+  targetSeq: number | null | undefined,
+  isRolling: boolean,
+): boolean {
+  const toVer = targetVer?.trim();
+  const fromVer = runningVer?.trim();
+  if (!toVer || !fromVer) return false;
+  const cmp = compareSemver(toVer, fromVer);
+  if (cmp === null || cmp < 0) return false;
+  if (cmp > 0) return true;
+  if (!isRolling) return false;
+  if (typeof targetSeq !== "number" || !Number.isFinite(targetSeq) || targetSeq <= 0) return false;
+  if (runningSeq != null && (typeof runningSeq !== "number" || !Number.isFinite(runningSeq) || runningSeq < 0)) return false;
+  return targetSeq > (runningSeq ?? 0);
+}
+
+/** Resolves the highest valid semver among known running versions (ignoring non-semver strings). */
+export function resolveRunningFloorVersion(...versions: Array<string | null | undefined>): string | null {
+  let bestSemver: string | null = null;
+  let firstRaw: string | null = null;
+  for (const raw of versions) {
+    const cand = raw?.trim() || null;
+    if (!cand) continue;
+    if (!firstRaw) firstRaw = cand;
+    if (compareSemver(cand, cand) === null) continue;
+    if (!bestSemver || (compareSemver(cand, bestSemver) ?? 0) > 0) bestSemver = cand;
+  }
+  return bestSemver ?? firstRaw;
+}
+
 const SAFE_RELEASE_PATH_SEGMENT_RE = /^[A-Za-z0-9._+-]+$/;
 
 /**

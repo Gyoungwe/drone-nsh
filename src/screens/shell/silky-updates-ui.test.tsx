@@ -3,7 +3,9 @@ import { parseDroneDeepLink, registerDesktopIntegration } from "../../app/deskto
 import { bindGlobalUpdatesClient, isUpdateSkipped, resetGlobalUpdatesForTests, setPreferences, skipCurrentUpdate, useGlobalUpdates } from "../../app/use-global-updates";
 import { createUpdatesRpcApi } from "../../client/rust-pipe-updates";
 import { clampPct } from "../settings/helpers";
-import { formatUpdateError, sanitizeUpdateDiagnosticText } from "../settings/update-helpers";
+import { formatUpdateError, isValidForwardUpdate, resolveRunningFloorVersion, sanitizeUpdateDiagnosticText } from "../settings/update-helpers";
+import { hasValidStagedUpdate, isColdUpgradeSupersedingStaged, resolvePrimaryCta, resolveUpdatesStatusBadge } from "../settings/update-summary-model";
+import { buildUpdateCountBadge, buildUpdateVersionArrow, resolveFlatChangelogMarkdown, resolveGroupedChangelogEntries, sanitizeChangelogBody } from "./update-modal-model";
 
 const HARNESS = "../../../tests/harnesses/screens/shell/__i634_silky_updates_harness__.tsx";
 
@@ -39,6 +41,10 @@ describe("Item #634 silky auto-update UI (T6 + T7)", () => {
     // Clicking expanded pill opens SoftwareUpdateModal with superseded rolling seq arrow + combined notes
     await app.press("id:sidebar-update-pill-row");
     await app.waitFor("id:software-update-modal");
+    const scrollBox = app.layout("id:update-modal-changelog-scroll")!;
+    expect(scrollBox.height).toBeGreaterThanOrEqual(140);
+    const contentBox = app.layout("id:update-modal-changelog-content") ?? app.layout("id:update-modal-changelog-md")!;
+    expect(contentBox.height).toBeGreaterThan(20);
     const modalText = app.texts().join("\n");
     expect(modalText).toContain("软件更新");
     expect(modalText).toContain("滚动预览");
@@ -321,5 +327,234 @@ describe("Item #634 silky auto-update UI (T6 + T7)", () => {
     await s1;
     unbind();
     resetGlobalUpdatesForTests();
+  });
+
+  test("I660: SemVer downgrade guard blocks v0.45.0 -> v0.43.0 (#1798384309), cold shell supersedes stale staged hot slot, and grouped changelog >= 140px", async () => {
+    // 1. Pure guard matrix
+    expect(isValidForwardUpdate("0.45.0", 0, "0.43.0", 1798384309, true)).toBe(false);
+    expect(isValidForwardUpdate("0.45.0", 0, "0.43.0", 0, false)).toBe(false);
+    expect(isValidForwardUpdate("0.45.0", 100, "0.45.0", 100, true)).toBe(false);
+    expect(isValidForwardUpdate("0.45.0", 100, "0.45.0", 101, true)).toBe(true);
+    expect(isValidForwardUpdate("0.45.0", 0, "0.45.0", 101, false)).toBe(false);
+    expect(isValidForwardUpdate("0.43.0", 1798384309, "0.45.0", 0, true)).toBe(true);
+
+    const downgradeArrow = buildUpdateVersionArrow(
+      {
+        currentVersion: "0.45.0", shellVersion: "0.45.0", runningVersion: "0.45.0", runningSeq: 0,
+        stagedSlot: "0.43.0-seq1798384309-abc", stagedVersion: "0.43.0", stagedSeq: 1798384309,
+        installMethod: "homebrew-cask", activeSlot: null, previousSlot: null, highWaterSeq: 1798384309,
+        homebrewAvailable: true, lastCheckedAt: null, lastAppliedAt: null, lastResult: null,
+        restartRecommended: true, channel: "rolling", stage: "ready",
+      },
+      null,
+      "ready",
+      true,
+    );
+    expect(downgradeArrow.isDowngradeBlocked).toBe(true);
+    expect(downgradeArrow.text).toBe("v0.45.0");
+    expect(downgradeArrow.text).not.toContain("0.43.0");
+
+    // 2. Live UI: stale 0.43.0 staged slot on 0.45.0 shell must stay idle (zero pill, zero toast)
+    const app = await open(HARNESS, { width: 1120, height: 860, platform: "macos" });
+    await app.waitFor("id:btn-push-downgrade");
+    await app.press("id:btn-push-downgrade");
+    await app.wait(120);
+    expect(app.shows("id:sidebar-update-pill-row")).toBe(false);
+    expect(app.shows("id:sidebar-update-pill-rail")).toBe(false);
+    expect(app.shows("id:drone-toast-drone-update-ready")).toBe(false);
+    expect(app.texts().join("\n")).not.toContain("v0.45.0 → v0.43.0");
+
+    // 3. Live UI: cold shell 0.45.0 supersedes stale staged 0.43.0 hot slot -> one-step cold upgrade + grouped changelog >= 140px
+    await app.press("id:btn-push-cold-over-staged");
+    await app.waitFor("id:sidebar-update-pill-row");
+    const pillText = app.texts("id:sidebar-update-pill-row").join(" ");
+    expect(pillText).toContain("有新版本");
+    expect(pillText).toContain("v0.45.0");
+    expect(pillText).not.toContain("重启以更新");
+
+    await app.press("id:sidebar-update-pill-row");
+    await app.waitFor("id:software-update-modal");
+    await app.waitFor("id:update-modal-brew-btn");
+    expect(app.shows("id:update-modal-restart-btn")).toBe(false);
+
+    const scrollBox = app.layout("id:update-modal-changelog-scroll")!;
+    expect(scrollBox.height).toBeGreaterThanOrEqual(200);
+    const contentBox = app.layout("id:update-modal-changelog-content") ?? app.layout("id:update-modal-changelog-md")!;
+    expect(contentBox.height).toBeGreaterThan(20);
+
+    const modalText = app.texts().join("\n");
+    expect(modalText).toContain("v0.43.0 → v0.45.0");
+    expect(modalText).toContain("跨 3 个版本");
+    expect(modalText).toContain("升级桌面客户端内核与更新体验");
+    expect(modalText).toContain("优化文献阅读器排版");
+    expect(buildUpdateCountBadge(null, null, "cold-update-available", true, true)).toBe("客户端大版本更新");
+  });
+
+  test("I660 adversarial: SemVer/seq edges, blank stagedVersion, cold/staged/skip precedence, stagedSeq:0 shadowing & Markdown sanitization", () => {
+    // 1. isValidForwardUpdate boundary matrix
+    expect(isValidForwardUpdate("", 0, "0.45.0", 0, false)).toBe(false);
+    expect(isValidForwardUpdate("   ", 0, "0.45.0", 0, true)).toBe(false);
+    expect(isValidForwardUpdate("0.45.0", 0, "", 0, false)).toBe(false);
+    expect(isValidForwardUpdate("0.45.0", 0, "   ", 0, true)).toBe(false);
+    expect(isValidForwardUpdate("0.45.0", 0, "not-a-ver", 0, true)).toBe(false);
+    expect(isValidForwardUpdate("v0.45.0", 0, "0.45.0", 0, false)).toBe(false);
+    expect(isValidForwardUpdate("v0.45.0", 0, "0.45.0+build.1", 0, false)).toBe(false);
+    expect(isValidForwardUpdate("0.45.0-beta.1", 0, "0.45.0", 0, false)).toBe(true);
+    expect(isValidForwardUpdate("0.45.0", 0, "0.45.0-beta.1", 0, false)).toBe(false);
+    expect(isValidForwardUpdate("0.45.0-alpha.2", 0, "0.45.0-alpha.10", 0, false)).toBe(true);
+    expect(isValidForwardUpdate("0.45.0-alpha.10", 0, "0.45.0-alpha.2", 0, false)).toBe(false);
+    expect(isValidForwardUpdate("0.45.0", 0, "0.45.0", 1, true)).toBe(true);
+    expect(isValidForwardUpdate("0.45.0", undefined, "0.45.0", 1, true)).toBe(true);
+    expect(isValidForwardUpdate("0.45.0", Number.NaN, "0.45.0", 10, true)).toBe(false);
+    expect(isValidForwardUpdate("0.45.0", -1, "0.45.0", 10, true)).toBe(false);
+    expect(isValidForwardUpdate("0.45.0", 10, "0.45.0", 10, true)).toBe(false);
+    expect(isValidForwardUpdate("0.45.0", 10, "0.45.0", 9, true)).toBe(false);
+    expect(isValidForwardUpdate("0.45.0", 0, "0.45.0", 0, true)).toBe(false);
+    expect(isValidForwardUpdate("0.45.0", 0, "0.45.0", Number.NaN, true)).toBe(false);
+
+    // 2. resolveRunningFloorVersion ignores non-semver poisoning
+    expect(resolveRunningFloorVersion("dev", "0.45.0", "0.43.0")).toBe("0.45.0");
+    expect(resolveRunningFloorVersion("0.43.0", "v0.45.0", "bad")).toBe("v0.45.0");
+
+    // 3. stagedSlot present with blank/null/invalid stagedVersion MUST NEVER pass as valid staged update
+    const snapBase = {
+      currentVersion: "0.45.0", shellVersion: "0.45.0", runningVersion: "0.45.0", runningSeq: 0,
+      installMethod: "homebrew-cask" as const, activeSlot: null, previousSlot: null, highWaterSeq: 0,
+      homebrewAvailable: true, lastCheckedAt: null, lastAppliedAt: null, lastResult: null,
+      restartRecommended: true, channel: "rolling" as const, stage: "ready" as const,
+    };
+    expect(hasValidStagedUpdate({ ...snapBase, stagedSlot: "0.43.0-slot", stagedVersion: "" }, null)).toBe(false);
+    expect(hasValidStagedUpdate({ ...snapBase, stagedSlot: "0.43.0-slot", stagedVersion: "   " }, null)).toBe(false);
+    expect(hasValidStagedUpdate({ ...snapBase, stagedSlot: "0.43.0-slot", stagedVersion: null }, null)).toBe(false);
+    expect(hasValidStagedUpdate({ ...snapBase, stagedSlot: "0.43.0-slot", stagedVersion: "bad-ver" }, null)).toBe(false);
+
+    // 4. Settings badge & CTA never leak downgraded cold/hot updates
+    const staleCheck = {
+      currentVersion: "0.45.0", latestVersion: "0.43.0", minShellVersion: "0.43.0",
+      updateAvailable: true, hotUpdateAvailable: false, homebrewUpgradeAvailable: true,
+      installMethod: "homebrew-cask" as const, releaseNotes: "", assetBytes: null, verified: true,
+      checkedAt: "", channel: "stable" as const, shellUpgradeRequired: true,
+    };
+    expect(resolveUpdatesStatusBadge({
+      action: null, status: { ...snapBase, restartRecommended: false }, checkResult: staleCheck,
+      shellUpgradeNeeded: true, coldUpgradeAvailable: true, canHotUpdate: false, checkWarning: false, isZh: true,
+    }).label).toBe("已是最新");
+    expect(resolvePrimaryCta({
+      connected: true, busy: false, action: null, status: { ...snapBase, restartRecommended: false },
+      checkResult: staleCheck, shellUpgradeNeeded: true, coldUpgradeAvailable: true, canHotUpdate: false,
+      showBrewBtn: true, isZh: true,
+    }).kind).toBe("idle");
+
+    // 5. coldTarget vs stagedVersion precedence (===, >, <) and skip check with superseding cold upgrade
+    const running43 = { ...snapBase, currentVersion: "0.43.0", shellVersion: "0.43.0", runningVersion: "0.43.0", runningSeq: 100 };
+    const coldCheck = (ver: string) => ({ ...staleCheck, currentVersion: "0.43.0", latestVersion: ver, minShellVersion: ver, channel: "rolling" as const });
+    expect(isColdUpgradeSupersedingStaged({ ...running43, stagedSlot: "s1", stagedVersion: "0.44.0", stagedSeq: 200 }, coldCheck("0.45.0"), true)).toBe(true);
+    expect(isColdUpgradeSupersedingStaged({ ...running43, stagedSlot: "s1", stagedVersion: "0.45.0", stagedSeq: 200 }, coldCheck("0.45.0"), true)).toBe(false);
+    expect(isColdUpgradeSupersedingStaged({ ...running43, stagedSlot: "s1", stagedVersion: "0.46.0", stagedSeq: 200 }, coldCheck("0.45.0"), true)).toBe(false);
+    expect(isUpdateSkipped(
+      { ...running43, stagedSlot: "s1", stagedVersion: "0.43.0", stagedSeq: 150, skippedVersion: "0.43.0", skippedSeq: 150 },
+      coldCheck("0.45.0"),
+    )).toBe(false);
+
+    // 6. stagedSeq: 0 must NOT shadow check.latestSeq when stage === "available" on rolling same-semver
+    const arrowAvail = buildUpdateVersionArrow(
+      { ...snapBase, runningSeq: 100, stagedSlot: null, stagedVersion: null, stagedSeq: 0, restartRecommended: false, stage: "available" },
+      { ...staleCheck, currentVersion: "0.45.0", latestVersion: "0.45.0", latestSeq: 200, minShellVersion: null, shellUpgradeRequired: false, hotUpdateAvailable: true, channel: "rolling" },
+      "available",
+      true,
+    );
+    expect(arrowAvail.isDowngradeBlocked).toBe(false);
+    expect(arrowAvail.text).toBe("v0.45.0 (#100) → v0.45.0 (#200)");
+
+    // 7. Changelog Markdown sanitization & whitespace locale fallback
+    const unsafeMd = "### Notes\n- ![px](https://evil.example/a.png)\n- [xss](javascript:alert(1))\n- <script>alert(1)</script>\n- \x1b[31mred\x1b[0m\u202eok";
+    const safeMd = sanitizeChangelogBody(unsafeMd, 4000);
+    expect(safeMd).not.toContain("https://evil.example/a.png");
+    expect(safeMd).not.toContain("javascript:");
+    expect(safeMd).not.toContain("<script>");
+    expect(safeMd).not.toContain("\x1b");
+    expect(safeMd).not.toContain("\u202e");
+
+    const groups = resolveGroupedChangelogEntries(
+      {
+        ...snapBase,
+        changelogEntries: [
+          { version: "0.45.0", publishedAt: "2026-12-28T00:00:00Z", notesZh: "   \n  ", notesEn: "### Fallback EN\n- ![t](https://evil.example/x.png) OK", isRolling: false },
+          { version: "0.44.0", publishedAt: "2026-12-27T00:00:00Z", notesZh: "   ", notesEn: "   ", isRolling: false },
+        ],
+      },
+      null,
+      true,
+    );
+    expect(groups.length).toBe(1);
+    expect(groups[0]!.versionTag).toBe("v0.45.0");
+    expect(groups[0]!.markdown).toContain("Fallback EN");
+    expect(groups[0]!.markdown).not.toContain("https://evil.example/x.png");
+    expect(resolveFlatChangelogMarkdown({ ...snapBase, notesZh: "   ", notesEn: "English fallback" }, null, true)).toBe("English fallback");
+
+    // 8. Equal-SemVer tie-breaker: formal v0.45.0 release notes appear before same-version rolling pushes (rolling pushes still sorted by seq desc)
+    const tieGroups = resolveGroupedChangelogEntries(
+      {
+        ...snapBase,
+        changelogEntries: [
+          { version: "0.45.0", seq: 1798390100, publishedAt: "2026-12-28T08:30:00Z", notesZh: "- 滚动推送 1", notesEn: "- Rolling 1", isRolling: true },
+          { version: "0.45.0", seq: 1798390200, publishedAt: "2026-12-28T09:00:00Z", notesZh: "- 滚动推送 2", notesEn: "- Rolling 2", isRolling: true },
+          { version: "0.45.0", publishedAt: "2026-12-28T08:00:00Z", notesZh: "### v0.45.0 正式版亮点", notesEn: "### v0.45.0 Release Highlights", isRolling: false },
+          { version: "0.44.0", publishedAt: "2026-12-27T08:00:00Z", notesZh: "### v0.44.0 正式版", notesEn: "### v0.44.0 Release", isRolling: false },
+        ],
+      },
+      null,
+      true,
+    );
+    expect(tieGroups.map((g) => `${g.versionTag}${g.seqLabel ?? ""}`)).toEqual([
+      "v0.45.0",
+      "v0.45.0#1798390200",
+      "v0.45.0#1798390100",
+      "v0.44.0",
+    ]);
+    expect(tieGroups[0]!.markdown).toContain("v0.45.0 正式版亮点");
+    expect(tieGroups[1]!.markdown).toContain("滚动推送 2");
+  });
+
+  test("I660 viewport geometry: short (900x560) and narrow (390x844) keep changelog visible and footer buttons inside modal", async () => {
+    // 1. Short viewport (900x560) with ready hint + 2 active sessions banner
+    const shortApp = await open(HARNESS, { width: 900, height: 560, platform: "macos" });
+    await shortApp.waitFor("id:btn-push-ready");
+    await shortApp.press("id:btn-push-ready");
+    await shortApp.waitFor("id:sidebar-update-pill-row");
+    await shortApp.press("id:sidebar-update-pill-row");
+    await shortApp.waitFor("id:software-update-modal");
+    const shortModal = shortApp.layout("id:software-update-modal")!;
+    const shortScroll = shortApp.layout("id:update-modal-changelog-scroll")!;
+    const shortRestart = shortApp.layout("id:update-modal-restart-btn")!;
+    const shortSkip = shortApp.layout("id:update-modal-skip-btn")!;
+    expect(shortScroll.height).toBeGreaterThanOrEqual(120);
+    expect(shortRestart.y + shortRestart.height).toBeLessThanOrEqual(shortModal.y + shortModal.height + 1);
+    expect(shortRestart.y + shortRestart.height).toBeLessThanOrEqual(560);
+    expect(shortSkip.y + shortSkip.height).toBeLessThanOrEqual(shortModal.y + shortModal.height + 1);
+    expect(shortScroll.y + shortScroll.height).toBeLessThanOrEqual(shortRestart.y + 1);
+
+    // 2. Narrow viewport (390x844) in English with Homebrew CTA (longest footer labels)
+    const narrowApp = await open(HARNESS, {
+      width: 390,
+      height: 844,
+      platform: "macos",
+      host: { params: { scenario: "cold-brew", language: "en" } },
+    });
+    await narrowApp.waitFor("id:btn-push-cold-over-staged");
+    await narrowApp.press("id:btn-push-cold-over-staged");
+    await narrowApp.waitFor("id:sidebar-update-pill-row");
+    await narrowApp.press("id:sidebar-update-pill-row");
+    await narrowApp.waitFor("id:software-update-modal");
+    const narrowModal = narrowApp.layout("id:software-update-modal")!;
+    const narrowScroll = narrowApp.layout("id:update-modal-changelog-scroll")!;
+    const narrowBrew = narrowApp.layout("id:update-modal-brew-btn")!;
+    const narrowLater = narrowApp.layout("id:update-modal-later-btn")!;
+    const narrowSkip = narrowApp.layout("id:update-modal-skip-btn")!;
+    expect(narrowScroll.height).toBeGreaterThanOrEqual(140);
+    expect(narrowBrew.x + narrowBrew.width).toBeLessThanOrEqual(narrowModal.x + narrowModal.width + 1);
+    expect(narrowLater.x + narrowLater.width).toBeLessThanOrEqual(narrowModal.x + narrowModal.width + 1);
+    expect(narrowSkip.x).toBeGreaterThanOrEqual(narrowModal.x - 1);
+    expect(narrowBrew.y + narrowBrew.height).toBeLessThanOrEqual(narrowModal.y + narrowModal.height + 1);
   });
 });
