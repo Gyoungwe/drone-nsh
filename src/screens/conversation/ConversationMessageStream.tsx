@@ -44,13 +44,17 @@ export function ConversationMessageStream(p: ConversationMessageStreamProps) {
   const turnDeliverablesById = computed(() =>
     computeTurnDeliverablesByMessageId(visibleMessages(), sessionMeta()?.cwd),
   );
-  const knownFileContext = computed(() =>
-    buildKnownFilePathContext({
+  const knownFileContext = computed(() => {
+    const meta = sessionMeta();
+    if (meta && meta.id && meta.id !== props.sessionId) {
+      return buildKnownFilePathContext({});
+    }
+    return buildKnownFilePathContext({
       messages: visibleMessages(),
       workspaceFiles: props.workspaceFiles,
-      cwd: sessionMeta()?.cwd,
-    }),
-  );
+      cwd: meta?.cwd,
+    });
+  });
   effect(() => {
     if (props.active === false) return;
     const msgs = visibleMessages();

@@ -11,6 +11,7 @@ import {
   type BareFilenameResolver,
   CHAT_PATH_EXT_PATTERN,
   isBareFilename,
+  isSafeChatPathCandidate,
   parseChatPathCandidate,
   stripLineAnchorFromPath,
 } from "./chat-path-links";
@@ -347,7 +348,7 @@ export function renderInlineEntityCustomNode(
   if (!entity) return <Text style={{ color: palette().ink }}>{node.text ?? ""}</Text>;
   if ((entity.kind === "file" || entity.kind === "script") && options.bareFilenameResolver && isBareFilename(entity.target)) {
     const resolved = options.bareFilenameResolver.resolve(entity.target);
-    if (!resolved) return <Text style={{ color: palette().ink }}>{node.text ?? ""}</Text>;
+    if (!resolved || !isSafeChatPathCandidate(resolved, true)) return <Text style={{ color: palette().ink }}>{node.text ?? ""}</Text>;
     entity = { ...entity, id: `${entity.kind}:${resolved}`, target: resolved };
   }
   return <InlineEntityChip entity={entity} client={options.client} cwd={options.cwd} onOpenEntity={options.onOpenEntity} />;

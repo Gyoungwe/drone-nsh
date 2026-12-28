@@ -36,14 +36,15 @@ function isFenceLine(line: string): { readonly ch: "`" | "~"; readonly len: numb
   return len >= 3 ? { ch, len } : null;
 }
 
-/** Validates and normalizes a candidate path against `cwd`; rejects traversal/sensitive/invalid paths. */
+/** Validates and normalizes a candidate path against `cwd`; rejects traversal/out-of-workspace/sensitive paths. */
 export function normalizeKnownFilePath(rawPath: string, cwd?: string): string | null {
   const trimmed = rawPath.trim();
   if (!trimmed) return null;
   const stripped = stripLineAnchorFromPath(trimmed).path.trim();
   if (!stripped || !isSafeChatPathCandidate(stripped, true) || !hasAllowedChatPathExtension(stripped)) return null;
-  const candidate = toWorkspaceRelativeDisplayPath(stripped, cwd).path.trim();
-  if (!candidate || candidate === "." || !isSafeChatPathCandidate(candidate, true) || !hasAllowedChatPathExtension(candidate)) {
+  const rel = toWorkspaceRelativeDisplayPath(stripped, cwd);
+  const candidate = rel.path.trim();
+  if (!rel.isRelative || !candidate || candidate === "." || !isSafeChatPathCandidate(candidate, true) || !hasAllowedChatPathExtension(candidate)) {
     return null;
   }
   return candidate.replace(/\\/g, "/");
@@ -57,43 +58,44 @@ function addExplicitPathsFromLine(line: string, out: string[], cwd?: string): vo
     if (norm) out.push(norm);
   };
 
+  let plain = "";
   let i = 0;
   const n = line.length;
+  let noMoreCloseParen = false;
   while (i < n) {
     const ch = line[i]!;
     if (ch === "`") {
       let tickLen = 0;
       while (i + tickLen < n && line[i + tickLen] === "`") tickLen += 1;
       const closeIdx = line.indexOf("`".repeat(tickLen), i + tickLen);
-      if (closeIdx === -1) break;
-      if (tickLen === 1) {
-        pushIfExplicit(line.slice(i + 1, closeIdx), true);
-      }
+      if (closeIdx === -1) { plain += line.slice(i); break; }
+      if (tickLen === 1) pushIfExplicit(line.slice(i + 1, closeIdx), true);
+      plain += " ";
       i = closeIdx + tickLen;
       continue;
     }
-    if (ch === "]" && line[i + 1] === "(") {
+    if (ch === "]" && line[i + 1] === "(" && !noMoreCloseParen) {
       const closeParen = line.indexOf(")", i + 2);
       if (closeParen > i + 2) {
-        const rawHref = line.slice(i + 2, closeParen).trim().split(/\s+"/)[0] ?? "";
+        let rawHref = line.slice(i + 2, closeParen).trim().split(/\s+["']/)[0] ?? "";
+        if (rawHref.startsWith("<") && rawHref.endsWith(">")) rawHref = rawHref.slice(1, -1).trim();
         let decoded = rawHref;
         if (/%[0-9A-Fa-f]{2}/.test(decoded)) {
-          try {
-            decoded = decodeURIComponent(decoded);
-          } catch {
-            decoded = "";
-          }
+          try { decoded = decodeURIComponent(decoded); } catch { decoded = ""; }
         }
         if (decoded) pushIfExplicit(decoded, true);
+        plain += " ";
         i = closeParen + 1;
         continue;
       }
+      if (closeParen === -1) noMoreCloseParen = true;
     }
+    plain += ch;
     i += 1;
   }
 
-  if (line.includes("/") || line.includes("\\")) {
-    for (const token of line.split(TOKEN_BOUNDARY_RE)) {
+  if (plain.includes("/") || plain.includes("\\")) {
+    for (const token of plain.split(TOKEN_BOUNDARY_RE)) {
       if (!token || (!token.includes("/") && !token.includes("\\"))) continue;
       pushIfExplicit(token, false);
     }
@@ -162,26 +164,15 @@ export function collectSessionKnownPaths(
   };
 
   for (const msg of messages) {
-    for (const art of msg.deliverables ?? []) {
-      push(art.relativePath || art.path);
-    }
-    for (const img of msg.images ?? []) {
-      push(img.relativePath || img.path);
-    }
-    if (msg.subagentHandoff?.receipt && !isIsolatedHandoff(msg.subagentHandoff)) {
-      for (const art of msg.subagentHandoff.receipt.artifacts ?? []) {
-        push(art.path);
-      }
-    }
+    if (isIsolatedHandoff(msg.subagentHandoff)) continue;
+    for (const art of msg.deliverables ?? []) push(art.relativePath || art.path);
+    for (const img of msg.images ?? []) push(img.relativePath || img.path);
+    for (const art of msg.subagentHandoff?.receipt?.artifacts ?? []) push(art.path);
     for (const step of msg.processSteps ?? []) {
-      for (const src of step.sources ?? []) {
-        push(src.path);
-      }
+      for (const src of step.sources ?? []) push(src.path);
     }
     if (msg.role === "assistant" && msg.content) {
-      for (const p of extractExplicitPathsFromMarkdown(msg.content, cwd)) {
-        push(p);
-      }
+      for (const p of extractExplicitPathsFromMarkdown(msg.content, cwd)) push(p);
     }
   }
   return out;

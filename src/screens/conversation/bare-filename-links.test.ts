@@ -234,4 +234,108 @@ describe("bare-filename-resolver & linkifyInlineBacktickPaths", () => {
     });
     expect(resolver.resolve("hidden_review.md")).toBeNull();
   });
+
+  test("preserves heading anchors (#section), spaces/encoded dirs without false ambiguity, and ignores double-backtick code", () => {
+    const cwd = "/Users/alice/projects/gut-study";
+    const md = [
+      "- `03 deliverables/gut_microbiota_16s_its_audit_and_sop_draft.md#section`",
+      "- [元数据](00%20raw/metadata_template.tsv#overview)",
+      "- 代码片段：``cat fake_dir/metadata_template.tsv``",
+      "- 复核 `gut_microbiota_16s_its_audit_and_sop_draft.md#methods-2` 与 `metadata_template.tsv#cols`。",
+    ].join("\n");
+
+    const resolver = createBareFilenameResolver(md, { cwd });
+    expect(resolver.resolve("gut_microbiota_16s_its_audit_and_sop_draft.md")).toBe(
+      "03 deliverables/gut_microbiota_16s_its_audit_and_sop_draft.md",
+    );
+    expect(resolver.resolve("metadata_template.tsv")).toBe("00 raw/metadata_template.tsv");
+
+    const out = linkifyInlineBacktickPaths(md, { bareFilenameResolver: resolver });
+    expect(out).toContain(
+      "[`gut_microbiota_16s_its_audit_and_sop_draft.md#methods-2`](03%20deliverables/gut_microbiota_16s_its_audit_and_sop_draft.md#methods-2)",
+    );
+    expect(out).toContain("[`metadata_template.tsv#cols`](00%20raw/metadata_template.tsv#cols)");
+    expect(
+      resolveAssistantLinkAction("gut_microbiota_16s_its_audit_and_sop_draft.md#section", cwd, resolver),
+    ).toEqual({
+      kind: "local",
+      path: "03 deliverables/gut_microbiota_16s_its_audit_and_sop_draft.md",
+      anchor: "#section",
+    });
+    // Unsafe anchors must not inject link destinations
+    expect(
+      linkifyInlineBacktickPaths("`gut_microbiota_16s_its_audit_and_sop_draft.md#a)b`", {
+        bareFilenameResolver: resolver,
+      }),
+    ).toBe("`gut_microbiota_16s_its_audit_and_sop_draft.md#a)b`");
+  });
+
+  test("blocks sensitive filenames (.env/keys/credentials), out-of-workspace absolute/Windows/tilde paths, URL schemes, and runs in O(N)", () => {
+    const cwd = "/Users/alice/projects/gut-study";
+    const poisonedWorkspace: WorkspaceEntry[] = [
+      { path: "config/.env.json", name: ".env.json", kind: "file" },
+      { path: "deploy/.env.yaml", name: ".env.yaml", kind: "file" },
+      { path: "keys/id_rsa.txt", name: "id_rsa.txt", kind: "file" },
+      { path: "/Users/alice/other-project/outside.md", name: "outside.md", kind: "file" },
+      { path: "/Users/alice/projects/gut-study-sibling/sibling.md", name: "sibling.md", kind: "file" },
+      { path: "C:\\Users\\alice\\Desktop\\win_secret.md", name: "win_secret.md", kind: "file" },
+      { path: "~/Documents/home_secret.md", name: "home_secret.md", kind: "file" },
+      { path: "/Users/alice/projects/gut-study/03_deliverables/inside.md", name: "inside.md", kind: "file" },
+    ];
+    const ctx = buildKnownFilePathContext({ workspaceFiles: poisonedWorkspace, cwd });
+    const md = [
+      "泄露测试：`/tmp/outside_msg.md`、`C:\\Temp\\win_msg.md`、`~/private_msg.md`、`javascript:alert(1)`、`file:///etc/passwd.txt`、`https://github.io/doc.md`。",
+      "引用：`.env.json`、`.env.yaml`、`id_rsa.txt`、`outside.md`、`sibling.md`、`win_secret.md`、`home_secret.md`、`outside_msg.md`、`win_msg.md`、`private_msg.md`、`github.io`、`example.com`、`inside.md`。",
+    ].join("\n");
+
+    const resolver = createBareFilenameResolver(md, ctx);
+    for (const blocked of [
+      ".env",
+      ".env.local",
+      ".env.json",
+      ".env.yaml",
+      "id_rsa",
+      "id_rsa.txt",
+      "outside.md",
+      "sibling.md",
+      "win_secret.md",
+      "home_secret.md",
+      "outside_msg.md",
+      "win_msg.md",
+      "private_msg.md",
+      "github.io",
+      "example.com",
+    ]) {
+      expect(resolver.resolve(blocked)).toBeNull();
+    }
+    expect(resolver.resolve("inside.md")).toBe("03_deliverables/inside.md");
+
+    for (const secretHref of [
+      ".env",
+      "app/.env.local",
+      "config/.env.json",
+      ".npmrc",
+      ".netrc",
+      "id_rsa",
+      "keys/id_ed25519",
+      "certs/server.key",
+      "certs/private.pem",
+      "javascript:alert(1)",
+      "file:///etc/passwd",
+    ]) {
+      expect(resolveAssistantLinkAction(secretHref, cwd, resolver)).toEqual({ kind: "blocked" });
+    }
+    expect(resolveAssistantLinkAction("docs/.env.example", cwd, resolver)).toEqual({
+      kind: "local",
+      path: "docs/.env.example",
+      anchor: undefined,
+    });
+
+    // Adversarial O(N) check: 80KB of unclosed `](` links must finish well under 250ms
+    const adversarial = `${"](".repeat(40_000)} 03_deliverables/inside.md`;
+    const start = Date.now();
+    const extracted = extractExplicitPathsFromMarkdown(adversarial, cwd);
+    expect(Date.now() - start).toBeLessThan(250);
+    expect(extracted).toEqual(["03_deliverables/inside.md"]);
+  });
 });

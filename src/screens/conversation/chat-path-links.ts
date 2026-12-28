@@ -19,6 +19,7 @@ const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f-\u009f\p{Cf}]/u;
 const WINDOWS_DRIVE_RE = /^[A-Za-z]:[\\/]/;
 const URI_SCHEME_RE = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 const LINE_HASH_RE = /#L(\d+)(?:C(\d+))?(?:-L?(\d+)(?:C\d+)?)?$/i;
+const HEADING_HASH_RE = /^#[A-Za-z0-9\u00C0-\u024F\u4E00-\u9FFF._-]+$/;
 const LINE_COLON_RE = /:(\d+)(?::(\d+))?$/;
 
 const SENSITIVE_POSIX_PREFIXES = [
@@ -35,6 +36,12 @@ const DANGEROUS_PERCENT_RE = /%(?:2f|5c|00)/i;
 const RESIDUAL_ESCAPE_RE = /%(?:2e|2f|5c|00|25)/i;
 
 const SENSITIVE_DOT_DIRS = new Set([".pi", ".ssh", ".aws", ".gnupg", ".kube"]);
+const SENSITIVE_EXACT_BASENAMES = new Set([
+  ".env", ".npmrc", ".netrc", ".pypirc", ".git-credentials", ".htpasswd",
+  "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "id_xmss",
+]);
+const SENSITIVE_ENV_ALLOW_RE = /^\.env\.(?:example|sample|template)$/;
+const SENSITIVE_KEY_FILE_RE = /^(?:id_(?:rsa|dsa|ecdsa|ed25519|xmss)\.(?!pub$).+|.+\.(?:pem|key|p12|pfx|jks|keystore|kdbx))$/;
 
 export interface ParsedChatPath {
   readonly raw: string;
@@ -78,6 +85,14 @@ export function stripLineAnchorFromPath(raw: string): {
       endLine,
       anchor: hashMatch[0],
     };
+  }
+  const hashIdx = clean.lastIndexOf("#");
+  if (hashIdx > 0) {
+    const prefix = clean.slice(0, hashIdx);
+    const fragment = clean.slice(hashIdx);
+    if (HEADING_HASH_RE.test(fragment) && hasAllowedChatPathExtension(prefix)) {
+      return { path: prefix, anchor: fragment };
+    }
   }
   const colonMatch = LINE_COLON_RE.exec(clean);
   if (colonMatch) {
@@ -208,6 +223,14 @@ export function isBlockedSensitivePath(candidate: string): boolean {
   for (const dotDir of SENSITIVE_DOT_DIRS) {
     if (collapsed === `~/${dotDir}` || collapsed.startsWith(`~/${dotDir}/`)) return true;
   }
+  const base = collapsed.split("/").pop() ?? "";
+  if (
+    SENSITIVE_EXACT_BASENAMES.has(base) ||
+    (base.startsWith(".env.") && !SENSITIVE_ENV_ALLOW_RE.test(base)) ||
+    SENSITIVE_KEY_FILE_RE.test(base)
+  ) {
+    return true;
+  }
   return false;
 }
 
@@ -329,7 +352,7 @@ function linkifyLineBacktickPaths(line: string, options?: LinkifyBacktickOptions
               targetPath = null;
             }
           }
-          if (targetPath) {
+          if (targetPath && isSafeChatPathCandidate(targetPath, true)) {
             out += `[\`${inner}\`](${encodeChatPathHref(targetPath, parsed.anchor)})`;
             i = closeIdx + 1;
             continue;
