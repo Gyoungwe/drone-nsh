@@ -1,6 +1,7 @@
 import { cleanup, effect, signal, Text, View } from "nsh";
 import { InlineBanner, MetaTag, StatusChip, V2Button } from "../primitives";
 import { LazyArtifactWebView } from "../screens/literature/LazyArtifactWebView";
+import { sanitizePluginError } from "../screens/settings/plugins/plugin-security";
 import { copy } from "../screens/settings/plugins/strings-plugins";
 import { panelKeyFor } from "../screens/shell/panel-registry";
 import { workbenchWindowRegistry } from "../screens/shell/workbench-window-registry";
@@ -19,6 +20,8 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
   const blockedNotice = signal<string | null>(null);
   const exportNotice = signal<{ readonly tone: "ok" | "err"; readonly text: string } | null>(null);
   const restarting = signal(false);
+  let exporting = false;
+  let unmounted = false;
   const record = () => getSidecarRecord(props.instanceId);
 
   // Stop sidecar when the panel is closed via Dock tab `×` or window close (preserve during tear-off/re-dock).
@@ -26,6 +29,7 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
     const id = props.instanceId;
     const panelKey = panelKeyFor("sidecar", id);
     cleanup(() => {
+      unmounted = true;
       if (!workbenchWindowRegistry.ownerOf(panelKey) && !workbenchWindowRegistry.isPanelRelocating(panelKey)) {
         void closeSidecarInDock({
           registry: workbenchWindowRegistry,
@@ -47,14 +51,16 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
       (list) => {
         if (cancelled) return;
         const live = list.find((item) => item.instanceId === props.instanceId && item.state === "running");
-        if (live) {
+        const activeCwd = props.app.activeCwd()?.trim();
+        const activeSid = props.app.activeSessionId()?.trim();
+        if (live && activeCwd && (!live.sessionId || live.sessionId === activeSid)) {
           void openSidecarInDock({
             registry: workbenchWindowRegistry,
             client: props.app.client(),
             pluginKey: live.pluginKey,
             viewId: live.viewId,
-            cwd: props.app.activeCwd(),
-            sessionId: props.app.activeSessionId() ?? undefined,
+            cwd: activeCwd,
+            sessionId: activeSid || undefined,
           }).then(
             (reconnected) => { if (!cancelled && !reconnected) staleRestored.set(true); },
             () => { if (!cancelled) staleRestored.set(true); },
@@ -68,16 +74,25 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
     return () => { cancelled = true; };
   });
 
-  const handleExportCsv = async () => {
+  const handleExportCsv = async (payload?: { readonly filename?: string }) => {
+    if (exporting || unmounted) return;
     const api = props.app.client().plugins;
     if (!api) return;
+    exporting = true;
     try {
-      const res = await api.sidecarAction({ instanceId: props.instanceId, action: "export_csv" });
+      const res = await api.sidecarAction({
+        instanceId: props.instanceId,
+        action: "export_csv",
+        ...(payload?.filename ? { payload: { filename: payload.filename } } : {}),
+      });
+      if (unmounted) return;
       exportNotice.set(res.ok
         ? { tone: "ok", text: copy("sidecarExportDone") }
-        : { tone: "err", text: res.error || copy("sidecarExportFailed") });
-    } catch {
-      exportNotice.set({ tone: "err", text: copy("sidecarExportFailed") });
+        : { tone: "err", text: sanitizePluginError(res.error, copy("sidecarExportFailed")) });
+    } catch (err) {
+      if (!unmounted) exportNotice.set({ tone: "err", text: sanitizePluginError(err, copy("sidecarExportFailed")) });
+    } finally {
+      exporting = false;
     }
   };
 
@@ -254,7 +269,7 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
             csrfToken: record()!.csrfToken,
             themeMode: themeMode(),
             onReviewSnippet: props.onReviewSnippet,
-            onExportCsv: () => void handleExportCsv(),
+            onExportCsv: (payload) => void handleExportCsv(payload),
             onBlockedNavigation: (detail) => blockedNotice.set(detail),
             onBootstrapConsumed: () => consumeSidecarBootstrapTicket(props.instanceId),
           }}

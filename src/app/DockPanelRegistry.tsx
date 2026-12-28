@@ -1,7 +1,8 @@
 import { openUrl, View, type JSX } from "nsh";
-import { isSidecarStatusChangedEvent } from "../client";
+import { isPluginsChangedEvent, isSidecarStatusChangedEvent } from "../client";
 import { ActiveSwarmPill, ConversationScreen } from "../screens/conversation";
 import { classifyAttachmentKind } from "../screens/conversation/files";
+import { isOpaqueSidecarId } from "../screens/literature/lazy-webview-html";
 import { dispatchConversationLink } from "./artifact-path-resolver";
 import { openSessionTabInMain, pruneCrossProjectSessionTabs, resolveFocusedDockSession } from "../screens/shell/main-dock-actions";
 import { hasPanelRenderer, parsePanelKey, registerPanelRenderer, type PanelRenderer } from "../screens/shell/panel-registry";
@@ -12,7 +13,7 @@ import { workbenchWindowRegistry } from "../screens/shell/workbench-window-regis
 import { surfaceProps } from "../theme";
 import { DockRegistryPanelContent } from "./DockPanelContent";
 import { SidecarDockPanel } from "./SidecarDockPanel";
-import { normalizeSidecarOwnerPluginKey, openSidecarInDock, pruneCrossProjectSidecarPanels } from "./sidecar-layout";
+import { closeSidecarsForPlugin, normalizeSidecarOwnerPluginKey, openSidecarInDock, pruneCrossProjectSidecarPanels } from "./sidecar-layout";
 import type { DroneAppController } from "./use-drone-app";
 import type { createMemoryLifecycleWiring } from "./memory-lifecycle-wiring";
 import { resolveSessionProjectCwd } from "./session-workspace-focus";
@@ -158,21 +159,32 @@ export function registerDroneDockPanels(deps: DockPanelRendererDeps): () => void
     },
     isStageActive: () => isStageActiveInRegistry(workbenchWindowRegistry),
   });
+  let disposed = false;
   const unsubscribeSidecar = deps.app.client().events.subscribe((event) => {
+    if (disposed) return;
+    if (isPluginsChangedEvent(event) && event.status === "removed" && event.pluginKey) {
+      closeSidecarsForPlugin({ registry: workbenchWindowRegistry, client: deps.app.client(), pluginKey: event.pluginKey });
+      return;
+    }
     if (!isSidecarStatusChangedEvent(event) || event.status !== "running") return;
-    const activeSid = deps.app.activeSessionId();
-    if (!event.sessionId || !activeSid || event.sessionId !== activeSid) return;
-    const pluginKey = normalizeSidecarOwnerPluginKey(event.pluginKey ?? "", event.viewId);
+    const evSid = typeof event.sessionId === "string" ? event.sessionId.trim() : "";
+    const activeSid = (deps.app.activeSessionId() ?? "").trim();
+    const cwd = (deps.app.activeCwd() ?? "").trim();
+    const viewId = typeof event.viewId === "string" ? event.viewId.trim() : "";
+    if (!evSid || !activeSid || evSid !== activeSid || !cwd || !viewId || !isOpaqueSidecarId(event.instanceId)) return;
+    const pluginKey = normalizeSidecarOwnerPluginKey(event.pluginKey ?? "", viewId);
     void openSidecarInDock({
       registry: workbenchWindowRegistry,
       client: deps.app.client(),
       pluginKey,
-      viewId: event.viewId,
-      cwd: deps.app.activeCwd(),
-      sessionId: event.sessionId,
+      viewId,
+      cwd,
+      sessionId: evSid,
+      expectedSessionId: () => (deps.app.activeSessionId() ?? "").trim(),
     });
   });
   return () => {
+    disposed = true;
     unsubscribeSidecar();
     deps.app.setNewSessionRevealHook(undefined);
     deps.app.setProjectSwitchHook(undefined);

@@ -12,6 +12,7 @@ const labels = {
   currentProject: ["当前项目", "Current project"],
   grantPausedNewDomainDetected: ["授权已暂停 · 检测到域名或凭据策略变更", "Grant paused · Domain or credential policy changed"],
   resignGrant: ["重新签署授权", "Re-sign grant"],
+  resignMissingHash: ["缺少最新域名指纹，请刷新后重新签署授权。", "Missing updated domain hash. Refresh and try re-signing again."],
   addedDomains: ["新增域名", "Added domains"],
   removedDomains: ["移除域名", "Removed domains"],
   connectAccount: ["连接账号", "Connect account"],

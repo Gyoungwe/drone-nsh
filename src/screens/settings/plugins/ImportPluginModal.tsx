@@ -17,6 +17,7 @@ export function ImportPluginModal(props: HubProps) {
     previewStaleError: () => copy("previewStaleError"),
     previewFailed: () => copy("previewFailed"),
     installFailed: () => copy("installFailed"),
+    offlineBlocked: () => copy("offlineInstallBlocked"),
   });
 
   let lastMode = hub.importMode();

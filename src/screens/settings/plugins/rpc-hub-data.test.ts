@@ -509,3 +509,70 @@ test("P0-4, P0-6 & P0-7: consumerId uses pluginKey, resign sends nextDomainsHash
   expect(source.error?.()).toBe(copy("offlineInstallBlocked"));
   source.dispose?.();
 });
+
+test("accounts.resign fails closed when driftDiff.nextDomainsHash is missing/empty, and uninstall stops sidecars & clears modal on navigation", async () => {
+  const { client, calls } = makeStubClient();
+  let resignCalls = 0;
+  const stoppedPlugins: string[] = [];
+  (client.plugins!.accounts as unknown as {
+    resign: () => Promise<unknown>;
+    list: () => Promise<AccountsListResult>;
+  }).resign = async () => { resignCalls++; return { ok: true }; };
+  (client.plugins!.accounts as unknown as { list: () => Promise<AccountsListResult> }).list = async () => ({
+    revision: 1,
+    accounts: [{ accountId: "acc-1", provider: "NCBI", label: "Lab", maskedHint: "•••• 4821", method: "api_key", createdAt: "" }],
+    grants: [{
+      grantId: "gr-no-hash",
+      accountId: "acc-1",
+      provider: "NCBI",
+      consumerKind: "plugin",
+      consumerId: "builtin:literature",
+      scope: "project",
+      domains: ["eutils.ncbi.nlm.nih.gov"],
+      domainsHash: "sha256:stale-old-hash",
+      delivery: "env",
+      envKeys: ["NCBI_API_KEY"],
+      revision: "rev-2",
+      status: "paused_domain_drift",
+      driftDiff: {
+        previousDomainsHash: "sha256:stale-old-hash",
+        nextDomainsHash: "   ",
+        addedDomains: ["new.ncbi.nlm.nih.gov"],
+        removedDomains: [],
+        addedEnvKeys: [],
+        removedEnvKeys: [],
+      },
+      grantedAt: "",
+    }],
+  });
+  (client.plugins! as unknown as { stopSidecar: (i: { pluginKey?: string }) => Promise<{ ok: true }> }).stopSidecar = async (i) => {
+    if (i.pluginKey) stoppedPlugins.push(i.pluginKey);
+    return { ok: true as const };
+  };
+
+  const source = createRpcPluginHubDataSource(client, "/workspace/proj-a");
+  await new Promise((r) => setTimeout(r, 15));
+
+  // Missing/blank nextDomainsHash must fail-closed without calling resign with stale hash.
+  source.dispatch("literature", { type: "sign", provider: "NCBI" });
+  await new Promise((r) => setTimeout(r, 15));
+  expect(resignCalls).toBe(0);
+  expect(source.errorTitle?.()).toBe(copy("actionErrorResign"));
+  expect(source.error?.()).toBe(copy("resignMissingHash"));
+  expect(source.isBusy?.("sign:literature:NCBI")).toBe(false);
+
+  // Uninstall modal resets on navigation; confirming uninstall removes pack & stops owner sidecars.
+  const hub = usePluginHubState("installed", source);
+  const pack = source.snapshot().packs[0]!;
+  hub.requestUninstall(pack);
+  expect(hub.uninstallTarget()?.id).toBe("literature");
+  hub.go("discover");
+  expect(hub.uninstallTarget()).toBe(null);
+
+  hub.requestUninstall(pack);
+  hub.confirmUninstall();
+  await new Promise((r) => setTimeout(r, 20));
+  expect(calls.includes("remove")).toBe(true);
+  expect(stoppedPlugins).toEqual(["builtin:literature"]);
+  source.dispose?.();
+});

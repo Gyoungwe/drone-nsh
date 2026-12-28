@@ -95,6 +95,7 @@ export function usePluginHubState(
   const go = (next: HubView) => {
     menu.set(null);
     importMode.set(null);
+    uninstallTarget.set(null);
     notice.set(null);
     query.set("");
     detail.set(false);
@@ -103,6 +104,7 @@ export function usePluginHubState(
   };
   const open = (id: string) => {
     selected.set(id);
+    uninstallTarget.set(null);
     if (view() !== "installed") go("installed");
     detail.set(true);
     tab.set("overview");
@@ -142,10 +144,13 @@ export function usePluginHubState(
   const isBusy = (key: string) => source.isBusy?.(key) ?? false;
   const disconnected = () => source.disconnected?.() ?? false;
   const refresh = () => { void source.refresh?.(); };
-  const requestUninstall = (pack: SciencePackDetail) => { uninstallTarget.set(pack); };
+  const requestUninstall = (pack: SciencePackDetail) => {
+    if (isBusy(`install:${pack.id}`)) return;
+    uninstallTarget.set(pack);
+  };
   const confirmUninstall = () => {
     const target = uninstallTarget();
-    if (!target) return;
+    if (!target || isBusy(`install:${target.id}`)) return;
     uninstallTarget.set(null);
     act(target.id, { type: "install", installed: false });
   };

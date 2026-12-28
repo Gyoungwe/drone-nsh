@@ -36,6 +36,7 @@ export function validateGithubPluginSource(raw: string | undefined | null): stri
   const trimmed = raw.trim();
   if (!trimmed || trimmed.length > 512 || ANY_CONTROL_OR_SPACE_RE.test(trimmed)) return null;
   if (trimmed.startsWith("-") || trimmed.startsWith("//")) return null;
+  if (trimmed.includes("..") || trimmed.includes("\\") || trimmed.includes("@")) return null;
 
   if (trimmed.includes(":")) {
     const safeUrl = parseSafeHttpsUrl(trimmed);
@@ -44,11 +45,11 @@ export function validateGithubPluginSource(raw: string | undefined | null): stri
       const parsed = new URL(safeUrl);
       if (parsed.hostname.toLowerCase() !== "github.com") return null;
       if (parsed.port || parsed.search || parsed.hash) return null;
-      const segments = parsed.pathname.replace(/\/+$/, "").split("/").filter(Boolean);
-      if (segments.length !== 2) return null;
-      const owner = segments[0]!;
-      const repo = segments[1]!.replace(/\.git$/i, "");
-      if (!GITHUB_OWNER_RE.test(owner) || !GITHUB_REPO_RE.test(repo) || repo === "." || repo === "..") return null;
+      const pathMatch = parsed.pathname.match(/^\/([^/]+)\/([^/]+)\/?$/);
+      if (!pathMatch) return null;
+      const owner = pathMatch[1]!;
+      const repo = pathMatch[2]!.replace(/\.git$/i, "");
+      if (!GITHUB_OWNER_RE.test(owner) || !GITHUB_REPO_RE.test(repo) || repo.startsWith("-") || repo === "." || repo === "..") return null;
       return `https://github.com/${owner}/${repo}`;
     } catch {
       return null;
@@ -59,7 +60,7 @@ export function validateGithubPluginSource(raw: string | undefined | null): stri
   if (parts.length !== 2) return null;
   const [owner, rawRepo] = parts;
   const repo = rawRepo!.replace(/\.git$/i, "");
-  if (!owner || !GITHUB_OWNER_RE.test(owner) || !GITHUB_REPO_RE.test(repo) || repo === "." || repo === "..") {
+  if (!owner || !GITHUB_OWNER_RE.test(owner) || !GITHUB_REPO_RE.test(repo) || repo.startsWith("-") || repo === "." || repo === "..") {
     return null;
   }
   return `https://github.com/${owner}/${repo}`;
@@ -141,6 +142,21 @@ export function formatSafeDriftDiff(
   if (addedEnvKeys.length) parts.push(`+env: ${addedEnvKeys.join(", ")}`);
   if (removedEnvKeys.length) parts.push(`-env: ${removedEnvKeys.join(", ")}`);
   return parts.join("   ·   ");
+}
+
+/** True when a plugin preview contains the `SCIENCE_SKILLS_OFFLINE` risk code. */
+export function isScienceSkillsOfflinePreview(preview: { readonly risks?: ReadonlyArray<{ readonly code?: string }> } | null | undefined): boolean {
+  return Boolean(preview?.risks?.some((r) => r.code === "SCIENCE_SKILLS_OFFLINE"));
+}
+
+/** True when an RPC error carries `SCIENCE_SKILLS_OFFLINE` in its code or message. */
+export function isScienceSkillsOfflineError(err: unknown): boolean {
+  if (!err) return false;
+  if (typeof err === "object" && "code" in err && (err as { readonly code?: unknown }).code === "SCIENCE_SKILLS_OFFLINE") {
+    return true;
+  }
+  const msg = err instanceof Error ? err.message : typeof err === "string" ? err : "";
+  return msg.includes("SCIENCE_SKILLS_OFFLINE");
 }
 
 /** Sanitizes SKILL.md text for safe plain-text `<Text>` rendering: strips ANSI/control chars and caps huge documents. */

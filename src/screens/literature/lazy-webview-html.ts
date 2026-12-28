@@ -102,9 +102,12 @@ export function createWebViewReadyController(notify: () => void) {
 const MAX_SIDECAR_RAW_MESSAGE_LEN = 16_384;
 const MAX_SIDECAR_SNIPPET_LEN = 4_000;
 const MAX_SIDECAR_LOCATOR_LEN = 120;
+const MAX_SIDECAR_CSV_FILENAME_LEN = 120;
+const MAX_SIDECAR_CSV_DATA_LEN = 12_000;
 const ANSI_ESCAPE_RE = /\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1B]*(?:\x07|\x1B\\)|[@-Z\\-_])/g;
 const CONTROL_CHARS_RE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
 const SIDECAR_OPAQUE_ID_RE = /^[A-Za-z0-9._-]{1,64}$/;
+const SIDECAR_CSV_FILENAME_RE = /^[A-Za-z0-9][A-Za-z0-9._ -]{0,115}\.csv$/i;
 const SIDECAR_ORIGIN_RE = /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})$/;
 const SIDECAR_URL_SECRET_PARAM_RE = /(?:^|[?&#;])(?:bootstrap_?ticket|ticket|csrf(?:_?token|token)?|token|auth|secret)=/i;
 const SIDECAR_NOTICE_URL_RE = /\bhttps?:\/\/[^\s"'<>]+/gi;
@@ -177,10 +180,19 @@ export function isSidecarBlockedNavError(err: unknown): boolean {
   return code === "ERR_ACCESS_DENIED" || msg.includes("ERR_ACCESS_DENIED") || msg.includes("Frame load interrupted");
 }
 
+/** Strictly validates an optional CSV export filename: basename only, `.csv` extension, no traversal/separators/control chars. */
+export function validateSidecarCsvFilename(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > MAX_SIDECAR_CSV_FILENAME_LEN) return null;
+  if (/[\x00-\x1F\x7F/\\<>:"|?*]/.test(trimmed) || trimmed.includes("..")) return null;
+  return SIDECAR_CSV_FILENAME_RE.test(trimmed) ? trimmed : null;
+}
+
 export type SidecarInboundMessage =
   | { readonly type: "sidecar:ready"; readonly instanceId?: string }
-  | { readonly type: "sidecar:review_snippet"; readonly text: string; readonly locator?: string }
-  | { readonly type: "sidecar:export_csv" };
+  | { readonly type: "sidecar:review_snippet"; readonly text: string; readonly locator?: string; readonly instanceId?: string }
+  | { readonly type: "sidecar:export_csv"; readonly filename?: string; readonly data?: string; readonly instanceId?: string };
 
 export function parseSidecarInboundMessage(raw: string): SidecarInboundMessage | null {
   if (typeof raw !== "string" || raw.length === 0 || raw.length > MAX_SIDECAR_RAW_MESSAGE_LEN) return null;
@@ -192,15 +204,37 @@ export function parseSidecarInboundMessage(raw: string): SidecarInboundMessage |
     readonly reviewSnippet?: unknown;
     readonly locator?: unknown;
     readonly instanceId?: unknown;
+    readonly filename?: unknown;
+    readonly data?: unknown;
+    readonly csv?: unknown;
   };
+  let instanceId: string | undefined;
+  if (rec.instanceId !== undefined) {
+    if (typeof rec.instanceId !== "string" || !isOpaqueSidecarId(rec.instanceId)) return null;
+    instanceId = rec.instanceId;
+  }
   if (rec.type === "sidecar:ready") {
-    if (rec.instanceId !== undefined && (typeof rec.instanceId !== "string" || !isOpaqueSidecarId(rec.instanceId))) {
-      return null;
-    }
-    return rec.instanceId ? { type: "sidecar:ready", instanceId: rec.instanceId } : { type: "sidecar:ready" };
+    return instanceId ? { type: "sidecar:ready", instanceId } : { type: "sidecar:ready" };
   }
   if (rec.type === "sidecar:export_csv") {
-    return { type: "sidecar:export_csv" };
+    let filename: string | undefined;
+    if (rec.filename !== undefined) {
+      const validName = validateSidecarCsvFilename(rec.filename);
+      if (!validName) return null;
+      filename = validName;
+    }
+    const rawCsv = rec.data !== undefined ? rec.data : rec.csv;
+    let data: string | undefined;
+    if (rawCsv !== undefined) {
+      if (typeof rawCsv !== "string" || rawCsv.length > MAX_SIDECAR_CSV_DATA_LEN || rawCsv.includes("\x00")) return null;
+      data = rawCsv.replace(ANSI_ESCAPE_RE, "").replace(CONTROL_CHARS_RE, "");
+    }
+    return {
+      type: "sidecar:export_csv",
+      ...(filename ? { filename } : {}),
+      ...(data !== undefined ? { data } : {}),
+      ...(instanceId ? { instanceId } : {}),
+    };
   }
   const rawSnippet = typeof rec.text === "string"
     ? rec.text
@@ -216,7 +250,7 @@ export function parseSidecarInboundMessage(raw: string): SidecarInboundMessage |
       const cleanLoc = rec.locator.replace(ANSI_ESCAPE_RE, "").replace(CONTROL_CHARS_RE, "").replace(/\s+/g, " ").trim();
       if (cleanLoc) locator = cleanLoc.length > MAX_SIDECAR_LOCATOR_LEN ? cleanLoc.slice(0, MAX_SIDECAR_LOCATOR_LEN) : cleanLoc;
     }
-    return { type: "sidecar:review_snippet", text, locator };
+    return { type: "sidecar:review_snippet", text, locator, ...(instanceId ? { instanceId } : {}) };
   }
   return null;
 }

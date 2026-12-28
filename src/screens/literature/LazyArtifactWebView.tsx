@@ -24,7 +24,7 @@ export interface SidecarWebViewConfig {
   readonly csrfToken: string;
   readonly themeMode: "warm" | "glass";
   readonly onReviewSnippet?: (payload: { readonly text: string; readonly locator?: string }) => void;
-  readonly onExportCsv?: () => void;
+  readonly onExportCsv?: (payload?: { readonly filename?: string }) => void;
   readonly onBlockedNavigation?: (detail: string) => void;
   readonly onBootstrapConsumed?: () => void;
 }
@@ -201,8 +201,8 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
     if (!sc) return;
     const msg = parseSidecarInboundMessage(raw);
     if (!msg) return;
+    if (msg.instanceId && msg.instanceId !== sc.instanceId) return;
     if (msg.type === "sidecar:ready") {
-      if (msg.instanceId && msg.instanceId !== sc.instanceId) return;
       if (loadState() === "loading") { clearReadyTimer(); loadState.set("ready"); }
       const targetRef = webViewRef;
       if (!targetRef) return;
@@ -223,7 +223,7 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
     } else if (msg.type === "sidecar:review_snippet") {
       sc.onReviewSnippet?.({ text: msg.text, locator: msg.locator });
     } else if (msg.type === "sidecar:export_csv") {
-      sc.onExportCsv?.();
+      sc.onExportCsv?.(msg.filename ? { filename: msg.filename } : undefined);
     }
   };
 

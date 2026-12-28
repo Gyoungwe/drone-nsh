@@ -3,6 +3,7 @@ import type { DroneClient } from "../../client";
 import {
   clearAllSidecarRecords,
   closeSidecarInDock,
+  closeSidecarsForPlugin,
   consumeSidecarBootstrapTicket,
   extractLoopbackOrigin,
   getSidecarRecord,
@@ -17,6 +18,7 @@ import {
   isSidecarBlockedNavError,
   parseSidecarInboundMessage,
   sanitizeSidecarNotice,
+  validateSidecarCsvFilename,
   validateSidecarEndpoint,
 } from "./lazy-webview-html";
 
@@ -325,5 +327,79 @@ test("P0-2 & P1-3: openSidecarInDock isolates different sessions, normalizes sha
   expect(vars["--drone-theme-mode"]).toBe("glass");
   expect(Boolean(vars["--bg"])).toBe(true);
   expect(Boolean(vars["--accent"])).toBe(true);
+  clearAllSidecarRecords();
+});
+
+test("sidecar:export_csv strictly validates filename/data bounds, and sidecar-layout enforces empty-cwd, session-switch abort, and uninstall cleanup", async () => {
+  expect(validateSidecarCsvFilename("curated-study_01.csv")).toBe("curated-study_01.csv");
+  expect(validateSidecarCsvFilename("../escape.csv")).toBe(null);
+  expect(validateSidecarCsvFilename("sub/dir.csv")).toBe(null);
+  expect(validateSidecarCsvFilename("evil.sh")).toBe(null);
+  expect(validateSidecarCsvFilename("bad\x00.csv")).toBe(null);
+  expect(validateSidecarCsvFilename(`${"a".repeat(120)}.csv`)).toBe(null);
+
+  expect(parseSidecarInboundMessage(JSON.stringify({ type: "sidecar:export_csv", filename: "ok.csv", data: "a,b\n1,2" }))).toEqual({
+    type: "sidecar:export_csv",
+    filename: "ok.csv",
+    data: "a,b\n1,2",
+  });
+  expect(parseSidecarInboundMessage(JSON.stringify({ type: "sidecar:export_csv", filename: "../passwd.csv" }))).toBe(null);
+  expect(parseSidecarInboundMessage(JSON.stringify({ type: "sidecar:export_csv", filename: "run.command" }))).toBe(null);
+  expect(parseSidecarInboundMessage(JSON.stringify({ type: "sidecar:export_csv", data: "x".repeat(13_000) }))).toBe(null);
+  expect(parseSidecarInboundMessage(JSON.stringify({ type: "sidecar:export_csv", data: "a\x00b" }))).toBe(null);
+  expect(parseSidecarInboundMessage(JSON.stringify({ type: "sidecar:export_csv", data: { nested: true } }))).toBe(null);
+
+  clearAllSidecarRecords();
+  const registry = createWorkbenchWindowRegistry();
+  const stopped: string[] = [];
+  let releaseOpen!: () => void;
+  const openGate = new Promise<void>((resolve) => { releaseOpen = resolve; });
+  let seq = 0;
+  const client = {
+    plugins: {
+      openSidecar: async (input: { pluginKey: string; viewId: string }) => {
+        const id = `sc-guard-${++seq}`;
+        if (seq === 1) await openGate;
+        return {
+          instanceId: id,
+          pluginKey: input.pluginKey,
+          viewId: input.viewId,
+          panelKey: `sidecar:${id}`,
+          state: "running",
+          url: `http://127.0.0.1:${47000 + seq}/bootstrap`,
+        };
+      },
+      stopSidecar: async (input: { instanceId?: string }) => {
+        if (input.instanceId) stopped.push(input.instanceId);
+        return { ok: true as const };
+      },
+    },
+  } as unknown as DroneClient;
+
+  // Empty cwd is fail-closed (never calls openSidecar).
+  const emptyCwdRes = await openSidecarInDock({
+    registry, client, pluginKey: "builtin:literature", viewId: "citations", cwd: "   ", sessionId: "s1",
+  });
+  expect(emptyCwdRes).toBe(null);
+
+  // Switching active session mid-flight aborts auto-open and stops the orphaned sidecar.
+  let activeSid = "s1";
+  const pendingOpen = openSidecarInDock({
+    registry, client, pluginKey: "builtin:literature", viewId: "citations", cwd: "/proj/a", sessionId: "s1",
+    expectedSessionId: () => activeSid,
+  });
+  activeSid = "s2";
+  releaseOpen();
+  expect(await pendingOpen).toBe(null);
+  expect(stopped).toEqual(["sc-guard-1"]);
+
+  // Opening live sidecar then uninstalling its owner plugin closes & stops the sidecar panel.
+  const live = await openSidecarInDock({
+    registry, client, pluginKey: "builtin:literature", viewId: "citations", cwd: "/proj/a", sessionId: "s2",
+  });
+  expect(live?.instanceId).toBe("sc-guard-2");
+  expect(closeSidecarsForPlugin({ registry, client, pluginKey: "builtin:literature" })).toBe(1);
+  expect(collectLayoutPanelKeys(registry.mainLayout()).includes("sidecar:sc-guard-2")).toBe(false);
+  expect(stopped).toEqual(["sc-guard-1", "sc-guard-2"]);
   clearAllSidecarRecords();
 });

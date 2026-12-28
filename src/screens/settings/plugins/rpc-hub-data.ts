@@ -7,7 +7,7 @@ import {
   type DroneClient,
 } from "../../../client";
 import type { PluginInstalledSummaryDto, PluginsSidecarStatusDto } from "../../../client/protocol.generated";
-import { sanitizePluginError } from "./plugin-security";
+import { isScienceSkillsOfflineError, isScienceSkillsOfflinePreview, sanitizePluginError } from "./plugin-security";
 import {
   applyDetailToHubState,
   EMPTY_HUB_STATE,
@@ -31,7 +31,7 @@ import type {
 } from "./types";
 
 const errorMessage = (err: unknown, secrets: readonly (string | undefined)[] = []): string =>
-  sanitizePluginError(err, "Request failed", secrets);
+  isScienceSkillsOfflineError(err) ? copy("offlineInstallBlocked") : sanitizePluginError(err, "Request failed", secrets);
 
 export function createRpcPluginHubDataSource(
   client: DroneClient,
@@ -271,11 +271,14 @@ export function createRpcPluginHubDataSource(
       if (action.type === "install") {
         if (action.installed) {
           const preview = await api.preview({ source: pluginKey, projectCwd: cwd });
-          if (preview.risks.some((r) => r.code === "SCIENCE_SKILLS_OFFLINE")) throw new Error(copy("offlineInstallBlocked"));
+          if (isScienceSkillsOfflinePreview(preview)) throw new Error(copy("offlineInstallBlocked"));
           if (preview.blocked) throw new Error(preview.risks[0]?.message ?? copy("previewBlocked"));
           await api.install({ source: pluginKey, previewDigest: preview.previewDigest, projectCwd: cwd });
-        } else if (installId) {
+        } else {
+          if (!installId) throw new Error(copy("actionErrorRemove"));
           await api.remove({ installId });
+          clearPackGrants(packId);
+          try { await api.stopSidecar({ pluginKey }); } catch { /* Best-effort sidecar cleanup on uninstall. */ }
         }
       } else if (action.type === "skill" && installId) {
         const cur = snapshot().packs.find((p) => p.id === packId)?.skills.find((s) => s.id === action.id);
@@ -297,11 +300,14 @@ export function createRpcPluginHubDataSource(
         }
       } else if (action.type === "sign") {
         const grant = meta?.grantsByProvider.get(action.provider);
-        if (grant) {
-          await api.accounts.resign({
-            grantId: grant.grantId, expectedDomainsHash: grant.driftDiff?.nextDomainsHash ?? grant.domainsHash, revision: grant.revision,
-          });
+        const nextDomainsHash = grant?.driftDiff?.nextDomainsHash?.trim();
+        // Fail-closed: never send empty/undefined or stale old domainsHash to accounts.resign.
+        if (!grant || !nextDomainsHash) {
+          throw new Error(copy("resignMissingHash"));
         }
+        await api.accounts.resign({
+          grantId: grant.grantId, expectedDomainsHash: nextDomainsHash, revision: grant.revision,
+        });
       }
     });
   };
@@ -332,7 +338,10 @@ export function createRpcPluginHubDataSource(
     connectAccount: connectAccountInternal,
     previewImport: async (input) => {
       if (!client.plugins || disposed) throw new Error("Host unavailable");
-      return client.plugins.preview({ source: input.source, subPackage: input.subPackage || undefined, scope: input.scope ?? "project", projectCwd: resolveCwd() });
+      const res = await client.plugins.preview({
+        source: input.source, subPackage: input.subPackage || undefined, scope: input.scope ?? "project", projectCwd: resolveCwd(),
+      });
+      return isScienceSkillsOfflinePreview(res) ? { ...res, blocked: true } : res;
     },
     installImport: async (input) => {
       if (!client.plugins || disposed) throw new Error("Host unavailable");

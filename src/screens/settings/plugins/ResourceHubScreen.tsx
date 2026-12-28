@@ -1,4 +1,4 @@
-import { Text, View } from "nsh";
+import { cleanup, effect, Text, untracked, View } from "nsh";
 import { EditorialModal, InlineBanner, V2Button } from "../../../primitives";
 import { palette, SPACE } from "../../../theme";
 import { UnifiedAccountsView } from "./Accounts";
@@ -13,6 +13,17 @@ import { usePluginHubState, type Hub } from "./use-plugin-hub-state";
 
 export function ResourceHubScreen(props: { hub?: Hub; acpCount?: number; initialHubView?: HubView; source?: PluginHubDataSource }) {
   const hub = props.hub ?? usePluginHubState(props.initialHubView, props.source);
+  let lastProjectKey = hub.projectKey();
+  effect(() => {
+    const projChanged = hub.projectKey() !== lastProjectKey;
+    lastProjectKey = hub.projectKey();
+    if (projChanged || hub.disconnected()) {
+      if (untracked(() => hub.uninstallTarget() !== null)) hub.uninstallTarget.set(null);
+    }
+    cleanup(() => {
+      if (untracked(() => hub.uninstallTarget() !== null)) hub.uninstallTarget.set(null);
+    });
+  });
   const uninstallGrantsCount = () => {
     const target = hub.uninstallTarget();
     if (!target) return 0;
