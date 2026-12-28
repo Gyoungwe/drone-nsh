@@ -1,3 +1,13 @@
+export {
+  ActivityRing,
+  ACTIVITY_RING_COMPACT_SCALE,
+  ACTIVITY_RING_CYCLE_MS,
+  ACTIVITY_RING_EXPANDED_SCALE,
+  isActivityRingExpanded,
+  isActivityRingSpinning,
+  type ActivityRingProps,
+} from "./ActivityRing";
+export { defaultActivityLabel, resolveActivityGlyph, type ActivityGlyphSpec } from "./activity-icons";
 export { BreathingPulse, type BreathingPulseProps } from "./BreathingPulse";
 export { DigitColumn, type DigitColumnProps } from "./DigitColumn";
 export { HorizonStreamBar, type HorizonStreamBarProps } from "./HorizonStreamBar";

@@ -13,6 +13,7 @@ import { classifyFailure, mapSessionTodos, type DroneAppState } from "./app-help
 import { createAuthAndModelSync } from "./auth-sync";
 import { hydrateAppClient } from "./hydrate-app-client";
 import { isOptimisticSessionId } from "./optimistic-session";
+import { hydrateSessionActivities, ingestDroneActivityEvent, resetSessionActivities } from "./session-activity-store";
 import {
   createSessionRunningTracker,
   readRunningEventMeta,
@@ -161,7 +162,7 @@ export function createAppClientSync(state: DroneAppState) {
   ) =>
     refreshIfCurrent(activeClient, () => activeClient.sessions.list(), (list) => {
       const merged = runningTracker.commitRefresh(token, list);
-      if (merged) state.sessions.set(preserveOptimistic(merged));
+      if (merged) { hydrateSessionActivities(merged); state.sessions.set(preserveOptimistic(merged)); }
     });
 
   const refreshSessionsList = (activeClient: DroneClient) =>
@@ -190,6 +191,7 @@ export function createAppClientSync(state: DroneAppState) {
 
   const handleClientEvent = (activeClient: DroneClient, event: DroneEvent) => {
     if (state.client() !== activeClient) return;
+    ingestDroneActivityEvent(event, inspectorSessionId());
 
     switch (event.type) {
       case "permission_request": {
@@ -275,7 +277,7 @@ export function createAppClientSync(state: DroneAppState) {
     const prev = state.client();
     const nextClient = isInitialBoot ? prev : createDroneClient(state.defaultConfig);
     const seq = ++connectSeq;
-    runningTracker.reset();
+    runningTracker.reset(); resetSessionActivities();
     const hydrateSessionsToken = runningTracker.beginRefresh();
 
     if (unsubscribeEvents) {
@@ -331,7 +333,7 @@ export function createAppClientSync(state: DroneAppState) {
         getQuotaRefreshSeq: authSync.getQuotaRefreshSeq,
         commitSessionsList: (list) => {
           const merged = runningTracker.commitRefresh(hydrateSessionsToken, list);
-          return merged ? preserveOptimistic(merged) : null;
+          if (merged) hydrateSessionActivities(merged); return merged ? preserveOptimistic(merged) : null;
         },
         refreshWorkspaceFiles,
         refreshSessionContext,
@@ -355,7 +357,7 @@ export function createAppClientSync(state: DroneAppState) {
     unsubLocalPull();
     cancelRetry();
     ++connectSeq;
-    runningTracker.reset();
+    runningTracker.reset(); resetSessionActivities();
     if (pendingClient && pendingClient !== state.client()) pendingClient.disconnect();
     pendingClient = undefined;
     if (unsubscribeEvents) {

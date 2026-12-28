@@ -1,9 +1,10 @@
 import { computed, signal, Text, View } from "nsh";
-import type { ProcessTraceStep } from "../../client";
+import type { ProcessTraceStep, SessionActivityKind } from "../../client";
 import { language } from "../../i18n";
 import { IconSwap, TextShimmer } from "../../motion";
-import { LabelTooltip, StatusChip, UiIcon } from "../../primitives";
+import { LabelTooltip, UiIcon } from "../../primitives";
 import { droneFontSize, palette, TYPOGRAPHY } from "../../theme";
+import { ProcessStatusIndicator } from "./ProcessStatusIndicator";
 import {
   BadgePill,
   badges,
@@ -14,7 +15,6 @@ import {
   routeName,
   type RouteBadge,
 } from "./RouteBadges";
-import { ct } from "./strings";
 import { RecallDegradationBadge } from "./RecallDegradation";
 
 export const MAX_HEADER_BADGES = 6;
@@ -207,6 +207,9 @@ export function createProcessHeaderLayout(): ProcessHeaderLayout {
 
 export interface ProcessHeaderProps {
   readonly messageId: string;
+  readonly sessionId?: string;
+  readonly activityKind?: SessionActivityKind;
+  readonly activityLabel?: string;
   readonly bot?: string;
   readonly child?: string;
   readonly open: boolean;
@@ -240,9 +243,6 @@ export function ProcessHeader(props: ProcessHeaderProps) {
 
   const hasTopMetadata = () => Boolean(routeTitle()) || props.items.length > 0;
   const showTopRail = () => state().visibleCount > 0 || (state().hiddenCount > 0 && !state().countInSubRow);
-  const statusTone = () => (props.running ? "working" : props.error ? "err" : "ok");
-  const statusLabel = () =>
-    props.running ? ct("conv.procRunning") : props.error ? ct("conv.procError") : ct("conv.procDone");
 
   return (
     <View testID={`process-header-${props.messageId}`} style={{ flex: 1, minWidth: 0, gap: 3, position: "relative" }}>
@@ -320,9 +320,14 @@ export function ProcessHeader(props: ProcessHeaderProps) {
           <If when={props.degradedToLexical === true}>
             <RecallDegradationBadge messageId={props.messageId} />
           </If>
-          <StatusChip tone={statusTone()} testID={`process-status-chip-${props.messageId}`}>
-            {statusLabel()}
-          </StatusChip>
+          <ProcessStatusIndicator
+            messageId={props.messageId}
+            sessionId={props.sessionId}
+            running={props.running}
+            error={props.error}
+            activityKind={props.activityKind}
+            activityLabel={props.activityLabel}
+          />
         </View>
       </View>
 
