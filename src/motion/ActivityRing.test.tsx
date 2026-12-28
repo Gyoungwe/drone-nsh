@@ -1,4 +1,6 @@
 import { expect, open, test } from "nsh/test";
+import type { SessionActivityKind } from "../client";
+import { resolveActivityGlyph } from "./activity-icons";
 import {
   ACTIVITY_RING_COMPACT_SCALE,
   ACTIVITY_RING_EXPANDED_SCALE,
@@ -100,4 +102,39 @@ test("ActivityRing respects reducedMotion and updates all four workbench surface
   // dock-single tab with leading ActivityRing must NOT render redundant symmetricLeadingSpacer
   expect(app.shows("id:demo-single-tab-activity")).toBe(true);
   expect(app.shows("id:demo-single-tab-leading-spacer")).toBe(false);
+});
+
+const ALL_ACTIVITY_KINDS: readonly SessionActivityKind[] = [
+  "thinking",
+  "terminal",
+  "python",
+  "r_lang",
+  "compute",
+  "literature",
+  "web",
+  "files",
+  "knowledge",
+  "visual",
+  "subagent",
+  "mcp",
+  "waiting_user",
+  "done",
+  "error",
+];
+
+test("all 15 ActivityRing SVG glyphs use pure vector primitives with zero <text> font dependency", () => {
+  const svgKinds: SessionActivityKind[] = [];
+  for (const kind of ALL_ACTIVITY_KINDS) {
+    const spec = resolveActivityGlyph(kind);
+    if (spec.mode !== "svg") continue;
+    svgKinds.push(kind);
+    expect(spec.uri.startsWith("data:image/svg+xml,")).toBe(true);
+    const decoded = decodeURIComponent(spec.uri.slice("data:image/svg+xml,".length));
+    expect(/<text\b/i.test(decoded)).toBe(false);
+    expect(/<(?:path|circle|rect|polygon)\b/i.test(decoded)).toBe(true);
+  }
+  expect(svgKinds).toContain("python");
+  expect(svgKinds).toContain("r_lang");
+  expect(svgKinds).toContain("waiting_user");
+  expect(svgKinds).toContain("error");
 });

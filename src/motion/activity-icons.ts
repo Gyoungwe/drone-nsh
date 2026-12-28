@@ -32,10 +32,11 @@ function pythonSvgUri(): string {
 
 function rLangSvgUri(): string {
   const c = ACTIVITY_MINERAL_COLORS.rSlate;
+  // Pure vector serif "R" silhouette (fill-rule='evenodd', zero <text> / zero font dependency for resvg/usvg)
   return cachedSvgUri(
     `r_lang|${c}`,
-    `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>` +
-      `<text x='12' y='17.5' text-anchor='middle' font-family='Georgia, serif' font-weight='700' font-size='16' fill='${c}'>R</text>` +
+    `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'>` +
+      `<path fill-rule='evenodd' clip-rule='evenodd' fill='${c}' d='M4.8 4H13C16.2 4 18 5.6 18 8.2C18 10.3 16.6 11.7 14.5 12.2L17.8 18.4C18.1 19 18.5 19.2 19.2 19.2V20H15L11.7 13H9.6V18.6C9.6 19 9.9 19.2 10.8 19.2V20H4.8V19.2C5.7 19.2 6.2 19 6.2 18.6V5.4C6.2 5 5.7 4.8 4.8 4.8ZM9.6 5.7V11.3H12.2C13.9 11.3 14.8 10.1 14.8 8.5C14.8 6.8 13.8 5.7 12.1 5.7Z'/>` +
       `</svg>`,
   );
 }
