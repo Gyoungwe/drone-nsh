@@ -119,7 +119,7 @@ export function SkillRowItem(props: SkillRowItemProps) {
       <Button
         testID={`settings-skill-select-${props.skill.id}`}
         onPress={props.onSelect}
-        style={{ flex: 1, gap: 3, minWidth: 0 }}
+        style={{ flex: 1, gap: 4, minWidth: 0 }}
       >
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
           <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
@@ -135,7 +135,7 @@ export function SkillRowItem(props: SkillRowItemProps) {
             <MetaTag testID={`settings-skill-shared-${props.skill.id}`}>{isZh() ? "外部共享" : "Shared"}</MetaTag>
           </If>
           <If when={Boolean(props.showRepoName)}>
-            <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
+            <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
               {normalizeSkillRepo(props.skill.repo)}
             </Text>
           </If>
@@ -152,7 +152,7 @@ export function SkillRowItem(props: SkillRowItemProps) {
           {isZh() ? props.skill.summaryZh : props.skill.summaryEn}
         </Text>
         <If when={skillOrigin(props.skill, props.removable) === "shared"}>
-          <Text testID={`settings-skill-shared-hint-${props.skill.id}`} style={{ fontSize: 10, color: palette().inkSubtle }}>
+          <Text testID={`settings-skill-shared-hint-${props.skill.id}`} style={{ fontSize: 11, color: palette().inkSubtle }}>
             {isZh() ? "由多个工具共享，请在源目录管理" : "Shared across tools; manage in source folder"}
           </Text>
         </If>

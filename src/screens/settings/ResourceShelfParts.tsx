@@ -1,5 +1,5 @@
 import { Text, View, type JSX } from "nsh";
-import { CountBadge } from "../../primitives";
+import { InlineCount } from "../../primitives";
 import { palette } from "../../theme";
 import { settingsCardStyle } from "./SettingsSectionCard";
 
@@ -19,7 +19,7 @@ export function ShelfCard(props: {
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <Text style={{ fontSize: 14, fontWeight: "600", color: palette().ink }}>{props.title}</Text>
             <If when={props.count !== undefined}>
-              <CountBadge count={props.count ?? 0} />
+              <InlineCount count={props.count ?? 0} />
             </If>
           </View>
           <If when={Boolean(props.hint)}>

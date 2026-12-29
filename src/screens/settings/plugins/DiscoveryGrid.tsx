@@ -1,5 +1,5 @@
 import { Text, View } from "nsh";
-import { InsetScrollArea, PressableRow, V2Button } from "../../../primitives";
+import { InlineCount, InsetScrollArea, PressableRow, V2Button } from "../../../primitives";
 import { accentSoft, editorialTitleStyle, palette, RADIUS, SPACE, WINDOW_BREAKPOINTS } from "../../../theme";
 import { BioContextCatalogView } from "../BioContextCatalogView";
 import { resourceLibraryTab, type DiscoverySection } from "../resource-route";
@@ -90,7 +90,7 @@ export function DiscoveryGrid(props: HubProps) {
         </If>
         <View style={wrap}>
           <Text style={type("lg", palette().ink, true)}>{featured() ? copy("researchPlugins") : copy("results")}</Text>
-          <Text style={note()}>{hub.results().length}</Text>
+          <InlineCount count={hub.results().length} />
           <View style={grow} />
           <If when={!featured()}><V2Button variant="link" onPress={clear}>{copy("resetFilters")}</V2Button></If>
         </View>
@@ -143,13 +143,22 @@ function PackCard(props: PackProps & { width: number }) {
     backgroundColor: palette().surface, justifyContent: "space-between" }}>
     <PressableRow testID={"pack-" + props.pack.id} radius={RADIUS.panel} onPress={() => props.hub.open(props.pack.id)}
       style={{ gap: SPACE.sm, padding: SPACE.lg, flexGrow: 1 }}>
-      <View style={row}><Mark index={props.pack.icon} /><View style={grow} /><Status hub={props.hub} pack={props.pack} /></View>
-      <Text style={type("lg", palette().ink, true)}>{local(props.pack.name)}</Text>
-      <Text style={type("xs", palette().inkMuted)}>{local([props.pack.name[1], props.pack.name[0]])}</Text>
-      <Text style={{ ...type(), lineHeight: 21 }}>{local(props.pack.description)}</Text>
-      <Text style={type("xs", palette().primary, true)}>{props.pack.sources}</Text>
+      <View style={row}>
+        <Mark index={props.pack.icon} size={36} />
+        <Text style={{ ...type("xs", palette().inkMuted, true), flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}>
+          {local(props.pack.category)}
+        </Text>
+        <View style={grow} />
+        <Status hub={props.hub} pack={props.pack} />
+      </View>
+      <View style={{ gap: SPACE.xxs }}>
+        <Text style={{ ...type("lg", palette().ink, true), numberOfLines: 1, textOverflow: "ellipsis" }}>{local(props.pack.name)}</Text>
+        <Text style={{ ...type("xs", palette().inkSubtle), numberOfLines: 1, textOverflow: "ellipsis" }}>{local([props.pack.name[1], props.pack.name[0]])}</Text>
+      </View>
+      <Text style={{ ...type("sm", palette().inkMuted), lineHeight: 20, numberOfLines: 2, textOverflow: "ellipsis" }}>{local(props.pack.description)}</Text>
+      <Text style={{ ...type("xs", palette().primary, true), numberOfLines: 1, textOverflow: "ellipsis" }}>{props.pack.sources}</Text>
     </PressableRow>
-    <View style={{ ...wrap, justifyContent: "space-between", paddingHorizontal: SPACE.lg, paddingBottom: SPACE.md }}>
+    <View style={{ ...wrap, justifyContent: "space-between", paddingHorizontal: SPACE.lg, paddingVertical: SPACE.sm, borderTopWidth: 1, borderTopColor: palette().border }}>
       <Text style={type("xs", palette().inkMuted)}>{stats(props.pack)}</Text><Install hub={props.hub} pack={props.pack} />
     </View>
   </View>;

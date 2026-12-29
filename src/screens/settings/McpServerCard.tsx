@@ -166,7 +166,7 @@ export function McpServerCard(props: McpServerCardProps) {
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-        <View style={{ flex: 1, gap: 3, minWidth: 180 }}>
+        <View style={{ flex: 1, gap: 4, minWidth: 180 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
             <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
               {props.server.name}
@@ -336,12 +336,12 @@ export function McpServerCard(props: McpServerCardProps) {
                       alignItems: "center",
                       justifyContent: "space-between",
                       gap: 10,
-                      paddingVertical: 5,
+                      paddingVertical: 6,
                       borderTopWidth: tIdx() === 0 ? 0 : 1,
                       borderTopColor: palette().border,
                     }}
                   >
-                    <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                       <Text
                         style={{
                           fontSize: 11,
@@ -357,8 +357,8 @@ export function McpServerCard(props: McpServerCardProps) {
                       <If when={Boolean(tool().description)}>
                         <Text
                           style={{
-                            fontSize: 10.5,
-                            lineHeight: 14,
+                            fontSize: 11,
+                            lineHeight: 16,
                             color: palette().inkMuted,
                             numberOfLines: 2,
                             textOverflow: "ellipsis",

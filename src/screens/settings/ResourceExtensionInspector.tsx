@@ -51,7 +51,7 @@ export function ResourceExtensionInspector(props: ResourceExtensionInspectorProp
                 <InspectorMetaLine parts={[{ text: zh() ? "随包官方" : "Official" }, { text: `v${ext().version}` }]} />
               </View>
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 19, color: palette().ink }}>{ext().description}</Text>
-              <InspectorSection label={zh() ? "来源与路径" : "SOURCE & PATH"}>
+              <InspectorSection label={zh() ? "来源与路径" : "Source & path"}>
                 <InspectorKvRow label={zh() ? "包名" : "Package"} value={ext().name} />
                 <InspectorKvRow label={zh() ? "版本" : "Version"} value={`v${ext().version}`} />
               </InspectorSection>
@@ -82,7 +82,7 @@ export function ResourceExtensionInspector(props: ResourceExtensionInspectorProp
                 />
                 <InspectorMetaLine parts={[{ text: zh() ? "本地目录" : "Local folder" }]} />
               </View>
-              <InspectorSection label={zh() ? "来源与路径" : "SOURCE & PATH"}>
+              <InspectorSection label={zh() ? "来源与路径" : "Source & path"}>
                 <InspectorKvRow label={zh() ? "位置" : "Path"} value={displayExtensionPath(ext().path)} />
               </InspectorSection>
               <InspectorActionsFooter>
@@ -122,7 +122,7 @@ export function ResourceExtensionInspector(props: ResourceExtensionInspectorProp
                     ? (zh() ? "这里的开关只影响本应用的对话，不改 Pi 自己的设置。" : "This switch only affects Drone conversations, not Pi settings.")
                     : (zh() ? "当前为只读托管或已替代条目，请在源目录管理。" : "Read-only or shadowed entry; manage in source folder.")}
               </Text>
-              <InspectorSection label={zh() ? "来源与路径" : "SOURCE & PATH"}>
+              <InspectorSection label={zh() ? "来源与路径" : "Source & path"}>
                 <InspectorKvRow label={zh() ? "位置" : "Path"} value={displayExtensionPath(entry().path || entry().source || "")} />
                 <InspectorKvRow label={zh() ? "来源" : "Source"} value={extensionSourceLabel(entry(), zh())} mono={false} />
               </InspectorSection>

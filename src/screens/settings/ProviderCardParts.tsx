@@ -82,7 +82,7 @@ export function HiddenProvidersDrawer(props: HiddenProvidersDrawerProps) {
                 paddingVertical: 4,
               }}
             >
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <ProviderLogo
                   providerId={hp().provider}
                   name={providerTitle(hp().provider, hp().label)}

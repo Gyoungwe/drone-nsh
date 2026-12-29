@@ -1,7 +1,7 @@
 import { effect, signal, Text, View } from "nsh";
 import type { DroneClient, UsageCleanupCandidate } from "../../client";
-import { CardFrame, InlineBanner, MetaTag, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { InlineBanner, MetaTag, TrayCard, V2Button } from "../../primitives";
+import { palette, SPACE, TYPOGRAPHY } from "../../theme";
 import { waveC3T } from "./strings-wave-c3";
 
 const MS_PER_DAY = 86_400_000;
@@ -129,14 +129,16 @@ export function IdleCapabilityCleanupCard(props: IdleCapabilityCleanupCardProps)
 
   return (
     <If when={props.candidates.length > 0 || notice() !== null}>
-      <CardFrame testID="usage-idle-cleanup-card" density="compact">
-        <View style={{ gap: 10 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-            <View style={{ gap: 2 }}>
-              <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
+      <TrayCard
+        testID="usage-idle-cleanup-card"
+        density="compact"
+        header={
+          <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm, flexWrap: "wrap" }}>
+            <View style={{ gap: SPACE.xxs, flexShrink: 1, minWidth: 0 }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
                 {waveC3T("idleCleanupTitle")}
               </Text>
-              <Text style={{ fontSize: 11, color: palette().inkMuted }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted }}>
                 {waveC3T("idleCleanupSubtitle")}
               </Text>
             </View>
@@ -146,7 +148,9 @@ export function IdleCapabilityCleanupCard(props: IdleCapabilityCleanupCardProps)
               </MetaTag>
             </If>
           </View>
-
+        }
+      >
+        <View style={{ gap: SPACE.sm }}>
           <If when={notice() !== null}>
             <InlineBanner
               testID="usage-idle-cleanup-notice"
@@ -156,10 +160,11 @@ export function IdleCapabilityCleanupCard(props: IdleCapabilityCleanupCardProps)
           </If>
 
           <If when={props.candidates.length > 0}>
-            <View style={{ gap: 6 }}>
+            <View style={{ gap: SPACE.sm }}>
               <Each of={props.candidates} key={rowKey}>
                 {(item) => {
                   const key = () => rowKey(item());
+                  const isFirst = () => props.candidates.length > 0 && rowKey(props.candidates[0]!) === key();
                   const confirming = () => confirmKey() === key();
                   const canRemove = () => item().removable !== false;
                   const sourceLabel = () => formatCandidateSource(item().source);
@@ -177,20 +182,17 @@ export function IdleCapabilityCleanupCard(props: IdleCapabilityCleanupCardProps)
                         alignItems: "center",
                         justifyContent: "space-between",
                         flexWrap: "wrap",
-                        gap: 8,
-                        paddingHorizontal: 10,
-                        paddingVertical: 8,
-                        borderRadius: RADIUS.control,
-                        borderWidth: 1,
-                        borderColor: palette().border,
-                        backgroundColor: palette().canvas,
+                        gap: SPACE.sm,
+                        paddingTop: isFirst() ? SPACE.none : SPACE.sm,
+                        borderTopWidth: isFirst() ? 0 : 1,
+                        borderTopColor: palette().border,
                       }}
                     >
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 180, flexWrap: "wrap" }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flex: 1, minWidth: 180, flexWrap: "wrap" }}>
                         <MetaTag tone={item().kind === "mcp" ? "accent" : "default"}>
                           {item().kind === "skill" ? "Skill" : "MCP"}
                         </MetaTag>
-                        <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
+                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>
                           {item().name}
                         </Text>
                         <If when={Boolean(sourceLabel())}>
@@ -206,7 +208,7 @@ export function IdleCapabilityCleanupCard(props: IdleCapabilityCleanupCardProps)
                         <If when={Boolean(badgeText())}>
                           <Text
                             style={{
-                              fontSize: 11,
+                              fontSize: TYPOGRAPHY.fontSize.dense,
                               color: palette().inkSubtle,
                               fontVariant: [...TYPOGRAPHY.tabularNums],
                             }}
@@ -216,7 +218,7 @@ export function IdleCapabilityCleanupCard(props: IdleCapabilityCleanupCardProps)
                         </If>
                       </View>
 
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
                         <If when={item().kind === "mcp" && item().enabled !== false && !confirming()}>
                           <V2Button
                             testID={`idle-cleanup-disable-${key()}`}
@@ -272,7 +274,7 @@ export function IdleCapabilityCleanupCard(props: IdleCapabilityCleanupCardProps)
             </View>
           </If>
         </View>
-      </CardFrame>
+      </TrayCard>
     </If>
   );
 }

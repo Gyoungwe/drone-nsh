@@ -1,6 +1,14 @@
 import { Scroll, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
-import { fieldStyle, inputFocusStyle, UnderlineTabs, V2Button } from "../../primitives";
+import {
+  fieldStyle,
+  InlineCount,
+  inputFocusStyle,
+  SlidingTabBar,
+  UiIcon,
+  V2Button,
+  type UiIconName,
+} from "../../primitives";
 import { focusRingStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import type { SettingsDomainId } from "./helpers";
 import { iaT } from "./strings-ia";
@@ -20,6 +28,7 @@ export interface SettingsNavItem {
   readonly id: SettingsDomainId;
   readonly label: string;
   readonly shortLabel: string;
+  readonly icon: UiIconName;
   readonly badge?: number;
 }
 
@@ -29,12 +38,12 @@ export interface SettingsNavItem {
  */
 export function buildSettingsNavItems(counts: { readonly enabledModels: number }): SettingsNavItem[] {
   return [
-    { id: "appearance", label: iaT("navAppearance"), shortLabel: iaT("navAppearanceShort") },
-    { id: "models", label: iaT("navModels"), shortLabel: iaT("navModelsShort"), badge: counts.enabledModels },
-    { id: "usage", label: iaT("navUsage"), shortLabel: iaT("navUsageShort") },
-    { id: "sync", label: iaT("navSync"), shortLabel: iaT("navSyncShort") },
-    { id: "harness", label: iaT("navCustomize"), shortLabel: iaT("navCustomizeShort") },
-    { id: "about", label: iaT("navAbout"), shortLabel: iaT("navAboutShort") },
+    { id: "appearance", label: iaT("navAppearance"), shortLabel: iaT("navAppearanceShort"), icon: "sliders" },
+    { id: "models", label: iaT("navModels"), shortLabel: iaT("navModelsShort"), icon: "bot", badge: counts.enabledModels },
+    { id: "usage", label: iaT("navUsage"), shortLabel: iaT("navUsageShort"), icon: "clock" },
+    { id: "sync", label: iaT("navSync"), shortLabel: iaT("navSyncShort"), icon: "globe" },
+    { id: "harness", label: iaT("navCustomize"), shortLabel: iaT("navCustomizeShort"), icon: "layers" },
+    { id: "about", label: iaT("navAbout"), shortLabel: iaT("navAboutShort"), icon: "file-text" },
   ];
 }
 
@@ -114,28 +123,32 @@ export function SettingsWideNavRail(props: {
                   backgroundColor: active() ? palette().surfaceHover : "transparent",
                 }}
               >
-                <Text
-                  style={{
-                    fontSize: 13,
-                    fontWeight: active() ? "600" : "400",
-                    color: active() ? palette().ink : palette().inkMuted,
-                    numberOfLines: 1,
-                    textOverflow: "ellipsis",
-                  }}
-                >
-                  {item().label}
-                </Text>
-                <If when={item().badge !== undefined}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flex: 1, minWidth: 0 }}>
+                  <UiIcon
+                    name={item().icon}
+                    size={14}
+                    color={active() ? palette().ink : palette().inkMuted}
+                    strokeWidth={1.7}
+                  />
                   <Text
-                    testID={`settings-nav-badge-${item().id}`}
                     style={{
-                      fontSize: 11,
-                      fontVariant: [...TYPOGRAPHY.tabularNums],
-                      color: active() ? palette().ink : palette().inkSubtle,
+                      fontSize: TYPOGRAPHY.fontSize.sm,
+                      fontWeight: active() ? "600" : "400",
+                      color: active() ? palette().ink : palette().inkMuted,
+                      numberOfLines: 1,
+                      textOverflow: "ellipsis",
                     }}
                   >
-                    {String(item().badge)}
+                    {item().label}
                   </Text>
+                </View>
+                <If when={item().badge !== undefined}>
+                  <InlineCount
+                    testID={`settings-nav-badge-${item().id}`}
+                    count={item().badge!}
+                    size="dense"
+                    tone={active() ? "default" : "muted"}
+                  />
                 </If>
               </Button>
             );
@@ -162,14 +175,16 @@ export function SettingsCompactNav(props: {
         style={{ width: "100%" }}
         contentStyle={{ flexDirection: "row", alignItems: "center", paddingRight: SPACE.md }}
       >
-        <UnderlineTabs<SettingsDomainId>
+        <SlidingTabBar<SettingsDomainId>
           testID="settings-compact-nav"
           ariaLabel={settingsT("tabsAria")}
+          size="sm"
           value={props.currentDomain}
           onChange={props.onSelectDomain}
           tabs={props.items.map((item) => ({
             id: item.id,
             label: item.shortLabel,
+            icon: item.icon,
             testID: `settings-nav-${item.id}`,
           }))}
         />

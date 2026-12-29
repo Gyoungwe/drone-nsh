@@ -5,7 +5,7 @@ import type {
   BioContextRuntimeAvailability,
   DroneClient,
 } from "../../client";
-import { InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
+import { InlineBanner, InlineCount, MetaTag, StatusChip, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY, WINDOW_BREAKPOINTS } from "../../theme";
 import { openSafePreviewLink } from "../ops/doc-preview";
 import { bioContextBadgeSpec, BioContextDetailPane, isBioContextInstallable, missingBioContextRuntime } from "./BioContextDetailPane";
@@ -100,7 +100,7 @@ export function BioContextCatalogView(props: BioContextCatalogViewProps) {
     <View testID="biocontext-catalog-view" style={{ gap: SPACE.lg }}>
       <View style={wrap}>
         <Text style={type("lg", palette().ink, true)}>BioContextAI MCP</Text>
-        <Text style={note()}>{items().length}</Text>
+        <InlineCount count={items().length} />
         <View style={grow} />
         <If when={Boolean(formatSyncClock(fetchedAt()))}>
           <Text testID="biocontext-sync-time" style={type("xs", palette().inkSubtle)}>
@@ -141,15 +141,18 @@ export function BioContextCatalogView(props: BioContextCatalogViewProps) {
             const hasSecrets = () => Boolean(item().requiredSecretEnvKeys?.length);
             return (
               <View testID={`biocontext-card-${item().serverName}`} style={{
-                width: cardWidth(), padding: SPACE.lg, gap: SPACE.sm, borderRadius: RADIUS.panel,
+                width: cardWidth(), borderRadius: RADIUS.panel,
                 borderWidth: 1, borderColor: selectedId() === item().id ? palette().primary : palette().border,
                 backgroundColor: palette().surface, justifyContent: "space-between",
               }}>
-                <View style={{ gap: SPACE.sm }}>
+                <View style={{ padding: SPACE.lg, gap: SPACE.sm, flexGrow: 1 }}>
                   <View style={{ ...row, justifyContent: "space-between" }}>
-                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "600", color: palette().ink, flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}>
-                      {item().name}
-                    </Text>
+                    <View style={{ ...row, flex: 1, minWidth: 0, gap: SPACE.smOptical }}>
+                      <UiIcon name="dna" size={14} color={palette().primary} />
+                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "600", color: palette().ink, flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                        {item().name}
+                      </Text>
+                    </View>
                     <StatusChip testID={`biocontext-badge-${item().serverName}`} tone={badge().tone}>{badge().label}</StatusChip>
                   </View>
                   <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 18, color: palette().inkMuted, numberOfLines: 2, textOverflow: "ellipsis" }}>
@@ -158,14 +161,12 @@ export function BioContextCatalogView(props: BioContextCatalogViewProps) {
                   <View style={{ ...wrap, gap: SPACE.smOptical }}>
                     <MetaTag>{item().license}</MetaTag>
                     <If when={item().toolCount > 0}>
-                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                        {`${item().toolCount}${bioT("toolsCountSuffix")}`}
-                      </Text>
+                      <InlineCount count={`${item().toolCount}${bioT("toolsCountSuffix")}`} />
                     </If>
                     <If when={hasSecrets()}><MetaTag tone="warn">{bioT("keyRequiredTag")}</MetaTag></If>
                   </View>
                 </View>
-                <View style={{ ...row, justifyContent: "space-between", paddingTop: SPACE.xs }}>
+                <View style={{ ...row, justifyContent: "space-between", paddingHorizontal: SPACE.lg, paddingVertical: SPACE.sm, borderTopWidth: 1, borderTopColor: palette().border }}>
                   <V2Button testID={`biocontext-details-btn-${item().serverName}`} variant="ghost" size="xs" onPress={() => selectedId.set(item().id)}>
                     {bioT("viewToolsDetails")}
                   </V2Button>

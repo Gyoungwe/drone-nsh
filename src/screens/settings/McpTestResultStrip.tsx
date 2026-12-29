@@ -104,7 +104,7 @@ export function McpTestResultStrip(props: {
               alignItems: "center",
               gap: 6,
               paddingHorizontal: 10,
-              paddingVertical: 5,
+              paddingVertical: 6,
               borderRadius: RADIUS.control,
               backgroundColor: palette().surfaceSubtle,
             }}

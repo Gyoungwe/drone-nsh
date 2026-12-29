@@ -136,7 +136,7 @@ export function SkillTranslateControl(props: SkillTranslateControlProps) {
           size="xs"
           onPress={() => void handleStartTranslate()}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
             <UiIcon name="sparkles" size={14} color={palette().inkMuted} />
             <Text style={{ fontSize: 12, color: palette().ink }}>
               {`翻译简介 (${untranslatedCount()})`}
@@ -154,7 +154,7 @@ export function SkillTranslateControl(props: SkillTranslateControlProps) {
             disabled={true}
             onPress={() => {}}
           >
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
               <UiIcon name="sparkles" size={14} color={palette().inkMuted} />
               <Text style={{ fontSize: 12, color: palette().ink }}>
                 {`翻译中 ${translatedDone()}/${translateTotal()}…`}
@@ -214,9 +214,9 @@ export function SkillZhSummaryBanner(props: SkillZhSummaryBannerProps) {
           gap: 4,
         }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <UiIcon name="sparkles" size={12} color={palette().inkMuted} />
-          <Text style={{ fontSize: 10, fontWeight: "600", color: palette().inkSubtle }}>
+          <Text style={{ fontSize: 11, fontWeight: "600", color: palette().inkSubtle }}>
             中文简介摘要
           </Text>
         </View>

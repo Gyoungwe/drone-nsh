@@ -99,12 +99,12 @@ export function OAuthInlinePanel(props: OAuthInlinePanelProps) {
   });
 
   return (
-    <View testID={`settings-oauth-inline-${s().provider.provider}`} style={{ ...settingsInsetStyle(), padding: 14, gap: 10 }}>
+    <View testID={`settings-oauth-inline-${s().provider.provider}`} style={{ ...settingsInsetStyle(), padding: 12, gap: 10 }}>
       {/* Top status bar */}
       <View testID="settings-oauth-status-row" style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
         <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
           <View style={{ paddingTop: 2 }}><BusySpinner color={palette().primary} /></View>
-          <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+          <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
             <Text testID="settings-oauth-status-text" style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 18, fontWeight: "600", color: palette().ink }}>
               {statusText()}
             </Text>
@@ -153,7 +153,7 @@ export function OAuthInlinePanel(props: OAuthInlinePanelProps) {
             <View style={{ backgroundColor: palette().surface, borderRadius: RADIUS.control, paddingHorizontal: 10, paddingVertical: 4 }}>
               <Text
                 testID="settings-oauth-device-code"
-                style={{ fontFamily: "monospace", fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "700", letterSpacing: 1.2, color: palette().primary }}
+                style={{ fontFamily: "monospace", fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "700", color: palette().primary }}
               >
                 {s().deviceCode!.userCode}
               </Text>

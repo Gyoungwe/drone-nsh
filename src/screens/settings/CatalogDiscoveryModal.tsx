@@ -1,16 +1,16 @@
 import { Scroll, View, type JSX } from "nsh";
 import { Input } from "nsh/base";
 import {
-  CountBadge,
   EditorialModal,
   EmptyState,
   fieldStyle, inputFocusStyle,
   FilterPillGroup,
   InlineBanner,
+  InlineCount,
   V2Button,
   type FilterPillItem,
 } from "../../primitives";
-import { palette, RADIUS } from "../../theme";
+import { palette, RADIUS, SPACE } from "../../theme";
 
 export interface CatalogDiscoveryModalProps {
   readonly open: boolean;
@@ -133,9 +133,9 @@ export function CatalogDiscoveryModal(props: CatalogDiscoveryModalProps) {
                     alignItems: "center",
                     justifyContent: "space-between",
                     flexWrap: "wrap",
-                    gap: 8,
-                    paddingHorizontal: 10,
-                    paddingVertical: 7,
+                    gap: SPACE.sm,
+                    paddingHorizontal: SPACE.mdOptical,
+                    paddingVertical: SPACE.smOptical,
                     borderRadius: RADIUS.control,
                     backgroundColor: palette().surfaceSubtle,
                     borderWidth: 1,
@@ -154,9 +154,9 @@ export function CatalogDiscoveryModal(props: CatalogDiscoveryModalProps) {
                   >
                     {props.sourceMeta!.leading}
                   </View>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
                     {props.sourceMeta!.trailing}
-                    <CountBadge count={props.sourceMeta!.count} />
+                    <InlineCount count={props.sourceMeta!.count} />
                   </View>
                 </View>
               </If>

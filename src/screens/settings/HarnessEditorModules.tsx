@@ -19,7 +19,7 @@ function KeywordChip(props: { testID: string; text: string; custom: boolean; onR
         alignItems: "center",
         gap: 4,
         paddingHorizontal: 8,
-        paddingVertical: 3,
+        paddingVertical: 4,
         borderRadius: RADIUS.pill,
         backgroundColor: props.custom ? palette().warnSurface : palette().surfaceSubtle,
       }}
@@ -84,9 +84,9 @@ function DomainLane(props: {
         ...motionTransition("colors", "micro"),
       }}
     >
-      <View style={{ gap: 1 }}>
+      <View style={{ gap: 2 }}>
         <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>{domainLabel(props.domain)}</Text>
-        <Text style={{ fontSize: 10, color: palette().inkSubtle }}>{props.domain}</Text>
+        <Text style={{ fontSize: 11, color: palette().inkSubtle }}>{props.domain}</Text>
       </View>
 
       <View style={{ gap: 6 }}>

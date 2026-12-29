@@ -3,9 +3,9 @@ import { CONTROL_HEIGHT, editorialTitleStyle, palette, TYPOGRAPHY } from "../../
 
 /** Shared scroll-area geometry for every Resource shelf left index list (Skill, MCP, Extensions, ACP). */
 export const SHELF_LIST_PADDING = {
-  paddingHorizontal: 14,
+  paddingHorizontal: 12,
   paddingTop: 8,
-  paddingBottom: 18,
+  paddingBottom: 20,
   gap: 4,
 } as const;
 
@@ -116,7 +116,6 @@ export function ShelfListHeader(props: ShelfListHeaderProps) {
             fontSize: TYPOGRAPHY.fontSize.dense,
             lineHeight: SHELF_LIST_HEADER_METRICS.titleLineHeight,
             fontWeight: "600",
-            letterSpacing: 0.4,
             color: palette().inkSubtle,
             numberOfLines: 1,
             textOverflow: "ellipsis",

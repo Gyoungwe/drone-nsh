@@ -5,7 +5,7 @@ import type {
   BioContextToolSummary,
   DroneClient,
 } from "../../client";
-import { EditorialModal, InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
+import { EditorialModal, InlineBanner, InlineCount, MetaTag, StatusChip, UiIcon, V2Button } from "../../primitives";
 import { EDITORIAL_MONO_FONT, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { openSafePreviewLink } from "../ops/doc-preview";
 import { extractErrorMessage } from "./helpers";
@@ -161,13 +161,12 @@ export function BioContextDetailPane(props: BioContextDetailPaneProps) {
     return (
       <View testID="biocontext-detail-body" style={{ gap: SPACE.md }}>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flexWrap: "wrap", flex: 1, minWidth: 0 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flexWrap: "wrap", flex: 1, minWidth: 0 }}>
+            <UiIcon name="dna" size={14} color={palette().primary} />
             <StatusChip testID="biocontext-detail-badge" tone={badge.tone}>{badge.label}</StatusChip>
             <MetaTag>{item.license}</MetaTag>
             <If when={toolCount() > 0}>
-              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                {`${toolCount()}${bioT("toolsCountSuffix")}`}
-              </Text>
+              <InlineCount count={`${toolCount()}${bioT("toolsCountSuffix")}`} />
             </If>
           </View>
           <If when={!props.narrow}>
@@ -220,7 +219,7 @@ export function BioContextDetailPane(props: BioContextDetailPaneProps) {
             <If when={truncated()}><Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>{bioT("toolsTruncatedHint")}</Text></If>
           </If>
         </View>
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: SPACE.sm, paddingTop: SPACE.xs }}>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: SPACE.sm, paddingTop: SPACE.md, borderTopWidth: 1, borderTopColor: palette().border }}>
           <If when={Boolean(sourceUrl)}>
             <V2Button testID="biocontext-detail-source-btn" variant="ghost" size="sm" onPress={() => openSafePreviewLink(sourceUrl)}>{bioT("viewSourceCode")}</V2Button>
           </If>

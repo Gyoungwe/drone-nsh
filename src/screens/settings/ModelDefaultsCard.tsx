@@ -39,7 +39,7 @@ export function ModelDefaultsCard(props: ModelDefaultsCardProps) {
                 opt ? <ProviderLogo providerId={opt.value} name={opt.group ?? opt.label} size={16} /> : null
               }
               renderItem={(opt) => (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 7, minWidth: 0 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 }}>
                   <ProviderLogo providerId={opt.value} name={opt.group ?? opt.label} size={16} />
                   <Text
                     style={{
@@ -81,7 +81,7 @@ export function ModelDefaultsCard(props: ModelDefaultsCardProps) {
                 opt ? <ProviderLogo providerId={opt.value} name={opt.group ?? opt.label} size={16} /> : null
               }
               renderItem={(opt) => (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 7, minWidth: 0 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 }}>
                   <ProviderLogo providerId={opt.value} name={opt.group ?? opt.label} size={16} />
                   <Text
                     style={{

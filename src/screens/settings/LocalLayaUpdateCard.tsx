@@ -284,7 +284,7 @@ export function LocalLayaUpdateCard(props: LocalLayaUpdateCardProps) {
                 </Text>
               }
             >
-              <View testID="laya-tech-details-body" style={{ gap: 4, paddingTop: 4, paddingLeft: 14 }}>
+              <View testID="laya-tech-details-body" style={{ gap: 4, paddingTop: 4, paddingLeft: 16 }}>
                 <If when={Boolean(props.localLaya?.installedSha256Short)}>
                   <Text
                     testID="laya-sha-tag"

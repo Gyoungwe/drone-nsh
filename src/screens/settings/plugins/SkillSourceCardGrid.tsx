@@ -5,7 +5,7 @@ import type {
   SkillCatalogSourceId,
   SkillCatalogSourceInfo,
 } from "../../../client";
-import { InlineBanner, MetaTag, PressableRow, StatusChip, V2Button } from "../../../primitives";
+import { InlineBanner, InlineCount, MetaTag, PressableRow, StatusChip, UiIcon, V2Button } from "../../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../../theme";
 import { DEFAULT_SKILL_CATALOG_SOURCES } from "../SkillCatalogBrowseParts";
 import { SkillCatalogModal } from "../SkillCatalogModal";
@@ -71,7 +71,7 @@ export function SkillSourceCardGrid(props: SkillSourceCardGridProps) {
     <View testID="skill-source-card-grid" style={{ gap: SPACE.lg }}>
       <View style={wrap}>
         <Text style={type("lg", palette().ink, true)}>{bioT("skillSourcesHeading")}</Text>
-        <Text style={note()}>{primarySources().length}</Text>
+        <InlineCount count={primarySources().length} />
         <View style={grow} />
         <Text style={type("xs", palette().inkSubtle)}>{bioT("skillSourcesSubtitle")}</Text>
       </View>
@@ -105,7 +105,10 @@ export function SkillSourceCardGrid(props: SkillSourceCardGridProps) {
                 style={{ padding: SPACE.lg, gap: SPACE.sm, flexGrow: 1 }}
               >
                 <View style={{ ...wrap, justifyContent: "space-between", gap: SPACE.smOptical }}>
-                  <MetaTag tone="accent">{src().direction || bioT("skillSourcesHeading")}</MetaTag>
+                  <View style={{ ...row, gap: SPACE.smOptical, flexShrink: 1, minWidth: 0 }}>
+                    <UiIcon name="book-open" size={14} color={palette().primary} />
+                    <MetaTag tone="accent">{src().direction || bioT("skillSourcesHeading")}</MetaTag>
+                  </View>
                   <View style={{ ...row, gap: SPACE.xs }}>
                     <If when={Boolean(src().archived)}>
                       <StatusChip testID={`skill-source-archived-${src().id}`} tone="idle">
@@ -116,7 +119,7 @@ export function SkillSourceCardGrid(props: SkillSourceCardGridProps) {
                   </View>
                 </View>
 
-                <Text style={{ fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "600", color: palette().ink }}>
+                <Text style={{ fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
                   {src().label}
                 </Text>
 
@@ -125,7 +128,7 @@ export function SkillSourceCardGrid(props: SkillSourceCardGridProps) {
                 </Text>
               </PressableRow>
 
-              <View style={{ ...row, justifyContent: "space-between", paddingHorizontal: SPACE.lg, paddingBottom: SPACE.md }}>
+              <View style={{ ...row, justifyContent: "space-between", paddingHorizontal: SPACE.lg, paddingVertical: SPACE.sm, borderTopWidth: 1, borderTopColor: palette().border }}>
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}>
                   {src().repo}
                 </Text>
