@@ -6,7 +6,7 @@ import { resolveReadableArtifactPath } from "../../app/artifact-path-resolver";
 import type { DroneClient } from "../../client";
 import { isLibraryScriptPath } from "../../app/use-global-asset-index";
 import { language } from "../../i18n";
-import { palette, RADIUS, type SemanticChipTone } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY, type SemanticChipTone } from "../../theme";
 import {
   type BareFilenameResolver,
   CHAT_PATH_EXT_PATTERN,
@@ -265,35 +265,35 @@ export function InlineEntityChip(props: InlineEntityChipProps) {
         borderRadius: RADIUS.overlay,
         borderWidth: 1,
         borderColor: palette().borderStrong,
-        padding: 10,
-        gap: 5,
+        padding: SPACE.mdOptical,
+        gap: SPACE.smOptical,
       }}
       trigger={
         <Button
           testID={`inline-entity-chip-${props.entity.id}`}
           onPress={handleOpenPress}
           style={{
-            paddingHorizontal: 6,
-            paddingVertical: 1,
+            paddingHorizontal: SPACE.smOptical,
+            paddingVertical: SPACE.xxs,
             borderRadius: RADIUS.tag,
             backgroundColor: tone().bg,
             borderWidth: 1,
             borderColor: palette().border,
             flexDirection: "row",
             alignItems: "center",
-            gap: 3,
+            gap: SPACE.xs,
           }}
         >
-          <Text style={{ fontSize: 10, fontWeight: "600", color: tone().fg }}>{meta().glyph}</Text>
-          <Text style={{ fontSize: 12, fontWeight: "500", color: tone().fg }}>{props.entity.label}</Text>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: tone().fg }}>{meta().glyph}</Text>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: tone().fg }}>{props.entity.label}</Text>
         </Button>
       }
     >
-      <View testID={`inline-entity-hover-${props.entity.id}`} style={{ gap: 4 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-          <Text style={{ fontSize: 10, fontWeight: "600", color: tone().fg }}>{`${meta().glyph} ${meta().label}`}</Text>
+      <View testID={`inline-entity-hover-${props.entity.id}`} style={{ gap: SPACE.xs }}>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.smOptical }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: tone().fg }}>{`${meta().glyph} ${meta().label}`}</Text>
           <If when={Boolean(detail()?.stat)}>
-            <Text style={{ fontSize: 10, color: palette().inkSubtle }}>{detail()?.stat ?? ""}</Text>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>{detail()?.stat ?? ""}</Text>
           </If>
         </View>
         <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink, numberOfLines: 2, textOverflow: "ellipsis" }}>
@@ -316,10 +316,10 @@ export function InlineEntityChip(props: InlineEntityChipProps) {
           testID={`inline-entity-open-${props.entity.id}`}
           onPress={handleOpenPress}
           style={{
-            marginTop: 2,
+            marginTop: SPACE.xxs,
             alignSelf: "flex-start",
-            paddingHorizontal: 8,
-            paddingVertical: 3,
+            paddingHorizontal: SPACE.sm,
+            paddingVertical: SPACE.xs,
             borderRadius: RADIUS.control,
             backgroundColor: palette().surfaceSubtle,
             borderWidth: 1,

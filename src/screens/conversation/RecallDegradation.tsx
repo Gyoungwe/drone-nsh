@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import type { ContextRecallSummary, ProcessTraceStep } from "../../client";
 import { language } from "../../i18n";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import {
   scrubSensitiveDiagnosticText,
   stripControlAndAnsiText,
@@ -159,8 +159,8 @@ export function RecallDegradationBadge(props: { readonly messageId: string }) {
     <View
       testID={`recall-degraded-badge-${props.messageId}`}
       style={{
-        paddingHorizontal: 7,
-        paddingVertical: 2,
+        paddingHorizontal: SPACE.sm,
+        paddingVertical: SPACE.xxs,
         borderRadius: RADIUS.pill,
         backgroundColor: palette().surfaceSubtle,
         borderWidth: 1,
@@ -202,8 +202,8 @@ export function RecallDegradationNotice(props: {
     <View
       testID={`recall-degraded-notice-${props.messageId}`}
       style={{
-        paddingHorizontal: 8,
-        paddingVertical: 5,
+        paddingHorizontal: SPACE.sm,
+        paddingVertical: SPACE.smOptical,
         borderRadius: RADIUS.control,
         backgroundColor: palette().surfaceSubtle,
       }}

@@ -1,6 +1,6 @@
 import { Text, View } from "nsh";
 import { ProviderLogo, Select } from "../../primitives";
-import { palette } from "../../theme";
+import { palette, SPACE } from "../../theme";
 import { ct } from "./strings";
 
 export interface ComposerModelOption {
@@ -40,7 +40,7 @@ export function ComposerModelSelect(props: ComposerModelSelectProps) {
         ) : null
       }
       renderItem={(opt) => (
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 7, minWidth: 0 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, minWidth: 0 }}>
           <ProviderLogo providerId={opt.value} name={opt.group ?? opt.label} size={16} />
           <Text
             style={{

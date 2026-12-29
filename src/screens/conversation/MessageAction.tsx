@@ -1,7 +1,7 @@
 import { Canvas, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { IconSwap, motionTransition } from "../../motion";
-import { palette, RADIUS } from "../../theme";
+import { palette, RADIUS, SPACE } from "../../theme";
 import { ct } from "./strings";
 
 type Action = "copy" | "fork" | "resend";
@@ -67,7 +67,7 @@ export function MessageAction(props: {
   const label = () => ct(`conv.${props.action}` as const);
   return (
     <View tooltip={
-      <View style={{ backgroundColor: palette().ink, borderRadius: RADIUS.tag, paddingHorizontal: 7, paddingVertical: 4 }}>
+      <View style={{ backgroundColor: palette().ink, borderRadius: RADIUS.tag, paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs }}>
         <Text style={{ fontSize: 12, color: palette().surface }}>{label()}</Text>
       </View>
     }>

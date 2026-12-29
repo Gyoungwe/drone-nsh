@@ -1,6 +1,6 @@
 import { batch, computed, Scroll, signal, Text, View, type ScrollRef } from "nsh";
 import { TextView, type TextViewProps } from "nsh/base";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { EDITORIAL_MONO_FONT, tableFade } from "../../theme/editorial-markdown";
 import { isNumericCell, readableCell } from "./table-copy";
 import type { TableSource } from "./table-source";
@@ -267,8 +267,8 @@ export function WideTable(props: WideTableProps) {
                           style={{
                             width: widths()[c()],
                             flexShrink: 0,
-                            paddingHorizontal: 10,
-                            paddingVertical: r() > 0 ? 6 : 7,
+                            paddingHorizontal: SPACE.mdOptical,
+                            paddingVertical: r() > 0 ? SPACE.smOptical : SPACE.sm,
                             borderRightWidth: c() < row().length - 1 ? 1 : 0,
                             borderRightColor: palette().border,
                           }}
@@ -315,8 +315,8 @@ export function WideTable(props: WideTableProps) {
             style={{
               flexDirection: "row",
               alignItems: "center",
-              paddingHorizontal: 2,
-              paddingVertical: 1,
+              paddingHorizontal: SPACE.xxs,
+              paddingVertical: SPACE.xxs,
               borderTopWidth: 1,
               borderTopColor: palette().border,
               backgroundColor: palette().surfaceSubtle,

@@ -2,7 +2,7 @@ import { Text, View } from "nsh";
 import type { ChatMessage } from "../../client";
 import { formatDurationCompact } from "../../text";
 import { CopyActionButton, LabelTooltip } from "../../primitives";
-import { palette, TYPOGRAPHY } from "../../theme";
+import { palette, SPACE, TYPOGRAPHY } from "../../theme";
 import { MessageAction } from "./MessageAction";
 import { ct } from "./strings";
 
@@ -37,9 +37,9 @@ export function MessageFooterActions(props: MessageFooterActionsProps) {
         flexDirection: "row",
         alignItems: "center",
         justifyContent: "space-between",
-        gap: 8,
-        paddingTop: 2,
-        paddingRight: 14,
+        gap: SPACE.sm,
+        paddingTop: SPACE.xxs,
+        paddingRight: SPACE.lg,
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>

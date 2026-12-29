@@ -243,7 +243,7 @@ export function SubagentChildView(props: SubagentChildViewProps) {
                       </Text>
                       <Text
                         style={{
-                          fontSize: 10,
+                          fontSize: TYPOGRAPHY.fontSize.dense,
                           color: palette().inkSubtle,
                           fontVariant: [...TYPOGRAPHY.tabularNums],
                         }}

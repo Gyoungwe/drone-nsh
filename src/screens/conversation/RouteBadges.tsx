@@ -246,10 +246,10 @@ export function BadgeStrip(props: { readonly items: readonly RouteBadge[]; reado
       style={{
         flexDirection: "row",
         flexWrap: "wrap",
-        gap: 5,
+        gap: SPACE.smOptical,
         minWidth: 0,
         maxWidth: "100%",
-        paddingBottom: 2,
+        paddingBottom: SPACE.xxs,
       }}
     >
       <Each of={props.items} key={(item) => item.label}>
@@ -317,7 +317,7 @@ export function RouteBadges(props: { steps: readonly ProcessTraceStep[]; bot?: s
         flexDirection: "row",
         alignItems: "center",
         flexWrap: "wrap",
-        gap: 5,
+        gap: SPACE.smOptical,
         flexShrink: 1,
         minWidth: 0,
         maxWidth: "100%",

@@ -6,7 +6,7 @@ import { stripComputerUseBannerMarkers } from "./computer-use-banner-parser";
 import { HorizonStreamBar } from "../../motion";
 import { Fold, MetaTag } from "../../primitives";
 import { formatDurationCompact } from "../../text";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { createProcessHeaderLayout, headerBadges, ProcessHeader } from "./ProcessHeader";
 import { RecallDegradationNotice, resolveRecallDegradation } from "./RecallDegradation";
 import { BadgeStrip, domainDisplayName, routeName } from "./RouteBadges";
@@ -279,7 +279,7 @@ export function MessageProcessCard(props: MessageProcessCardProps) {
                       height: 6,
                       borderRadius: RADIUS.pill,
                       backgroundColor: stepStatusColor(step().status),
-                      marginTop: 5,
+                      marginTop: SPACE.smOptical,
                     }}
                   />
                   <MetaTag>{stepKindLabel(step().kind)}</MetaTag>
@@ -317,9 +317,9 @@ export function MessageProcessCard(props: MessageProcessCardProps) {
                         style={{
                           backgroundColor: palette().surfaceSubtle,
                           borderRadius: RADIUS.tag,
-                          paddingHorizontal: 6,
-                          paddingVertical: 3,
-                          marginTop: 2,
+                          paddingHorizontal: SPACE.smOptical,
+                          paddingVertical: SPACE.xs,
+                          marginTop: SPACE.xxs,
                         }}
                       >
                         <Text

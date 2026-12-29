@@ -12,7 +12,7 @@ import { homeStr } from "../home/strings";
 import { language } from "../../i18n";
 import { BotSelect } from "../home/BotSelect";
 import { fieldStyle, inputFocusStyle, InlineBanner, Select, V2Button } from "../../primitives";
-import { palette, RADIUS } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { AttachmentCardTray } from "./AttachmentCardTray";
 import { CommentRefChip } from "./CommentRefChip";
 import { ComposerModelSelect } from "./ComposerModelSelect";
@@ -86,7 +86,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
             paddingBottom: 6,
           }}
         >
-          <Scroll style={{ maxHeight: 240 }} contentStyle={{ gap: 3 }}>
+          <Scroll style={{ maxHeight: 240 }} contentStyle={{ gap: SPACE.xs }}>
             <Each of={commands()} key={item => item.name}>
               {item => {
                 const isSelected = () => commands()[clampedSlashIndex()]?.name === item().name;
@@ -99,8 +99,8 @@ export function ConversationComposer(props: ConversationComposerProps) {
                     alignItems: "center",
                     justifyContent: "space-between",
                     gap: 8,
-                    paddingHorizontal: 8,
-                    paddingVertical: 5,
+                    paddingHorizontal: SPACE.sm,
+                    paddingVertical: SPACE.smOptical,
                     borderRadius: RADIUS.control,
                     borderWidth: 1,
                     borderColor: isSelected() ? palette().borderStrong : "transparent",
@@ -133,8 +133,8 @@ export function ConversationComposer(props: ConversationComposerProps) {
                   </View>
                   <View
                     style={{
-                      paddingHorizontal: 6,
-                      paddingVertical: 1,
+                      paddingHorizontal: SPACE.smOptical,
+                      paddingVertical: SPACE.xxs,
                       borderRadius: RADIUS.tag,
                       borderWidth: 1,
                       borderColor: palette().border,
@@ -142,7 +142,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
                       flexShrink: 0,
                     }}
                   >
-                    <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>
                       {slashSourceBadge(item().source)}
                     </Text>
                   </View>
@@ -161,7 +161,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
               paddingHorizontal: 4,
             }}
           >
-            <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>
               {ct("conv.slashKeyHint")}
             </Text>
           </View>

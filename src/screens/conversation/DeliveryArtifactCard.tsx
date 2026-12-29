@@ -3,7 +3,7 @@ import type { DroneClient } from "../../client";
 import type { DeliverableKind } from "../../client/protocol.generated";
 import { language } from "../../i18n";
 import { ContextMenu, PressableRow, UiIcon, type ContextMenuItemSpec } from "../../primitives";
-import { palette, RADIUS, surfaceProps, TYPOGRAPHY, type SemanticChipTone } from "../../theme";
+import { palette, RADIUS, SPACE, surfaceProps, TYPOGRAPHY, type SemanticChipTone } from "../../theme";
 import { openLocalAttachment } from "./files";
 import {
   deliverableToInlineImage,
@@ -210,11 +210,11 @@ export function DeliveryArtifactCard(props: DeliveryArtifactCardProps) {
                       width: "100%",
                       borderWidth: 1,
                       borderColor: palette().border,
-                      paddingHorizontal: 12,
-                      paddingVertical: 10,
+                      paddingHorizontal: SPACE.md,
+                      paddingVertical: SPACE.mdOptical,
                       flexDirection: "row",
                       alignItems: "center",
-                      gap: 11,
+                      gap: SPACE.md,
                     }}
                     hoverBackground={palette().surfaceSubtle}
                     hoverStyle={{ borderColor: palette().borderStrong }}
@@ -240,7 +240,7 @@ export function DeliveryArtifactCard(props: DeliveryArtifactCardProps) {
                         strokeWidth={1.6}
                       />
                     </View>
-                    <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                    <View style={{ flex: 1, minWidth: 0, gap: SPACE.xxs }}>
                       <Text
                         testID={`delivery-card-title-${item().id}`}
                         style={{
@@ -282,9 +282,9 @@ export function DeliveryArtifactCard(props: DeliveryArtifactCardProps) {
               alignSelf: "flex-start",
               flexDirection: "row",
               alignItems: "center",
-              gap: 4,
-              paddingHorizontal: 6,
-              paddingVertical: 3,
+              gap: SPACE.xs,
+              paddingHorizontal: SPACE.smOptical,
+              paddingVertical: SPACE.xs,
             }}
           >
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>

@@ -3,7 +3,7 @@ import { Input } from "nsh/base";
 import type { AskQuestionItem, AskRequest } from "../../client";
 import { language } from "../../i18n";
 import { Checkbox, fieldStyle, inputFocusStyle, MetaTag, PressableRow, V2Button } from "../../primitives";
-import { palette, RADIUS } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { ct } from "./strings";
 
 const ASK_INVISIBLE_CHARS_RE =
@@ -138,7 +138,7 @@ export function InlineAskCard(props: InlineAskCardProps) {
     <View testID={props.testID ?? "ask-card-" + props.request.requestId} style={{ gap: 12 }}>
       <Scroll
         style={{ maxHeight: Math.max(260, Math.min(480, windowSize().height - 230)) }}
-        contentStyle={{ gap: 14, paddingRight: 2 }}
+        contentStyle={{ gap: SPACE.lg, paddingRight: SPACE.xxs }}
       >
         <If when={shouldShowAskCardTitle(props.request)}>
           <Text
@@ -293,7 +293,7 @@ export function InlineAskCard(props: InlineAskCardProps) {
           >
             {language() === "zh" ? "上一页" : "Previous"}
           </V2Button>
-          <Text style={{ fontSize: 12, color: palette().inkMuted }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
             {start() / perPage() + 1 + "/" + pages()}
           </Text>
         </If>

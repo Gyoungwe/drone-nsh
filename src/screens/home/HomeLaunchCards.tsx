@@ -1,8 +1,8 @@
 import { Text, View } from "nsh";
 import type { LiteratureRecord, SessionSummary } from "../../client/types";
 import { language } from "../../i18n";
+import { formatBadgeCount, MetaTag, PressableRow, UiIcon } from "../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
-import { formatBadgeCount, PressableRow } from "../../primitives";
 import { sessionTitle } from "../conversation/layout";
 
 export interface HomeLaunchCardsProps {
@@ -18,10 +18,12 @@ export interface HomeLaunchCardsProps {
 }
 
 /**
- * 3 restrained academic serif-title launch cards seated below the centered Home composer:
- * 1) Continue Research (latest active session + running dot)
- * 2) Knowledge & Playbooks (pending proposals soft count + quick entry)
- * 3) Literature Shelf (recent paper title + count + quick entry)
+ * 3 restrained academic serif-title launch cards seated below the centered Home composer
+ * in a uniform 3-band layout (micro category + quiet RADIUS.tag badge, editorial title +
+ * 2-line description, 1px hairline footer with tabular metadata + action):
+ * 1) Continue Research (latest active session + status tag)
+ * 2) Knowledge & Playbooks (pending proposals MetaTag + quick entry)
+ * 3) Literature Shelf (recent paper title + tabular count + quick entry)
  */
 export function HomeLaunchCards(props: HomeLaunchCardsProps) {
   const isZh = () => language() === "zh";
@@ -35,12 +37,68 @@ export function HomeLaunchCards(props: HomeLaunchCardsProps) {
     backgroundColor: palette().paperTint,
     ...(isStacked() ? { width: "100%" as const, minWidth: 0 } : { flex: 1, minWidth: 196 }),
     borderRadius: RADIUS.panel,
-    borderWidth: 0,
+    borderWidth: 1,
+    borderColor: palette().border,
     paddingHorizontal: SPACE.lg,
     paddingVertical: SPACE.md,
-    gap: SPACE.smOptical,
+    gap: SPACE.mdOptical,
     alignItems: "flex-start" as const,
+    justifyContent: "space-between" as const,
   });
+
+  const topBandStyle = () => ({
+    flexDirection: "row" as const,
+    alignItems: "center" as const,
+    justifyContent: "space-between" as const,
+    width: "100%" as const,
+    gap: SPACE.sm,
+  });
+
+  const categoryLabelStyle = () => ({
+    fontSize: TYPOGRAPHY.fontSize.dense,
+    fontWeight: "500" as const,
+    color: palette().inkSubtle,
+  });
+
+  const bodyBandStyle = () => ({
+    flex: 1,
+    width: "100%" as const,
+    gap: SPACE.xs,
+  });
+
+  const titleStyle = () => ({
+    fontFamily: "Georgia",
+    fontSize: TYPOGRAPHY.fontSize.md,
+    fontWeight: "600" as const,
+    color: palette().ink,
+  });
+
+  const descStyle = () => ({
+    fontSize: TYPOGRAPHY.fontSize.xs,
+    lineHeight: 18,
+    color: palette().inkMuted,
+    numberOfLines: 2,
+    textOverflow: "ellipsis" as const,
+  });
+
+  const footerBandStyle = () => ({
+    flexDirection: "row" as const,
+    alignItems: "center" as const,
+    justifyContent: "space-between" as const,
+    width: "100%" as const,
+    gap: SPACE.sm,
+    paddingTop: SPACE.sm,
+    borderTopWidth: 1,
+    borderTopColor: palette().border,
+  });
+
+  const footerMetaStyle = () => ({
+    fontSize: TYPOGRAPHY.fontSize.dense,
+    color: palette().inkSubtle,
+    fontVariant: [...TYPOGRAPHY.tabularNums],
+  });
+
+  const sessionEnabled = () => Boolean(latestSession() && props.onOpenSession);
 
   return (
     <View
@@ -57,54 +115,63 @@ export function HomeLaunchCards(props: HomeLaunchCardsProps) {
       <PressableRow
         testID={latestSession() ? `home-resume-${latestSession()!.id}` : "home-card-continue"}
         radius={RADIUS.panel}
-        disabled={!latestSession() || !props.onOpenSession}
+        disabled={!sessionEnabled()}
         onPress={() => {
           const s = latestSession();
           if (s) props.onOpenSession?.(s.id);
         }}
         style={cardBaseStyle()}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", width: "100%", gap: 6 }}>
-          <Text
-            style={{
-              fontFamily: "Georgia",
-              fontSize: TYPOGRAPHY.fontSize.md,
-              fontWeight: "600",
-              color: palette().ink,
-            }}
-          >
-            {isZh() ? "继续研究" : "Continue Research"}
-          </Text>
+        <View style={topBandStyle()}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
+            <UiIcon name="message-square" size={12} color={palette().inkSubtle} strokeWidth={1.7} />
+            <Text style={categoryLabelStyle()}>
+              {isZh() ? "研究会话" : "Session"}
+            </Text>
+          </View>
           <If when={Boolean(latestSession())}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-              <View
-                style={{
-                  width: 6,
-                  height: 6,
-                  borderRadius: RADIUS.pill,
-                  backgroundColor: latestSession()?.running ? palette().ok : palette().idle,
-                }}
-              />
-              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
-                {latestSession()?.running
-                  ? (isZh() ? "运行中" : "Running")
-                  : (isZh() ? "最近活跃" : "Recent")}
-              </Text>
-            </View>
+            <MetaTag framed={true} tone={latestSession()?.running ? "accent" : "default"}>
+              {latestSession()?.running
+                ? (isZh() ? "运行中" : "Running")
+                : (isZh() ? "最近活跃" : "Recent")}
+            </MetaTag>
           </If>
         </View>
-        <Text
-          style={{
-            fontSize: TYPOGRAPHY.fontSize.xs,
-            color: palette().inkMuted,
-            numberOfLines: 2,
-            textOverflow: "ellipsis",
-          }}
-        >
-          {latestSession()
-            ? sessionTitle(latestSession()!.title)
-            : (isZh() ? "在上方输入科研问题，立即开启首条研究对话" : "Enter a research question above to begin")}
-        </Text>
+
+        <View style={bodyBandStyle()}>
+          <Text style={titleStyle()}>
+            {isZh() ? "继续研究" : "Continue Research"}
+          </Text>
+          <Text style={descStyle()}>
+            {latestSession()
+              ? sessionTitle(latestSession()!.title)
+              : (isZh() ? "在上方输入科研问题，立即开启首条研究对话" : "Enter a research question above to begin")}
+          </Text>
+        </View>
+
+        <View style={footerBandStyle()}>
+          <Text style={footerMetaStyle()}>
+            {latestSession()
+              ? (isZh()
+                ? `${formatBadgeCount(latestSession()!.messageCount).full} 条消息`
+                : `${formatBadgeCount(latestSession()!.messageCount).full} msgs`)
+              : (isZh() ? "暂无活跃会话" : "No active session")}
+          </Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xxs }}>
+            <Text
+              style={{
+                fontSize: TYPOGRAPHY.fontSize.dense,
+                fontWeight: "500",
+                color: sessionEnabled() ? palette().primary : palette().inkSubtle,
+              }}
+            >
+              {latestSession() ? (isZh() ? "继续" : "Resume") : (isZh() ? "上方发起" : "Start above")}
+            </Text>
+            <If when={sessionEnabled()}>
+              <UiIcon name="chevron-right" size={12} color={palette().primary} strokeWidth={1.8} />
+            </If>
+          </View>
+        </View>
       </PressableRow>
 
       {/* Card 2: Knowledge & Playbooks */}
@@ -115,56 +182,54 @@ export function HomeLaunchCards(props: HomeLaunchCardsProps) {
         onPress={() => props.onOpenKnowledge?.()}
         style={cardBaseStyle()}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", width: "100%", gap: 6 }}>
-          <Text
-            style={{
-              fontFamily: "Georgia",
-              fontSize: TYPOGRAPHY.fontSize.md,
-              fontWeight: "600",
-              color: palette().ink,
-            }}
-          >
-            {isZh() ? "知识库与手册" : "Knowledge & Playbooks"}
-          </Text>
+        <View style={topBandStyle()}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
+            <UiIcon name="book-open" size={12} color={palette().inkSubtle} strokeWidth={1.7} />
+            <Text style={categoryLabelStyle()}>
+              {isZh() ? "知识沉淀" : "Knowledge"}
+            </Text>
+          </View>
           <If when={pendingCount() > 0}>
-            <View
-              testID="home-knowledge-pending-badge"
-              style={{
-                paddingHorizontal: SPACE.smOptical,
-                paddingVertical: SPACE.xxs,
-                borderRadius: RADIUS.pill,
-
-              }}
-            >
-              <Text
-                style={{
-                  fontSize: TYPOGRAPHY.fontSize.xs,
-                  fontWeight: "600",
-                  color: palette().accent,
-                  fontVariant: [...TYPOGRAPHY.tabularNums],
-                }}
-              >
-                {isZh() ? `${pendingCount()} 待审` : `${pendingCount()} pending`}
-              </Text>
-            </View>
+            <MetaTag testID="home-knowledge-pending-badge" tone="warn">
+              {isZh() ? `${pendingCount()} 待审` : `${pendingCount()} pending`}
+            </MetaTag>
           </If>
         </View>
-        <Text
-          style={{
-            fontSize: TYPOGRAPHY.fontSize.xs,
-            color: palette().inkMuted,
-            numberOfLines: 2,
-            textOverflow: "ellipsis",
-          }}
-        >
-          {pendingCount() > 0
-            ? (isZh()
-              ? `有 ${pendingCount()} 篇知识库正文改写待审阅`
-              : `${pendingCount()} knowledge base rewrites awaiting review`)
-            : (isZh()
-              ? "浏览研究笔记、实验方案与共享记忆手册"
-              : "Browse research notes, protocols, and shared memory")}
-        </Text>
+
+        <View style={bodyBandStyle()}>
+          <Text style={titleStyle()}>
+            {isZh() ? "知识库与手册" : "Knowledge & Playbooks"}
+          </Text>
+          <Text style={descStyle()}>
+            {pendingCount() > 0
+              ? (isZh()
+                ? `有 ${pendingCount()} 篇知识库正文改写待审阅`
+                : `${pendingCount()} knowledge base rewrites awaiting review`)
+              : (isZh()
+                ? "浏览研究笔记、实验方案与共享记忆手册"
+                : "Browse research notes, protocols, and shared memory")}
+          </Text>
+        </View>
+
+        <View style={footerBandStyle()}>
+          <Text style={footerMetaStyle()}>
+            {isZh() ? "笔记 · 手册" : "Notes · Playbooks"}
+          </Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xxs }}>
+            <Text
+              style={{
+                fontSize: TYPOGRAPHY.fontSize.dense,
+                fontWeight: "500",
+                color: props.onOpenKnowledge ? palette().primary : palette().inkSubtle,
+              }}
+            >
+              {isZh() ? "打开" : "Open"}
+            </Text>
+            <If when={Boolean(props.onOpenKnowledge)}>
+              <UiIcon name="chevron-right" size={12} color={palette().primary} strokeWidth={1.8} />
+            </If>
+          </View>
+        </View>
       </PressableRow>
 
       {/* Card 3: Literature Shelf */}
@@ -175,43 +240,56 @@ export function HomeLaunchCards(props: HomeLaunchCardsProps) {
         onPress={() => props.onOpenLiterature?.()}
         style={cardBaseStyle()}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", width: "100%", gap: 6 }}>
-          <Text
-            style={{
-              fontFamily: "Georgia",
-              fontSize: TYPOGRAPHY.fontSize.md,
-              fontWeight: "600",
-              color: palette().ink,
-            }}
-          >
-            {isZh() ? "文献书架" : "Literature Shelf"}
-          </Text>
-          <If when={(props.paperCount ?? 0) > 0}>
-            <Text
-              style={{
-                fontSize: TYPOGRAPHY.fontSize.xs,
-                color: palette().inkSubtle,
-                fontVariant: [...TYPOGRAPHY.tabularNums],
-              }}
-            >
-              {isZh() ? `${formatBadgeCount(props.paperCount ?? 0).full} 篇` : `${formatBadgeCount(props.paperCount ?? 0).full} papers`}
+        <View style={topBandStyle()}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
+            <UiIcon name="bookmark" size={12} color={palette().inkSubtle} strokeWidth={1.7} />
+            <Text style={categoryLabelStyle()}>
+              {isZh() ? "文献资料" : "Literature"}
             </Text>
+          </View>
+          <If when={Boolean(props.recentPaper?.year)}>
+            <MetaTag framed={true}>
+              {String(props.recentPaper!.year)}
+            </MetaTag>
           </If>
         </View>
-        <Text
-          style={{
-            fontSize: TYPOGRAPHY.fontSize.xs,
-            color: palette().inkMuted,
-            numberOfLines: 2,
-            textOverflow: "ellipsis",
-          }}
-        >
-          {props.recentPaper
-            ? `${props.recentPaper.title}${props.recentPaper.year ? ` (${props.recentPaper.year})` : ""}`
-            : (isZh()
-              ? "打开文献书架，检索论文与双语 PDF 批注"
-              : "Open literature shelf to read and annotate PDFs")}
-        </Text>
+
+        <View style={bodyBandStyle()}>
+          <Text style={titleStyle()}>
+            {isZh() ? "文献书架" : "Literature Shelf"}
+          </Text>
+          <Text style={descStyle()}>
+            {props.recentPaper
+              ? props.recentPaper.title
+              : (isZh()
+                ? "打开文献书架，检索论文与双语 PDF 批注"
+                : "Open literature shelf to read and annotate PDFs")}
+          </Text>
+        </View>
+
+        <View style={footerBandStyle()}>
+          <Text style={footerMetaStyle()}>
+            {(props.paperCount ?? 0) > 0
+              ? (isZh()
+                ? `${formatBadgeCount(props.paperCount ?? 0).full} 篇`
+                : `${formatBadgeCount(props.paperCount ?? 0).full} papers`)
+              : (isZh() ? "尚未收录文献" : "Shelf empty")}
+          </Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xxs }}>
+            <Text
+              style={{
+                fontSize: TYPOGRAPHY.fontSize.dense,
+                fontWeight: "500",
+                color: props.onOpenLiterature ? palette().primary : palette().inkSubtle,
+              }}
+            >
+              {isZh() ? "浏览" : "Browse"}
+            </Text>
+            <If when={Boolean(props.onOpenLiterature)}>
+              <UiIcon name="chevron-right" size={12} color={palette().primary} strokeWidth={1.8} />
+            </If>
+          </View>
+        </View>
       </PressableRow>
     </View>
   );

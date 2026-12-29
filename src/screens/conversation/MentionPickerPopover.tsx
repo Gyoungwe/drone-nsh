@@ -10,7 +10,7 @@ import {
 } from "../../app/use-global-asset-index";
 import { language } from "../../i18n";
 import { PressableRow, UiIcon, V2Button, type UiIconName } from "../../primitives";
-import { palette, RADIUS, type SemanticChipTone } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY, type SemanticChipTone } from "../../theme";
 
 const KIND_CYCLE: readonly (MentionAssetKind | null)[] = [null, ...MENTION_ASSET_KINDS];
 
@@ -172,7 +172,7 @@ export function MentionPickerPopover(props: MentionPickerPopoverProps) {
             <Each of={props.groups} key={(g) => g.kind}>
               {(group) => (
                 <View testID={`mention-group-${group().kind}`} style={{ gap: 2 }}>
-                  <Text style={{ fontSize: 10, fontWeight: "600", color: palette().inkSubtle, paddingHorizontal: 6 }}>
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().inkSubtle, paddingHorizontal: SPACE.smOptical }}>
                     {mentionKindLabel(group().kind, zh())}
                   </Text>
                   <Each of={group().items} key={(item) => item.id}>
@@ -187,9 +187,9 @@ export function MentionPickerPopover(props: MentionPickerPopoverProps) {
                             flexDirection: "row",
                             alignItems: "center",
                             justifyContent: "space-between",
-                            gap: 8,
-                            paddingHorizontal: 8,
-                            paddingVertical: 5,
+                            gap: SPACE.sm,
+                            paddingHorizontal: SPACE.sm,
+                            paddingVertical: SPACE.smOptical,
                             borderWidth: 1,
                             borderColor: isActive() ? palette().borderStrong : "transparent",
                             backgroundColor: isActive() ? palette().surfaceHover : "transparent",
@@ -214,15 +214,15 @@ export function MentionPickerPopover(props: MentionPickerPopoverProps) {
                                 {item().label}
                               </Text>
                               <If when={Boolean(item().subtitle)}>
-                                <Text style={{ fontSize: 10, color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                                <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
                                   {item().subtitle ?? ""}
                                 </Text>
                               </If>
                             </View>
                           </View>
                           <If when={Boolean(item().badge)}>
-                            <View style={{ paddingHorizontal: 6, paddingVertical: 1, borderRadius: RADIUS.tag, backgroundColor: palette().surfaceSubtle, flexShrink: 0 }}>
-                              <Text style={{ fontSize: 10, color: palette().inkSubtle }}>{item().badge ?? ""}</Text>
+                            <View style={{ paddingHorizontal: SPACE.smOptical, paddingVertical: SPACE.xxs, borderRadius: RADIUS.tag, backgroundColor: palette().surfaceSubtle, flexShrink: 0 }}>
+                              <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>{item().badge ?? ""}</Text>
                             </View>
                           </If>
                         </PressableRow>
@@ -235,8 +235,8 @@ export function MentionPickerPopover(props: MentionPickerPopoverProps) {
           </Scroll>
         </If>
 
-        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingTop: 2, paddingHorizontal: 4 }}>
-          <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
+        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingTop: SPACE.xxs, paddingHorizontal: SPACE.xs }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>
             {zh() ? "↑/↓ 选择 · Tab 切分组 · Enter 插入 · Esc 关闭" : "↑/↓ Select · Tab Group · Enter Insert · Esc Close"}
           </Text>
         </View>
