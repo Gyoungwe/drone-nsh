@@ -19,6 +19,7 @@ import {
 import { mergeMemoryItems } from "../screens/knowledge/SharedMemoryItemRow";
 import { isSameNormalizedProjectPath } from "../screens/shell/memory-proposal-scope";
 import { syncBotAvatarPrefsFromHost } from "../theme/bot-avatar-prefs";
+import { uiOverridesStore } from "./ui-overrides-store";
 import {
   extractLoggedInAccountLabel,
   pickEnabledModelId,
@@ -150,6 +151,8 @@ export function hydrateAppClient(opts: {
       );
     });
   });
+
+  void uiOverridesStore.load(nextClient, state.activeCwd().trim() || undefined);
 
   // Background async wave: never blocks sidebar sessions, projects, or composer.
   if (nextClient.statusBar) {

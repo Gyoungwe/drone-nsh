@@ -1,3 +1,4 @@
+import { droneAccentPaletteOverride, getBotanicalAccentSpec } from "./accent-palettes";
 import { droneThemePreset, getPaletteForPreset, type DroneThemePreset } from "./presets";
 
 /**
@@ -30,7 +31,8 @@ export const ACCENT_SOFT: Readonly<Record<DroneThemePreset, string>> = {
 };
 
 export function accentSoft(preset: DroneThemePreset = droneThemePreset()): string {
-  return ACCENT_SOFT[preset];
+  const accent = droneAccentPaletteOverride();
+  return accent ? getBotanicalAccentSpec(accent).accentSoft : ACCENT_SOFT[preset];
 }
 
 export function capsuleTones(preset: DroneThemePreset = droneThemePreset()): CapsuleTones {

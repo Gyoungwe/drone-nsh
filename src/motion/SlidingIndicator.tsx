@@ -16,6 +16,8 @@ export interface SlidingIndicatorProps {
   color: string;
   /** Height in points (default: 1.5 for underline, 26 for pill, 18 for bar). */
   height?: number;
+  /** Optional corner radius override for `variant === "pill"` (defaults to `height / 2` full pill). */
+  radius?: number;
   /** Optional vertical offset from bottom (underline) or top (pill). */
   insetY?: number;
   testID?: string;
@@ -36,11 +38,11 @@ export interface SlidingIndicatorProps {
 export function SlidingIndicator(props: SlidingIndicatorProps) {
   const variant = props.variant ?? "underline";
   const height = props.height ?? (variant === "underline" ? 1.5 : variant === "bar" ? 18 : 26);
-  const cap = height / 2;
+  const cap = Math.min(height / 2, props.radius ?? height / 2);
 
   const target = () => {
     const w = Math.max(1, props.width);
-    if (variant === "pill") return { translateX: props.x, scaleX: Math.max(0, w - height) };
+    if (variant === "pill") return { translateX: props.x, scaleX: Math.max(0, w - cap * 2) };
     if (variant === "bar") return { translateY: props.y ?? 0 };
     return { translateX: props.x, scaleX: w };
   };

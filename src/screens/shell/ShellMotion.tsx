@@ -26,8 +26,11 @@ export type RailRouteId = (typeof RAIL_ROUTE_IDS)[number];
  * Pure vertical Y offset for the 52px `SidebarIconRail` active bar indicator.
  * Derived directly from `NAV_ROUTES` so all rail items stay aligned with zero drift.
  */
-export function computeRailIndicatorY(route: ShellRoute): number | null {
-  const index = (RAIL_ROUTE_IDS as readonly string[]).indexOf(route);
+export function computeRailIndicatorY(
+  route: ShellRoute,
+  routeIds: readonly string[] = RAIL_ROUTE_IDS,
+): number | null {
+  const index = routeIds.indexOf(route);
   if (index < 0) return null;
   const stride = RAIL_BUTTON_SIZE + RAIL_BUTTON_GAP;
   const centerInset = Math.round((RAIL_BUTTON_SIZE - RAIL_INDICATOR_HEIGHT) / 2);

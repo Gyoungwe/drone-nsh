@@ -13,10 +13,12 @@ import { ShelfListHeader } from "./ShelfListHeader";
 import { settingsT } from "./strings";
 import { iaT } from "./strings-ia";
 import { SystemPrefsCard } from "./SystemPrefsCard";
+import { WorkbenchCustomizeCard } from "./WorkbenchCustomizeCard";
 
 export interface AppearanceSectionProps {
   readonly client: DroneClient;
   readonly active?: boolean;
+  readonly activeProjectCwd?: string;
   readonly autoCompact: boolean;
   readonly compactionMaxTriggerTokens?: number | null;
   readonly permissionMode: DroneSettingsSnapshot["permissionMode"];
@@ -85,6 +87,7 @@ export function AppearanceSection(props: AppearanceSectionProps) {
         subtitle={iaT("appearanceSubtitle")}
       />
       <SystemPrefsCard hideHeader onLanguageChange={handleLanguage} />
+      <WorkbenchCustomizeCard client={props.client} activeProjectCwd={props.activeProjectCwd} />
       <BotAvatarStyleCard client={props.client} active={props.active} />
       <ComputerUseSettingsCard client={props.client} />
 

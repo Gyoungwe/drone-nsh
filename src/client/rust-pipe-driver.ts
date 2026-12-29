@@ -1,6 +1,7 @@
 import { DEFAULT_HELLO_TIMEOUT_MS, PROTOCOL_VERSION, type HostToClientFrame } from "./protocol.generated";
 import { batchListener, renderPdfPagesAsync, resolveInvokeTimeoutMs, sendFrame as send, spawnHost } from "./rust-pipe-helpers";
 import { createHarnessConfigRpcApi } from "./harness-config-client";
+import { createUiOverridesRpcApi } from "./ui-overrides-client";
 import { createResearchLedgerRpcApi } from "./research-ledger-client";
 import { createResearchPlanRpcApi } from "./research-plan-client";
 import { createCalendarRpcApi } from "./calendar-client";
@@ -358,8 +359,7 @@ export class RustPipeDriver implements DroneClient {
     updateSkill: (...args) => this.invoke("settings.updateSkill", args),
     checkSkillRepoUpdates: () => this.invoke("settings.checkSkillRepoUpdates", []),
     updateSkillRepo: (repo) => this.invoke("settings.updateSkillRepo", [repo]),
-    translateSkills: (input) =>
-      this.invoke("settings.translateSkills", input !== undefined ? [input] : []),
+    translateSkills: (input) => this.invoke("settings.translateSkills", input !== undefined ? [input] : []),
     browseSkillCatalog: (params) => this.invoke("settings.browseSkillCatalog", params !== undefined ? [params] : []),
     cleanupIdleCapability: (input) => this.invoke("settings.cleanupIdleCapability", [input]),
     installSkill: (params) => this.invoke("settings.installSkill", [params]),
@@ -391,6 +391,7 @@ export class RustPipeDriver implements DroneClient {
   readonly slides = createSlidesRpcApi((method, args) => this.invoke(method, args));
   readonly plugins = createPluginsClient((method, args) => this.invoke(method, args));
   readonly harnessConfig = createHarnessConfigRpcApi((method, args) => this.invoke(method, args));
+  readonly uiOverrides = createUiOverridesRpcApi((method, args) => this.invoke(method, args));
   readonly researchLedger = createResearchLedgerRpcApi((method, args) => this.invoke(method, args));
   readonly researchPlans = createResearchPlanRpcApi((method, args) => this.invoke(method, args));
   readonly calendar = createCalendarRpcApi((method, args) => this.invoke(method, args));

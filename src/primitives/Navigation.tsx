@@ -30,6 +30,8 @@ export interface SegmentedProps<T extends string = string> {
   onChange: (value: T) => void;
   label: string;
   size?: "sm" | "md";
+  /** Visual geometry: `"pill"` (default 999px capsule) or `"control"` (8px outer / 6px active concentric). */
+  shape?: "pill" | "control";
   fullWidth?: boolean;
   testID?: string;
 }
@@ -46,6 +48,8 @@ export interface SegmentedProps<T extends string = string> {
 export function Segmented<T extends string = string>(props: SegmentedProps<T>) {
   const height = () => ((props.size ?? "md") === "sm" ? CONTROL_HEIGHT.xs : CONTROL_HEIGHT.sm);
   const iconSize = () => ((props.size ?? "md") === "sm" ? 13 : 14);
+  const outerRadius = () => (props.shape === "control" ? RADIUS.control : RADIUS.pill);
+  const innerRadius = () => (props.shape === "control" ? RADIUS.tag : RADIUS.pill);
   const denseFullWidth = () => Boolean(props.fullWidth && props.options.length >= 6);
   const frames = signal<Record<string, SegmentFrame>>({});
   const activeFrame = () => frames()[props.value];
@@ -60,7 +64,7 @@ export function Segmented<T extends string = string>(props: SegmentedProps<T>) {
         alignItems: "center",
         alignSelf: props.fullWidth ? "stretch" : "flex-start",
         backgroundColor: palette().surfaceSubtle,
-        borderRadius: RADIUS.pill,
+        borderRadius: outerRadius(),
         borderWidth: SEGMENTED_BORDER,
         borderColor: palette().border,
         padding: 2,
@@ -71,6 +75,7 @@ export function Segmented<T extends string = string>(props: SegmentedProps<T>) {
         {(f) => (
           <SlidingIndicator
             variant="pill"
+            radius={props.shape === "control" ? RADIUS.tag : undefined}
             x={f().x - SEGMENTED_BORDER}
             width={f().width}
             height={f().height}
@@ -102,7 +107,7 @@ export function Segmented<T extends string = string>(props: SegmentedProps<T>) {
                 minWidth: 0,
                 minHeight: height() - 4,
                 paddingHorizontal: denseFullWidth() ? SPACE.xs : props.fullWidth ? SPACE.smOptical : SPACE.mdOptical,
-                borderRadius: RADIUS.pill,
+                borderRadius: innerRadius(),
                 flexDirection: "row",
                 alignItems: "center",
                 justifyContent: "center",

@@ -95,7 +95,6 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
     const scope = `${props.mode ?? ""}|${props.activeProjectCwd ?? ""}|${props.sessionId ?? ""}`;
     if (scope !== lastPreviewScope) { lastPreviewScope = scope; remotePreviewSeq += 1; localLinkPreview.set(null); localRemotePreview.set(null); }
   });
-  const currentTab = (): InspectorTabId => props.activeTab ?? internalTab();
   const selectTab = (tab: InspectorTabId) => { internalTab.set(tab); props.onTabChange?.(tab); };
   const fileTree = createInspectorFileTree({
     getWorkspacePath: () => props.workspacePath, onSelectFile: (entry) => props.onSelectFile?.(entry),
@@ -127,6 +126,14 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
     Boolean(props.isRunning) || Boolean(resolveVisibleStageSummary(props.stageSummary, props.isRunning)) || filterVisibleInspectorTodos(props.todos, props.isRunning).length > 0;
   const swarm = createInspectorSwarmTracker({ getClient: () => props.client, getProjectDir: () => effectiveProjectCwd() || undefined, getSessionId: () => props.sessionId ?? undefined, getActive: () => isConversationMode() && !activePreview() });
   const ledger = createInspectorResearchLedgerTracker({ getClient: () => props.client, getProjectDir: () => effectiveProjectCwd() || undefined, getSessionId: () => props.sessionId ?? undefined, getActive: () => isConversationMode() && !activePreview() });
+  const visibleTabs = () => buildInspectorTabItems({
+    panelWidth: panelWidth(), swarmBadgeCount: swarm.badge().badgeCount, linkCount: linkCount(),
+    activeJobsCount: activeJobsCount(), ledgerBadgeCount: ledger.badgeCount(),
+  });
+  const currentTab = (): InspectorTabId => {
+    const desired = props.activeTab ?? internalTab();
+    return visibleTabs().some((t) => t.id === desired) ? desired : "overview";
+  };
   const handleClosePreview = () => { remotePreviewSeq += 1; localLinkPreview.set(null); localRemotePreview.set(null); props.onCloseArtifactPreview?.(); };
   const handleOpenRemoteFile = (req: RemotePreviewRequest) => {
     const seq = ++remotePreviewSeq;
@@ -223,10 +230,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
             <SlidingTabBar<InspectorTabId>
               testID="inspector-tabs" ariaLabel={zh() ? "右栏工作台页签" : "Inspector workbench tabs"} size="sm" fullWidth
               value={currentTab()} onChange={selectTab}
-              tabs={buildInspectorTabItems({
-                panelWidth: panelWidth(), swarmBadgeCount: swarm.badge().badgeCount, linkCount: linkCount(),
-                activeJobsCount: activeJobsCount(), ledgerBadgeCount: ledger.badgeCount(),
-              })}
+              tabs={visibleTabs()}
             />
           </View>
 

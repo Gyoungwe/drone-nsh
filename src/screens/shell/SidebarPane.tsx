@@ -24,7 +24,8 @@ import { buildSidebarProjectMenuGroups, revealProjectDirectory, SidebarProjectLi
 import { SidebarSettingsButton } from "./SidebarSettingsButton";
 import { SidebarToggleButton } from "./sidebar-toggle-button";
 import { shellStr } from "./strings";
-import { COMPACT_NAV_ROUTES, NAV_ROUTES, type ShellRoute } from "./nav-routes";
+import { resolveSidebarNavRoutes } from "./sidebar-nav-overrides";
+import type { ShellRoute } from "./nav-routes";
 import { DOCK_TAB_BAR_HEIGHT } from "./workbench-dock-styles";
 import { workbenchWindowRegistry } from "./workbench-window-registry";
 
@@ -143,7 +144,7 @@ export function SidebarPane(props: SidebarPaneProps) {
     return all.filter((g) => normalizeProjectCwd(g.cwd) !== targetNorm && !g.daily);
   };
 
-  const navRoutes = () => (props.inSheet ? COMPACT_NAV_ROUTES : NAV_ROUTES);
+  const navRoutes = () => resolveSidebarNavRoutes(props.inSheet);
   const activeNavIndex = () => navRoutes().findIndex((r) => r.id === props.route);
 
   const handleOpenSessionInNewWindow = (session: SessionSummary) => {
