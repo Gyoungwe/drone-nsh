@@ -3181,6 +3181,8 @@ export interface DroneSettingsSnapshot {
 	language: "zh" | "en";
 	defaultModel: string;
 	autoCompact: boolean;
+	/** User-configured compaction trigger cap in tokens; null/undefined = auto (follow model contextWindow). */
+	compactionMaxTriggerTokens?: number | null;
 	permissionMode: "default" | "full";
 	botAvatarStyle?: BotAvatarStyle;
 	botAvatarLiveEyes?: boolean;

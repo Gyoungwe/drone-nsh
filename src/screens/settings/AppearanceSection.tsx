@@ -5,6 +5,7 @@ import { InlineBanner, Segmented, Switch } from "../../primitives";
 import { droneToast } from "../../primitives/ToastHost";
 import { palette } from "../../theme";
 import { BotAvatarStyleCard } from "./BotAvatarStyleCard";
+import { CompactionThresholdRow } from "./CompactionThresholdRow";
 import { ComputerUseSettingsCard } from "./ComputerUseSettingsCard";
 import { extractErrorMessage } from "./helpers";
 import { SETTINGS_CARD, SettingsSectionCard, settingsDividerStyle } from "./SettingsSectionCard";
@@ -17,8 +18,10 @@ export interface AppearanceSectionProps {
   readonly client: DroneClient;
   readonly active?: boolean;
   readonly autoCompact: boolean;
+  readonly compactionMaxTriggerTokens?: number | null;
   readonly permissionMode: DroneSettingsSnapshot["permissionMode"];
   readonly onAutoCompactChange: (next: boolean) => void;
+  readonly onCompactionMaxTriggerTokensChange?: (next: number | null) => void;
   readonly onPermissionModeChange: (next: DroneSettingsSnapshot["permissionMode"]) => void;
 }
 
@@ -111,6 +114,13 @@ export function AppearanceSection(props: AppearanceSectionProps) {
             accessibilityLabel={settingsT("autoCompactLabel")}
           />
         </View>
+
+        <CompactionThresholdRow
+          client={props.client}
+          autoCompact={props.autoCompact}
+          value={props.compactionMaxTriggerTokens ?? null}
+          onChange={(next) => props.onCompactionMaxTriggerTokensChange?.(next)}
+        />
 
         {/* Permission Tier */}
         <View

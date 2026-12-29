@@ -19,6 +19,7 @@ import { isCompactWidth, PAGE } from "../../theme/page";
 import { AboutSection } from "./AboutSection";
 import type { MemoryPolicyMode } from "./MemoryPolicyCard";
 import { AppearanceSection } from "./AppearanceSection";
+import { normalizeCompactionTokens } from "./compaction-threshold-model";
 import { formatAuthErrorMessage, hasConnectedOAuthProvider } from "./auth-helpers";
 import {
   normalizeSettingsTab,
@@ -85,9 +86,8 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
   const translationModel = signal<string>("");
 
   const skills = signal<SkillCatalogEntry[]>([]);
-
-
   const autoCompact = signal<boolean>(true);
+  const compactionMaxTriggerTokens = signal<number | null>(null);
   const permissionMode = signal<DroneSettingsSnapshot["permissionMode"]>("default");
 
   const mobileLink = signal<MobileLinkStatus | null>(null);
@@ -126,6 +126,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
       defaultModel.set(snap.defaultModel ?? "");
       translationModel.set(snap.translationModel ?? "");
       autoCompact.set(Boolean(snap.autoCompact));
+      compactionMaxTriggerTokens.set(normalizeCompactionTokens(snap.compactionMaxTriggerTokens));
       permissionMode.set(snap.permissionMode ?? "default");
       webdavUrl.set(snap.webdavUrl ?? "");
       webdavUsername.set(snap.webdavUsername ?? "");
@@ -311,8 +312,10 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
           client={props.client}
           active={props.active !== false && currentDomain() === "appearance"}
           autoCompact={autoCompact()}
+          compactionMaxTriggerTokens={compactionMaxTriggerTokens()}
           permissionMode={permissionMode()}
           onAutoCompactChange={(next) => autoCompact.set(next)}
+          onCompactionMaxTriggerTokensChange={(next) => compactionMaxTriggerTokens.set(next)}
           onPermissionModeChange={(next) => permissionMode.set(next)}
         />
       </If>

@@ -1267,6 +1267,7 @@ export const INITIAL_SETTINGS: DroneSettingsSnapshot = {
   language: "zh",
   defaultModel: "anthropic/claude-opus-4-6",
   autoCompact: true,
+  compactionMaxTriggerTokens: null,
   permissionMode: "default",
   fastBrainEnabled: true,
   fastBrainModel: "jev-fast-v1",
