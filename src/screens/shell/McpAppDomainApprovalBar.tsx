@@ -1,8 +1,9 @@
 import { Text, View } from "nsh";
 import type { McpAppRejectedDomainDto } from "../../client";
 import { language } from "../../i18n";
-import { MetaTag, UiIcon, V2Button } from "../../primitives";
+import { UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import { sanitizeMcpAppDisplayDomain } from "../../ui-custom/mcp-apps-uri";
 
 export interface McpAppDomainApprovalBarProps {
   readonly pendingDomains: readonly string[];
@@ -19,8 +20,13 @@ export interface McpAppDomainApprovalBarProps {
  */
 export function McpAppDomainApprovalBar(props: McpAppDomainApprovalBarProps) {
   const zh = () => language() === "zh";
-  const pending = () => props.pendingDomains;
+  const pending = () =>
+    props.pendingDomains
+      .map((raw) => sanitizeMcpAppDisplayDomain(raw, 120))
+      .filter(Boolean);
   const rejectedCount = () => props.rejectedDomains?.length ?? 0;
+  const domainTestId = (label: string) =>
+    `mcp-app-pending-domain-${label.slice(0, 80).replace(/[^A-Za-z0-9.:/_-]+/g, "_")}`;
 
   return (
     <If when={pending().length > 0}>
@@ -30,8 +36,8 @@ export function McpAppDomainApprovalBar(props: McpAppDomainApprovalBarProps) {
         accessibilityLabel={zh() ? "外网域名访问请求" : "External domain access request"}
         style={{
           paddingHorizontal: SPACE.md,
-          paddingVertical: SPACE.mdOptical,
-          gap: SPACE.sm,
+          paddingVertical: SPACE.sm,
+          gap: SPACE.smOptical,
           borderBottomWidth: 1,
           borderBottomColor: palette().border,
           backgroundColor: palette().warnSurface,
@@ -50,9 +56,16 @@ export function McpAppDomainApprovalBar(props: McpAppDomainApprovalBarProps) {
               >
                 {zh() ? "外网域名访问请求" : "External domain access request"}
               </Text>
-              <MetaTag tone="warn" testID="mcp-app-pending-count">
-                {zh() ? `${pending().length} 个待确认` : `${pending().length} pending`}
-              </MetaTag>
+              <Text
+                testID="mcp-app-pending-count"
+                style={{
+                  fontSize: TYPOGRAPHY.fontSize.xs,
+                  color: palette().inkMuted,
+                  fontVariant: [...TYPOGRAPHY.tabularNums],
+                }}
+              >
+                {zh() ? `· ${pending().length} 个待确认` : `· ${pending().length} pending`}
+              </Text>
             </View>
             <Text
               style={{
@@ -62,8 +75,8 @@ export function McpAppDomainApprovalBar(props: McpAppDomainApprovalBarProps) {
               }}
             >
               {zh()
-                ? "当前视图默认运行在零外网离线沙箱中。允许后仅开放上述受限域名，不会自动授权本地文件或命令执行。"
-                : "This view runs offline by default. Approving only permits network access to the listed domains and never grants local file or command access."}
+                ? "当前视图默认运行在零外网离线沙箱中。允许后仅开放以下受限域名，不会自动授权本地文件或命令执行。"
+                : "This view runs offline by default. Approving only permits network access to the listed domains below and never grants local file or command access."}
             </Text>
           </View>
         </View>
@@ -75,11 +88,12 @@ export function McpAppDomainApprovalBar(props: McpAppDomainApprovalBarProps) {
           <Each of={pending()} key={(domain) => domain}>
             {(domain) => (
               <View
-                testID={`mcp-app-pending-domain-${domain()}`}
+                testID={domainTestId(domain())}
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
                   gap: SPACE.xs,
+                  maxWidth: "100%",
                   paddingHorizontal: SPACE.sm,
                   paddingVertical: SPACE.xs,
                   borderRadius: RADIUS.tag,
@@ -91,10 +105,14 @@ export function McpAppDomainApprovalBar(props: McpAppDomainApprovalBarProps) {
                 <UiIcon name="globe" size={12} color={palette().warn} strokeWidth={1.7} />
                 <Text
                   style={{
+                    flexShrink: 1,
+                    minWidth: 0,
                     fontFamily: "monospace",
                     fontSize: TYPOGRAPHY.fontSize.xs,
                     fontWeight: "500",
                     color: palette().ink,
+                    numberOfLines: 1,
+                    textOverflow: "ellipsis",
                   }}
                 >
                   {domain()}

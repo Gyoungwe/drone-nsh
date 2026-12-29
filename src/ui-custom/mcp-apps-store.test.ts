@@ -19,9 +19,12 @@ import {
   mcpAppsStore,
   parseMcpAppLink,
   resetMcpAppsStoreForTests,
+  sanitizeMcpAppDisplayDomain,
+  validateMcpAppExternalDomain,
   validateMcpAppServerName,
   validateMcpAppUri,
 } from "./index";
+import { openSidecarOrMcpAppFromLink } from "../app/sidecar-link";
 
 interface StubLog {
   opens: McpAppsOpenParams[];
@@ -350,10 +353,231 @@ describe("Item #712 W3B: mcpAppsStore lifecycle, zero-egress approval, Safe Mode
       content: "done",
       createdAt: Date.now(),
       mcpApps: [
-        { serverName: "molstar", resourceUri: "ui://molstar/pocket", title: "蛋白口袋视图" },
+        { serverName: "molstar", resourceUri: "ui://molstar/pocket", title: "蛋白\u202e口袋\n视图\u200b" },
         { serverName: "evil", resourceUri: "javascript:alert(1)" },
       ],
     } as never);
     expect(extracted).toEqual([{ serverName: "molstar", resourceUri: "ui://molstar/pocket", title: "蛋白口袋视图" }]);
+  });
+
+  test("hardens domain approval against BiDi/control/overlong spoofing, empty/unrequested approvals, and approve-vs-keepOffline races", async () => {
+    resetAll();
+    const longDomain = `https://${"a".repeat(60)}.${"b".repeat(60)}.${"c".repeat(60)}.${"d".repeat(60)}.example.org`;
+    const dirtyPending = [
+      "https://cdn.rcsb.org",
+      "https://evil.example/\u202egro.bscr.ndc",
+      "https://cdn\u200b.rcsb.org",
+      "https://cdn.rcsb.org\u2066evil\u2069",
+      "https://cdn.rcsb.org\u061c.evil.com",
+      "https://cdn.rcsb.org\n已通过安全审查",
+      "https://cdn.rcsb.org\tmalicious",
+      "https://*.rcsb.org",
+      "https://127.0.0.1",
+      "https://metadata.google.internal",
+      longDomain,
+    ];
+    let resolveApprove!: (res: McpAppsApproveDomainsResult) => void;
+    const { client, log } = makeStubClient({
+      openHandler: async (params, seq) =>
+        makeDto(`mcp-dirty-${seq}`, 47000 + seq, {
+          serverName: params.serverName,
+          resourceUri: params.resourceUri,
+          offlineMode: Boolean(params.offlineMode),
+          pendingApprovalDomains: params.offlineMode ? ["https://cdn.rcsb.org"] : dirtyPending,
+          approvedDomains: params.offlineMode ? ["https://cdn.rcsb.org"] : [],
+        }),
+    });
+    const origApprove = client.mcpApps!.approveDomains.bind(client.mcpApps);
+    let delayNextApprove = false;
+    (client.mcpApps as { approveDomains: typeof origApprove }).approveDomains = (params) => {
+      log.approves.push(params);
+      if (delayNextApprove) {
+        delayNextApprove = false;
+        return new Promise<McpAppsApproveDomainsResult>((resolve) => {
+          resolveApprove = resolve;
+        });
+      }
+      return origApprove(params);
+    };
+
+    // 1. Only clean bare public HTTPS origin survives pendingApprovalDomains; dirty ones are demoted & sanitized
+    const rec = await mcpAppsStore.open(client, { serverName: "molstar", resourceUri: "ui://molstar/viewer" });
+    expect(rec?.pendingApprovalDomains).toEqual(["https://cdn.rcsb.org"]);
+    expect((rec?.rejectedDomains.length ?? 0) >= dirtyPending.length - 1).toBe(true);
+    for (const rej of rec?.rejectedDomains ?? []) {
+      expect(/[\u0000-\u001f\u007f-\u009f\p{Cf}]/u.test(rej.domain)).toBe(false);
+      expect(rej.domain.length).toBeLessThanOrEqual(120);
+    }
+
+    // 2. Empty array, spoofed domain, and unrequested domain fail closed without calling backend
+    expect(await mcpAppsStore.approveDomains(client, rec!.instanceId, [])).toBeNull();
+    expect(await mcpAppsStore.approveDomains(client, rec!.instanceId, ["   "])).toBeNull();
+    expect(await mcpAppsStore.approveDomains(client, rec!.instanceId, ["https://unrequested.example.org"])).toBeNull();
+    expect(await mcpAppsStore.approveDomains(client, rec!.instanceId, ["https://cdn.rcsb.org\u202e"])).toBeNull();
+    expect(log.approves.length).toBe(0);
+
+    // 3. Concurrent duplicate approveDomains & approveDomains-vs-keepOffline race cannot silently grant egress
+    delayNextApprove = true;
+    const pApprove1 = mcpAppsStore.approveDomains(client, rec!.instanceId, ["https://cdn.rcsb.org"]);
+    const pApprove2 = mcpAppsStore.approveDomains(client, rec!.instanceId, ["https://cdn.rcsb.org"]);
+    expect(await pApprove2).toBeNull();
+    expect(log.approves.length).toBe(1);
+
+    // User chooses "Stay offline" while approveDomains RPC is still in-flight -> closes backend session & reopens pure offline
+    const offlineRec = await mcpAppsStore.keepOffline(client, rec!.instanceId);
+    expect(log.closes.some((c) => c.instanceId === rec!.instanceId)).toBe(true);
+    expect(offlineRec?.offlineMode).toBe(true);
+    expect(offlineRec?.approvedDomains).toEqual([]);
+    expect(offlineRec?.pendingApprovalDomains).toEqual([]);
+
+    // Late approval response must be discarded and never mutate state
+    resolveApprove({
+      instanceId: rec!.instanceId,
+      approvedDomains: ["https://cdn.rcsb.org"],
+      pendingApprovalDomains: [],
+      rejectedDomains: [],
+      cspHeader: "default-src 'none'; connect-src https://cdn.rcsb.org",
+    });
+    expect(await pApprove1).toBeNull();
+    expect(mcpAppsStore.get(rec!.instanceId)).toBeUndefined();
+    expect(mcpAppsStore.get(offlineRec!.instanceId)?.offlineMode).toBe(true);
+    expect(mcpAppsStore.get(offlineRec!.instanceId)?.approvedDomains).toEqual([]);
+
+    // 4. Display sanitizer & external domain validator directly reject BiDi/control/overlong payloads
+    expect(validateMcpAppExternalDomain("https://cdn.rcsb.org")).toBe("https://cdn.rcsb.org");
+    expect(validateMcpAppExternalDomain("https://cdn.rcsb.org:443")).toBeNull();
+    expect(validateMcpAppExternalDomain("https://cdn.rcsb.org/path")).toBeNull();
+    expect(validateMcpAppExternalDomain("https://cdn\u202e.rcsb.org")).toBeNull();
+    expect(sanitizeMcpAppDisplayDomain("https://evil.com/\u202e\u2066\u200b\n\tfoo")).toBe("https://evil.com/foo");
+    expect(sanitizeMcpAppDisplayDomain(longDomain).length).toBeLessThanOrEqual(120);
+  });
+
+  test("cancels in-flight open on Safe Mode / session switch, tracks multi-app loading, and blocks in-flight bridge on Safe Mode", async () => {
+    resetAll();
+    const resolvers: Array<(dto: McpAppSessionDto) => void> = [];
+    let resolveBridge!: (res: McpAppJsonRpcResponse) => void;
+    const { client, log } = makeStubClient({
+      openHandler: (_params, _seq) => new Promise<McpAppSessionDto>((resolve) => { resolvers.push(resolve); }),
+      bridgeHandler: () => new Promise<McpAppJsonRpcResponse>((resolve) => { resolveBridge = resolve; }),
+    });
+
+    // 1. Concurrent opens of DIFFERENT apps keep loading=true until all finish
+    const pA = mcpAppsStore.open(client, { serverName: "molstar", resourceUri: "ui://molstar/a" });
+    const pB = mcpAppsStore.open(client, { serverName: "igv", resourceUri: "ui://igv/b" });
+    expect(mcpAppsStore.loading()).toBe(true);
+    resolvers[0]!(makeDto("mcp-a", 48001, { serverName: "molstar", resourceUri: "ui://molstar/a" }));
+    await pA;
+    expect(mcpAppsStore.loading()).toBe(true);
+    resolvers[1]!(makeDto("mcp-b", 48002, { serverName: "igv", resourceUri: "ui://igv/b" }));
+    await pB;
+    expect(mcpAppsStore.loading()).toBe(false);
+
+    // 2. Switching session while ui:// link open is in-flight closes stale session and never mounts
+    let activeSid = "sess-1";
+    const registry = createWorkbenchWindowRegistry();
+    const pLink = openSidecarOrMcpAppFromLink({
+      registry,
+      client,
+      url: "ui://umap/cluster",
+      cwd: "/research/protein",
+      sessionId: "sess-1",
+      expectedSessionId: () => activeSid,
+    });
+    activeSid = "sess-2";
+    resolvers[2]!(makeDto("mcp-wrong-sess", 48003, { serverName: "umap", resourceUri: "ui://umap/cluster" }));
+    expect(await pLink).toBeNull();
+    expect(log.closes.some((c) => c.instanceId === "mcp-wrong-sess")).toBe(true);
+    expect(registry.ownerOf("sidecar:mcp-wrong-sess")).toBeNull();
+
+    // 3. In-flight open + in-flight bridge call are both invalidated when Safe Mode turns on mid-flight
+    const pSafe = mcpAppsStore.open(client, { serverName: "volcano", resourceUri: "ui://volcano/plot" });
+    const pBridge = mcpAppsStore.callBridge(client, "mcp-a", { jsonrpc: "2.0", id: 99, method: "ping" });
+    uiOverridesStore.enterSafeMode("shift_key");
+    await mcpAppsStore.closeAllForSafeMode(client);
+    resolvers[3]!(makeDto("mcp-late-safe", 48004, { serverName: "volcano", resourceUri: "ui://volcano/plot" }));
+    resolveBridge({ jsonrpc: "2.0", id: 99, result: { leaked: true } });
+
+    expect(await pSafe).toBeNull();
+    expect(log.closes.some((c) => c.instanceId === "mcp-late-safe")).toBe(true);
+    const bridgeOut = await pBridge;
+    expect(bridgeOut.error?.code).toBe(-32003);
+    expect(bridgeOut.result).toBeUndefined();
+  });
+
+  test("blocks extended adversarial ui:// URIs and private/obfuscated/BiDi/newline ui/open-link vectors", async () => {
+    resetAll();
+    const { client, log } = makeStubClient();
+    const extraBadUris = [
+      "UI://molstar/view",
+      "Ui://molstar/view",
+      "JAVASCRIPT:alert(1)",
+      "FILE:///etc/passwd",
+      "DATA:text/html,<script>1</script>",
+      "vbscript:msgbox(1)",
+      `ui://molstar/${"a".repeat(520)}`,
+      "ui://a..b/view",
+      "ui://molstar/view\u0000.html",
+      "ui://molstar/%00view",
+      "ui://molstar/%2E%2E/secret",
+      "ui://molstar/%2fsecret",
+      "ui://molstar/%5csecret",
+      "ui://molstar//double",
+      "\nui://molstar/view",
+      "ui://molstar/view\u202esecret",
+      "ui://molstar/view%e2%80%ae",
+      "ui://molstar/view?a=%0d%0a",
+      "ui://molstar/view#%0a",
+    ];
+    for (const uri of extraBadUris) {
+      expect(validateMcpAppUri(uri)).toBeNull();
+      expect(parseMcpAppLink(uri)).toBeNull();
+    }
+
+    const rec = await mcpAppsStore.open(client, { serverName: "molstar", resourceUri: "ui://molstar/view" });
+    expect(rec).not.toBeNull();
+    const extendedUnsafeLinks = [
+      "https://10.255.255.1/",
+      "https://172.16.0.1/",
+      "https://172.31.255.254/",
+      "https://192.168.0.1/",
+      "https://100.64.0.1/",
+      "https://169.254.169.254/latest/meta-data",
+      "https://localhost/",
+      "https://localhost./",
+      "https://127.0.0.2/",
+      "https://0.0.0.0/",
+      "https://[::1]/",
+      "https://[::]/",
+      "https://[::ffff:127.0.0.1]/",
+      "https://[::ffff:7f00:1]/",
+      "https://[::ffff:10.0.0.1]/",
+      "https://[::ffff:169.254.169.254]/",
+      "https://0x7f000001/",
+      "https://2130706433/",
+      "https://0177.0.0.1/",
+      "https://0x7f.0.0.1/",
+      "https://127.1/",
+      "https://service.local/",
+      "https://api.internal/",
+      "https://sub.localhost/",
+      "https://router.lan/",
+      "https://nas.home.arpa/",
+      "https://user:pass@rcsb.org/",
+      "https://www.rcsb.org:0/",
+      "https://www.rcsb.org/\u2066spoof\u2069",
+      "\nhttps://www.rcsb.org/6LU7",
+      "data:text/html,hi",
+      "vbscript:msgbox(1)",
+    ];
+    for (const url of extendedUnsafeLinks) {
+      const blocked = await mcpAppsStore.callBridge(client, rec!.instanceId, {
+        jsonrpc: "2.0",
+        id: "adv",
+        method: "ui/open-link",
+        params: { url },
+      });
+      expect(blocked.error?.code).toBe(-32003);
+    }
+    expect(log.bridges.length).toBe(0);
   });
 });

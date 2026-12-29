@@ -124,7 +124,7 @@ export function McpAppDockView(props: McpAppDockViewProps) {
         }}
       >
         <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: SPACE.sm, minWidth: 0 }}>
-          <UiIcon name="lock" size={14} color={approvedCount() > 0 ? palette().warn : palette().primary} strokeWidth={1.7} />
+          <UiIcon name="lock" size={14} color={palette().inkMuted} strokeWidth={1.7} />
           <Text
             testID="mcp-app-title"
             style={{
@@ -212,11 +212,6 @@ export function McpAppDockView(props: McpAppDockViewProps) {
                 ? "为保障基础工作台稳定运行，安全模式下不会加载外部交互视图，也不会发起外网或工具调用。退出安全模式后可重新打开。"
                 : "To keep the core workbench stable, external interactive views are paused in Safe Mode and make no network or tool requests. Exit Safe Mode to reopen."}
             </Text>
-            <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-              <V2Button variant="secondary" size="xs" testID="mcp-app-safemode-close-btn" onPress={handleClose}>
-                {zh() ? "关闭面板" : "Close panel"}
-              </V2Button>
-            </View>
           </View>
         </View>
       </If>

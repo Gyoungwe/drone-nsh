@@ -169,6 +169,7 @@ export async function openSidecarOrMcpAppFromLink(input: {
       resourceUri: parsedUi.resourceUri,
       cwd: input.cwd,
       sessionId: input.sessionId,
+      expectedSessionId: input.expectedSessionId,
     });
   }
   return openSidecarFromLink(input);

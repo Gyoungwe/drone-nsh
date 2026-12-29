@@ -1,9 +1,10 @@
 import type { McpAppThemeMode } from "../../client";
-import { accentSoft, droneThemePreset, palette, type DroneThemePreset } from "../../theme";
+import { accentSoft, droneThemePreset, palette, WARM_ALABASTER_PALETTE, type DroneThemePreset } from "../../theme";
 
 const ALLOWED_VAR_RE = /^--(?:agys|canvas|drone)-[a-z0-9-]+$/i;
-const SAFE_VALUE_RE = /^[#a-zA-Z0-9(),.%\s/_-]{1,120}$/;
-const UNSAFE_VALUE_RE = /(?:url\s*\(|expression\s*\(|javascript:|data:|@import|<|>|;|\{|\})/i;
+const SAFE_VALUE_RE = /^[#a-zA-Z0-9(),.% /_-]{1,120}$/;
+// eslint-disable-next-line no-control-regex
+const UNSAFE_VALUE_RE = /(?:url\s*\(|expression\s*\(|javascript:|data:|@import|\/\/|\/\*|\*\/|<|>|;|\\|\{|\}|[\u0000-\u001f\u007f-\u009f\u2028\u2029\p{Cf}])/iu;
 
 export interface McpAppThemeTokens {
   readonly mode: McpAppThemeMode;
@@ -30,22 +31,32 @@ export function resolveMcpAppThemeMode(preset: DroneThemePreset = droneThemePres
   return preset === "light-glass" ? "glass" : "warm";
 }
 
-function sanitizeVars(raw: Readonly<Record<string, string>>): Readonly<Record<string, string>> {
-  const out: Record<string, string> = {};
-  for (const [key, val] of Object.entries(raw)) {
+function sanitizeThemeScalar(raw: unknown, fallback: string): string {
+  if (typeof raw !== "string") return fallback;
+  const trimmed = raw.trim();
+  if (!trimmed || !SAFE_VALUE_RE.test(trimmed) || UNSAFE_VALUE_RE.test(trimmed)) return fallback;
+  return trimmed;
+}
+
+/** Sanitizes a map of CSS custom properties against injection, comment/tag breakout, and prototype pollution. */
+export function sanitizeMcpAppThemeVariables(raw: Readonly<Record<string, unknown>>): Readonly<Record<string, string>> {
+  const out = Object.create(null) as Record<string, string>;
+  for (const key of Object.keys(raw)) {
     if (!ALLOWED_VAR_RE.test(key)) continue;
+    const val = raw[key];
+    if (typeof val !== "string") continue;
     const trimmed = val.trim();
     if (!trimmed || !SAFE_VALUE_RE.test(trimmed) || UNSAFE_VALUE_RE.test(trimmed)) continue;
     out[key] = trimmed;
   }
-  return out;
+  return { ...out };
 }
 
 /** Builds allowlisted Warm Alabaster / Soft Light Glass CSS variables for MCP App sandboxes. */
 export function buildMcpAppThemeVariables(mode: McpAppThemeMode = resolveMcpAppThemeMode()): Readonly<Record<string, string>> {
   const p = palette();
   const soft = accentSoft(mode === "glass" ? "light-glass" : "warm-alabaster");
-  return sanitizeVars({
+  return sanitizeMcpAppThemeVariables({
     "--canvas-bg": p.canvas,
     "--canvas-surface": p.surface,
     "--canvas-ink": p.ink,
@@ -75,20 +86,22 @@ export function buildMcpAppThemePayload(mode: McpAppThemeMode = resolveMcpAppThe
   const p = palette();
   const preset = mode === "glass" ? "soft-light-glass" : "warm-alabaster";
   const soft = accentSoft(mode === "glass" ? "light-glass" : "warm-alabaster");
+  const fallback = WARM_ALABASTER_PALETTE;
+  const fallbackSoft = accentSoft("warm-alabaster");
   return {
     type: "sidecar:theme",
     preset,
     theme: {
       mode,
       preset,
-      canvas: p.canvas,
-      surface: p.surface,
-      surfaceSubtle: p.surfaceSubtle,
-      ink: p.ink,
-      inkMuted: p.inkMuted,
-      border: p.border,
-      primary: p.primary,
-      accentSoft: soft,
+      canvas: sanitizeThemeScalar(p.canvas, fallback.canvas),
+      surface: sanitizeThemeScalar(p.surface, fallback.surface),
+      surfaceSubtle: sanitizeThemeScalar(p.surfaceSubtle, fallback.surfaceSubtle),
+      ink: sanitizeThemeScalar(p.ink, fallback.ink),
+      inkMuted: sanitizeThemeScalar(p.inkMuted, fallback.inkMuted),
+      border: sanitizeThemeScalar(p.border, fallback.border),
+      primary: sanitizeThemeScalar(p.primary, fallback.primary),
+      accentSoft: sanitizeThemeScalar(soft, fallbackSoft),
     },
     variables: buildMcpAppThemeVariables(mode),
   };

@@ -19,7 +19,7 @@ const CTRL_OR_NEWLINE_RE = /[\r\n\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\
 // eslint-disable-next-line no-control-regex
 const PROMPT_CTRL_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e]/;
 // eslint-disable-next-line no-control-regex
-const URL_UNSAFE_RE = /[\s\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\\]/;
+const URL_UNSAFE_RE = /[\s\u0000-\u001f\u007f-\u009f\p{Cf}\\]/u;
 const ENCODED_TRAVERSAL_RE = /%(?:25)*(?:2e|2f|5c|00)/i;
 const SKILL_ARGS_SHELL_RE = /[;&|`$<>\\()]/;
 const WINDOWS_RESERVED_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
@@ -121,19 +121,25 @@ function isPublicGlobalIpv6(host: string): boolean {
   return true;
 }
 
+function isValidPortString(portPart: string): boolean {
+  if (!/^[1-9]\d{0,4}$/.test(portPart)) return false;
+  const n = Number(portPart);
+  return Number.isInteger(n) && n >= 1 && n <= 65535;
+}
+
 function extractRawAuthorityHost(authority: string): string | null {
   if (!authority || authority.includes("@") || authority.includes("%")) return null;
   if (authority.startsWith("[")) {
     const closeIdx = authority.indexOf("]");
     if (closeIdx < 2) return null;
     const rest = authority.slice(closeIdx + 1);
-    if (rest && !/^:\d{1,5}$/.test(rest)) return null;
+    if (rest && (!rest.startsWith(":") || !isValidPortString(rest.slice(1)))) return null;
     return authority.slice(0, closeIdx + 1);
   }
   const colonIdx = authority.indexOf(":");
   if (colonIdx >= 0) {
     const portPart = authority.slice(colonIdx + 1);
-    if (!/^\d{1,5}$/.test(portPart)) return null;
+    if (!isValidPortString(portPart)) return null;
     return authority.slice(0, colonIdx);
   }
   return authority;

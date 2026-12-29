@@ -5,6 +5,7 @@ import {
   buildMcpAppInitializeThemeContext,
   buildMcpAppThemePayload,
   buildMcpAppThemeVariables,
+  sanitizeMcpAppThemeVariables,
   syncMcpAppThemeToWebView,
 } from "./mcp-app-theme-sync";
 
@@ -48,6 +49,8 @@ describe("Item #712 W3B: SidecarDockPanel L3 MCP App view, domain approval, Safe
 
     await approveApp.waitFor("id:mcp-app-domain-approval-bar");
     expect(approveApp.shows("外网域名访问请求")).toBe(true);
+    expect(approveApp.shows("· 2 个待确认")).toBe(true);
+    expect(approveApp.shows("当前视图默认运行在零外网离线沙箱中。允许后仅开放以下受限域名，不会自动授权本地文件或命令执行。")).toBe(true);
     expect(approveApp.shows("text:https://cdn.rcsb.org")).toBe(true);
     expect(approveApp.shows("text:https://files.rcsb.org")).toBe(true);
     expect(approveApp.shows("已自动拦截 1 个不符合安全策略的域名")).toBe(true);
@@ -82,6 +85,8 @@ describe("Item #712 W3B: SidecarDockPanel L3 MCP App view, domain approval, Safe
 
     await app.waitFor("id:mcp-app-safemode-card");
     expect(app.shows("安全模式已暂停外部交互视图")).toBe(true);
+    expect(app.shows("id:mcp-app-safemode-close-btn")).toBe(false);
+    expect(app.shows("id:mcp-app-close-btn")).toBe(true);
     expect(app.shows("id:mcp-app-webview-mcp-qa-01")).toBe(false);
     expect(app.shows("id:mcp-app-domain-approval-bar")).toBe(false);
   });
@@ -137,5 +142,14 @@ describe("Item #712 W3B: SidecarDockPanel L3 MCP App view, domain approval, Safe
     expect(posted.length).toBe(1);
     expect(JSON.parse(posted[0]!).type).toBe("sidecar:theme");
     setDroneThemePreset("warm-alabaster", { persist: false });
+  });
+
+  test("sanitizeMcpAppThemeVariables blocks CSS/JS injection, comment/tag breakout, newlines, BiDi, and prototype pollution", () => {
+    const poisoned = JSON.parse(
+      '{"__proto__":{"polluted":"yes"},"constructor":"evil","--drone-ok":"#FAF8F3","--drone-url":"url(https://evil.com/x)","--drone-expr":"expression(alert(1))","--drone-semi":"#fff;background:red","--drone-brace":"#fff}body{display:none}","--drone-tag":"</style><script>alert(1)</script>","--drone-nl":"#FAF8F3\\n//injected","--drone-comment":"#FAF8F3 /* evil */","--drone-slash":"#FAF8F3 // evil","--drone-bidi":"#FAF8F3\\u202e","--evil-prefix":"#FAF8F3"}',
+    ) as Record<string, unknown>;
+    const clean = sanitizeMcpAppThemeVariables(poisoned);
+    expect(clean).toEqual({ "--drone-ok": "#FAF8F3" });
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 });

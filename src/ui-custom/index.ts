@@ -52,5 +52,8 @@ export {
 } from "./mcp-apps-store";
 export {
   extractMcpAppResourcesFromMessage,
+  sanitizeMcpAppDisplayDomain,
+  sanitizeMcpAppDisplayText,
+  validateMcpAppExternalDomain,
   type ExtractedMcpAppResource,
 } from "./mcp-apps-uri";

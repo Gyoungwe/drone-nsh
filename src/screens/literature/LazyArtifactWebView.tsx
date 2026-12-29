@@ -220,13 +220,18 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
   const handleSidecarMessage = (raw: string) => {
     const sc = validatedSidecar();
     if (!sc) return;
-    if (sc.onMcpBridgeRequest) {
+    if (sc.onMcpBridgeRequest && raw.length <= 262_144) {
       const parsed = tryParseBridgePayload(raw);
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
         const rec = parsed as Record<string, unknown>;
-        if (rec.jsonrpc === "2.0" && typeof rec.method === "string") {
+        if (rec.jsonrpc === "2.0" && typeof rec.method === "string" && rec.method.trim().length > 0) {
+          const targetRef = webViewRef;
+          const expectedKey = `${sc.instanceId}:${sc.url}`;
           sc.onMcpBridgeRequest(rec as unknown as McpAppJsonRpcRequest, (res) => {
-            webViewRef?.postMessage(JSON.stringify(res));
+            const cur = validatedSidecar();
+            if (targetRef && webViewRef === targetRef && cur && `${cur.instanceId}:${cur.url}` === expectedKey) {
+              targetRef.postMessage(JSON.stringify(res));
+            }
           });
           return;
         }
