@@ -182,7 +182,7 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
         connectionState={app.connectionState()}
         onOpenSession={props.onRevealSession}
       />
-      <WorkspaceContextBanners app={app} />
+      <WorkspaceContextBanners app={app} showGroomSuggestion={!isSessionActiveInDock(app.focusedSessionId())} />
       <KeepAliveSlot testID="keepalive-home" active={app.route() === "home"}>
         <HomeScreen
           client={app.client()}

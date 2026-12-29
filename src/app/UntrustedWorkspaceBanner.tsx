@@ -21,7 +21,7 @@ export function UntrustedWorkspaceBanner(props: UntrustedWorkspaceBannerProps) {
   const zh = () => language() === "zh";
   const strings = () => s3(zh());
   const dismissedProjectId = signal<string | null>(null);
-  const trusting = signal(false);
+  const trustingProjectIds = signal<ReadonlySet<string>>(new Set());
   const errorText = signal<string | null>(null);
 
   effect(() => {
@@ -36,6 +36,11 @@ export function UntrustedWorkspaceBanner(props: UntrustedWorkspaceBannerProps) {
     });
   });
 
+  const trusting = () => {
+    const id = props.project?.id;
+    return Boolean(id && trustingProjectIds().has(id));
+  };
+
   const visible = () => {
     const proj = props.project;
     if (!proj || proj.trusted) return false;
@@ -44,18 +49,33 @@ export function UntrustedWorkspaceBanner(props: UntrustedWorkspaceBannerProps) {
 
   const handleTrust = async () => {
     const proj = props.project;
-    if (!proj || proj.trusted || trusting()) return;
-    trusting.set(true);
+    const reqClient = props.client;
+    if (!proj || proj.trusted || trustingProjectIds().has(proj.id)) return;
+    if (typeof reqClient?.ops?.updateProject !== "function") {
+      errorText.set(strings().untrustedTrustFailed);
+      return;
+    }
+    trustingProjectIds.update((prev) => new Set(prev).add(proj.id));
     errorText.set(null);
     try {
-      const updated = props.client.ops.updateProject
-        ? await props.client.ops.updateProject(proj.id, { trusted: true })
-        : { ...proj, trusted: true };
+      const updated = await reqClient.ops.updateProject(proj.id, { trusted: true });
+      if (props.client !== reqClient) return;
+      if (!updated || updated.id !== proj.id || updated.trusted !== true) {
+        if (props.project?.id === proj.id) errorText.set(strings().untrustedTrustFailed);
+        return;
+      }
       props.onProjectTrusted?.(updated);
     } catch {
-      errorText.set(strings().untrustedTrustFailed);
+      if (props.client === reqClient && props.project?.id === proj.id) {
+        errorText.set(strings().untrustedTrustFailed);
+      }
     } finally {
-      trusting.set(false);
+      trustingProjectIds.update((prev) => {
+        if (!prev.has(proj.id)) return prev;
+        const next = new Set(prev);
+        next.delete(proj.id);
+        return next;
+      });
     }
   };
 

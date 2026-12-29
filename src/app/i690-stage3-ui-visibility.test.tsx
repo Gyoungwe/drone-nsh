@@ -205,7 +205,12 @@ test("I690 Stage 3: memory_groom_suggested strictly isolates projects & job_upda
 
   expect(acceptMemoryGroomSuggestedEvent(crossEv, "/research/alpha")).toBe(null);
   expect(acceptMemoryGroomSuggestedEvent(sameEv, "")).toBe(null);
+  expect(acceptMemoryGroomSuggestedEvent(sameEv, undefined)).toBe(null);
+  expect(acceptMemoryGroomSuggestedEvent({ ...sameEv, projectCwd: "/research/Alpha" }, "/research/alpha")).toBe(null);
+  expect(acceptMemoryGroomSuggestedEvent({ ...sameEv, projectCwd: "/research/alpha/sub" }, "/research/alpha")).toBe(null);
+  expect(acceptMemoryGroomSuggestedEvent({ ...sameEv, projectCwd: "/research/alpha-2" }, "/research/alpha")).toBe(null);
   expect(acceptMemoryGroomSuggestedEvent({ ...sameEv, applicableCount: 0 }, "/research/alpha")).toBe(null);
+  expect(acceptMemoryGroomSuggestedEvent({ ...sameEv, suggestedAt: Number.NaN }, "/research/alpha")).toBe(null);
 
   const accepted = acceptMemoryGroomSuggestedEvent(sameEv, "/research/alpha");
   expect(accepted).toEqual({ projectCwd: "/research/alpha/", applicableCount: 5, suggestedAt: 1000 });
@@ -299,4 +304,48 @@ test("I690 Stage 3: UntrustedWorkspaceBanner trusts in 1 click, auto-hides immed
   await app.waitFor("id:untrusted-workspace-banner");
   await app.press("id:untrusted-workspace-dismiss-btn");
   await app.waitUntil(() => !app.shows("id:untrusted-workspace-banner"));
+});
+
+test("I690 Stage 3 security: UntrustedWorkspaceBanner fails closed without RPC, rejects unverified trust, and isolates cross-project races", async () => {
+  // 1. Missing ops.updateProject must NEVER forge trusted:true locally
+  const noRpc = await open(HARNESS, {
+    width: 960,
+    height: 480,
+    platform: "macos",
+    host: { params: { scenario: "untrusted-no-rpc" } },
+  });
+  await noRpc.waitFor("id:untrusted-workspace-banner");
+  await noRpc.press("id:untrusted-workspace-trust-btn");
+  await noRpc.waitUntil(() => noRpc.texts("id:untrusted-workspace-message").join(" ").includes("未能保存"));
+  expect(noRpc.shows("id:untrusted-workspace-banner")).toBe(true);
+  expect(noRpc.texts("id:i690-trust-callbacks").join("")).toBe("0");
+
+  // 2. In-flight trust on u1 blocks double-click, does not lock u2, does not leak u1 error onto u2, and rejects trusted:false response
+  const race = await open(HARNESS, {
+    width: 960,
+    height: 480,
+    platform: "macos",
+    host: { params: { scenario: "untrusted-rejected-race" } },
+  });
+  await race.waitFor("id:untrusted-workspace-banner");
+  await race.press("id:untrusted-workspace-trust-btn");
+  await race.waitUntil(() => race.texts("id:untrusted-workspace-trust-btn").join(" ").includes("正在信任"));
+  // Button is immediately disabled while in flight so rapid double-clicks cannot duplicate RPC
+  await expect(race.press("id:untrusted-workspace-trust-btn")).rejects.toThrow();
+  expect(race.texts("id:i690-trust-calls").join("")).toBe("proj-u1:true");
+
+  // Switch to u2 while u1 is still pending -> u2 button must remain ready (not stuck on "正在信任…")
+  await race.press("id:switch-to-u2");
+  await race.waitUntil(() => race.texts("id:untrusted-workspace-trust-btn").join(" ").includes("信任此工作区"));
+
+  // Late failure of u1 must NOT pollute u2's message
+  await race.press("id:fail-u1");
+  await new Promise((r) => setTimeout(r, 30));
+  expect(race.texts("id:untrusted-workspace-message").join(" ")).toContain("尚未信任");
+
+  // Backend returning trusted:false for u2 must fail closed and show error instead of hiding banner
+  await race.press("id:untrusted-workspace-trust-btn");
+  await race.waitUntil(() => race.texts("id:untrusted-workspace-message").join(" ").includes("未能保存"));
+  expect(race.shows("id:untrusted-workspace-banner")).toBe(true);
+  expect(race.texts("id:i690-trust-callbacks").join("")).toBe("0");
 });

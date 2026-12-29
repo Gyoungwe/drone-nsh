@@ -355,7 +355,7 @@ export function createLiteratureState(props: LiteratureScreenProps) {
     if (citationsOpening()) return;
     citationsOpening.set(true);
     const task = props.onOpenCitationsViewer
-      ? Promise.resolve(props.onOpenCitationsViewer())
+      ? Promise.resolve().then(() => props.onOpenCitationsViewer!())
       : openCitationsViewerFromLiterature({
           client: props.client,
           cwd: props.projectCwd,

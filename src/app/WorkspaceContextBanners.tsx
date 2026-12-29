@@ -19,11 +19,12 @@ export function WorkspaceContextBanners(props: WorkspaceContextBannersProps) {
   const effectiveCwd = () => (props.cwd ?? props.app.activeCwd()).trim();
   const matchedProject = (): ProjectSpace | null => {
     const cwd = effectiveCwd();
-    if (!cwd) return props.app.activeProject();
+    if (!cwd) return null;
     return props.app.projects().find((p) => !p.archived && isSameProjectScope(p.cwd, cwd)) ?? null;
   };
 
   const handleProjectTrusted = (updated: ProjectSpace) => {
+    if (updated.trusted !== true) return;
     props.app.projects.update((list) => list.map((p) => (p.id === updated.id ? updated : p)));
   };
 

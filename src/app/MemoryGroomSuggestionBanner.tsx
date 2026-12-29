@@ -54,7 +54,13 @@ export function MemoryGroomSuggestionBanner(props: MemoryGroomSuggestionBannerPr
     const unsubscribe = client.events.subscribe((event) => {
       if (cancelled) return;
       const accepted = acceptMemoryGroomSuggestedEvent(event, props.activeCwd, dismissedAtByCwd);
-      if (accepted) suggestion.set(accepted);
+      if (!accepted) return;
+      suggestion.update((cur) => {
+        if (cur && isGroomSuggestionValidForProject(cur, accepted.projectCwd) && accepted.suggestedAt < cur.suggestedAt) {
+          return cur;
+        }
+        return accepted;
+      });
     });
     cleanup(() => {
       cancelled = true;

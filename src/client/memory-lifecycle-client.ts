@@ -191,7 +191,8 @@ export function isMemoryGroomSuggestedEvent(event: unknown): event is MemoryGroo
     typeof r.projectCwd === "string" &&
     typeof r.applicableCount === "number" &&
     Number.isFinite(r.applicableCount) &&
-    typeof r.suggestedAt === "number"
+    typeof r.suggestedAt === "number" &&
+    Number.isFinite(r.suggestedAt)
   );
 }
 

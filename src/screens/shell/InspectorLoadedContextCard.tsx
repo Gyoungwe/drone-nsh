@@ -59,25 +59,26 @@ export function InspectorLoadedContextCard(props: {
 }) {
   const zh = () => language() === "zh";
   const strings = () => s3(zh());
-  const resources = signal<SessionLoadedResources | null>(null);
-  const routeState = signal<TurnRouteDiagnosticState>(EMPTY_TURN_ROUTE_STATE);
+  const resourcesEntry = signal<{ readonly client: DroneClient; readonly sid: string; readonly data: SessionLoadedResources } | null>(null);
+  const routeEntry = signal<{ readonly client: DroneClient; readonly sid: string; readonly state: TurnRouteDiagnosticState } | null>(null);
   const panelOpen = signal(props.defaultOpen ?? true);
   const filesExpanded = signal(false);
 
-  let lastSessionKey = "";
+  const resources = (): SessionLoadedResources | null => {
+    const entry = resourcesEntry();
+    return entry && entry.client === props.client && entry.sid === props.sessionId ? entry.data : null;
+  };
+  const routeState = (): TurnRouteDiagnosticState => {
+    const entry = routeEntry();
+    return entry && entry.client === props.client && entry.sid === props.sessionId ? entry.state : EMPTY_TURN_ROUTE_STATE;
+  };
 
   effect(() => {
     const client = props.client;
     const sid = props.sessionId;
-    const sessionKey = `${sid ?? ""}`;
-    const changed = sessionKey !== lastSessionKey;
-    lastSessionKey = sessionKey;
-    if (changed) {
+    if (untracked(() => filesExpanded())) {
       queueMicrotask(() => {
-        if (lastSessionKey !== sessionKey) return;
-        if (untracked(() => resources() !== null)) resources.set(null);
-        if (untracked(() => hasRouteDiagnosticContent(routeState()))) routeState.set(EMPTY_TURN_ROUTE_STATE);
-        if (untracked(() => filesExpanded())) filesExpanded.set(false);
+        if (props.client === client && props.sessionId === sid) filesExpanded.set(false);
       });
     }
     if (!client || !sid) return;
@@ -88,7 +89,7 @@ export function InspectorLoadedContextCard(props: {
       void Promise.resolve()
         .then(() => loadResources(sid))
         .then(
-          (res) => { if (!cancelled && res && res.sessionId === sid) resources.set(res); },
+          (res) => { if (!cancelled && res && res.sessionId === sid) resourcesEntry.set({ client, sid, data: res }); },
           () => { /* Older host or unloaded session: show nothing for static files. */ },
         );
     }
@@ -98,8 +99,10 @@ export function InspectorLoadedContextCard(props: {
       const fromCache = extractLatestTurnRouteFromMessages(cached.messages);
       if (hasRouteDiagnosticContent(fromCache)) {
         queueMicrotask(() => {
-          if (!cancelled && !hasRouteDiagnosticContent(untracked(() => routeState()))) {
-            routeState.set(fromCache);
+          if (cancelled) return;
+          const cur = untracked(() => routeEntry());
+          if (!cur || cur.client !== client || cur.sid !== sid || !hasRouteDiagnosticContent(cur.state)) {
+            routeEntry.set({ client, sid, state: fromCache });
           }
         });
       }
@@ -110,8 +113,10 @@ export function InspectorLoadedContextCard(props: {
           (detail) => {
             if (cancelled || !detail?.messages?.length) return;
             const extracted = extractLatestTurnRouteFromMessages(detail.messages);
-            if (hasRouteDiagnosticContent(extracted) && !hasRouteDiagnosticContent(routeState())) {
-              routeState.set(extracted);
+            const cur = routeEntry();
+            const hasLive = Boolean(cur && cur.client === client && cur.sid === sid && hasRouteDiagnosticContent(cur.state));
+            if (hasRouteDiagnosticContent(extracted) && !hasLive) {
+              routeEntry.set({ client, sid, state: extracted });
             }
           },
           () => { /* Minimal mock or unloaded session: rely on live events. */ },
@@ -120,7 +125,10 @@ export function InspectorLoadedContextCard(props: {
 
     const unsubscribe = client.events?.subscribe?.((event) => {
       if (cancelled || event.type !== "tool_stage" || event.sessionId !== sid) return;
-      routeState.update((prev) => mergeTurnRouteFromStageEvent(prev, event));
+      routeEntry.update((cur) => {
+        const base = cur && cur.client === client && cur.sid === sid ? cur.state : EMPTY_TURN_ROUTE_STATE;
+        return { client, sid, state: mergeTurnRouteFromStageEvent(base, event) };
+      });
     });
 
     cleanup(() => {

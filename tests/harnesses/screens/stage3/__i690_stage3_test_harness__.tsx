@@ -156,18 +156,55 @@ export default function I690Stage3TestHarness() {
     );
   }
 
-  // scenario === "untrusted"
+  // scenario === "untrusted" | "untrusted-security"
   const projects = signal<ProjectSpace[]>([
     { id: "proj-u1", name: "Untrusted Alpha", cwd: "/research/untrusted-a", trusted: false, sessionCount: 1, goals: [] },
     { id: "proj-u2", name: "Untrusted Beta", cwd: "/research/untrusted-b", trusted: false, sessionCount: 1, goals: [] },
   ]);
   const selectedId = signal("proj-u1");
   const trustCalls = signal("");
-  client.ops.updateProject = async (id, patch) => {
-    trustCalls.set(`${id}:${String(patch.trusted)}`);
-    const found = projects().find((p) => p.id === id)!;
-    return { ...found, ...patch };
-  };
+  const trustedCallbacks = signal(0);
+
+  if (scenario === "untrusted-no-rpc") {
+    (client.ops as { updateProject?: unknown }).updateProject = undefined;
+  } else if (scenario === "untrusted-rejected-race") {
+    let rejectPending: ((err: Error) => void) | null = null;
+    client.ops.updateProject = async (id, patch) => {
+      trustCalls.update((prev) => (prev ? `${prev},${id}:${String(patch.trusted)}` : `${id}:${String(patch.trusted)}`));
+      if (id === "proj-u1") {
+        return new Promise<ProjectSpace>((_resolve, reject) => {
+          rejectPending = reject;
+        });
+      }
+      const found = projects().find((p) => p.id === id)!;
+      return { ...found, trusted: false };
+    };
+    const currentProject = () => projects().find((p) => p.id === selectedId()) ?? null;
+    return (
+      <View testID="i690-untrusted-race-host" style={{ flex: 1, backgroundColor: palette().canvas, gap: 8 }}>
+        <UntrustedWorkspaceBanner
+          client={client}
+          project={currentProject()}
+          onProjectTrusted={(updated) => {
+            trustedCallbacks.update((n) => n + 1);
+            projects.update((list) => list.map((p) => (p.id === updated.id ? updated : p)));
+          }}
+        />
+        <Text testID="i690-trust-calls">{trustCalls()}</Text>
+        <Text testID="i690-trust-callbacks">{String(trustedCallbacks())}</Text>
+        <View style={{ flexDirection: "row", gap: 6, padding: 8 }}>
+          <V2Button testID="switch-to-u2" size="xs" onPress={() => selectedId.set("proj-u2")}>Switch U2</V2Button>
+          <V2Button testID="fail-u1" size="xs" onPress={() => rejectPending?.(new Error("denied"))}>Fail U1</V2Button>
+        </View>
+      </View>
+    );
+  } else {
+    client.ops.updateProject = async (id, patch) => {
+      trustCalls.set(`${id}:${String(patch.trusted)}`);
+      const found = projects().find((p) => p.id === id)!;
+      return { ...found, ...patch };
+    };
+  }
   const currentProject = () => projects().find((p) => p.id === selectedId()) ?? null;
 
   return (
@@ -175,9 +212,13 @@ export default function I690Stage3TestHarness() {
       <UntrustedWorkspaceBanner
         client={client}
         project={currentProject()}
-        onProjectTrusted={(updated) => projects.update((list) => list.map((p) => (p.id === updated.id ? updated : p)))}
+        onProjectTrusted={(updated) => {
+          trustedCallbacks.update((n) => n + 1);
+          projects.update((list) => list.map((p) => (p.id === updated.id ? updated : p)));
+        }}
       />
       <Text testID="i690-trust-calls">{trustCalls()}</Text>
+      <Text testID="i690-trust-callbacks">{String(trustedCallbacks())}</Text>
       <View style={{ padding: 8 }}>
         <V2Button testID="switch-to-u2" size="xs" onPress={() => selectedId.set("proj-u2")}>
           Switch U2
