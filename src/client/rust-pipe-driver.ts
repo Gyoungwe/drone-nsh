@@ -2,6 +2,7 @@ import { DEFAULT_HELLO_TIMEOUT_MS, PROTOCOL_VERSION, type HostToClientFrame } fr
 import { batchListener, renderPdfPagesAsync, resolveInvokeTimeoutMs, sendFrame as send, spawnHost } from "./rust-pipe-helpers";
 import { createHarnessConfigRpcApi } from "./harness-config-client";
 import { createUiOverridesRpcApi } from "./ui-overrides-client";
+import { createUiViewsRpcApi } from "./ui-views-client";
 import { createResearchLedgerRpcApi } from "./research-ledger-client";
 import { createResearchPlanRpcApi } from "./research-plan-client";
 import { createCalendarRpcApi } from "./calendar-client";
@@ -31,17 +32,13 @@ export class RustPipeDriver implements DroneClient {
   private readonly listeners = new Set<(event: DroneEvent) => void>();
   private nextId = 0;
   private lastSeq = 0;
-  constructor(config: RustPipeDriverConfig) {
-    this.#config = config;
-  }
-
+  constructor(config: RustPipeDriverConfig) { this.#config = config; }
   readonly events = {
     subscribe: (listener: (event: DroneEvent) => void) => {
       this.listeners.add(listener);
       return () => { this.listeners.delete(listener); };
     },
   };
-
   private emit(event: DroneEvent) {
     for (const listener of [...this.listeners]) { try { listener(event); } catch { /* Isolate subscriber errors. */ } }
   }
@@ -392,6 +389,7 @@ export class RustPipeDriver implements DroneClient {
   readonly plugins = createPluginsClient((method, args) => this.invoke(method, args));
   readonly harnessConfig = createHarnessConfigRpcApi((method, args) => this.invoke(method, args));
   readonly uiOverrides = createUiOverridesRpcApi((method, args) => this.invoke(method, args));
+  readonly uiViews = createUiViewsRpcApi((method, args) => this.invoke(method, args));
   readonly researchLedger = createResearchLedgerRpcApi((method, args) => this.invoke(method, args));
   readonly researchPlans = createResearchPlanRpcApi((method, args) => this.invoke(method, args));
   readonly calendar = createCalendarRpcApi((method, args) => this.invoke(method, args));

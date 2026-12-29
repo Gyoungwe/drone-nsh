@@ -10,7 +10,10 @@ import type { InsectId } from "../../theme";
 import type { ShellRoute } from "../shell";
 import { withSwarmSlashCommand } from "../conversation/composer-slash-helpers";
 import { EditorialClock } from "./EditorialClock";
+import { HomeCustomPanelsSection } from "./HomeCustomPanelsSection";
 import { HomeLaunchCards } from "./HomeLaunchCards";
+import { openCustomViewInDock } from "../../ui-custom/CustomViewDockPanel";
+import { workbenchWindowRegistry } from "../shell/workbench-window-registry";
 import {
   ResearchComposer,
   type ResearchComposerSubmitPayload,
@@ -163,6 +166,10 @@ export function HomeScreen(props: HomeScreenProps) {
       localDraftPrefill.set({ text: `/skill:${action.skillSlug} `, seq: ++localDraftSeq });
       return;
     }
+    if (action.kind === "open_custom_view") {
+      openCustomViewInDock(workbenchWindowRegistry, action.viewId);
+      return;
+    }
     droneToast.push({
       title: language() === "zh" ? `已准备面板：${safeCard.title}` : `Prepared view: ${safeCard.title}`,
       tone: "info",
@@ -231,6 +238,21 @@ export function HomeScreen(props: HomeScreenProps) {
             onTriggerCustomCard={handleTriggerCustomCard}
             compact={props.compact}
             stageWidth={props.stageWidth}
+          />
+
+          <HomeCustomPanelsSection
+            client={props.client}
+            active={props.active}
+            projectCwd={activeProjectCwd()}
+            compact={props.compact}
+            onSendPrompt={(prompt) => localDraftPrefill.set({ text: prompt, seq: ++localDraftSeq })}
+            onOpenRoute={(route) => {
+              if (route === "knowledge" && props.onOpenKnowledge) props.onOpenKnowledge();
+              else if (route === "literature" && props.onOpenLiterature) props.onOpenLiterature();
+              else props.onNavigateRoute?.(route as ShellRoute);
+            }}
+            onRunSkill={(slug, args) => localDraftPrefill.set({ text: args ? `/skill:${slug} ${args}` : `/skill:${slug} `, seq: ++localDraftSeq })}
+            onOpenInDock={(viewId) => openCustomViewInDock(workbenchWindowRegistry, viewId)}
           />
         </View>
 

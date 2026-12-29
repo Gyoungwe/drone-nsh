@@ -17,6 +17,11 @@ import { InspectorProposalsPanel } from "./InspectorProposalsPanel";
 import { InspectorRemoteFilesSection, type RemotePreviewRequest } from "./InspectorRemoteFilesSection";
 import { createInspectorResearchLedgerTracker, InspectorResearchLedgerTab } from "./InspectorResearchLedgerTab";
 import { InspectorSectionShell } from "./InspectorSectionShell";
+import { CustomInspectorSlotHost } from "./CustomInspectorSlotHost";
+import { openCustomViewInDock } from "../../ui-custom/CustomViewDockPanel";
+import { workbenchWindowRegistry } from "./workbench-window-registry";
+import { resolveWorkspaceFilePath } from "../projects/project-helpers";
+import { pathBasename as pathTail } from "../../lib/format";
 import { createInspectorSwarmTracker, InspectorSwarmTab } from "./InspectorSwarmTab";
 import { filterVisibleInspectorTodos, InspectorContextCard, InspectorLegacyMemoryCard, InspectorTaskCard, resolveVisibleStageSummary } from "./InspectorTaskAndContext";
 import { InspectorTurnMemorySection } from "./InspectorTurnMemorySection";
@@ -249,6 +254,19 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                 <If when={currentTab() === "overview"}>
                   <InspectorTaskCard sessionId={props.sessionId} isRunning={props.isRunning} stageSummary={props.stageSummary} todos={props.todos} />
                   <InspectorContextCard first={!hasActiveTask()} contextUsage={props.contextUsage} onCompactContext={props.onCompactContext} compactingContext={props.compactingContext} />
+                  <CustomInspectorSlotHost
+                    client={props.client}
+                    active={isConversationMode() && !activePreview() && currentTab() === "overview"}
+                    projectCwd={effectiveProjectCwd() || undefined}
+                    onSendPrompt={(prompt) => props.onLaunchSwarm?.(prompt)}
+                    onOpenFile={(relPath) => {
+                      const cwd = effectiveProjectCwd();
+                      const full = cwd ? resolveWorkspaceFilePath(cwd, relPath) : relPath;
+                      props.onSelectFile?.({ name: pathTail(relPath) || relPath, path: full, kind: "file" });
+                    }}
+                    onRunSkill={(slug, args) => props.onLaunchSwarm?.(args ? `/skill:${slug} ${args}` : `/skill:${slug}`)}
+                    onOpenInDock={(viewId) => openCustomViewInDock(workbenchWindowRegistry, viewId)}
+                  />
                   <FileSection testID="inspector-files-panel" title={shellStr("inspector.sectionFiles")} trailing={fileSectionTrailing()} maxListHeight={OVERVIEW_FILES_MAX_HEIGHT} scrollTestID="inspector-files-overview-scroll">
                     {fileTree.renderRows(props.workspaceFiles, shellStr("inspector.filesEmpty"), "inspector-file", true)}
                   </FileSection>
