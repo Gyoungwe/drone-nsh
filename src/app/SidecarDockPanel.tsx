@@ -1,11 +1,12 @@
 import { cleanup, effect, signal, Text, View } from "nsh";
 import { InlineBanner, MetaTag, StatusChip, UiIcon, V2Button } from "../primitives";
 import { LazyArtifactWebView } from "../screens/literature/LazyArtifactWebView";
+import { validateSidecarCsvFilename, validateSidecarXlsxFilename } from "../screens/literature/lazy-webview-html";
 import { sanitizePluginError } from "../screens/settings/plugins/plugin-security";
 import { copy } from "../screens/settings/plugins/strings-plugins";
 import { panelKeyFor } from "../screens/shell/panel-registry";
 import { workbenchWindowRegistry } from "../screens/shell/workbench-window-registry";
-import { droneThemePreset, palette, SPACE, TYPOGRAPHY } from "../theme";
+import { droneThemePreset, palette, RADIUS, SPACE, TYPOGRAPHY } from "../theme";
 import { closeSidecarInDock, consumeSidecarBootstrapTicket, getSidecarRecord, openSidecarInDock } from "./sidecar-layout";
 import type { DroneAppController } from "./use-drone-app";
 
@@ -30,6 +31,7 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
   const restarting = signal(false);
   const staleRestored = signal(false);
   let unmounted = false;
+  cleanup(() => { unmounted = true; });
   const record = () => getSidecarRecord(props.instanceId);
   const themeMode = (): "warm" | "glass" => (droneThemePreset() === "light-glass" ? "glass" : "warm");
 
@@ -38,7 +40,6 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
     const id = props.instanceId;
     const panelKey = panelKeyFor("sidecar", id);
     cleanup(() => {
-      unmounted = true;
       if (!workbenchWindowRegistry.ownerOf(panelKey) && !workbenchWindowRegistry.isPanelRelocating(panelKey)) {
         void closeSidecarInDock({ registry: workbenchWindowRegistry, client: props.app.client(), instanceId: id });
       }
@@ -75,17 +76,29 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
   });
 
   const handleExport = async (format: "csv" | "xlsx", payload?: { readonly filename?: string }) => {
-    if (exportingFormat() || unmounted) return;
+    if (!isDatasetView() || exportingFormat() || restarting() || unmounted) return;
     const api = props.app.client().plugins;
     if (!api) return;
+    let safeFilename: string | undefined;
+    if (payload?.filename !== undefined) {
+      const valid = format === "xlsx"
+        ? validateSidecarXlsxFilename(payload.filename)
+        : validateSidecarCsvFilename(payload.filename);
+      if (!valid) {
+        exportNotice.set({ tone: "err", text: format === "xlsx" ? copy("sidecarExportXlsxFailed") : copy("sidecarExportFailed") });
+        return;
+      }
+      safeFilename = valid;
+    }
+    const targetId = props.instanceId;
     exportingFormat.set(format);
     try {
       const res = await api.sidecarAction({
-        instanceId: props.instanceId,
+        instanceId: targetId,
         action: format === "xlsx" ? "export_xlsx" : "export_csv",
-        ...(payload?.filename ? { payload: { filename: payload.filename } } : {}),
+        ...(safeFilename ? { payload: { filename: safeFilename } } : {}),
       });
-      if (unmounted) return;
+      if (unmounted || props.instanceId !== targetId) return;
       const fallbackErr = format === "xlsx" ? copy("sidecarExportXlsxFailed") : copy("sidecarExportFailed");
       if (!res.ok) {
         exportNotice.set({ tone: "err", text: sanitizePluginError(res.error, fallbackErr) });
@@ -99,7 +112,7 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
       exportNotice.set({ tone: "ok", text: okText });
     } catch (err) {
       const fallbackErr = format === "xlsx" ? copy("sidecarExportXlsxFailed") : copy("sidecarExportFailed");
-      if (!unmounted) exportNotice.set({ tone: "err", text: sanitizePluginError(err, fallbackErr) });
+      if (!unmounted && props.instanceId === targetId) exportNotice.set({ tone: "err", text: sanitizePluginError(err, fallbackErr) });
     } finally {
       if (!unmounted) exportingFormat.set(null);
     }
@@ -111,19 +124,20 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
 
   const handleRestart = async () => {
     const rec = record();
-    if (!rec || restarting()) return;
+    if (!rec || restarting() || exportingFormat() || unmounted) return;
     restarting.set(true);
     blockedNotice.set(null);
     exportNotice.set(null);
     try {
       await closeSidecarInDock({ registry: workbenchWindowRegistry, client: props.app.client(), instanceId: rec.instanceId });
+      if (unmounted) return;
       await openSidecarInDock({
         registry: workbenchWindowRegistry, client: props.app.client(), pluginKey: rec.pluginKey,
         viewId: rec.viewId, cwd: rec.cwd || props.app.activeCwd(),
         sessionId: rec.sessionId ?? props.app.activeSessionId() ?? undefined, themeMode: themeMode(),
       });
     } finally {
-      restarting.set(false);
+      if (!unmounted) restarting.set(false);
     }
   };
 
@@ -146,8 +160,7 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
         }}
       >
         <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: SPACE.sm, minWidth: 0 }}>
-          <MetaTag tone="accent">{copy("sidecarTag")}</MetaTag>
-          <MetaTag testID="sidecar-offline-badge" tone="default">{copy("sidecarOfflineBadge")}</MetaTag>
+          <MetaTag testID="sidecar-offline-badge" tone="accent">{copy("sidecarOfflineTag")}</MetaTag>
           <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
             {viewTitle()}
           </Text>
@@ -169,6 +182,7 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
           <StatusChip tone={record()?.error ? "err" : record()?.url ? "ok" : "working"} testID="sidecar-status-chip">
             {record()?.error ? copy("errorState") : record()?.url ? copy("running") : copy("sidecarStandby")}
           </StatusChip>
+          <View style={{ width: 1, height: 14, backgroundColor: palette().borderStrong }} />
           <If when={Boolean(record())}>
             <V2Button variant="ghost" size="xs" disabled={restarting()} testID="sidecar-restart-btn" onPress={() => void handleRestart()}>
               {copy("sidecarRestart")}
@@ -190,7 +204,7 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
       </If>
 
       <If when={Boolean(blockedNotice())}>
-        <View style={{ paddingHorizontal: SPACE.md, paddingTop: SPACE.sm }}>
+        <View style={{ paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm }}>
           <InlineBanner tone="warn" testID="sidecar-blocked-nav" title={copy("sidecarBlockedNav")} actions={<V2Button size="xs" variant="ghost" onPress={() => blockedNotice.set(null)}>{copy("sidecarDismiss")}</V2Button>}>
             {blockedNotice() ?? ""}
           </InlineBanner>
@@ -198,13 +212,31 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
       </If>
 
       <If when={Boolean(exportNotice())}>
-        <View style={{ paddingHorizontal: SPACE.md, paddingTop: SPACE.sm }}>
-          <InlineBanner
-            tone={exportNotice()?.tone === "err" ? "err" : "ok"}
+        <View style={{ paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm }}>
+          <View
             testID="sidecar-export-notice"
-            title={exportNotice()?.text ?? ""}
-            actions={<V2Button size="xs" variant="ghost" onPress={() => exportNotice.set(null)}>{copy("sidecarDismiss")}</V2Button>}
-          />
+            role={exportNotice()?.tone === "err" ? "alert" : undefined}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: SPACE.sm,
+              paddingHorizontal: SPACE.md,
+              paddingVertical: SPACE.sm,
+              borderRadius: RADIUS.overlay,
+              borderWidth: 1,
+              borderColor: exportNotice()?.tone === "err" ? palette().destructive : palette().ok,
+              backgroundColor: exportNotice()?.tone === "err" ? palette().destructiveSurface : palette().okSurface,
+            }}
+          >
+            <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
+              <UiIcon name={exportNotice()?.tone === "err" ? "alert-triangle" : "check-circle"} size={13} color={exportNotice()?.tone === "err" ? palette().destructive : palette().ok} />
+              <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: exportNotice()?.tone === "err" ? palette().destructive : palette().ok, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                {exportNotice()?.text ?? ""}
+              </Text>
+            </View>
+            <V2Button size="xs" variant="ghost" onPress={() => exportNotice.set(null)}>{copy("sidecarDismiss")}</V2Button>
+          </View>
         </View>
       </If>
 
@@ -221,6 +253,7 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
           open={true}
           kind="sidecar"
           hideHeader={true}
+          hideLoadingBar={Boolean(record()?.url && record()?.state === "running")}
           fillHeight={true}
           title={viewTitle()}
           error={record()?.error ?? null}

@@ -1,4 +1,4 @@
-import { effect, type JSX, keymap, linkedSignal, Text, View } from "nsh";
+import { cleanup, effect, type JSX, keymap, linkedSignal, Text, View } from "nsh";
 import type { ApproveActionInput, PermissionRequest } from "../../client";
 import { language } from "../../i18n";
 import { InlineBanner, MetaTag, PressableRow, UiIcon, V2Button } from "../../primitives";
@@ -11,11 +11,11 @@ export interface ResourceProposalInlineCardProps {
   readonly busy?: boolean;
   readonly shortcutsEnabled?: boolean;
   readonly headerTrailing?: JSX.Element;
-  readonly onDecision: (requestId: string, decision: ApproveActionInput) => void;
+  readonly onDecision: (requestId: string, decision: ApproveActionInput) => void | Promise<unknown>;
 }
 
 /**
- * Quiet Monochrome inline resource proposal card (`<= 200L`):
+ * Quiet Monochrome inline resource proposal card (`<= 210L`):
  * - Non-blocking inline decision positioned above the composer
  * - Covers pack install, local Antigravity sync, capability enable, update, and archive
  * - Fail-safe when context is missing, high-risk, or untrusted (disables one-click approval)
@@ -27,6 +27,10 @@ export function ResourceProposalInlineCard(props: ResourceProposalInlineCardProp
   const approveOptions = () => resolved().approveOptions;
   const pickedId = linkedSignal<string | null>(() => { void props.request.requestId; return null; });
   const detailsOpen = linkedSignal(() => { void props.request.requestId; return false; });
+  const localBusy = linkedSignal(() => { void props.request.requestId; return false; });
+  let disposed = false;
+  cleanup(() => { disposed = true; });
+  const isBusy = () => Boolean(props.busy || localBusy());
 
   const selectedApprove = () => {
     const opts = approveOptions();
@@ -40,23 +44,35 @@ export function ResourceProposalInlineCard(props: ResourceProposalInlineCardProp
     return isZh() ? "批准并立即生效" : "Approve & apply";
   };
 
+  const dispatchDecision = (decision: ApproveActionInput) => {
+    if (disposed || isBusy()) return;
+    const reqId = props.request.requestId;
+    const result = props.onDecision(reqId, decision);
+    if (result && typeof (result as PromiseLike<unknown>).then === "function") {
+      localBusy.set(true);
+      void Promise.resolve(result).finally(() => {
+        if (!disposed && props.request.requestId === reqId) localBusy.set(false);
+      });
+    }
+  };
+
   const submitApprove = () => {
     const opt = selectedApprove();
-    if (!model().trusted || !opt || props.busy) return;
-    props.onDecision(props.request.requestId, { optionId: opt.id });
+    if (!model().trusted || !opt || isBusy()) return;
+    dispatchDecision({ optionId: opt.id });
   };
   const submitDenyOnce = () => {
-    if (props.busy) return;
+    if (isBusy()) return;
     const denyOpt = resolved().denyOption;
-    props.onDecision(props.request.requestId, denyOpt ? { optionId: denyOpt.id } : "deny");
+    dispatchDecision(denyOpt ? { optionId: denyOpt.id } : "deny");
   };
   const submitMuteSession = () => {
-    if (props.busy) return;
-    props.onDecision(props.request.requestId, { optionId: resolved().dismissOption.id });
+    if (!model().trusted || isBusy()) return;
+    dispatchDecision({ optionId: resolved().dismissOption.id });
   };
 
   effect(() => {
-    if (props.busy || props.shortcutsEnabled === false) return;
+    if (isBusy() || props.shortcutsEnabled === false) return;
     const m = model();
     const opts = approveOptions();
     const bindings: Record<string, () => void> = {
@@ -104,16 +120,22 @@ export function ResourceProposalInlineCard(props: ResourceProposalInlineCardProp
       </View>
 
       <If when={model().trusted && (Boolean(model().sourceLabel) || Boolean(model().scopeSummary) || Boolean(model().runtimeLabel))}>
-        <View testID="resource-proposal-scope" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.sm }}>
+        <View testID="resource-proposal-scope" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.smOptical }}>
           <If when={Boolean(model().sourceLabel)}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: EDITORIAL_MONO_FONT, color: palette().inkMuted }}>
               {isZh() ? `来源：${model().sourceLabel}` : `Source: ${model().sourceLabel}`}
             </Text>
           </If>
+          <If when={Boolean(model().sourceLabel) && Boolean(model().scopeSummary)}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>·</Text>
+          </If>
           <If when={Boolean(model().scopeSummary)}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
               {model().scopeSummary ?? ""}
             </Text>
+          </If>
+          <If when={(Boolean(model().sourceLabel) || Boolean(model().scopeSummary)) && Boolean(model().runtimeLabel)}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>·</Text>
           </If>
           <If when={Boolean(model().runtimeLabel)}>
             <MetaTag tone={model().runtimeReady === false ? "warn" : "default"}>{model().runtimeLabel ?? ""}</MetaTag>
@@ -161,23 +183,23 @@ export function ResourceProposalInlineCard(props: ResourceProposalInlineCardProp
           options={approveOptions()}
           selectedId={selectedApprove()?.id ?? ""}
           isZh={isZh()}
-          busy={props.busy}
+          busy={isBusy()}
           onSelect={(id) => pickedId.set(id)}
         />
       </If>
 
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.sm, paddingTop: SPACE.sm, borderTopWidth: 1, borderTopColor: palette().border }}>
-        <V2Button testID={"resource-proposal-deny-" + props.request.requestId} variant="ghost" size="sm" disabled={props.busy} onPress={submitDenyOnce}>
+        <V2Button testID={"resource-proposal-deny-" + props.request.requestId} variant="secondary" size="sm" disabled={isBusy()} onPress={submitDenyOnce}>
           {isZh() ? "本次拒绝" : "Decline once"}
         </V2Button>
         <If when={model().trusted}>
-          <V2Button testID={"resource-proposal-mute-" + props.request.requestId} variant="secondary" size="sm" disabled={props.busy} onPress={submitMuteSession}>
+          <V2Button testID={"resource-proposal-mute-" + props.request.requestId} variant="secondary" size="sm" disabled={isBusy()} onPress={submitMuteSession}>
             {isZh() ? "本会话不再提醒" : "Mute for session"}
           </V2Button>
         </If>
         <View style={{ flex: 1 }} />
         <If when={model().trusted && Boolean(selectedApprove())}>
-          <V2Button testID={"resource-proposal-approve-" + props.request.requestId} variant="primary" size="sm" disabled={props.busy || !selectedApprove()} busy={props.busy} onPress={submitApprove}>
+          <V2Button testID={"resource-proposal-approve-" + props.request.requestId} variant="primary" size="sm" disabled={isBusy() || !selectedApprove()} busy={isBusy()} onPress={submitApprove}>
             {approvePrimaryLabel()}
           </V2Button>
         </If>

@@ -271,7 +271,7 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
                   sessionCwd,
                   activeCwd: app.activeCwd(),
                   openExternalUrl: (u) => void openUrl(u),
-                  openSidecarLink: (u) => void openSidecarFromLink({ registry: workbenchWindowRegistry, client: app.client(), url: u, cwd: sessionCwd ?? app.activeCwd(), sessionId: sid ?? undefined }),
+                  openSidecarLink: (u) => void openSidecarFromLink({ registry: workbenchWindowRegistry, client: app.client(), url: u, cwd: sessionCwd ?? app.activeCwd(), sessionId: sid ?? undefined, expectedSessionId: () => app.activeSessionId() ?? "" }).catch(() => {}),
                   openLocalArtifact: (path, name, owner) =>
                     app.openAttachmentPreview({ id: path, name, path, kind: classifyAttachmentKind(name || path) }, owner),
                 });

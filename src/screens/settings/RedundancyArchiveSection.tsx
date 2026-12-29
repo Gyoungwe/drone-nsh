@@ -2,7 +2,14 @@ import { Text, View } from "nsh";
 import type { RedundancyArchiveManifestDto, RedundancyAuditItemDto } from "../../client";
 import { InlineCount, MetaTag, UiIcon, V2Button } from "../../primitives";
 import { EDITORIAL_MONO_FONT, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
-import { classificationLabel, formatArchiveTimestamp, formatRedundancyBytes } from "./redundancy-audit-helpers";
+import {
+  classificationLabel,
+  extractArchiveEntryName,
+  formatArchiveTimestamp,
+  formatRedundancyBytes,
+  middleTruncateSkillPath,
+  normalizeStorageUnitText,
+} from "./redundancy-audit-helpers";
 
 export function RedundancyReadOnlySections(props: {
   readonly mcpAdvisories: readonly RedundancyAuditItemDto[];
@@ -23,7 +30,7 @@ export function RedundancyReadOnlySections(props: {
             {(item) => (
               <View testID={"redundancy-mcp-" + item().name} style={{ paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm, borderRadius: RADIUS.control, backgroundColor: palette().surfaceSubtle, gap: SPACE.xxs }}>
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>{item().name}</Text>
-                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>{props.isZh ? item().reason.zh : item().reason.en}</Text>
+                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>{normalizeStorageUnitText(props.isZh ? item().reason.zh : item().reason.en)}</Text>
               </View>
             )}
           </Each>
@@ -43,7 +50,7 @@ export function RedundancyReadOnlySections(props: {
               <View testID={"redundancy-protected-" + item().name} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm, paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm, borderRadius: RADIUS.control, backgroundColor: palette().surfaceSubtle }}>
                 <View style={{ flex: 1, minWidth: 0, gap: SPACE.xxs }}>
                   <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>{item().name}</Text>
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>{props.isZh ? item().reason.zh : item().reason.en}</Text>
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>{normalizeStorageUnitText(props.isZh ? item().reason.zh : item().reason.en)}</Text>
                 </View>
                 <MetaTag tone={item().diskSizeWarning ? "warn" : "primary"}>{classificationLabel(item().classification, props.isZh)}</MetaTag>
               </View>
@@ -76,9 +83,11 @@ export function RedundancyArchiveHistoryList(props: {
           <View testID={"redundancy-archive-" + arch().archiveId} style={{ padding: SPACE.md, borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surface, gap: SPACE.sm }}>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
               <View style={{ flex: 1, minWidth: 0, gap: SPACE.xxs }}>
-                <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", fontFamily: EDITORIAL_MONO_FONT, color: palette().ink }}>{arch().archiveId}</Text>
-                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                   {`${formatArchiveTimestamp(arch().createdAt)} · ${arch().entryCount} ${props.isZh ? "项" : "items"} · ${formatRedundancyBytes(arch().totalBytes)}`}
+                </Text>
+                <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontFamily: EDITORIAL_MONO_FONT, color: palette().inkSubtle }}>
+                  {arch().archiveId}
                 </Text>
               </View>
               <If when={arch().remainingCount > 0}>
@@ -99,10 +108,15 @@ export function RedundancyArchiveHistoryList(props: {
             </View>
             <Each of={arch().entries} key={(e) => e.id}>
               {(entry) => (
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
-                  <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: EDITORIAL_MONO_FONT, color: palette().inkMuted, numberOfLines: 1, textOverflow: "ellipsis" }}>
-                    {entry().originalPath}
-                  </Text>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm, paddingTop: SPACE.xs, borderTopWidth: 1, borderTopColor: palette().border }}>
+                  <View style={{ flex: 1, minWidth: 0, gap: SPACE.xxs }}>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                      {extractArchiveEntryName(entry())}
+                    </Text>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontFamily: EDITORIAL_MONO_FONT, color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                      {middleTruncateSkillPath(entry().originalPath)}
+                    </Text>
+                  </View>
                   <MetaTag tone={entry().restoredAt ? "primary" : "default"}>
                     {entry().restoredAt ? (props.isZh ? "已还原" : "Restored") : (props.isZh ? "已归档" : "Archived")}
                   </MetaTag>

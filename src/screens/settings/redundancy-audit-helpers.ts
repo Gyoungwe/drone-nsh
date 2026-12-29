@@ -1,5 +1,31 @@
-import type { RedundancyAuditItemDto, RedundancyClassification } from "../../client";
+import type { RedundancyArchiveEntryDto, RedundancyAuditItemDto, RedundancyClassification } from "../../client";
 import { sanitizePluginError } from "./plugins/plugin-security";
+
+export function normalizeStorageUnitText(text: string): string {
+  return text.replace(/\bMiB\b/g, "MB").replace(/\bKiB\b/g, "KB").replace(/\bGiB\b/g, "GB");
+}
+
+/** Extract concise leaf skill or pack directory name from an archive entry. */
+export function extractArchiveEntryName(entry: RedundancyArchiveEntryDto): string {
+  const fromPath = entry.originalPath.replace(/\/+$/, "").split("/").filter(Boolean).at(-1);
+  if (fromPath) return fromPath;
+  return entry.id.replace(/^(?:skill|pack|mcp):/i, "").split("/").filter(Boolean).at(-1) ?? entry.id;
+}
+
+/** Middle-truncate a long archive path while always keeping the trailing skill directory intact. */
+export function middleTruncateSkillPath(rawPath: string, maxLen = 46): string {
+  const clean = rawPath.trim();
+  if (clean.length <= maxLen) return clean;
+  const parts = clean.split("/").filter(Boolean);
+  if (parts.length <= 2) return `…${clean.slice(-(maxLen - 1))}`;
+  let tail = parts[parts.length - 1]!;
+  for (let i = parts.length - 2; i >= 1; i--) {
+    const candidate = `${parts[i]}/${tail}`;
+    if (candidate.length + 2 > maxLen) break;
+    tail = candidate;
+  }
+  return `…/${tail}`;
+}
 
 export function formatRedundancyBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";

@@ -56,6 +56,7 @@ export interface LazyArtifactWebViewProps {
   onClose: () => void;
   openButtonLabel?: string;
   hideHeader?: boolean;
+  hideLoadingBar?: boolean;
   fillHeight?: boolean;
   height?: number;
   dragShieldActive?: boolean;
@@ -269,7 +270,7 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
               </View>
             </View>
           </If>
-          <If when={Boolean(props.loading) || (canMountWebView() && loadState() === "loading")}>
+          <If when={!props.hideLoadingBar && (Boolean(props.loading) || (canMountWebView() && loadState() === "loading"))}>
             <HorizonStreamBar active={true} progress={0.45} height={2} />
           </If>
           <If when={Boolean(props.error || webError() || sidecarConfigError())}>

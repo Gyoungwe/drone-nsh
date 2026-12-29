@@ -1,4 +1,4 @@
-import { effect, signal, Text, View } from "nsh";
+import { cleanup, effect, signal, Text, View } from "nsh";
 import type { DroneClient, RedundancyArchiveManifestDto, RedundancyAuditItemDto, RedundancyAuditResult } from "../../client";
 import { language } from "../../i18n";
 import { Checkbox, EditorialSheet, InlineBanner, InsetScrollArea, MetaTag, PressableRow, Segmented, UiIcon, V2Button } from "../../primitives";
@@ -9,6 +9,7 @@ import {
   computeSelectedSavingsBytes,
   formatRedundancyBytes,
   formatRedundancyError,
+  normalizeStorageUnitText,
   toggleArchivableSelection,
 } from "./redundancy-audit-helpers";
 import { RedundancyArchiveHistoryList, RedundancyReadOnlySections } from "./RedundancyArchiveSection";
@@ -20,8 +21,12 @@ export interface RedundancyAuditDrawerProps {
   readonly onChanged?: () => void;
 }
 
+const PROTECTED_CLASSIFICATIONS = new Set(["user_authored_protected", "system_symlink_protected"]);
+const isSafeArchivable = (item: RedundancyAuditItemDto) =>
+  item.archivable === true && !PROTECTED_CLASSIFICATIONS.has(item.classification);
+
 /**
- * Reversible local skill redundancy audit & archive drawer (`<= 240L`).
+ * Reversible local skill redundancy audit & archive drawer (`<= 280L`).
  * Uses `EditorialSheet` (zero raw `<Dialog>`/`<Collapsible>`), supports safe archival
  * and one-click in-place restore while keeping user-authored skills permanently protected.
  */
@@ -34,85 +39,143 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
   const selectedIds = signal<ReadonlySet<string>>(new Set());
   const notice = signal<{ readonly tone: "ok" | "err" | "info"; readonly text: string } | null>(null);
   let loadEpoch = 0;
+  let mutationEpoch = 0;
+  let disposed = false;
 
-  const loadAudit = async () => {
+  cleanup(() => {
+    disposed = true;
+    loadEpoch++;
+    mutationEpoch++;
+  });
+
+  const loadAudit = async (opts?: { readonly preserveNotice?: boolean }): Promise<boolean> => {
     const api = props.client?.settings.auditSkillRedundancy;
     if (!api) {
-      notice.set({ tone: "info", text: isZh() ? "当前后台暂不支持技能去冗余扫描。" : "Redundancy audit is unavailable on this host." });
-      return;
+      if (!disposed && !opts?.preserveNotice) {
+        notice.set({ tone: "info", text: isZh() ? "当前后台暂不支持技能去冗余扫描。" : "Redundancy audit is unavailable on this host." });
+      }
+      return false;
     }
     const epoch = ++loadEpoch;
     loading.set(true);
     try {
       const next = await api();
-      if (epoch !== loadEpoch) return;
+      if (disposed || epoch !== loadEpoch) return false;
       report.set(next);
-      const validIds = new Set(next.archivableItems.map((i) => i.id));
+      const validIds = new Set(next.archivableItems.filter(isSafeArchivable).map((i) => i.id));
       selectedIds.update((prev) => new Set([...prev].filter((id) => validIds.has(id))));
+      return true;
     } catch (err) {
-      if (epoch === loadEpoch) {
+      if (!disposed && epoch === loadEpoch && !opts?.preserveNotice) {
         notice.set({ tone: "err", text: formatRedundancyError(err, isZh() ? "扫描冗余技能失败，请稍后重试。" : "Failed to audit redundant skills.") });
       }
+      return false;
     } finally {
-      if (epoch === loadEpoch) loading.set(false);
+      if (!disposed && epoch === loadEpoch) loading.set(false);
     }
   };
 
   effect(() => {
-    if (!props.open) { loadEpoch++; return; }
+    if (!props.open) { loadEpoch++; mutationEpoch++; return; }
     notice.set(null);
     void loadAudit();
   });
 
-  const archivableItems = () => report()?.archivableItems ?? [];
+  const archivableItems = () => (report()?.archivableItems ?? []).filter(isSafeArchivable);
   const protectedItems = () => report()?.protectedItems ?? [];
   const mcpAdvisories = () => report()?.mcpAdvisories ?? [];
   const archives = () => report()?.archives ?? [];
   const restorableCount = () => archives().filter((a) => a.remainingCount > 0).length;
-  const toggleItem = (item: RedundancyAuditItemDto) =>
+  const isBusyOrLoading = () => loading() || Boolean(busyAction());
+  const toggleItem = (item: RedundancyAuditItemDto) => {
+    if (isBusyOrLoading()) return;
     selectedIds.update((prev) => toggleArchivableSelection(prev, item, archivableItems()));
+  };
 
   const handleArchiveSelected = async () => {
     const ids = [...selectedIds()];
     const api = props.client?.settings.archiveRedundantSkills;
-    if (!ids.length || !api || busyAction()) return;
+    if (!ids.length || !api || isBusyOrLoading()) return;
+    const epoch = ++mutationEpoch;
     busyAction.set("archive");
     notice.set(null);
     try {
       const res = await api({ itemIds: ids });
-      selectedIds.set(new Set());
-      notice.set({
-        tone: "ok",
-        text: isZh()
-          ? `已安全归档 ${res.archived.length} 项（释放 ${formatRedundancyBytes(res.totalBytes)}），可随时在「归档还原」一键原位恢复。`
-          : `Archived ${res.archived.length} item(s) (${formatRedundancyBytes(res.totalBytes)}). Restore anytime from Restore.`,
-      });
-      await loadAudit();
-      props.onChanged?.();
+      if (disposed || epoch !== mutationEpoch) return;
+      const archived = Array.isArray(res?.archived) ? res.archived : [];
+      const archivedIdSet = new Set(archived.map((e) => e.id));
+      const remainingSelected = ids.filter((id) => !archivedIdSet.has(id));
+      selectedIds.set(new Set(remainingSelected));
+      if (archived.length === 0) {
+        notice.set({
+          tone: "err",
+          text: isZh() ? "未能归档所选项目，请重新扫描后再试。" : "No selected items were archived. Rescan and retry.",
+        });
+      } else if (archived.length < ids.length) {
+        notice.set({
+          tone: "info",
+          text: isZh()
+            ? `已安全归档 ${archived.length}/${ids.length} 项（释放 ${formatRedundancyBytes(res.totalBytes)}），剩余 ${remainingSelected.length} 项未归档，请核查列表。`
+            : `Archived ${archived.length}/${ids.length} item(s) (${formatRedundancyBytes(res.totalBytes)}); ${remainingSelected.length} item(s) remained.`,
+        });
+      } else {
+        notice.set({
+          tone: "ok",
+          text: isZh()
+            ? `已安全归档 ${archived.length} 项（释放 ${formatRedundancyBytes(res.totalBytes)}），可随时在「归档还原」一键原位恢复。`
+            : `Archived ${archived.length} item(s) (${formatRedundancyBytes(res.totalBytes)}). Restore anytime from Restore.`,
+        });
+      }
+      const refreshed = await loadAudit({ preserveNotice: true });
+      if (!refreshed && !disposed && epoch === mutationEpoch && archivedIdSet.size > 0) {
+        report.update((cur) => (cur ? { ...cur, archivableItems: cur.archivableItems.filter((i) => !archivedIdSet.has(i.id)) } : cur));
+      }
+      if (!disposed && epoch === mutationEpoch && archived.length > 0) props.onChanged?.();
     } catch (err) {
-      notice.set({ tone: "err", text: formatRedundancyError(err, isZh() ? "安全归档失败，请稍后重试。" : "Archive failed.") });
+      if (!disposed && epoch === mutationEpoch) {
+        notice.set({ tone: "err", text: formatRedundancyError(err, isZh() ? "安全归档失败，请稍后重试。" : "Archive failed.") });
+      }
     } finally {
-      busyAction.set(null);
+      if (!disposed && epoch === mutationEpoch) busyAction.set(null);
     }
   };
 
   const handleRestore = async (archive: RedundancyArchiveManifestDto) => {
     const api = props.client?.settings.restoreRedundancyArchive;
-    if (!api || busyAction() || archive.remainingCount <= 0) return;
+    if (!api || isBusyOrLoading() || archive.remainingCount <= 0) return;
+    const epoch = ++mutationEpoch;
     busyAction.set(`restore:${archive.archiveId}`);
     notice.set(null);
     try {
       const res = await api({ archiveId: archive.archiveId });
-      notice.set({
-        tone: "ok",
-        text: isZh() ? `已原位还原 ${res.restored.length} 项技能，原目录已恢复。` : `Restored ${res.restored.length} item(s) in place.`,
-      });
-      await loadAudit();
-      props.onChanged?.();
+      if (disposed || epoch !== mutationEpoch) return;
+      const restored = Array.isArray(res?.restored) ? res.restored : [];
+      if (restored.length === 0) {
+        notice.set({
+          tone: "err",
+          text: isZh() ? "未还原任何技能，请重新扫描检查归档状态。" : "No items were restored. Rescan to check archive state.",
+        });
+      } else if (res.remainingCount > 0) {
+        notice.set({
+          tone: "info",
+          text: isZh()
+            ? `已原位还原 ${restored.length} 项技能，仍有 ${res.remainingCount} 项留在归档中。`
+            : `Restored ${restored.length} item(s); ${res.remainingCount} item(s) still archived.`,
+        });
+      } else {
+        notice.set({
+          tone: "ok",
+          text: isZh() ? `已原位还原 ${restored.length} 项技能，原目录已恢复。` : `Restored ${restored.length} item(s) in place.`,
+        });
+      }
+      await loadAudit({ preserveNotice: true });
+      if (!disposed && epoch === mutationEpoch && restored.length > 0) props.onChanged?.();
     } catch (err) {
-      notice.set({ tone: "err", text: formatRedundancyError(err, isZh() ? "原位还原失败，请检查目标目录是否冲突。" : "Restore failed.") });
+      if (!disposed && epoch === mutationEpoch) {
+        notice.set({ tone: "err", text: formatRedundancyError(err, isZh() ? "原位还原失败，请检查目标目录是否冲突。" : "Restore failed.") });
+      }
     } finally {
-      busyAction.set(null);
+      if (!disposed && epoch === mutationEpoch) busyAction.set(null);
     }
   };
 
@@ -129,11 +192,11 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
         </Text>
         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm }}>
           <If when={selectedCount() > 0}>
-            <V2Button testID="redundancy-clear-selection" variant="ghost" size="sm" disabled={Boolean(busyAction())} onPress={() => selectedIds.set(new Set())}>
+            <V2Button testID="redundancy-clear-selection" variant="ghost" size="sm" disabled={isBusyOrLoading()} onPress={() => selectedIds.set(new Set())}>
               {isZh() ? "清空" : "Clear"}
             </V2Button>
           </If>
-          <V2Button testID="redundancy-archive-submit" variant="primary" size="sm" disabled={selectedCount() === 0 || Boolean(busyAction())} busy={busyAction() === "archive"} onPress={() => void handleArchiveSelected()}>
+          <V2Button testID="redundancy-archive-submit" variant="primary" size="sm" disabled={selectedCount() === 0 || isBusyOrLoading()} busy={busyAction() === "archive"} onPress={() => void handleArchiveSelected()}>
             {isZh() ? "安全归档所选" : "Archive selected"}
           </V2Button>
         </View>
@@ -160,7 +223,7 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
               { value: "archives", label: isZh() ? `归档还原 (${restorableCount()})` : `Restore (${restorableCount()})` },
             ]}
           />
-          <V2Button testID="redundancy-refresh-btn" variant="ghost" size="xs" disabled={loading() || Boolean(busyAction())} onPress={() => void loadAudit()}>
+          <V2Button testID="redundancy-refresh-btn" variant="ghost" size="xs" disabled={isBusyOrLoading()} onPress={() => void loadAudit()}>
             {loading() ? (isZh() ? "扫描中…" : "Scanning…") : (isZh() ? "重新扫描" : "Rescan")}
           </V2Button>
         </View>
@@ -180,7 +243,7 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 18, color: palette().inkMuted }}>
                 {isZh() ? "安全归档仅将旧版或重复副本移至本地归档目录，绝不永久删除；你的自建技能与软链默认永久受保护。" : "Archiving moves duplicates into a local archive folder without deletion. User-authored skills stay protected."}
               </Text>
-              <If when={!loading() && archivableItems().length === 0}>
+              <If when={!loading() && report() !== null && archivableItems().length === 0}>
                 <View testID="redundancy-empty-state" style={{ padding: SPACE.lg, borderRadius: RADIUS.control, backgroundColor: palette().surfaceSubtle, alignItems: "center", gap: SPACE.xs }}>
                   <UiIcon name="check-circle" size={16} color={palette().ok} />
                   <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
@@ -195,7 +258,7 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
                     <PressableRow
                       testID={"redundancy-item-" + item().id}
                       selected={checked()}
-                      disabled={Boolean(busyAction())}
+                      disabled={isBusyOrLoading()}
                       accessibilityLabel={item().name}
                       onPress={() => toggleItem(item())}
                       style={{ flexDirection: "row", alignItems: "flex-start", gap: SPACE.sm, padding: SPACE.md, borderRadius: RADIUS.control, borderWidth: 1, borderColor: checked() ? palette().primary : palette().border, backgroundColor: checked() ? accentSoft() : palette().surface }}
@@ -214,10 +277,10 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
                             {isZh() ? `保留主版本：${item().authoritativeReplacement}` : `Keep authoritative: ${item().authoritativeReplacement}`}
                           </Text>
                         </If>
-                        <If when={Boolean(item().relativePath) && item().relativePath !== item().name}>
-                          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: EDITORIAL_MONO_FONT, color: palette().inkMuted }}>{item().relativePath ?? ""}</Text>
-                        </If>
-                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>{isZh() ? item().reason.zh : item().reason.en}</Text>
+                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: EDITORIAL_MONO_FONT, color: palette().inkMuted }}>
+                          {isZh() ? `待归档路径：${item().relativePath ?? item().name}` : `Path to archive: ${item().relativePath ?? item().name}`}
+                        </Text>
+                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>{normalizeStorageUnitText(isZh() ? item().reason.zh : item().reason.en)}</Text>
                       </View>
                     </PressableRow>
                   );
@@ -228,7 +291,7 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
           </If>
 
           <If when={tab() === "archives"}>
-            <RedundancyArchiveHistoryList archives={archives()} busyAction={busyAction()} isZh={isZh()} onRestore={(arch) => void handleRestore(arch)} />
+            <RedundancyArchiveHistoryList archives={archives()} busyAction={loading() ? "loading" : busyAction()} isZh={isZh()} onRestore={(arch) => void handleRestore(arch)} />
           </If>
         </InsetScrollArea>
       </View>

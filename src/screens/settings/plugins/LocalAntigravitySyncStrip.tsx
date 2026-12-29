@@ -1,10 +1,10 @@
-import { effect, signal, Text, View } from "nsh";
+import { cleanup, effect, signal, Text, View } from "nsh";
 import type { LocalAgPluginSummaryDto } from "../../../client/protocol.generated";
 import { language } from "../../../i18n";
 import { InlineBanner, InlineCount, MetaTag, UiIcon, V2Button } from "../../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../../theme";
 import { grow, note, row, type, wrap } from "./HubParts";
-import { sanitizePluginError } from "./plugin-security";
+import { sanitizePluginError, validateLocalPluginDir } from "./plugin-security";
 import type { HubProps } from "./use-plugin-hub-state";
 
 /**
@@ -17,27 +17,41 @@ export function LocalAntigravitySyncStrip(props: HubProps) {
   const syncingId = signal<string | null>(null);
   const feedback = signal<{ readonly tone: "ok" | "err"; readonly text: string } | null>(null);
   let probeEpoch = 0;
+  let disposed = false;
 
-  const probe = async () => {
+  cleanup(() => {
+    disposed = true;
+    probeEpoch++;
+  });
+
+  const probe = async (preserveOnError = false) => {
     const discover = props.hub.client?.plugins?.discoverLocalAntigravity;
-    if (!discover) { items.set([]); return; }
+    if (!discover) { if (!preserveOnError && !disposed) items.set([]); return; }
     const epoch = ++probeEpoch;
     try {
       const res = await discover();
-      if (epoch === probeEpoch) items.set(Array.isArray(res?.items) ? res.items : []);
+      if (!disposed && epoch === probeEpoch) items.set(Array.isArray(res?.items) ? res.items : []);
     } catch {
-      if (epoch === probeEpoch) items.set([]);
+      if (!disposed && epoch === probeEpoch && !preserveOnError) items.set([]);
     }
   };
 
   effect(() => {
     void props.hub.client;
-    void probe();
+    void probe(false);
     return () => { probeEpoch++; };
   });
 
   const syncItem = async (item: LocalAgPluginSummaryDto) => {
-    if (syncingId()) return;
+    if (syncingId() || disposed) return;
+    const safeDir = validateLocalPluginDir(item.dirPath);
+    if (!safeDir) {
+      feedback.set({
+        tone: "err",
+        text: isZh() ? "插件目录路径未通过安全校验，已拒绝同步。" : "Plugin directory failed path validation; sync blocked.",
+      });
+      return;
+    }
     const pluginsApi = props.hub.client?.plugins;
     const previewFn = props.hub.previewImport
       ? (source: string) => props.hub.previewImport!({ source, scope: "global" })
@@ -54,26 +68,37 @@ export function LocalAntigravitySyncStrip(props: HubProps) {
     syncingId.set(item.pluginId);
     feedback.set(null);
     try {
-      const preview = await previewFn(item.dirPath);
+      const preview = await previewFn(safeDir);
+      if (disposed) return;
       if (preview.blocked) {
-        const msg = preview.risks[0]?.message || (isZh() ? "安全策略已阻止同步此插件。" : "Sync blocked by security policy.");
+        const fallback = isZh() ? "安全策略已阻止同步此插件。" : "Sync blocked by security policy.";
+        const msg = sanitizePluginError(preview.risks[0]?.message, fallback);
         feedback.set({ tone: "err", text: msg });
         return;
       }
-      await installFn(item.dirPath, preview.previewDigest);
+      const digest = typeof preview.previewDigest === "string" ? preview.previewDigest.trim() : "";
+      if (!digest) {
+        feedback.set({ tone: "err", text: isZh() ? "缺少有效的安全预览摘要，已中止同步。" : "Missing valid security preview digest." });
+        return;
+      }
+      await installFn(safeDir, digest);
+      if (disposed) return;
+      items.update((prev) => prev.map((it) => (it.pluginId === item.pluginId ? { ...it, alreadyImported: true } : it)));
       feedback.set({
         tone: "ok",
         text: isZh() ? `已同步本机插件「${item.displayName}」，新技能与视图已热重载。` : `Synced local plugin "${item.displayName}".`,
       });
-      await probe();
-      props.hub.refresh();
+      await probe(true);
+      if (!disposed) props.hub.refresh();
     } catch (err) {
-      feedback.set({
-        tone: "err",
-        text: sanitizePluginError(err, isZh() ? "同步本机插件失败，请稍后重试。" : "Failed to sync local plugin."),
-      });
+      if (!disposed) {
+        feedback.set({
+          tone: "err",
+          text: sanitizePluginError(err, isZh() ? "同步本机插件失败，请稍后重试。" : "Failed to sync local plugin."),
+        });
+      }
     } finally {
-      syncingId.set(null);
+      if (!disposed) syncingId.set(null);
     }
   };
 
@@ -115,7 +140,7 @@ export function LocalAntigravitySyncStrip(props: HubProps) {
           />
         </If>
 
-        <View style={{ gap: SPACE.sm }}>
+        <View style={{ gap: SPACE.none }}>
           <Each of={items()} key={(it) => it.pluginId}>
             {(it) => (
               <View
@@ -123,10 +148,9 @@ export function LocalAntigravitySyncStrip(props: HubProps) {
                 style={{
                   ...wrap,
                   justifyContent: "space-between",
-                  paddingHorizontal: SPACE.md,
                   paddingVertical: SPACE.sm,
-                  borderRadius: RADIUS.control,
-                  backgroundColor: palette().canvas,
+                  borderTopWidth: 1,
+                  borderTopColor: palette().border,
                 }}
               >
                 <View style={{ flex: 1, minWidth: 180, gap: SPACE.xxs }}>

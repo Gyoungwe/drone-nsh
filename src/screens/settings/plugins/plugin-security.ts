@@ -10,6 +10,8 @@ const WINDOWS_DRIVE_RE = /^[A-Za-z]:[\\/]/;
 const URI_SCHEME_RE = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 const SECRET_PATTERN_RE = /\b(?:Bearer\s+[A-Za-z0-9._~+/=-]{6,}|(?:ghp|gho|ghu|ghs|ghr|sk|pk)_[A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9_-]{8,})\b/gi;
 const KV_SECRET_RE = /\b(api[_-]?key|token|secret|password|authorization)\s*[:=]\s*[^\s,;]+/gi;
+const UNIX_ABS_PATH_RE = /(?:~\/|\/(?:Users|home|private|var|tmp|etc|opt|root)\/)[^\s'",;)\]]+/g;
+const WIN_ABS_PATH_RE = /\b[A-Za-z]:\\[^\s'",;)\]]+/g;
 
 export const MAX_SKILL_DOC_CHARS = 64_000;
 
@@ -110,7 +112,12 @@ export function sanitizePluginError(
   for (const s of secrets) {
     if (s && s.length >= 4) clean = clean.split(s).join("[REDACTED]");
   }
-  clean = clean.replace(SECRET_PATTERN_RE, "[REDACTED]").replace(KV_SECRET_RE, "$1=[REDACTED]").trim();
+  clean = clean
+    .replace(SECRET_PATTERN_RE, "[REDACTED]")
+    .replace(KV_SECRET_RE, "$1=[REDACTED]")
+    .replace(UNIX_ABS_PATH_RE, "[path]")
+    .replace(WIN_ABS_PATH_RE, "[path]")
+    .trim();
   if (!clean) return fallback;
   return clean.length > 220 ? `${clean.slice(0, 217)}...` : clean;
 }

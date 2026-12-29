@@ -103,7 +103,7 @@ export function DockSessionPanel(props: {
             sessionCwd: session()?.cwd,
             activeCwd: cwd(),
             openExternalUrl: (u) => void openUrl(u),
-            openSidecarLink: (u) => void openSidecarFromLink({ registry: workbenchWindowRegistry, client: app.client(), url: u, cwd: session()?.cwd ?? cwd(), sessionId: props.sessionId }),
+            openSidecarLink: (u) => void openSidecarFromLink({ registry: workbenchWindowRegistry, client: app.client(), url: u, cwd: session()?.cwd ?? cwd(), sessionId: props.sessionId, expectedSessionId: () => props.sessionId }).catch(() => {}),
             openLocalArtifact: (path, name, owner) =>
               app.openAttachmentPreview({ id: path, name, path, kind: classifyAttachmentKind(name || path) }, owner),
           })

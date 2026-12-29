@@ -4,10 +4,17 @@ import { clearAllSidecarRecords } from "../../app/sidecar-layout";
 import { openSidecarFromLink, parseSidecarLink } from "../../app/sidecar-link";
 import type { DroneClient, PermissionRequest, RedundancyAuditItemDto } from "../../client";
 import { parseSidecarInboundMessage, validateSidecarXlsxFilename } from "../literature/lazy-webview-html";
-import { computeSelectedSavingsBytes, formatRedundancyBytes, toggleArchivableSelection } from "../settings/redundancy-audit-helpers";
+import {
+  computeSelectedSavingsBytes,
+  extractArchiveEntryName,
+  formatRedundancyBytes,
+  middleTruncateSkillPath,
+  normalizeStorageUnitText,
+  toggleArchivableSelection,
+} from "../settings/redundancy-audit-helpers";
 import { createWorkbenchWindowRegistry } from "../shell/workbench-window-registry";
 import { resolveAssistantLinkAction } from "./AssistantMarkdown";
-import { sanitizeProposalText, validateResourceProposal } from "./resource-proposal-model";
+import { normalizeRuntimeBadge, sanitizeProposalText, validateResourceProposal } from "./resource-proposal-model";
 import { isBlockingReviewRequest, shouldReconcileAfterDecision } from "./ReviewDialogs";
 
 const HARNESS = "../../../tests/harnesses/screens/i702-w3b-qa.harness.tsx";
@@ -23,6 +30,8 @@ describe("Item #702 Wave 3B: ResourceProposalInlineCard, RedundancyAuditDrawer, 
     expect(sanitizeProposalText("使用 stdio 和 nsh RPC 传输 Bearer sk-1234567890abcdef", true)).not.toContain("stdio");
     expect(sanitizeProposalText("使用 stdio 和 nsh RPC 传输 Bearer sk-1234567890abcdef", true)).not.toContain("sk-1234567890abcdef");
     expect(sanitizeProposalText("使用 stdio 和 nsh RPC 传输", true)).not.toMatch(/\brpc\b/i);
+    expect(normalizeRuntimeBadge("stdio 隔离 · 本地运行已就绪", true)).toBe("本地隔离运行 · 已就绪");
+    expect(normalizeRuntimeBadge("本地运行（已就绪）", true)).toBe("本地运行 · 已就绪");
 
     const makeReq = (overrides: Partial<PermissionRequest>): PermissionRequest => ({
       requestId: "r-1",
@@ -218,6 +227,22 @@ describe("Item #702 Wave 3B: ResourceProposalInlineCard, RedundancyAuditDrawer, 
     expect([...sel]).toEqual([packItem.id]);
     expect(computeSelectedSavingsBytes(sel, [packItem, childItem])).toBe(2_000_000);
     expect(formatRedundancyBytes(1_751_040)).toBe("1.7 MB");
+    expect(normalizeStorageUnitText("用户自建技能「ppt-master」（>50 MiB）")).toBe("用户自建技能「ppt-master」（>50 MB）");
+    expect(
+      extractArchiveEntryName({
+        id: "skill:research-packs/scientific/skills/alphagenome",
+        classification: "superseded_by_builtin",
+        originalPath: "~/.pi/agent/skills/research-packs/scientific/skills/alphagenome",
+        archivedRelativePath: "items/research-packs/scientific/skills/alphagenome",
+        sha256: "a".repeat(64),
+        sizeBytes: 420_000,
+        timestamp: "2026-12-29T18:05:00.000Z",
+        reason: { zh: "旧快照", en: "Old" },
+      }),
+    ).toBe("alphagenome");
+    expect(middleTruncateSkillPath("~/.pi/agent/skills/research-packs/scientific/skills/alphagenome", 36)).toBe(
+      "…/scientific/skills/alphagenome",
+    );
 
     // Empty local AG probe stays silently hidden
     const appEmpty = await open(HARNESS, { width: 1280, height: 860, host: { params: { scene: "discovery-ag-empty" } } });
