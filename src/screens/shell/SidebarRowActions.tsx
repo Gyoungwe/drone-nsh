@@ -1,13 +1,15 @@
 import { signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { UiIcon, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { InlineCount, UiIcon, V2Button } from "../../primitives";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { shellStr } from "./strings";
 
 export interface SidebarProjectHeaderProps {
   readonly groupIndex: number;
   readonly label: string;
   readonly daily: boolean;
+  readonly swatchColor?: string;
+  readonly sessionCount?: number;
   readonly expanded: boolean;
   readonly containsActive: boolean;
   readonly onToggle: () => void;
@@ -29,9 +31,9 @@ export function SidebarProjectHeader(props: SidebarProjectHeaderProps) {
         flexDirection: "row",
         alignItems: "center",
         justifyContent: "space-between",
-        gap: 4,
-        paddingHorizontal: 6,
-        paddingVertical: 5,
+        gap: SPACE.xs,
+        paddingHorizontal: SPACE.xs,
+        paddingVertical: SPACE.xs,
         borderRadius: RADIUS.control,
         backgroundColor: props.containsActive || props.expanded ? palette().paperTint : "transparent",
       }}
@@ -46,7 +48,7 @@ export function SidebarProjectHeader(props: SidebarProjectHeaderProps) {
           minWidth: 0,
           flexDirection: "row",
           alignItems: "center",
-          gap: 5,
+          gap: SPACE.smOptical,
         }}
       >
         <UiIcon
@@ -55,12 +57,28 @@ export function SidebarProjectHeader(props: SidebarProjectHeaderProps) {
           color={palette().inkSubtle}
           strokeWidth={1.6}
         />
-        <UiIcon
-          name={props.daily ? "sparkles" : props.expanded ? "folder-open" : "folder"}
-          size={13}
-          color={props.containsActive ? palette().ink : palette().inkSubtle}
-          strokeWidth={1.5}
-        />
+        <If
+          when={props.daily}
+          else={
+            <View
+              testID={`sidebar-project-swatch-${props.groupIndex}`}
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: RADIUS.pill,
+                backgroundColor: props.swatchColor ?? palette().accent,
+                flexShrink: 0,
+              }}
+            />
+          }
+        >
+          <UiIcon
+            name="bookmark"
+            size={12}
+            color={props.containsActive ? palette().ink : palette().inkSubtle}
+            strokeWidth={1.55}
+          />
+        </If>
         <Text
           style={{
             flex: 1,
@@ -77,8 +95,40 @@ export function SidebarProjectHeader(props: SidebarProjectHeaderProps) {
         </Text>
       </Button>
 
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
-        <View style={{ opacity: showAdd() ? 1 : 0, pointerEvents: showAdd() ? "auto" : "none" }}>
+      <View
+        style={{
+          minWidth: 28,
+          height: 28,
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "flex-end",
+          flexShrink: 0,
+          position: "relative",
+        }}
+      >
+        <If when={props.sessionCount !== undefined}>
+          <View
+            style={{
+              paddingRight: SPACE.xs,
+              opacity: showAdd() ? 0 : 1,
+              pointerEvents: "none",
+            }}
+          >
+            <InlineCount
+              testID={`sidebar-project-count-${props.groupIndex}`}
+              count={props.sessionCount ?? 0}
+              size="dense"
+            />
+          </View>
+        </If>
+        <View
+          style={{
+            position: "absolute",
+            right: 0,
+            opacity: showAdd() ? 1 : 0,
+            pointerEvents: showAdd() ? "auto" : "none",
+          }}
+        >
           <V2Button
             testID={`sidebar-project-new-session-${props.groupIndex}`}
             variant="ghost"

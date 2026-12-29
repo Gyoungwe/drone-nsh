@@ -221,7 +221,7 @@ export function SoftwareUpdateModal() {
       <If when={stage() === "ready" || stage() === "restarting"}>
         <View testID="update-modal-ready-hint" style={{ borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().okSurface, paddingHorizontal: 10, paddingVertical: 8 }}>
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ok, lineHeight: 18 }}>
-            {isZh() ? "新版本已在后台就绪，确认后约 1–2 秒重启生效 · 点「稍后」将在下次退出应用后自动生效" : "Ready in background — restarts in ~1–2 seconds, or click Later to apply next time you quit."}
+            {isZh() ? "新版本已在后台就绪，确认后约 1–2 秒重启生效 · 点「稍后」将在下次退出应用后自动生效" : "Ready in background: restarts in ~1–2 seconds, or click Later to apply next time you quit."}
           </Text>
         </View>
       </If>
@@ -238,7 +238,7 @@ export function SoftwareUpdateModal() {
         <InlineBanner
           testID="update-modal-active-sessions"
           tone="warn"
-          title={isZh() ? `当前有 ${activeSessions()} 个进行中研究会话，重启前将自动保存进度，重启后可一键续接` : `${activeSessions()} active research session(s) running — progress will be saved automatically before restarting`}
+          title={isZh() ? `当前有 ${activeSessions()} 个进行中研究会话，重启前将自动保存进度，重启后可一键续接` : `${activeSessions()} active research session(s) running. Progress will be saved automatically before restarting.`}
         />
       </If>
 

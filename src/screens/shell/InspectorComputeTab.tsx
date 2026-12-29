@@ -2,8 +2,8 @@ import { Text, View } from "nsh";
 import { partitionJobsByProject } from "../../app/job-project-scope";
 import type { ComputeHost, ComputeJob, ProjectSpace, SessionSummary } from "../../client/types";
 import { language } from "../../i18n";
-import { CardFrame, MetaTag, StatusChip, V2Button } from "../../primitives";
-import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { StatusChip, TrayCard, V2Button } from "../../primitives";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 
 export interface ComputeJobTroubleshootPayload {
   readonly jobId: string;
@@ -92,9 +92,64 @@ export function formatHostLoad(cpuUsage: number, memUsage: number): string {
   return `CPU ${pct(cpuUsage)} · MEM ${pct(memUsage)}`;
 }
 
+/** Resolve semantic bar fill color: quiet neutral at calm load, accent/warn/destructive at elevated load. */
+export function resolveLoadBarColor(value: number): string {
+  const p = palette();
+  if (!Number.isFinite(value)) return p.borderStrong;
+  if (value >= 90) return p.destructive;
+  if (value >= 75) return p.warn;
+  if (value >= 50) return p.accent;
+  return p.inkMuted;
+}
+
+function LoadMicroBar(props: { readonly label: "CPU" | "MEM"; readonly value: number }) {
+  const finite = () => Number.isFinite(props.value);
+  const clamped = () => (finite() ? Math.max(0, Math.min(100, Math.round(props.value))) : 0);
+  const display = () => (finite() ? `${clamped()}%` : "—");
+  return (
+    <View style={{ flex: 1, minWidth: 0, gap: SPACE.xxs }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.xs }}>
+        <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, fontWeight: "500" }}>
+          {props.label}
+        </Text>
+        <Text
+          style={{
+            fontSize: TYPOGRAPHY.fontSize.dense,
+            color: finite() && clamped() >= 75 ? resolveLoadBarColor(props.value) : palette().inkMuted,
+            fontWeight: finite() && clamped() >= 75 ? "600" : "500",
+            fontVariant: [...TYPOGRAPHY.tabularNums],
+          }}
+        >
+          {display()}
+        </Text>
+      </View>
+      <View
+        style={{
+          height: 4,
+          borderRadius: RADIUS.swatch,
+          backgroundColor: palette().surfaceSubtle,
+          overflow: "hidden",
+        }}
+      >
+        <If when={finite() && clamped() > 0}>
+          <View
+            style={{
+              height: 4,
+              width: `${clamped()}%`,
+              borderRadius: RADIUS.swatch,
+              backgroundColor: resolveLoadBarColor(props.value),
+            }}
+          />
+        </If>
+      </View>
+    </View>
+  );
+}
+
 /**
  * Right Inspector "算力 / Compute" tab:
- * Shows project compute hosts and live job logs with a one-click "发给分析助手排错" action.
+ * Concentric TrayCards (`14 = 8 + 6`, zero box-in-box) showing project compute hosts
+ * with calm CPU/MEM micro-bars and live job logs with one-click assistant troubleshooting.
  */
 export function InspectorComputeTab(props: InspectorComputeTabProps) {
   const zh = () => language() === "zh";
@@ -113,20 +168,18 @@ export function InspectorComputeTab(props: InspectorComputeTabProps) {
   const onlineCount = () => hosts().filter((h) => h.online).length;
 
   return (
-    <View testID={props.testID ?? "inspector-compute-tab"} style={{ gap: 10 }}>
-      <CardFrame
+    <View testID={props.testID ?? "inspector-compute-tab"} style={{ gap: SPACE.mdOptical }}>
+      <TrayCard
         density="compact"
         testID="inspector-compute-hosts"
         title={zh() ? "关联算力主机" : "Compute Hosts"}
+        count={`${onlineCount()}/${hosts().length}`}
         trailing={
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <MetaTag>{`${onlineCount()}/${hosts().length}`}</MetaTag>
-            <If when={Boolean(props.onRefresh)}>
-              <V2Button testID="inspector-compute-refresh" variant="ghost" size="xs" onPress={() => props.onRefresh?.()}>
-                {zh() ? "刷新" : "Refresh"}
-              </V2Button>
-            </If>
-          </View>
+          props.onRefresh ? (
+            <V2Button testID="inspector-compute-refresh" variant="ghost" size="xs" onPress={() => props.onRefresh?.()}>
+              {zh() ? "刷新" : "Refresh"}
+            </V2Button>
+          ) : undefined
         }
       >
         <If when={hosts().length === 0}>
@@ -135,22 +188,20 @@ export function InspectorComputeTab(props: InspectorComputeTabProps) {
           </Text>
         </If>
         <If when={hosts().length > 0}>
-          <View style={{ gap: 6 }}>
+          <View style={{ gap: SPACE.none }}>
             <Each of={hosts()} key={(h) => h.id}>
-              {(host) => (
+              {(host, index) => (
                 <View
                   testID={`inspector-compute-host-${host().id}`}
                   style={{
-                    ...surfaceProps("card"),
-                    borderRadius: RADIUS.control,
-                    borderWidth: 1,
-                    borderColor: palette().border,
-                    paddingHorizontal: 10,
-                    paddingVertical: 7,
-                    gap: 4,
+                    paddingTop: index() > 0 ? SPACE.sm : SPACE.none,
+                    paddingBottom: index() < hosts().length - 1 ? SPACE.sm : SPACE.none,
+                    borderTopWidth: index() > 0 ? 1 : 0,
+                    borderTopColor: palette().border,
+                    gap: SPACE.smOptical,
                   }}
                 >
-                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.smOptical }}>
                     <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
                       {host().label}
                     </Text>
@@ -158,26 +209,36 @@ export function InspectorComputeTab(props: InspectorComputeTabProps) {
                       {host().online ? (zh() ? "在线" : "Online") : zh() ? "离线" : "Offline"}
                     </StatusChip>
                   </View>
-                  <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 4 }}>
-                    <Text style={{ fontSize: 10, fontFamily: "monospace", color: palette().inkSubtle, flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}>
-                      {`${host().scheduler.toUpperCase()} · ${host().address}`}
-                    </Text>
-                    <Text style={{ fontSize: 10, color: palette().inkMuted, flexShrink: 0, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                      {formatHostLoad(host().cpuUsage, host().memUsage)}
-                    </Text>
+                  <Text
+                    style={{
+                      fontSize: TYPOGRAPHY.fontSize.dense,
+                      fontFamily: "monospace",
+                      color: palette().inkSubtle,
+                      numberOfLines: 1,
+                      textOverflow: "ellipsis",
+                    }}
+                  >
+                    {`${host().scheduler.toUpperCase()} · ${host().address}`}
+                  </Text>
+                  <View
+                    accessibilityLabel={formatHostLoad(host().cpuUsage, host().memUsage)}
+                    style={{ flexDirection: "row", alignItems: "center", gap: SPACE.md }}
+                  >
+                    <LoadMicroBar label="CPU" value={host().cpuUsage} />
+                    <LoadMicroBar label="MEM" value={host().memUsage} />
                   </View>
                 </View>
               )}
             </Each>
           </View>
         </If>
-      </CardFrame>
+      </TrayCard>
 
-      <CardFrame
+      <TrayCard
         density="compact"
         testID="inspector-compute-jobs"
         title={zh() ? "实时作业与日志" : "Live Jobs & Logs"}
-        trailing={<MetaTag>{String(jobs().length)}</MetaTag>}
+        count={jobs().length}
       >
         <If when={jobs().length === 0}>
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
@@ -185,30 +246,29 @@ export function InspectorComputeTab(props: InspectorComputeTabProps) {
           </Text>
         </If>
         <If when={jobs().length > 0}>
-          <View style={{ gap: 8 }}>
+          <View style={{ gap: SPACE.none }}>
             <Each of={jobs()} key={(j) => j.id}>
-              {(job) => {
+              {(job, index) => {
                 const matchedHost = () => hostById(job().hostId);
                 const payload = () => buildJobTroubleshootPayload(job(), matchedHost());
                 return (
                   <View
                     testID={`inspector-compute-job-${job().id}`}
                     style={{
-                      ...surfaceProps("card"),
-                      borderRadius: RADIUS.control,
-                      borderWidth: 1,
-                      borderColor: job().state === "failed" ? palette().destructive : palette().border,
-                      padding: 10,
-                      gap: 6,
+                      paddingTop: index() > 0 ? SPACE.sm : SPACE.none,
+                      paddingBottom: index() < jobs().length - 1 ? SPACE.sm : SPACE.none,
+                      borderTopWidth: index() > 0 ? 1 : 0,
+                      borderTopColor: palette().border,
+                      gap: SPACE.smOptical,
                     }}
                   >
-                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.smOptical }}>
                       <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
                         {job().name}
                       </Text>
                       <StatusChip tone={jobTone(job().state)}>{jobStateLabel(job().state, zh())}</StatusChip>
                     </View>
-                    <Text style={{ fontSize: 10, fontFamily: "monospace", color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontFamily: "monospace", color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                       {[matchedHost()?.label || job().hostId, job().id, job().elapsed, job().exitCode !== undefined ? `exit ${job().exitCode}` : ""]
                         .filter(Boolean)
                         .join(" · ")}
@@ -219,16 +279,16 @@ export function InspectorComputeTab(props: InspectorComputeTabProps) {
                         style={{
                           borderRadius: RADIUS.tag,
                           backgroundColor: palette().surfaceSubtle,
-                          borderWidth: 1,
-                          borderColor: palette().border,
-                          paddingHorizontal: 8,
-                          paddingVertical: 6,
+                          borderLeftWidth: job().state === "failed" ? 2 : 0,
+                          borderLeftColor: job().state === "failed" ? palette().destructive : "transparent",
+                          paddingHorizontal: SPACE.sm,
+                          paddingVertical: SPACE.smOptical,
                         }}
                       >
                         <Text
                           style={{
-                            fontSize: 10,
-                            lineHeight: 15,
+                            fontSize: TYPOGRAPHY.fontSize.dense,
+                            lineHeight: 16,
                             fontFamily: "monospace",
                             color: job().state === "failed" ? palette().destructive : palette().inkMuted,
                             numberOfLines: 4,
@@ -255,7 +315,7 @@ export function InspectorComputeTab(props: InspectorComputeTabProps) {
             </Each>
           </View>
         </If>
-      </CardFrame>
+      </TrayCard>
 
       <If when={hiddenUnscopedCount() > 0}>
         <View
@@ -264,12 +324,12 @@ export function InspectorComputeTab(props: InspectorComputeTabProps) {
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "space-between",
-            paddingHorizontal: 8,
-            paddingVertical: 4,
-            gap: 6,
+            paddingHorizontal: SPACE.sm,
+            paddingVertical: SPACE.xs,
+            gap: SPACE.smOptical,
           }}
         >
-          <Text style={{ flex: 1, fontSize: 10.5, color: palette().inkSubtle }}>
+          <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>
             {zh()
               ? `另有 ${hiddenUnscopedCount()} 个未归属任务已隐藏`
               : `${hiddenUnscopedCount()} unscoped job(s) hidden`}

@@ -3,9 +3,12 @@ import { partitionJobsByProject } from "../../app/job-project-scope";
 import type { KnowledgeProposalHistoryItem, MemoryActivityEntry, MemoryConflictDecision, MemoryConflictItem } from "../../client/memory-lifecycle-client";
 import type { ComputeHost, ComputeJob, ContextUsageSnapshot, KnowledgeProposal, KnowledgeProposalPreview, MemoryItem, MemoryProposal, ProjectSpace, ResolveKnowledgeProposalOptions, ResolveProposalOptions, SessionSummary, WorkspaceEntry } from "../../client/types";
 import { language } from "../../i18n";
-import { CardFrame, CloseButton, InsetScrollArea, MetaTag, SlidingTabBar, SlidingTabPanel, StatusChip, V2Button } from "../../primitives";
-import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { CardFrame, InlineCount, InsetScrollArea, SlidingTabBar, SlidingTabPanel, StatusChip } from "../../primitives";
+import { palette, SPACE, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { PAGE } from "../../theme/page";
+import { InspectorArtifactPreview, type ArtifactPreviewInfo } from "./InspectorArtifactPreview";
+import { buildInspectorTabItems, type InspectorTabId } from "./inspector-tabs";
+import { DOCK_TAB_BAR_HEIGHT } from "./workbench-dock-styles";
 import { InspectorComputeTab, type ComputeJobTroubleshootPayload } from "./InspectorComputeTab";
 import { countInspectorLinks, InspectorLinksTab, linkTargetToPreview, type InspectorLinkedNote, type InspectorLinkedPaper, type InspectorLinkTarget } from "./InspectorLinksTab";
 import { InspectorLoadedContextCard } from "./InspectorLoadedContextCard";
@@ -16,7 +19,6 @@ import type { RecentAcceptedMemoryItem, RecentAcceptedScope } from "./memory-pro
 import { InspectorProposalsPanel } from "./InspectorProposalsPanel";
 import { createInspectorSwarmTracker, InspectorSwarmTab } from "./InspectorSwarmTab";
 import { filterVisibleInspectorTodos, InspectorContextCard, InspectorLegacyMemoryCard, InspectorTaskCard, resolveVisibleStageSummary } from "./InspectorTaskAndContext";
-import { ArtifactPreviewSlot } from "../../app/ArtifactPreviewSlot";
 import type { ArtifactPreviewState } from "../../app/app-helpers";
 import { InspectorRemoteFilesSection, type RemotePreviewRequest } from "./InspectorRemoteFilesSection";
 import { loadRemoteArtifactPreview, pullRemoteEntryToLocal } from "./remote-preview-loader";
@@ -24,14 +26,7 @@ import { createInspectorFileTree, FileSection } from "./InspectorWorkspaceTree";
 import { shellStr } from "./strings";
 
 export type InspectorMode = "conversation" | "projects" | "knowledge" | "custom";
-export type InspectorTabId = "overview" | "swarm" | "links" | "files" | "compute" | "ledger";
-
-export interface ArtifactPreviewInfo {
-  id: string;
-  title: string;
-  kind?: string;
-  subtitle?: string;
-}
+export type { ArtifactPreviewInfo, InspectorTabId };
 
 export interface InspectorTodoItem {
   readonly id: string;
@@ -121,6 +116,7 @@ export interface RightInspectorPaneProps {
 export function RightInspectorPane(props: RightInspectorPaneProps) {
   const zh = () => language() === "zh";
   const internalTab = signal<InspectorTabId>(props.defaultTab ?? "overview");
+  const panelWidth = signal<number>(PAGE.inspector);
   const localLinkPreview = signal<{ info: ArtifactPreviewInfo; body: string } | null>(null);
   const localRemotePreview = signal<ArtifactPreviewState | null>(null);
   let remotePreviewSeq = 0;
@@ -172,9 +168,9 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
   const handleSelectLink = (target: InspectorLinkTarget) => { props.onSelectLink?.(target); if (!props.previewArtifact) localLinkPreview.set(linkTargetToPreview(target, zh())); };
 
   const fileSectionTrailing = () => (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flexShrink: 0 }}>
       {fileTree.renderHiddenToggle(props.workspaceFiles, true)}
-      <MetaTag>{`${fileTree.visibleCount(props.workspaceFiles)}`}</MetaTag>
+      <InlineCount count={fileTree.visibleCount(props.workspaceFiles)} size="dense" />
     </View>
   );
 
@@ -192,45 +188,22 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
     >
       {/* Priority 1: Full-pane Artifact / Linked Item Comparison Preview */}
       <If when={Boolean(activePreview())}>
-        <View testID="inspector-artifact-preview" style={{ flex: 1, backgroundColor: palette().surface }}>
-          <View style={{ minHeight: 40, paddingHorizontal: 12, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: palette().border, backgroundColor: palette().surfaceSubtle, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-            <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
-              <Text testID="inspector-artifact-title" style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink, flexShrink: 1, numberOfLines: 1, textOverflow: "ellipsis" }}>
-                {activePreview()?.title ?? ""}
-              </Text>
-              <If when={!props.artifactPreviewSlot && !localRemotePreview() && Boolean(activePreview()?.kind)}>
-                <MetaTag>{activePreview()?.kind ?? ""}</MetaTag>
-              </If>
-            </View>
-            <View desktop={{ windowDrag: false }} style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
-              <V2Button testID="inspector-artifact-back" variant="ghost" size="xs" desktop={{ windowDrag: false }} accessibilityLabel={shellStr("inspector.previewClose")} onPress={handleClosePreview}>{shellStr("inspector.back")}</V2Button>
-              <CloseButton testID="inspector-artifact-close" accessibilityLabel={shellStr("inspector.previewClose")} onPress={handleClosePreview} />
-            </View>
-          </View>
-          <InsetScrollArea contentStyle={{ padding: 12, gap: 8 }}>
-            <If when={!props.artifactPreviewSlot && Boolean(activePreview()?.subtitle)}>
-              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: "monospace", color: palette().inkSubtle }}>{activePreview()?.subtitle ?? ""}</Text>
-            </If>
-            <If when={Boolean(props.previewArtifact) && Boolean(props.artifactPreviewSlot)}>
-              <View testID="inspector-artifact-slot">{props.artifactPreviewSlot}</View>
-            </If>
-            <If when={!props.previewArtifact && Boolean(localRemotePreview())}>
-              <View testID="inspector-remote-preview-slot"><ArtifactPreviewSlot artifact={localRemotePreview()!} onClose={handleClosePreview} client={props.client} projectCwd={effectiveProjectCwd()} sessionId={props.sessionId} /></View>
-            </If>
-            <If when={!props.previewArtifact && !localRemotePreview() && Boolean(localLinkPreview())}>
-              <View testID="inspector-link-preview-body" style={{ ...surfaceProps("card"), borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, padding: 10 }}>
-                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 19, color: palette().ink }}>
-                  {localLinkPreview()?.body ?? ""}
-                </Text>
-              </View>
-            </If>
-          </InsetScrollArea>
-        </View>
+        <InspectorArtifactPreview
+          activePreview={activePreview()!}
+          previewArtifact={props.previewArtifact}
+          artifactPreviewSlot={props.artifactPreviewSlot}
+          localRemotePreview={localRemotePreview()}
+          localLinkPreviewBody={localLinkPreview()?.body}
+          client={props.client}
+          projectCwd={effectiveProjectCwd()}
+          sessionId={props.sessionId}
+          onClose={handleClosePreview}
+        />
       </If>
 
       {/* Priority 2: Generic Coplanar Custom Slot */}
       <If when={!activePreview() && hasCustomSlot()}>
-        <InsetScrollArea testID="inspector-custom-panel" contentStyle={{ paddingHorizontal: 14, paddingVertical: 12, gap: 10 }}>
+        <InsetScrollArea testID="inspector-custom-panel" contentStyle={{ paddingHorizontal: SPACE.md, paddingVertical: SPACE.md, gap: SPACE.mdOptical }}>
           <If when={Boolean(props.customTitle)}>
             <CardFrame density="compact" testID="inspector-custom-card" title={props.customTitle ?? shellStr("inspector.title")}>
               <View>{props.customSlot}</View>
@@ -244,11 +217,11 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
 
       {/* Priority 3: Projects Mode Inspector */}
       <If when={!activePreview() && isProjectsMode()}>
-        <InsetScrollArea testID="inspector-projects-panel" contentStyle={{ paddingHorizontal: 12, paddingVertical: 12, gap: 10 }}>
+        <InsetScrollArea testID="inspector-projects-panel" contentStyle={{ paddingHorizontal: SPACE.md, paddingVertical: SPACE.md, gap: SPACE.mdOptical }}>
           <FileSection first testID="inspector-files-panel" title={zh() ? "工作区文件" : "Workspace Files"} trailing={fileSectionTrailing()}>
-            <View style={{ gap: 6 }}>
+            <View style={{ gap: SPACE.smOptical }}>
               <If when={Boolean(props.workspacePath)}>
-                <Text testID="inspector-workspace-path" style={{ fontSize: 10, fontFamily: "monospace", color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                <Text testID="inspector-workspace-path" style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontFamily: "monospace", color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
                   {props.workspacePath ?? ""}
                 </Text>
               </If>
@@ -256,7 +229,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
             </View>
           </FileSection>
           <If when={projectArtifacts().length > 0}>
-            <CardFrame density="compact" testID="inspector-projects-artifacts" title={shellStr("inspector.sectionProjectArtifacts")} trailing={<MetaTag>{`${projectArtifacts().length}`}</MetaTag>}>
+            <CardFrame density="compact" testID="inspector-projects-artifacts" title={shellStr("inspector.sectionProjectArtifacts")} trailing={<InlineCount count={projectArtifacts().length} size="dense" />}>
               {fileTree.renderRows(projectArtifacts(), shellStr("inspector.artifactsEmpty"), "inspector-artifact-row", false)}
             </CardFrame>
           </If>
@@ -278,8 +251,24 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
 
       {/* Priority 5: Conversation Unified 6-Tab Workbench (总览 / 蜂群 / 关联 / 文件 / 算力 / 账本) */}
       <If when={!activePreview() && isConversationMode()}>
-        <View testID="inspector-conversation-panel" style={{ flex: 1, minHeight: 0 }}>
-          <View style={{ paddingHorizontal: 8, paddingTop: 10, paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: palette().border }}>
+        <View
+          testID="inspector-conversation-panel"
+          onLayout={(e) => {
+            const w = e.bounds.size.width;
+            if (Number.isFinite(w) && w > 0 && Math.abs(w - panelWidth()) >= 2) panelWidth.set(w);
+          }}
+          style={{ flex: 1, minHeight: 0 }}
+        >
+          <View
+            style={{
+              height: DOCK_TAB_BAR_HEIGHT,
+              paddingHorizontal: SPACE.smOptical,
+              justifyContent: "center",
+              borderBottomWidth: 1,
+              borderBottomColor: palette().border,
+              flexShrink: 0,
+            }}
+          >
             <SlidingTabBar<InspectorTabId>
               testID="inspector-tabs"
               ariaLabel={zh() ? "右栏工作台页签" : "Inspector workbench tabs"}
@@ -287,14 +276,13 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
               fullWidth
               value={currentTab()}
               onChange={selectTab}
-              tabs={[
-                { id: "overview", label: shellStr("inspector.tabOverview"), testID: "inspector-tab-overview" },
-                { id: "swarm", label: shellStr("inspector.tabSwarm"), count: swarm.badge().badgeCount, testID: "inspector-tab-swarm" },
-                { id: "links", label: shellStr("inspector.tabLinks"), count: linkCount() > 0 ? linkCount() : undefined, testID: "inspector-tab-links" },
-                { id: "files", label: shellStr("inspector.tabFiles"), testID: "inspector-tab-files" },
-                { id: "compute", label: shellStr("inspector.tabCompute"), count: activeJobsCount() > 0 ? activeJobsCount() : undefined, testID: "inspector-tab-compute" },
-                { id: "ledger", label: shellStr("inspector.tabLedger"), count: ledger.badgeCount(), testID: "inspector-tab-ledger" },
-              ]}
+              tabs={buildInspectorTabItems({
+                panelWidth: panelWidth(),
+                swarmBadgeCount: swarm.badge().badgeCount,
+                linkCount: linkCount(),
+                activeJobsCount: activeJobsCount(),
+                ledgerBadgeCount: ledger.badgeCount(),
+              })}
             />
           </View>
 
@@ -320,7 +308,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                 <InspectorLoadedSciencePacksRow client={props.client} projectCwd={effectiveProjectCwd() || undefined} onOpenPlugin={props.onOpenPlugin} />
                 <InspectorLedgerOverviewCard projectDir={effectiveProjectCwd() || undefined} snapshot={ledger.snapshot()} onOpenLedger={() => selectTab("ledger")} />
                 <If when={(props.subagents?.length ?? 0) > 0}>
-                  <CardFrame density="compact" testID="inspector-subagents-panel" title={zh() ? "子助手状态" : "Subagents"} trailing={<MetaTag>{String(props.subagents?.length ?? 0)}</MetaTag>}>
+                  <CardFrame density="compact" testID="inspector-subagents-panel" title={zh() ? "子助手状态" : "Subagents"} trailing={<InlineCount count={props.subagents?.length ?? 0} size="dense" />}>
                     <View style={{ gap: 6 }}>
                       <Each of={props.subagents ?? []} key={(s) => s.id}>
                         {(sub) => (
@@ -357,16 +345,16 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
               </If>
 
               <If when={currentTab() === "files"}>
-                <View testID="inspector-files-tab" style={{ gap: 10 }}>
+                <View testID="inspector-files-tab" style={{ gap: SPACE.mdOptical }}>
                   <If when={projectArtifacts().length > 0}>
-                    <FileSection first testID="inspector-files-artifacts" title={zh() ? "本会话产出" : "Session outputs"} trailing={<MetaTag>{`${projectArtifacts().length}`}</MetaTag>}>
+                    <FileSection first testID="inspector-files-artifacts" title={zh() ? "本会话产出" : "Session outputs"} trailing={<InlineCount count={projectArtifacts().length} size="dense" />}>
                       {fileTree.renderRows(projectArtifacts(), shellStr("inspector.artifactsEmpty"), "inspector-tree-artifact", false)}
                     </FileSection>
                   </If>
                   <FileSection first={projectArtifacts().length === 0} testID="inspector-files-tree-card" title={zh() ? "工作目录文件树" : "Workspace Files"} trailing={fileSectionTrailing()}>
-                    <View style={{ gap: 6 }}>
+                    <View style={{ gap: SPACE.smOptical }}>
                       <If when={Boolean(props.workspacePath)}>
-                        <Text testID="inspector-files-workspace-path" style={{ fontSize: 10, fontFamily: "monospace", color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                        <Text testID="inspector-files-workspace-path" style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontFamily: "monospace", color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
                           {props.workspacePath ?? ""}
                         </Text>
                       </If>

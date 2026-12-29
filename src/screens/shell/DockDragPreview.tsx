@@ -1,7 +1,7 @@
 import { effect, Text, untracked, View } from "nsh";
 import type { DockTab } from "nsh/base";
 import { UiIcon, type UiIconName } from "../../primitives";
-import { floatingSolid, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { floatingSolid, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { DOCK_PANEL_LABELS, type DockPanelId } from "./DockLayoutManager";
 import { firstClassPanelIcon, firstClassPanelLabel } from "./panel-registry";
 
@@ -102,18 +102,18 @@ export function DockDragPreview(props: DockDragPreviewProps) {
       style={{
         ...floatingSolid(),
         flexDirection: "column",
-        gap: 3,
+        gap: SPACE.xs,
         minWidth: 168,
         maxWidth: 260,
-        paddingHorizontal: 10,
-        paddingVertical: 7,
+        paddingHorizontal: SPACE.mdOptical,
+        paddingVertical: SPACE.sm,
         borderRadius: RADIUS.overlay,
         borderWidth: 1,
         borderColor: palette().borderStrong,
         pointerEvents: "none",
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, minWidth: 0 }}>
         <UiIcon name={meta().icon} size={13} color={palette().primary} strokeWidth={1.7} />
         <Text
           testID="dock-drag-preview-title"
@@ -132,7 +132,7 @@ export function DockDragPreview(props: DockDragPreviewProps) {
       <Text
         testID="dock-drag-preview-hint"
         style={{
-          fontSize: 10,
+          fontSize: TYPOGRAPHY.fontSize.dense,
           color: palette().inkSubtle,
           numberOfLines: 1,
           textOverflow: "ellipsis",

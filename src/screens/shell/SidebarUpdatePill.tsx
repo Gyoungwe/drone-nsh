@@ -2,7 +2,7 @@ import { Text, View } from "nsh";
 import { useGlobalUpdates } from "../../app/use-global-updates";
 import { language } from "../../i18n";
 import { LabelTooltip, PressableRow, UiIcon } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { formatVersionTag, resolveTargetClientVersion } from "../settings/update-summary-model";
 import { isValidForwardUpdate, resolveRunningFloorVersion } from "../settings/update-helpers";
 import { RAIL_BUTTON_SIZE } from "./ShellMotion";
@@ -72,11 +72,11 @@ export function SidebarUpdatePill(props: SidebarUpdatePillProps) {
         style={{
           width: isRail() ? RAIL_BUTTON_SIZE : "100%",
           height: isRail() ? RAIL_BUTTON_SIZE : 32,
-          paddingHorizontal: isRail() ? 0 : 10,
+          paddingHorizontal: isRail() ? SPACE.none : SPACE.mdOptical,
           flexDirection: "row",
           alignItems: "center",
           justifyContent: isRail() ? "center" : "space-between",
-          gap: isRail() ? 0 : 8,
+          gap: isRail() ? SPACE.none : SPACE.sm,
           borderRadius: RADIUS.control,
           backgroundColor: palette().infoSurface,
           borderWidth: 1,
@@ -107,7 +107,7 @@ export function SidebarUpdatePill(props: SidebarUpdatePillProps) {
           />
         </If>
         <If when={!isRail()}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 7, flex: 1, minWidth: 0 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flex: 1, minWidth: 0 }}>
             <View
               testID="sidebar-update-pill-dot-row"
               style={{

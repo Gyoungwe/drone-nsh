@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import type { SessionActivityKind } from "../../client";
 import { ActivityRing, motionTransition } from "../../motion";
 import { LabelTooltip, UiIcon, type UiIconName } from "../../primitives";
-import { capsuleTone, focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { capsuleTone, focusRingStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import {
   DOCK_TAB_CLOSE_SLOT_WIDTH,
   resolveDockTabVisual,
@@ -96,7 +96,7 @@ export function PaneTabCapsule(props: PaneTabCapsuleProps) {
   };
 
   const label = (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 5, minWidth: 0, flexShrink: 1 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, minWidth: 0, flexShrink: 1 }}>
       <If when={Boolean(props.activityKind)}>
         <ActivityRing
           testID={props.testID ? `${props.testID}-activity` : undefined}
@@ -142,9 +142,9 @@ export function PaneTabCapsule(props: PaneTabCapsuleProps) {
   );
 
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
       <If when={Boolean(props.dividerBefore)}>
-        <View testID={props.testID ? `${props.testID}-divider` : undefined} style={{ width: 1, height: 14, marginHorizontal: 2, backgroundColor: palette().border }} />
+        <View testID={props.testID ? `${props.testID}-divider` : undefined} style={{ width: 1, height: 14, marginHorizontal: SPACE.xxs, backgroundColor: palette().border }} />
       </If>
       <View
         testID={props.testID}
@@ -155,11 +155,11 @@ export function PaneTabCapsule(props: PaneTabCapsuleProps) {
         style={{
           flexDirection: "row",
           alignItems: "center",
-          gap: 4,
+          gap: SPACE.xs,
           height: dockSpec()?.height ?? 24,
-          paddingLeft: dockSpec()?.paddingLeft ?? 10,
-          paddingRight: dockSpec()?.paddingRight ?? (props.closable ? 4 : 10),
-          paddingVertical: dockSpec() ? 0 : 4,
+          paddingLeft: dockSpec()?.paddingLeft ?? SPACE.mdOptical,
+          paddingRight: dockSpec()?.paddingRight ?? (props.closable ? SPACE.xs : SPACE.mdOptical),
+          paddingVertical: dockSpec() ? SPACE.none : SPACE.xs,
           borderRadius: dockSpec()?.borderRadius ?? RADIUS.control,
           borderWidth: dockSpec()?.borderWidth ?? 1,
           borderColor: dockSpec()?.borderColor ?? capsuleTone(props.selected, hovered()).border,

@@ -3,9 +3,9 @@ import { TreeConnector } from "../../primitives";
 import { SystemOs } from "drone-host-nshm";
 import { openUrl, signal, Text, View } from "nsh";
 import type { SessionSummary } from "../../client/types";
-import { ContextMenu, CountBadge, PressableRow, StatusChip, UiIcon, V2Button, type ContextMenuItemSpec } from "../../primitives";
+import { ContextMenu, InlineCount, PressableRow, StatusChip, UiIcon, V2Button, type ContextMenuItemSpec } from "../../primitives";
 import { motionTransition } from "../../motion";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import {
   DEFAULT_VISIBLE_SESSIONS_PER_PROJECT,
   isProjectGroupExpanded,
@@ -17,6 +17,7 @@ import {
 import { ProjectActionsMenu, setGroupsCollapsed } from "./ProjectActionsMenu";
 import { SidebarProjectHeader } from "./SidebarRowActions";
 import { SidebarSessionRow } from "./SidebarSessionRow";
+import { resolveProjectSwatchColor } from "./sidebar-visuals";
 import { shellStr } from "./strings";
 
 export interface SidebarProjectListProps {
@@ -155,10 +156,10 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
   return (
     <>
       <If when={props.runningSessions.length > 0}>
-        <View testID="sidebar-group-running" style={{ width: "100%", minWidth: 0, overflow: "hidden", gap: 3 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 8 }}>
+        <View testID="sidebar-group-running" style={{ width: "100%", minWidth: 0, overflow: "hidden", gap: SPACE.xs }}>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: SPACE.xs }}>
             <StatusChip tone="working">{shellStr("sidebar.group.running")}</StatusChip>
-            <CountBadge count={props.runningSessions.length} />
+            <InlineCount testID="sidebar-running-count" count={props.runningSessions.length} size="dense" />
           </View>
           <Each of={props.runningSessions} key={(s) => s.id}>
             {(session) => renderRow(session, true)}
@@ -169,15 +170,15 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
       <View
         testID="sidebar-group-projects"
         onMouseMove={(e) => { if (dragKey() !== null) pointerY.set(e.position.y); }}
-        style={{ width: "100%", minWidth: 0, overflow: "hidden", gap: 4, position: "relative" }}
+        style={{ width: "100%", minWidth: 0, overflow: "hidden", gap: SPACE.xs, position: "relative" }}
       >
         <If when={insertionY() !== null}>
           <View
             testID="sidebar-project-insertion-line"
             style={{
               position: "absolute",
-              left: 6,
-              right: 6,
+              left: SPACE.smOptical,
+              right: SPACE.smOptical,
               top: insertionY() ?? 0,
               height: 2,
               borderRadius: RADIUS.pill,
@@ -194,17 +195,16 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "space-between",
-            paddingHorizontal: 8,
-            paddingVertical: 2,
+            paddingHorizontal: SPACE.xs,
+            paddingVertical: SPACE.xxs,
           }}
         >
-          <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
-              {language() === "zh" ? "项目与会话" : "PROJECTS & SESSIONS"}
+              {language() === "zh" ? "项目与会话" : "Projects & Sessions"}
             </Text>
-
           </View>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xxs, flexShrink: 0 }}>
             <ProjectActionsMenu
               sort={props.prefs.sort}
               setSort={(sort) => props.updatePrefs((cur) => ({ ...cur, sort }))}
@@ -246,6 +246,8 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
                 groupIndex={groupIdx()}
                 label={group().label}
                 daily={group().daily}
+                swatchColor={resolveProjectSwatchColor(group().key, group().daily)}
+                sessionCount={group().sessions.length}
                 expanded={isExpanded()}
                 containsActive={containsActive()}
                 onToggle={() => changeGroups([group()], isExpanded())}
@@ -257,7 +259,7 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
               <View
                 testID={`sidebar-project-group-${groupIdx()}`}
                 onLayout={(e) => recordFrame(group().key, e.bounds.origin.y, e.bounds.size.height)}
-                style={{ width: "100%", minWidth: 0, overflow: "hidden", gap: 2, opacity: dragKey() === group().key ? 0.55 : 1, ...motionTransition("opacity", "micro") }}
+                style={{ width: "100%", minWidth: 0, overflow: "hidden", gap: SPACE.xxs, opacity: dragKey() === group().key ? 0.55 : 1, ...motionTransition("opacity", "micro") }}
               >
                 <View
                   testID={`sidebar-project-drag-${groupIdx()}`}
@@ -277,7 +279,7 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
                 </View>
 
                 <If when={isExpanded() && group().sessions.length > 0}>
-                  <View style={{ marginLeft: 7, minWidth: 0, overflow: "hidden", position: "relative" }}>
+                  <View style={{ marginLeft: SPACE.sm, minWidth: 0, overflow: "hidden", position: "relative" }}>
                     <TreeConnector testID={`sidebar-branches-${groupIdx()}`} depths={visibleGroupSessions().map(() => 0)}
                       active={props.route === "conversation" ? visibleGroupSessions().findIndex(s => s.id === props.activeSessionId) : -1}
                       hover={visibleGroupSessions().findIndex(s => s.id === hoverId())} />
@@ -292,7 +294,7 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
                       <PressableRow
                         testID={`sidebar-project-show-all-${groupIdx()}`}
                         onPress={() => props.onToggleShowAll(group().key)}
-                        style={{ paddingHorizontal: 8, paddingVertical: 4 }}
+                        style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs }}
                       >
                         <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>
                           {isShowingAll()
@@ -309,7 +311,7 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
         </Each>
 
         <If when={props.runningSessions.length === 0 && props.groups.length === 0}>
-          <View style={{ paddingVertical: 18, alignItems: "center" }}>
+          <View style={{ paddingVertical: SPACE.xl, alignItems: "center" }}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkSubtle }}>
               {props.hasQuery ? shellStr("sidebar.empty") : shellStr("sidebar.emptyProjects")}
             </Text>
@@ -320,7 +322,7 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
           <PressableRow
             testID="sidebar-restore-hidden-projects"
             onPress={props.onRestoreHiddenProjects}
-            style={{ marginTop: 4, paddingHorizontal: 8, paddingVertical: 6, alignItems: "center" }}
+            style={{ marginTop: SPACE.xs, paddingHorizontal: SPACE.sm, paddingVertical: SPACE.smOptical, alignItems: "center" }}
           >
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>
               {`${shellStr("sidebar.project.hiddenPrefix")} ${props.hiddenCount} ${shellStr("sidebar.project.hiddenSuffix")}`}

@@ -7,7 +7,7 @@ import { DEFAULT_CONTEXT_WINDOW, formatContextLimit } from "../../client/model-o
 import { language } from "../../i18n";
 import { HorizonStreamBar, RollingNumber } from "../../motion";
 import { CardFrame, Fold, V2Button } from "../../primitives";
-import { CONTEXT_SEGMENT_COLORS, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { CONTEXT_SEGMENT_COLORS, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { shellStr } from "./strings";
 
 export {
@@ -51,7 +51,7 @@ export function InspectorContextCard(props: {
         />
       }
     >
-      <View style={{ gap: 8 }}>
+      <View style={{ gap: SPACE.sm }}>
         <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" }}>
           <RollingNumber
             testID="inspector-used-tokens"
@@ -62,7 +62,7 @@ export function InspectorContextCard(props: {
           />
           <Text
             style={{
-              fontSize: 10,
+              fontSize: TYPOGRAPHY.fontSize.dense,
               color: palette().inkSubtle,
               fontVariant: [...TYPOGRAPHY.tabularNums],
             }}
@@ -82,15 +82,15 @@ export function InspectorContextCard(props: {
           <View
             testID="inspector-context-breakdown"
             style={{
-              paddingTop: 6,
+              paddingTop: SPACE.smOptical,
               borderTopWidth: 1,
               borderTopColor: palette().border,
-              gap: 7,
+              gap: SPACE.sm,
             }}
           >
             <Text
               style={{
-                fontSize: 10,
+                fontSize: TYPOGRAPHY.fontSize.dense,
                 fontWeight: "600",
                 color: palette().inkSubtle,
               }}
@@ -107,7 +107,7 @@ export function InspectorContextCard(props: {
                 const isExpanded = () =>
                   hasItems() && Boolean(expandedBreakdownKeys()[seg().key]);
                 return (
-                  <View testID={`context-breakdown-${seg().key}`} style={{ gap: 3 }}>
+                  <View testID={`context-breakdown-${seg().key}`} style={{ gap: SPACE.xs }}>
                     <Fold
                       borderless
                       hideCaret={!hasItems()}
@@ -116,9 +116,9 @@ export function InspectorContextCard(props: {
                         if (hasItems()) toggleBreakdownKey(seg().key);
                       }}
                       triggerTestID={`context-breakdown-toggle-${seg().key}`}
-                      contentStyle={{ paddingTop: 0 }}
+                      contentStyle={{ paddingTop: SPACE.none }}
                       header={
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flex: 1, minWidth: 0 }}>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flex: 1, minWidth: 0 }}>
                           <View
                             style={{
                               width: 6,
@@ -127,13 +127,13 @@ export function InspectorContextCard(props: {
                               backgroundColor: segColor(),
                             }}
                           />
-                          <Text style={{ fontSize: 11, color: palette().ink }}>
+                          <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().ink }}>
                             {language() === "en" ? seg().labelEn : seg().labelZh}
                           </Text>
                           <If when={seg().itemCount !== undefined}>
                             <Text
                               style={{
-                                fontSize: 10,
+                                fontSize: TYPOGRAPHY.fontSize.dense,
                                 color: palette().inkSubtle,
                                 fontVariant: [...TYPOGRAPHY.tabularNums],
                               }}
@@ -146,7 +146,7 @@ export function InspectorContextCard(props: {
                       trailing={
                         <Text
                           style={{
-                            fontSize: 11,
+                            fontSize: TYPOGRAPHY.fontSize.dense,
                             fontFamily: "monospace",
                             color: palette().inkMuted,
                             fontVariant: [...TYPOGRAPHY.tabularNums],
@@ -159,12 +159,12 @@ export function InspectorContextCard(props: {
                       <View
                         testID={`context-breakdown-items-${seg().key}`}
                         style={{
-                          marginTop: 4,
-                          marginLeft: 2,
+                          marginTop: SPACE.xs,
+                          marginLeft: SPACE.xxs,
                           borderLeftWidth: 1.5,
                           borderLeftColor: palette().border,
-                          paddingLeft: 8,
-                          gap: 3,
+                          paddingLeft: SPACE.sm,
+                          gap: SPACE.xs,
                         }}
                       >
                         <Each of={items()} key={(item) => item.id}>
@@ -174,13 +174,13 @@ export function InspectorContextCard(props: {
                                 flexDirection: "row",
                                 alignItems: "center",
                                 justifyContent: "space-between",
-                                gap: 6,
+                                gap: SPACE.smOptical,
                               }}
                             >
                               <Text
                                 style={{
                                   flex: 1,
-                                  fontSize: 11,
+                                  fontSize: TYPOGRAPHY.fontSize.dense,
                                   fontFamily: "monospace",
                                   color: palette().inkMuted,
                                   numberOfLines: 1,
@@ -191,7 +191,7 @@ export function InspectorContextCard(props: {
                               </Text>
                               <Text
                                 style={{
-                                  fontSize: 10,
+                                  fontSize: TYPOGRAPHY.fontSize.dense,
                                   fontFamily: "monospace",
                                   color: palette().inkSubtle,
                                   fontVariant: [...TYPOGRAPHY.tabularNums],
@@ -231,7 +231,7 @@ export function InspectorContextCard(props: {
         <If when={Boolean(props.onCompactContext)}>
           <View
             style={{
-              paddingTop: 8,
+              paddingTop: SPACE.sm,
               borderTopWidth: 1,
               borderTopColor: palette().border,
             }}

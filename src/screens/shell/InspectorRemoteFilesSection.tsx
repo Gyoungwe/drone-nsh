@@ -1,7 +1,7 @@
 import { signal, Text, View } from "nsh";
 import type { ComputeHost, DroneClient, ProjectSpace, PullRemoteFileResult, WorkspaceEntry } from "../../client";
 import { language } from "../../i18n";
-import { InlineBanner, MetaTag, PopoverCard, PressableRow, UiIcon, V2Button } from "../../primitives";
+import { InlineBanner, InlineCount, MetaTag, PopoverCard, PressableRow, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import type { ArtifactPreviewState } from "../../app/app-helpers";
 import { FileSection } from "./InspectorWorkspaceTree";
@@ -59,7 +59,7 @@ export function InspectorRemoteFilesSection(props: InspectorRemoteFilesSectionPr
           }}
         >
           <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flex: 1, minWidth: 0 }}>
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, letterSpacing: 1, fontWeight: "600", color: palette().inkMuted }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().inkMuted }}>
               {sectionTitle()}
             </Text>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>
@@ -102,7 +102,7 @@ export function InspectorRemoteFilesSection(props: InspectorRemoteFilesSectionPr
           trailing={
             <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flexShrink: 0 }}>
               {ctrl.remoteTree.renderHiddenToggle(ctrl.entries(), true)}
-              <MetaTag testID="inspector-remote-file-count">{`${ctrl.remoteTree.visibleCount(ctrl.entries())}`}</MetaTag>
+              <InlineCount testID="inspector-remote-file-count" count={ctrl.remoteTree.visibleCount(ctrl.entries())} size="dense" />
               <V2Button
                 testID="inspector-remote-refresh-btn"
                 variant="ghost"

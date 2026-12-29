@@ -12,7 +12,7 @@ import {
   menuPopupStyle,
   menuSeparatorStyle,
 } from "../../primitives/menu-style";
-import { focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { focusRingStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import type { ProjectSortMode, SidebarProjectPrefs } from "./sidebar-projects";
 import { shellStr } from "./strings";
 
@@ -198,9 +198,9 @@ export function ProjectActionsMenu(props: ProjectActionsMenuProps) {
                       fontSize: TYPOGRAPHY.fontSize.dense,
                       fontWeight: "600",
                       color: palette().inkSubtle,
-                      paddingHorizontal: 10,
-                      paddingTop: 3,
-                      paddingBottom: 2,
+                      paddingHorizontal: SPACE.mdOptical,
+                      paddingTop: SPACE.xs,
+                      paddingBottom: SPACE.xxs,
                     }}
                   >
                     {language() === "zh" ? "排序方式" : "Sort by"}
@@ -217,7 +217,7 @@ export function ProjectActionsMenu(props: ProjectActionsMenuProps) {
                   onPress={() => selectAction(item())}
                   style={{
                     ...menuItemStyle(isDisabled()),
-                    gap: 6,
+                    gap: SPACE.smOptical,
                     ...(highlighted() ? menuItemHoverStyle() : {}),
                   }}
                   hoverStyle={menuItemHoverStyle()}
