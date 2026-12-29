@@ -1,11 +1,11 @@
 import { effect, signal, Text, View } from "nsh";
 import { getSessionMessageLru } from "../../app/session-message-lru";
 import type {
+  ApproveActionInput,
   AskRequest,
   ChatMessage,
   DroneClient,
   ModelInfo,
-  PermissionDecision,
   PermissionRequest,
   SessionSummary,
 } from "../../client";
@@ -186,7 +186,7 @@ export function MobileChatView(props: MobileChatViewProps) {
     try { await props.client.sessions.abort(sid); } catch {} finally { streaming.set(false); }
   };
 
-  const handlePermissionDecision = async (requestId: string, decision: PermissionDecision) => {
+  const handlePermissionDecision = async (requestId: string, decision: ApproveActionInput) => {
     if (actionBusy()) return;
     actionBusy.set(true);
     try {
@@ -313,6 +313,8 @@ export function MobileChatView(props: MobileChatViewProps) {
             <CardFrame testID={`mobile-perm-card-${p().requestId}`}>
               <PermissionApprovalCard
                 request={p()}
+                client={props.client}
+                projectCwd={props.activeSession?.cwd}
                 busy={actionBusy()}
                 onDecision={(id, decision) => void handlePermissionDecision(id, decision)}
               />

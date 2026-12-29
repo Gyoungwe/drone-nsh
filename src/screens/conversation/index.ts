@@ -6,15 +6,27 @@ export {
   withSwarmSlashCommand,
 } from "./composer-slash-helpers";
 export {
-  type AttachmentChipItem,
+  ContextualApprovalCard,
+  type ContextualApprovalCardProps,
+} from "./ContextualApprovalCard";
+export {
   ConversationComposer,
+  type AttachmentChipItem,
   type ConversationComposerProps,
 } from "./ConversationComposer";
+export {
+  ConversationInlineDecisionDock,
+  type ConversationInlineDecisionDockProps,
+} from "./ConversationInlineDecisionDock";
 export {
   type ConversationPerfMetrics,
   ConversationScreen,
   type ConversationScreenProps,
 } from "./ConversationScreen";
+export {
+  CredentialGrantInlineCard,
+  type CredentialGrantInlineCardProps,
+} from "./CredentialGrantInlineCard";
 export { InlineAskCard, type InlineAskCardProps } from "./InlineAskCard";
 export { MessageRow, type MessageRowProps } from "./MessageRow";
 export {

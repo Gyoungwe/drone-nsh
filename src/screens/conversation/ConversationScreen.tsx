@@ -7,6 +7,7 @@ import { palette } from "../../theme";
 import { ConversationComposer } from "./ConversationComposer";
 import { ComputerUseGuidanceBanner } from "./ComputerUseGuidanceBanner";
 import { parseComputerUseBanner } from "./computer-use-banner-parser";
+import { ConversationInlineDecisionDock } from "./ConversationInlineDecisionDock";
 import { ConversationMessageStream } from "./ConversationMessageStream";
 import { createQueueActions } from "./conversation-queue-actions";
 import type { ConversationScreenProps } from "./conversation-screen-types";
@@ -57,7 +58,11 @@ export function ConversationScreen(props: ConversationScreenProps) {
         gap: 10,
       }}
     >
-      <ReviewDialogs reviews={reviews} client={props.client} />
+      <ReviewDialogs
+        reviews={reviews}
+        client={props.client}
+        projectCwd={props.workspacePath ?? sessionMeta()?.cwd}
+      />
       <If when={reviews.later() && reviews.pending().length > 0}>
         <View style={{ ...readingColumnStyle(), flexDirection: "row", justifyContent: "center" }}>
           <V2Button testID="review-resume" variant="secondary" size="sm" onPress={() => reviews.later.set(false)}>
@@ -173,6 +178,13 @@ export function ConversationScreen(props: ConversationScreenProps) {
             onSteer={(id) => void actions.handleSteer(id)}
             onRecall={actions.handleRecall}
             onRemove={actions.handleRemoveQueue}
+          />
+
+          {/* Non-blocking Inline Decision Dock (low/medium approvals, credential grants, ask cards) */}
+          <ConversationInlineDecisionDock
+            reviews={reviews}
+            client={props.client}
+            projectCwd={props.workspacePath ?? sessionMeta()?.cwd}
           />
 
           {/* Native 4-Piece Composer (Bot + Enabled Model + Attach + Stop/Send) */}
