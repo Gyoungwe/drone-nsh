@@ -9,6 +9,7 @@ import {
   scrollAreaThumbMetrics,
   type ScrollAreaThumbMetrics,
 } from "./ScrollArea";
+import type { ScrollFadeEdge, ScrollFadeSurfaceTone } from "./ScrollFadeMask";
 
 /**
  * Inset scroll indicator shared by every column (Item #544 rounds 7 and 9).
@@ -56,6 +57,10 @@ export interface InsetScrollAreaProps {
   readonly style?: ViewStyle;
   /** Style of the scrolling content (padding, gap, `flexGrow: 1` for centred empty states). */
   readonly contentStyle?: ViewStyle;
+  readonly edgeFade?: ScrollFadeEdge;
+  readonly fadeTone?: ScrollFadeSurfaceTone;
+  readonly bottomFadeHeight?: number;
+  readonly topFadeHeight?: number;
   readonly children?: JSX.Element;
   readonly onScroll?: (e: ScrollEvent) => void;
 }
@@ -70,6 +75,10 @@ export function InsetScrollArea(props: InsetScrollAreaProps) {
       style={props.style}
       contentStyle={props.contentStyle}
       scrollbarInsetRight={INSET_SCROLLBAR.inset}
+      edgeFade={props.edgeFade}
+      fadeTone={props.fadeTone}
+      bottomFadeHeight={props.bottomFadeHeight}
+      topFadeHeight={props.topFadeHeight}
       onScroll={props.onScroll}
     >
       {props.children}

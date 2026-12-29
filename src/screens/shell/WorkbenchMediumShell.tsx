@@ -4,7 +4,6 @@ import type { SessionSummary } from "../../client/types";
 import { HorizonStreamBar } from "../../motion";
 import { EditorialSheet, StatusChip, UiIcon, V2Button } from "../../primitives";
 import { CONTROL_HEIGHT, palette, SPACE, TYPOGRAPHY } from "../../theme";
-import { MemorySources } from "../conversation/Sources";
 import { SidebarIconRail } from "./SidebarIconRail";
 import type { ShellRoute } from "./SidebarPane";
 import { shellStr } from "./strings";
@@ -107,9 +106,6 @@ export function WorkbenchMediumShell(props: WorkbenchMediumShellProps) {
         onClose={props.onCloseInspector}
       >
         {props.renderInspector(true)}
-        <If when={props.effectiveRoute === "conversation" && !props.previewArtifact}>
-          <MemorySources session={props.activeSessionId} />
-        </If>
       </EditorialSheet>
     </View>
   );

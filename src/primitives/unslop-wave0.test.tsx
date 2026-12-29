@@ -12,12 +12,17 @@ import { TRUE_DARK_HARNESS_PALETTE } from "../../tests/harnesses/shared/dark-pal
 import {
   computeDotMatrix,
   computeDotMatrixGeometry,
+  computeScrollFadeVisibility,
   formatInlineCount,
   MENU_ITEM_PADDING_X,
   menuItemStyle,
   menuPopupStyle,
   menuSeparatorStyle,
   resolveDotMatrixColors,
+  resolveScrollFadeGradient,
+  SCROLL_FADE_HEIGHT,
+  SCROLL_FADE_RIGHT_INSET,
+  SCROLL_FADE_THRESHOLD,
   TRAY_CARD_GEOMETRY,
   trayCardInnerStyle,
   trayCardOuterStyle,
@@ -215,4 +220,42 @@ test("TrayCard, DotMatrixSparkline, InlineCount, and icon-capable SlidingTabBar 
   await app.press("id:demo-ntab-4");
   await app.press("id:demo-nseg-5");
   expect(app.texts()).toContain("files:grid:t4:s5");
+});
+
+test("ScrollFadeMask derives dual-theme gradients dynamically and toggles visibility cleanly at scroll edges", () => {
+  expect(SCROLL_FADE_HEIGHT).toEqual({ viewportBottom: 28, listBottom: 20, top: 14 });
+  expect(SCROLL_FADE_THRESHOLD).toBe(4);
+  expect(SCROLL_FADE_RIGHT_INSET).toBe(6);
+
+  expect(computeScrollFadeVisibility(500, 200, 0, "none")).toEqual({ showTop: false, showBottom: false });
+  expect(computeScrollFadeVisibility(180, 200, 0, "both")).toEqual({ showTop: false, showBottom: false });
+  expect(computeScrollFadeVisibility(500, 200, 0, "bottom")).toEqual({ showTop: false, showBottom: true });
+  expect(computeScrollFadeVisibility(500, 200, 0, "both")).toEqual({ showTop: false, showBottom: true });
+  expect(computeScrollFadeVisibility(500, 200, 20, "both")).toEqual({ showTop: true, showBottom: true });
+  expect(computeScrollFadeVisibility(500, 200, 297, "both")).toEqual({ showTop: true, showBottom: false });
+  expect(computeScrollFadeVisibility(500, 200, 300, "bottom")).toEqual({ showTop: false, showBottom: false });
+  expect(computeScrollFadeVisibility(500, 200, Number.NaN, "both")).toEqual({ showTop: false, showBottom: true });
+
+  try {
+    setDroneThemePreset("warm-alabaster", { persist: false });
+    expect(resolveScrollFadeGradient("bottom", "chrome")).toBe(
+      "linear-gradient(180deg, rgba(241, 239, 232, 0) 0%, rgba(241, 239, 232, 1) 100%)",
+    );
+    expect(resolveScrollFadeGradient("top", "chrome")).toBe(
+      "linear-gradient(180deg, rgba(241, 239, 232, 1) 0%, rgba(241, 239, 232, 0) 100%)",
+    );
+    expect(resolveScrollFadeGradient("bottom", "canvas")).toBe(
+      "linear-gradient(180deg, rgba(250, 248, 243, 0) 0%, rgba(250, 248, 243, 1) 100%)",
+    );
+
+    setDroneThemePreset("light-glass", { persist: false });
+    expect(resolveScrollFadeGradient("bottom", "chrome")).toBe(
+      "linear-gradient(180deg, rgba(244, 243, 238, 0) 0%, rgba(244, 243, 238, 0.92) 100%)",
+    );
+    expect(resolveScrollFadeGradient("bottom", "surface")).toBe(
+      "linear-gradient(180deg, rgba(253, 252, 249, 0) 0%, rgba(253, 252, 249, 0.82) 100%)",
+    );
+  } finally {
+    resetThemeStateForTests();
+  }
 });

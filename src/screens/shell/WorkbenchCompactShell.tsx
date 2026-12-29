@@ -2,7 +2,6 @@ import { View, type JSX } from "nsh";
 import { HorizonStreamBar } from "../../motion";
 import { EditorialSheet } from "../../primitives";
 import { surfaceProps } from "../../theme";
-import { MemorySources } from "../conversation/Sources";
 import { MobileTabBar } from "./MobileTabBar";
 import type { ShellRoute } from "./SidebarPane";
 import { shellStr } from "./strings";
@@ -68,9 +67,6 @@ export function WorkbenchCompactShell(props: WorkbenchCompactShellProps) {
         onClose={props.onCloseInspector}
       >
         {props.renderInspector(true)}
-        <If when={props.route === "conversation" && !props.previewArtifact}>
-          <MemorySources session={props.activeSessionId} />
-        </If>
       </EditorialSheet>
     </View>
   );

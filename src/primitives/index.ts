@@ -137,6 +137,18 @@ export {
   menuSeparatorStyle,
 } from "./menu-style";
 export {
+  computeScrollFadeVisibility,
+  resolveScrollFadeGradient,
+  SCROLL_FADE_HEIGHT,
+  SCROLL_FADE_RIGHT_INSET,
+  SCROLL_FADE_THRESHOLD,
+  ScrollFadeMask,
+  type ScrollFadeEdge,
+  type ScrollFadeMaskProps,
+  type ScrollFadeSurfaceTone,
+  type ScrollFadeVisibility,
+} from "./ScrollFadeMask";
+export {
   HIDDEN_HORIZONTAL_SCROLLBAR,
   installScrollAreaTheme,
   isScrollAreaOverflowing,

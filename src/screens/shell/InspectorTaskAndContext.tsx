@@ -6,8 +6,9 @@ import type {
 import { DEFAULT_CONTEXT_WINDOW, formatContextLimit } from "../../client/model-options";
 import { language } from "../../i18n";
 import { HorizonStreamBar, RollingNumber } from "../../motion";
-import { CardFrame, Fold, V2Button } from "../../primitives";
+import { Fold, V2Button } from "../../primitives";
 import { CONTEXT_SEGMENT_COLORS, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import { InspectorSectionShell } from "./InspectorSectionShell";
 import { shellStr } from "./strings";
 
 export {
@@ -20,11 +21,13 @@ export {
 const BREAKDOWN_COLORS: Record<ContextBreakdownSegment["key"], string> = CONTEXT_SEGMENT_COLORS;
 
 export function InspectorContextCard(props: {
+  readonly first?: boolean;
   readonly contextUsage?: ContextUsageSnapshot;
   readonly onCompactContext?: () => void;
   readonly compactingContext?: boolean;
 }) {
   const expandedBreakdownKeys = signal<Record<string, boolean>>({});
+  const zh = () => language() === "zh";
 
   const usage = (): ContextUsageSnapshot =>
     props.contextUsage ?? { usedTokens: 0, maxTokens: DEFAULT_CONTEXT_WINDOW, ratio: 0 };
@@ -37,18 +40,31 @@ export function InspectorContextCard(props: {
   };
 
   return (
-    <CardFrame
-      density="compact"
+    <InspectorSectionShell
+      first={props.first}
       testID="inspector-context-panel"
       title={shellStr("inspector.sectionContext")}
       trailing={
-        <RollingNumber
-          testID="inspector-quota-percent"
-          value={quotaPercent()}
-          suffix="%"
-          fontSize={11}
-          color={quotaPercent() >= 80 ? palette().warn : palette().inkMuted}
-        />
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
+          <RollingNumber
+            testID="inspector-quota-percent"
+            value={quotaPercent()}
+            suffix="%"
+            fontSize={11}
+            color={quotaPercent() >= 80 ? palette().warn : palette().inkMuted}
+          />
+          <If when={Boolean(props.onCompactContext)}>
+            <V2Button
+              testID="inspector-compact-context-btn"
+              variant="ghost"
+              size="xs"
+              disabled={props.compactingContext}
+              onPress={() => props.onCompactContext?.()}
+            >
+              {props.compactingContext ? (zh() ? "压缩中…" : "Compacting…") : (zh() ? "压缩" : "Compact")}
+            </V2Button>
+          </If>
+        </View>
       }
     >
       <View style={{ gap: SPACE.sm }}>
@@ -57,7 +73,7 @@ export function InspectorContextCard(props: {
             testID="inspector-used-tokens"
             value={usage().usedTokens}
             suffix=" tok"
-            fontSize={15}
+            fontSize={14}
             color={palette().ink}
           />
           <Text
@@ -81,12 +97,7 @@ export function InspectorContextCard(props: {
         <If when={breakdownSegments().length > 0}>
           <View
             testID="inspector-context-breakdown"
-            style={{
-              paddingTop: SPACE.smOptical,
-              borderTopWidth: 1,
-              borderTopColor: palette().border,
-              gap: SPACE.sm,
-            }}
+            style={{ paddingTop: SPACE.smOptical, gap: SPACE.sm }}
           >
             <Text
               style={{
@@ -227,30 +238,8 @@ export function InspectorContextCard(props: {
             </Each>
           </View>
         </If>
-
-        <If when={Boolean(props.onCompactContext)}>
-          <View
-            style={{
-              paddingTop: SPACE.sm,
-              borderTopWidth: 1,
-              borderTopColor: palette().border,
-            }}
-          >
-            <V2Button
-              testID="inspector-compact-context-btn"
-              variant="secondary"
-              size="xs"
-              disabled={props.compactingContext}
-              onPress={() => props.onCompactContext?.()}
-            >
-              {props.compactingContext
-                ? (language() === "zh" ? "正在压缩上下文…" : "Compacting context…")
-                : (language() === "zh" ? "一键压缩上下文" : "Compact Context")}
-            </V2Button>
-          </View>
-        </If>
       </View>
-    </CardFrame>
+    </InspectorSectionShell>
   );
 }
 

@@ -1,6 +1,14 @@
 import { batch, cleanup, effect, Scroll, signal, View, type JSX, type ScrollEvent, type ViewRef, type ViewStyle } from "nsh";
 import { Scrollbar, type ScrollbarMode, type ScrollbarTheme } from "nsh/base";
 import { palette, RADIUS } from "../theme";
+import {
+  computeScrollFadeVisibility,
+  SCROLL_FADE_HEIGHT,
+  SCROLL_FADE_RIGHT_INSET,
+  ScrollFadeMask,
+  type ScrollFadeEdge,
+  type ScrollFadeSurfaceTone,
+} from "./ScrollFadeMask";
 
 /** Unified vertical scroll-area primitive: `Scroll(scrollbar={false})` + sibling `nsh/base` `<Scrollbar>`. */
 export const SCROLL_AREA_BAR = {
@@ -91,6 +99,10 @@ export interface ScrollAreaProps {
   readonly contentStyle?: ViewStyle;
   readonly scrollbarInsetRight?: number;
   readonly scrollbarMode?: ScrollbarMode;
+  readonly edgeFade?: ScrollFadeEdge;
+  readonly fadeTone?: ScrollFadeSurfaceTone;
+  readonly bottomFadeHeight?: number;
+  readonly topFadeHeight?: number;
   readonly children?: JSX.Element;
   readonly onScroll?: (e: ScrollEvent) => void;
 }
@@ -103,6 +115,9 @@ export function ScrollArea(props: ScrollAreaProps) {
   const offset = signal(0);
   cleanup(() => scrollRef.set(undefined));
   const thumb = () => scrollAreaThumbMetrics(content(), viewport(), offset());
+  const edgeFade = (): ScrollFadeEdge => props.edgeFade ?? "none";
+  const fadeVis = () => computeScrollFadeVisibility(content(), viewport(), offset(), edgeFade());
+  const fadeRightInset = () => Math.max(SCROLL_FADE_RIGHT_INSET, insetRight() + SCROLL_AREA_BAR.width);
   const grows = () => props.contentStyle?.flexGrow !== undefined;
   const insetRight = () => props.scrollbarInsetRight ?? SCROLL_AREA_BAR.insetRight;
   const isPositiveDimension = (v: unknown): boolean => {
@@ -114,12 +129,13 @@ export function ScrollArea(props: ScrollAreaProps) {
     return false;
   };
   const hasExplicitHeight = () => isPositiveDimension(props.style?.height) || isPositiveDimension(props.style?.minHeight);
+  const hasMaxHeightOnly = () => !hasExplicitHeight() && isPositiveDimension(props.style?.maxHeight);
 
   return (
     <View
       testID={props.testID ? `${props.testID}-frame` : undefined}
       style={{
-        ...(hasExplicitHeight() ? { flexGrow: 0, flexShrink: 1 } : { flex: 1 }),
+        ...(hasExplicitHeight() || hasMaxHeightOnly() ? { flexGrow: 0, flexShrink: 1 } : { flex: 1 }),
         width: "100%",
         minWidth: 0,
         minHeight: 0,
@@ -130,7 +146,11 @@ export function ScrollArea(props: ScrollAreaProps) {
       <Scroll
         ref={(node) => scrollRef.set(node)}
         testID={props.testID}
-        style={{ flex: 1, width: "100%", minWidth: 0, minHeight: 0 }}
+        style={
+          hasMaxHeightOnly()
+            ? { width: "100%", minWidth: 0, minHeight: 0, maxHeight: props.style?.maxHeight }
+            : { flex: 1, width: "100%", minWidth: 0, minHeight: 0 }
+        }
         contentStyle={grows() ? { flexGrow: 1, width: "100%", minWidth: 0 } : { width: "100%", minWidth: 0 }}
         scrollbar={false}
         scrollEventThrottle={16}
@@ -144,6 +164,26 @@ export function ScrollArea(props: ScrollAreaProps) {
           {props.children}
         </View>
       </Scroll>
+      <If when={edgeFade() === "both"}>
+        <ScrollFadeMask
+          testID={props.testID ? `${props.testID}-fade-top` : undefined}
+          edge="top"
+          visible={fadeVis().showTop}
+          surfaceTone={props.fadeTone}
+          height={props.topFadeHeight ?? SCROLL_FADE_HEIGHT.top}
+          rightInset={fadeRightInset()}
+        />
+      </If>
+      <If when={edgeFade() !== "none"}>
+        <ScrollFadeMask
+          testID={props.testID ? `${props.testID}-fade-bottom` : undefined}
+          edge="bottom"
+          visible={fadeVis().showBottom}
+          surfaceTone={props.fadeTone}
+          height={props.bottomFadeHeight ?? SCROLL_FADE_HEIGHT.viewportBottom}
+          rightInset={fadeRightInset()}
+        />
+      </If>
       <Scrollbar
         testID={props.testID ? `${props.testID}-scrollbar` : undefined}
         scroll={scrollRef()}

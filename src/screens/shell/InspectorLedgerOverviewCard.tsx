@@ -2,6 +2,7 @@ import { Text, View } from "nsh";
 import { countPendingLedgerReviews, isResearchLedgerEmpty, type ResearchLedgerSnapshot } from "../../client";
 import { PressableRow, UiIcon } from "../../primitives";
 import { CARBON_DENSITY, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import { InspectorSectionShell } from "./InspectorSectionShell";
 import { ledgerStr } from "./ledger-strings";
 
 export interface InspectorLedgerOverviewCardProps {
@@ -11,8 +12,8 @@ export interface InspectorLedgerOverviewCardProps {
 }
 
 /**
- * Calm single-line Research Ledger entry mounted in Right Inspector Overview.
- * Zero Box-in-Box: single top hairline + 36px `PressableRow`; hidden on non-project chats.
+ * Research Ledger Overview section unified with `InspectorSectionShell` + 36px `PressableRow`.
+ * Hidden cleanly on non-project chats.
  */
 export function InspectorLedgerOverviewCard(props: InspectorLedgerOverviewCardProps) {
   const hasProject = () => Boolean(props.projectDir?.trim());
@@ -35,21 +36,33 @@ export function InspectorLedgerOverviewCard(props: InspectorLedgerOverviewCardPr
 
   return (
     <If when={hasProject()}>
-      <View testID="inspector-ledger-overview-row" style={{ borderTopWidth: 1, borderTopColor: palette().border, paddingTop: SPACE.sm }}>
+      <InspectorSectionShell
+        testID="inspector-ledger-overview-row"
+        title={ledgerStr("overview.title")}
+        count={!empty() ? findingCount() : undefined}
+        alertLabel={hasAlert() ? `${pendingReviews()} ${ledgerStr("overview.pendingReviewUnit")}` : undefined}
+      >
         <PressableRow
           testID="inspector-ledger-overview-btn"
           accessibilityLabel={`${ledgerStr("overview.title")} · ${summaryText()} · ${ledgerStr("overview.openA11y")}`}
           radius={RADIUS.control}
           onPress={props.onOpenLedger}
-          style={{ minHeight: CARBON_DENSITY.short.row, paddingHorizontal: SPACE.sm, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}
+          style={{
+            minHeight: CARBON_DENSITY.short.row,
+            paddingHorizontal: SPACE.sm,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: SPACE.sm,
+          }}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flexShrink: 0 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flex: 1, minWidth: 0 }}>
             <UiIcon name={hasAlert() ? "alert-triangle" : "book-open"} size={14} color={hasAlert() ? palette().warn : palette().inkMuted} />
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>
-              {ledgerStr("overview.title")}
+            <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
+              {ledgerStr("overview.openA11y")}
             </Text>
           </View>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs, flexShrink: 1, minWidth: 0 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs, flexShrink: 0 }}>
             <View
               testID="inspector-ledger-overview-pill"
               style={{
@@ -57,7 +70,6 @@ export function InspectorLedgerOverviewCard(props: InspectorLedgerOverviewCardPr
                 paddingVertical: SPACE.xxs,
                 borderRadius: RADIUS.tag,
                 backgroundColor: hasAlert() ? palette().warnSurface : empty() ? palette().surfaceSubtle : palette().okSurface,
-                flexShrink: 1,
               }}
             >
               <Text
@@ -76,7 +88,7 @@ export function InspectorLedgerOverviewCard(props: InspectorLedgerOverviewCardPr
             <UiIcon name="chevron-right" size={13} color={palette().inkSubtle} />
           </View>
         </PressableRow>
-      </View>
+      </InspectorSectionShell>
     </If>
   );
 }

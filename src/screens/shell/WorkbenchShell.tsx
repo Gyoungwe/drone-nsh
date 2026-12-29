@@ -3,7 +3,6 @@ import { ResizablePanel, ResizablePanelGroup, type DockAreaLayout } from "nsh/ba
 import { language, t } from "../../i18n";
 import { isCompactWindow, isMediumWindow, shellBackdropStyle } from "../../theme";
 import { PAGE } from "../../theme/page";
-import { MemorySources } from "../conversation/Sources";
 import { sessionTitle, workspaceLabel } from "../conversation/layout";
 import { clampLeftSidebarWidth, clampRightInspectorWidth, loadPersistedPanelWidths, saveLeftSidebarWidth, saveRightInspectorWidth } from "./layout-persistence";
 import { requestOpenPluginDetail } from "../settings/resource-route";
@@ -380,7 +379,6 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
               <ShellPanelReveal side="right" testID="shell-inspector-reveal">
                 <View style={{ flex: 1, minHeight: 0 }}>
                   {renderInspector(true)}
-                  <If when={effectiveRoute() === "conversation" && !props.previewArtifact && !props.hasCustomInspector}><MemorySources session={props.focusedSessionId ?? props.activeSessionId} /></If>
                 </View>
               </ShellPanelReveal>
             </ResizablePanel>

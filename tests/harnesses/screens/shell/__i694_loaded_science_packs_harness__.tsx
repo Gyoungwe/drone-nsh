@@ -104,7 +104,15 @@ const client = {
   },
   plugins: {
     list: async () => ({ revision: 1, items: installedItems, looseComponentCount: 0, summary: { total: installedItems.length, ready: 2, needsAttention: 1, disabled: 1 } }),
-    accounts: { list: async () => ({ revision: 1, accounts: [], grants }) },
+    accounts: {
+      list: async (input?: { cwd?: string }) => ({
+        revision: 1,
+        accounts: [],
+        grants: input?.cwd
+          ? grants.filter((g) => g.scope === "global" || g.projectCwd === input.cwd)
+          : grants,
+      }),
+    },
   },
 } as unknown as DroneClient;
 
