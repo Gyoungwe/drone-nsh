@@ -3,7 +3,7 @@ import { overlayShadow } from "../theme/overlay";
 import { droneThemePreset } from "../theme";
 import { cleanup, effect, Text, View, type JSX } from "nsh";
 import { Dialog, Sheet } from "nsh/base";
-import { floatingSolid, palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../theme";
+import { floatingSolid, palette, RADIUS, SPACE, surfaceProps, TYPOGRAPHY } from "../theme";
 import { CloseButton } from "./CloseButton";
 import { V2Button } from "./V2Button";
 
@@ -201,12 +201,12 @@ export function EditorialSheet(props: EditorialSheetProps) {
     borderBottomLeftRadius: side === "right" ? RADIUS.dialog : 0,
     borderBottomRightRadius: side === "left" ? RADIUS.dialog : 0,
     borderWidth: 1,
-    padding: props.padding ?? 20,
-    gap: props.hideHeader ? 0 : 14,
+    padding: props.padding ?? SPACE.xl,
+    gap: props.hideHeader ? SPACE.none : SPACE.lg,
   });
 
   const renderInner = () => (
-    <View testID={props.open ? props.testID : undefined} style={{ flex: 1, gap: props.hideHeader ? 0 : 14 }}>
+    <View testID={props.open ? props.testID : undefined} style={{ flex: 1, gap: props.hideHeader ? SPACE.none : SPACE.lg }}>
       <If when={!props.hideHeader && (Boolean(props.title) || Boolean(props.onClose))}>
         <View
           style={{
@@ -310,7 +310,7 @@ export function modalStyle(maxWidth: number, maxHeight: number | `${number}%` = 
     marginVertical: "auto",
     borderRadius: RADIUS.dialog,
     borderWidth: 1,
-    padding: 20,
-    gap: 14,
+    padding: SPACE.xl,
+    gap: SPACE.lg,
   } as const;
 }
