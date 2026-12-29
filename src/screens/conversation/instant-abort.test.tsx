@@ -136,7 +136,7 @@ describe("Item #700 / T-W1d: High-frequency 5ms bombardment instant abort (<16ms
       }) as typeof batcher.flushNow;
 
       let stormTick = 0;
-      const stormTimer = setInterval(() => {
+      const emitStormTick = () => {
         stormTick += 1;
         const msgId = stormTick % 3 === 0 ? `msg-stale-new-${stormTick}` : "msg-1";
         env.emit({ type: "stream_delta", sessionId: sid, messageId: msgId, delta: `storm-${stormTick} ` });
@@ -146,7 +146,8 @@ describe("Item #700 / T-W1d: High-frequency 5ms bombardment instant abort (<16ms
           stage: "bash", phase: "running",
           steps: [{ id: `s-${stormTick}`, kind: "tool", label: "bash", status: "running" }],
         });
-      }, 5);
+      };
+      const stormTimer = setInterval(emitStormTick, 5);
 
       try {
         const t0 = Date.now();
@@ -174,10 +175,13 @@ describe("Item #700 / T-W1d: High-frequency 5ms bombardment instant abort (<16ms
         expect(getSessionStoppingState(sid)).toBeUndefined();
         expect(flushNowCalls).toBe(0);
 
-        // Continue 5ms bombardment for 500ms: running() MUST stay false 100% of the time!
+        // Continue 5ms bombardment for >=500ms (supplemented per poll so coarse 15.6ms Windows /
+        // coalesced CI VM timers still deliver >=40 adversarial storm ticks): running() MUST stay false!
         let resurrections = 0;
         const checkUntil = Date.now() + 500;
-        while (Date.now() < checkUntil) {
+        while (Date.now() < checkUntil || stormTick < 40) {
+          emitStormTick();
+          emitStormTick();
           if (state.running()) resurrections += 1;
           await wait(20);
         }
