@@ -309,6 +309,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
       <If when={currentDomain() === "appearance"}>
         <AppearanceSection
           client={props.client}
+          active={props.active !== false && currentDomain() === "appearance"}
           autoCompact={autoCompact()}
           permissionMode={permissionMode()}
           onAutoCompactChange={(next) => autoCompact.set(next)}

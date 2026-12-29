@@ -77,6 +77,8 @@ export interface BotSelectProps {
   readonly value: InsectId;
   readonly onChange: (id: InsectId) => void;
   readonly bots?: readonly BotSquadronMember[];
+  /** Keep-alive/visibility gate; `false` unmounts live-eye `<Canvas>`. */
+  readonly active?: boolean;
 }
 
 export function BotSelect(props: BotSelectProps) {
@@ -143,7 +145,7 @@ export function BotSelect(props: BotSelectProps) {
             id={selectedEntry().value}
             avatar={selectedEntry().avatar ? resolveBotMemberInsect(selectedEntry().value, selectedEntry().avatar) : undefined}
             size={28}
-            liveEyes={true}
+            liveEyes={props.active !== false}
             accessibilityLabel={selectedEntry().title}
           />
           <If when={!selectedEntry().isBuiltin}>

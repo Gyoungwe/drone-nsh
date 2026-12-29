@@ -174,6 +174,14 @@ export function resolveEyeMoodSpec(mood: BloubEyeMood): EyeMoodSpec {
   return MOOD_SPECS[mood];
 }
 
+/**
+ * Whether `mood` runs continuous live-eye animation loops (`gazeLoop` + `blinkLoop`).
+ * Only active working moods animate; resting `"idle"` and `"done"` render static eyes (0Hz).
+ */
+export function isActiveEyeMood(mood: BloubEyeMood): boolean {
+  return mood !== "idle" && mood !== "done";
+}
+
 /** Whether to draw happy crescent arcs (`ant` default or any species on `done`). */
 export function shouldRenderHappyArc(
   insect: CanonicalInsectId,

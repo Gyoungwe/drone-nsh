@@ -74,6 +74,7 @@ function resolveBotCurrentStep(bot: SubagentHandoffSnapshot, zh: boolean): strin
 }
 
 export interface SessionTasksProps {
+  active?: boolean;
   client: DroneClient;
   session: string;
   projectDir?: string;
@@ -240,7 +241,7 @@ export function SessionTasks(props: SessionTasksProps) {
                           <BloubInsectAvatar
                             id={bot().botId}
                             size={28}
-                            liveEyes={true}
+                            liveEyes={props.active !== false && (bot().status === "running" || bot().status === "blocked")}
                             activityKind={bot().status === "blocked" ? "waiting_user" : "subagent"}
                             accessibilityLabel={roleName()}
                             tooltipLabel={roleName()}

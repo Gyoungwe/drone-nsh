@@ -5,12 +5,15 @@ import {
   computed,
   createAnimatedValue,
   effect,
+  signal,
+  untracked,
   View,
   type JSX,
 } from "nsh";
 import type { CanonicalInsectId } from "../assets/insects/registry";
 import { BLOUB_EYE_COLORS } from "../theme/bot-avatar-prefs";
 import {
+  isActiveEyeMood,
   resolveEyeMoodSpec,
   resolveHappyArcGeometry,
   resolveInsectEyesLayout,
@@ -20,37 +23,77 @@ import {
 import { motionAllowed } from "./env";
 import { createSpringMotion, springTo } from "./springs";
 
+export const BLOUB_LIVE_EYES_FPS = 24;
 const BLINK_CLOSE_MS = 90;
 const BLINK_OPEN_MS = 130;
 const BLINK_CLOSED_SCALE = 0.06;
 const AMBIENT_BREATH_MS = 3600;
-const AMBIENT_BREATH_FPS = 30;
+const AMBIENT_BREATH_FPS = 24;
+
+const activeEyeLoops = signal(0);
+
+/** Reactive count of currently running `BloubLiveEyes` `Animated.loop` instances (0 when idle/hidden/backgrounded). */
+export function activeBloubEyeLoopCount(): number {
+  return activeEyeLoops();
+}
+
+export interface BloubEyeLoopPlan {
+  readonly mountCanvas: boolean;
+  readonly runBlinkLoop: boolean;
+  readonly runGazeLoop: boolean;
+  readonly frameRate: number;
+}
+
+/** Pure planner for `<BloubLiveEyes>` canvas mount and loop gating across moods & visibility. */
+export function resolveBloubEyeLoopPlan(
+  mood: BloubEyeMood,
+  active: boolean,
+  allowed: boolean,
+): BloubEyeLoopPlan {
+  const mountCanvas = active && allowed;
+  const animated = mountCanvas && isActiveEyeMood(mood);
+  const spec = resolveEyeMoodSpec(mood);
+  const hasGazeSweep = Math.abs(spec.yawRange[1] - spec.yawRange[0]) >= 0.001;
+  return {
+    mountCanvas,
+    runBlinkLoop: animated && spec.blinkCycleMs > 0,
+    runGazeLoop: animated && hasGazeSweep,
+    frameRate: BLOUB_LIVE_EYES_FPS,
+  };
+}
 
 export interface BloubLiveEyesProps {
   readonly insect: CanonicalInsectId;
   readonly size: number;
   readonly mood: BloubEyeMood;
+  /** Keep-alive/visibility gate; `false` stops all loops and unmounts `<Canvas>`. */
+  readonly active?: boolean;
   readonly testID?: string;
 }
 
 export interface BloubAmbientBreathProps {
   readonly active?: boolean;
+  /** Opt in to continuous looping breath; default `false` stays calmly at rest (0Hz idle). */
+  readonly continuous?: boolean;
   readonly testID?: string;
   readonly children?: JSX.Element;
 }
 
 /**
  * Pure UI-thread `<Canvas>` zero-WebGL live eyes for Bloub plush insects.
- * Driven exclusively by `Animated.loop` / `Animated.sequence` / `Animated.delay` / `Animated.timing`
- * with `motionAllowed()` gating (zero `setInterval`, zero `requestAnimationFrame`, zero blur).
+ * - Idle & done moods paint static resting/smiling eyes with 0 `Animated.loop` instances (0Hz).
+ * - Active moods (`thinking`/`searching`/`working`/`reviewing`) run gaze & blink loops capped at 24Hz.
+ * - `active === false` or `!motionAllowed()` (reduced motion / window blur / background) stops all loops
+ *   and unmounts `<Canvas>` so `CVDisplayLink` is completely disengaged.
  */
 export function BloubLiveEyes(props: BloubLiveEyesProps) {
   const size = computed(() => props.size);
   const mood = computed(() => props.mood);
   const insect = computed(() => props.insect);
-  const allowed = computed(() => motionAllowed());
+  const isMounted = computed(() => props.active !== false && motionAllowed());
+  const animateMood = computed(() => isMounted() && isActiveEyeMood(mood()));
   const blinkCycleMs = computed(() =>
-    !allowed() || mood() === "done" ? 0 : resolveEyeMoodSpec(mood()).blinkCycleMs,
+    !animateMood() ? 0 : resolveEyeMoodSpec(mood()).blinkCycleMs,
   );
 
   const blinkOpen = createAnimatedValue(1);
@@ -74,18 +117,22 @@ export function BloubLiveEyes(props: BloubLiveEyesProps) {
           toValue: BLINK_CLOSED_SCALE,
           duration: BLINK_CLOSE_MS,
           easing: "easeIn",
+          frameRate: BLOUB_LIVE_EYES_FPS,
         }),
         Animated.timing(blinkOpen, {
           toValue: 1,
           duration: BLINK_OPEN_MS,
           easing: "easeOut",
+          frameRate: BLOUB_LIVE_EYES_FPS,
         }),
       ]),
     );
     blinkLoop.start();
+    untracked(() => activeEyeLoops.update((n) => n + 1));
     cleanup(() => {
       blinkLoop.stop();
       void blinkOpen.stop();
+      untracked(() => activeEyeLoops.update((n) => Math.max(0, n - 1)));
     });
   });
 
@@ -95,7 +142,7 @@ export function BloubLiveEyes(props: BloubLiveEyesProps) {
     const maxP = layout.projectionAtMaxYaw;
     const avgScaleX = (minP.sx + maxP.sx) / 2;
 
-    if (!allowed()) {
+    if (!animateMood()) {
       void gazeX.stop();
       void gazeY.stop();
       void scaleX.stop();
@@ -110,6 +157,7 @@ export function BloubLiveEyes(props: BloubLiveEyesProps) {
       toValue: minP.dy,
       duration: 180,
       easing: "easeOut",
+      frameRate: BLOUB_LIVE_EYES_FPS,
     });
     pitchAnim.start();
 
@@ -131,89 +179,102 @@ export function BloubLiveEyes(props: BloubLiveEyesProps) {
           toValue: maxP.dx,
           duration: halfCycleMs,
           easing: "easeInOut",
+          frameRate: BLOUB_LIVE_EYES_FPS,
         }),
         Animated.timing(gazeX, {
           toValue: minP.dx,
           duration: halfCycleMs,
           easing: "easeInOut",
+          frameRate: BLOUB_LIVE_EYES_FPS,
         }),
       ]),
     );
     gazeLoop.start();
+    untracked(() => activeEyeLoops.update((n) => n + 1));
     cleanup(() => {
       pitchAnim.stop();
       gazeLoop.stop();
       void gazeX.stop();
       void gazeY.stop();
+      untracked(() => activeEyeLoops.update((n) => Math.max(0, n - 1)));
     });
   });
 
   return (
-    <Canvas
-      testID={props.testID}
-      style={{
-        position: "absolute",
-        left: 0,
-        top: 0,
-        width: size(),
-        height: size(),
-        pointerEvents: "none",
-      }}
-      draw={(cx) => {
-        const s = size();
-        const layout = resolveInsectEyesLayout(insect(), s, mood());
-        const arcGeom = layout.happyArc ? resolveHappyArcGeometry(layout, s) : null;
-        cx.clearRect(0, 0, s, s);
+    <If when={isMounted()}>
+      <Canvas
+        testID={props.testID}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: size(),
+          height: size(),
+          pointerEvents: "none",
+        }}
+        draw={(cx) => {
+          const s = size();
+          const animated = animateMood();
+          const layout = resolveInsectEyesLayout(insect(), s, mood());
+          const arcGeom = layout.happyArc ? resolveHappyArcGeometry(layout, s) : null;
+          cx.clearRect(0, 0, s, s);
 
-        const drawEye = (eye: EyePixelAnchor, side: "left" | "right") => {
-          const tilt = side === "left" ? layout.spec.tiltOffsetRad : -layout.spec.tiltOffsetRad;
-          cx.save();
-          cx.translate(Animated.add(gazeX, eye.bx), Animated.add(gazeY, eye.by));
-          cx.rotate(eye.angleRad + tilt);
+          const drawEye = (eye: EyePixelAnchor, side: "left" | "right") => {
+            const tilt = side === "left" ? layout.spec.tiltOffsetRad : -layout.spec.tiltOffsetRad;
+            cx.save();
+            if (animated) cx.translate(Animated.add(gazeX, eye.bx), Animated.add(gazeY, eye.by));
+            else cx.translate(eye.bx, eye.by);
+            cx.rotate(eye.angleRad + tilt);
 
-          if (arcGeom) {
-            const rx = side === "left" ? arcGeom.leftRx : arcGeom.rightRx;
-            const ry = side === "left" ? arcGeom.leftRy : arcGeom.rightRy;
-            const baseY = ry * 0.45;
-            const ctrlY = -ry * 1.05;
-            cx.scale(scaleX, blinkOpen);
-            cx.beginPath();
-            cx.moveTo(-rx, baseY);
-            cx.quadraticCurveTo(0, ctrlY, rx, baseY);
-            cx.strokeStyle = BLOUB_EYE_COLORS.fill;
-            cx.lineWidth = arcGeom.strokeWidth;
-            cx.lineCap = "round";
-            cx.stroke();
-          } else {
-            const pitchScaleY = Math.cos(layout.spec.pitch) * layout.spec.squintY;
-            cx.scale(
-              Animated.multiply(scaleX, eye.rxPx),
-              Animated.multiply(blinkOpen, eye.ryPx * pitchScaleY),
-            );
-            cx.beginPath();
-            cx.arc(0, 0, 1, 0, Math.PI * 2);
-            cx.fillStyle = BLOUB_EYE_COLORS.fill;
-            cx.fill();
-            cx.strokeStyle = BLOUB_EYE_COLORS.rimStroke;
-            cx.lineWidth = Math.max(0.08, 0.7 / Math.max(1, Math.min(eye.rxPx, eye.ryPx)));
-            cx.stroke();
-          }
-          cx.restore();
-        };
+            if (arcGeom) {
+              const rx = side === "left" ? arcGeom.leftRx : arcGeom.rightRx;
+              const ry = side === "left" ? arcGeom.leftRy : arcGeom.rightRy;
+              const baseY = ry * 0.45;
+              const ctrlY = -ry * 1.05;
+              if (animated) cx.scale(scaleX, blinkOpen);
+              cx.beginPath();
+              cx.moveTo(-rx, baseY);
+              cx.quadraticCurveTo(0, ctrlY, rx, baseY);
+              cx.strokeStyle = BLOUB_EYE_COLORS.fill;
+              cx.lineWidth = arcGeom.strokeWidth;
+              cx.lineCap = "round";
+              cx.stroke();
+            } else {
+              const pitchScaleY = Math.cos(layout.spec.pitch) * layout.spec.squintY;
+              if (animated) {
+                cx.scale(
+                  Animated.multiply(scaleX, eye.rxPx),
+                  Animated.multiply(blinkOpen, eye.ryPx * pitchScaleY),
+                );
+              } else {
+                cx.scale(eye.rxPx, eye.ryPx * pitchScaleY);
+              }
+              cx.beginPath();
+              cx.arc(0, 0, 1, 0, Math.PI * 2);
+              cx.fillStyle = BLOUB_EYE_COLORS.fill;
+              cx.fill();
+              cx.strokeStyle = BLOUB_EYE_COLORS.rimStroke;
+              cx.lineWidth = Math.max(0.08, 0.7 / Math.max(1, Math.min(eye.rxPx, eye.ryPx)));
+              cx.stroke();
+            }
+            cx.restore();
+          };
 
-        drawEye(layout.left, "left");
-        drawEye(layout.right, "right");
-      }}
-    />
+          drawEye(layout.left, "left");
+          drawEye(layout.right, "right");
+        }}
+      />
+    </If>
   );
 }
 
 /**
- * Subtle ambient floating breath wrapper for the HomeScreen companion insect
- * (`translateY: 0 <-> -2px`, `scale: 1 <-> 1.015`, 3600ms, strictly `motionAllowed()` gated).
+ * Subtle ambient floating breath wrapper for the HomeScreen companion insect.
+ * Strictly gated by `props.active && props.continuous && motionAllowed()` (stays calmly at rest
+ * at 0Hz while idle, and pauses immediately on hidden KeepAliveSlot or window blur/background).
  */
 export function BloubAmbientBreath(props: BloubAmbientBreathProps) {
-  const breathing = computed(() => Boolean(props.active) && motionAllowed());
+  const breathing = computed(() => Boolean(props.active) && Boolean(props.continuous) && motionAllowed());
   const motion = createSpringMotion({ translateY: 0, scale: 1 });
 
   effect(() => {
@@ -231,7 +292,8 @@ export function BloubAmbientBreath(props: BloubAmbientBreathProps) {
       cleanup(() => motion.stop());
       return;
     }
-    void springTo(motion, { translateY: 0, scale: 1 }, "snap", { instant: !motionAllowed() });
+    motion.stop();
+    void springTo(motion, { translateY: 0, scale: 1 }, "snap", { instant: true });
   });
 
   cleanup(() => motion.stop());

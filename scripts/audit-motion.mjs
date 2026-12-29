@@ -149,6 +149,80 @@ function extractBalancedBraces(src, openBraceIdx) {
   return src.slice(openBraceIdx);
 }
 
+function extractBalancedParens(src, openParenIdx) {
+  let depth = 0;
+  for (let i = openParenIdx; i < src.length; i++) {
+    if (src[i] === "(") depth++;
+    else if (src[i] === ")") {
+      depth--;
+      if (depth === 0) return src.slice(openParenIdx, i + 1);
+    }
+  }
+  return src.slice(openParenIdx);
+}
+
+/**
+ * Scan top-level JSX attributes on an opening tag (`<Comp a={1} b c="x">`).
+ * Returns `{ name, valueStart, valueEnd, offset }` where `valueStart === -1` for boolean shorthand.
+ */
+function scanJsxTagAttributes(openTag) {
+  const attrs = [];
+  let i = 1; // skip '<'
+  while (i < openTag.length && /[A-Za-z0-9_$.]/.test(openTag[i])) i++;
+  // Skip optional TypeScript generic args: `<Comp<T>>`
+  if (openTag[i] === "<") {
+    let angle = 0;
+    while (i < openTag.length) {
+      if (openTag[i] === "<") angle++;
+      else if (openTag[i] === ">") {
+        angle--;
+        if (angle === 0) { i++; break; }
+      }
+      i++;
+    }
+  }
+  while (i < openTag.length) {
+    while (i < openTag.length && /\s/.test(openTag[i])) i++;
+    if (i >= openTag.length || openTag[i] === ">" || openTag[i] === "/") break;
+    if (openTag[i] === "{") {
+      // Spread attribute `{...props}`
+      const block = extractBalancedBraces(openTag, i);
+      i += block.length;
+      continue;
+    }
+    if (!/[A-Za-z_$]/.test(openTag[i])) {
+      i++;
+      continue;
+    }
+    const nameStart = i;
+    while (i < openTag.length && /[A-Za-z0-9_$-]/.test(openTag[i])) i++;
+    const name = openTag.slice(nameStart, i);
+    while (i < openTag.length && /\s/.test(openTag[i])) i++;
+    if (openTag[i] !== "=") {
+      attrs.push({ name, valueStart: -1, valueEnd: -1, offset: nameStart });
+      continue;
+    }
+    i++; // skip '='
+    while (i < openTag.length && /\s/.test(openTag[i])) i++;
+    if (openTag[i] === "{") {
+      const block = extractBalancedBraces(openTag, i);
+      attrs.push({ name, valueStart: i, valueEnd: i + block.length, offset: nameStart });
+      i += block.length;
+    } else if (openTag[i] === '"' || openTag[i] === "'") {
+      const q = openTag[i];
+      const start = i++;
+      while (i < openTag.length && openTag[i] !== q) i++;
+      if (i < openTag.length) i++;
+      attrs.push({ name, valueStart: start, valueEnd: i, offset: nameStart });
+    }
+  }
+  return attrs;
+}
+
+const MAX_CANVAS_LOOP_FPS = 30;
+const LIVE_EYES_GUARD_RE =
+  /\b(?:active|isActive|visible|isVisible|liveEyes|liveEyeActive|liveActive|shown|open|focused|motionAllowed)\b/i;
+
 const GLASS_SURFACE_ROLES = new Set(["floating", "pill", "chrome"]);
 const MOTION_GLASS_ROLES = new Set(["floating", "pill"]);
 
@@ -1105,6 +1179,162 @@ export function auditSource(relPath, content, options = {}) {
           indexToLine(content, m.index),
           `T39: Exit motionTransition (${exitMs}ms) exceeds enter duration (${enterMs}ms); exit must be <= enter`,
         );
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Rule 12: Performance gate `canvas-loop-framerate-cap` (Item #709 P1-3)
+  // Any file containing `<Canvas` and `Animated.loop` must explicitly declare a
+  // static numeric `frameRate <= 30` on every looped animation config.
+  // ---------------------------------------------------------------------------
+  if (/<Canvas(?=[\s/>])/.test(codeOnly)) {
+    const animatedRefs = new Set(["Animated"]);
+    for (const imp of imports.named) {
+      if (imp.source === "nsh" && imp.imported === "Animated") {
+        animatedRefs.add(imp.local);
+      }
+    }
+    for (const ns of imports.namespaces) {
+      if (ns.source === "nsh") {
+        animatedRefs.add(`${ns.local}\\s*\\.\\s*Animated`);
+      }
+    }
+
+    const numConsts = new Map();
+    for (const cm of noComments.matchAll(
+      /\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(\d+(?:\.\d+)?)\b/g,
+    )) {
+      numConsts.set(cm[1], Number(cm[2]));
+    }
+
+    const resolveStaticFps = (rawExpr) => {
+      const expr = rawExpr.trim();
+      if (/^\d+(?:\.\d+)?$/.test(expr)) return Number(expr);
+      if (/^[A-Za-z_$][\w$]*$/.test(expr) && numConsts.has(expr)) {
+        return numConsts.get(expr);
+      }
+      return null;
+    };
+
+    const animPrefix = `(?:${[...animatedRefs].map((r) => (r.includes("\\s*") ? r : `\\b${escapeRegExp(r)}`)).join("|")})`;
+    const loopRe = new RegExp(`${animPrefix}\\s*\\.\\s*loop\\s*\\(`, "g");
+    const stepRe = new RegExp(`${animPrefix}\\s*\\.\\s*(?:timing|spring|decay|keyframes)\\s*\\(`, "g");
+
+    const auditAnimStepCall = (sourceSlice, baseOffset, match) => {
+      const openParen = match.index + match[0].length - 1;
+      const callArgs = extractBalancedParens(sourceSlice, openParen);
+      const braceIdx = callArgs.indexOf("{");
+      const lineNum = indexToLine(content, baseOffset + match.index);
+      if (braceIdx === -1) {
+        add(
+          "canvas-loop-framerate-cap",
+          lineNum,
+          `<Canvas> Animated.loop animation is missing a config object with explicit \`frameRate <= ${MAX_CANVAS_LOOP_FPS}\``,
+        );
+        return false;
+      }
+      const cfg = extractBalancedBraces(callArgs, braceIdx);
+      const frMatch = cfg.match(/\bframeRate\s*:\s*([^,}\n]+)/);
+      if (!frMatch) {
+        add(
+          "canvas-loop-framerate-cap",
+          lineNum,
+          `<Canvas> Animated.loop animation must explicitly declare numeric \`frameRate <= ${MAX_CANVAS_LOOP_FPS}\``,
+        );
+        return false;
+      }
+      const fps = resolveStaticFps(frMatch[1]);
+      if (fps === null) {
+        add(
+          "canvas-loop-framerate-cap",
+          lineNum,
+          `<Canvas> Animated.loop \`frameRate: ${frMatch[1].trim()}\` must be a static numeric literal or local const <= ${MAX_CANVAS_LOOP_FPS}`,
+        );
+        return false;
+      }
+      if (fps <= 0 || fps > MAX_CANVAS_LOOP_FPS) {
+        add(
+          "canvas-loop-framerate-cap",
+          lineNum,
+          `<Canvas> Animated.loop \`frameRate: ${fps}\` exceeds maximum ${MAX_CANVAS_LOOP_FPS}Hz cap`,
+        );
+        return false;
+      }
+      return true;
+    };
+
+    for (const lm of codeOnly.matchAll(loopRe)) {
+      const openParen = lm.index + lm[0].length - 1;
+      const loopBody = extractBalancedParens(codeOnly, openParen);
+      const inlineSteps = [...loopBody.matchAll(stepRe)];
+      if (inlineSteps.length > 0) {
+        for (const sm of inlineSteps) {
+          auditAnimStepCall(loopBody, openParen, sm);
+        }
+      } else {
+        // Indirect reference e.g. `const anim = Animated.timing(...); Animated.loop(anim)`
+        const fileSteps = [...codeOnly.matchAll(stepRe)];
+        if (fileSteps.length === 0) {
+          add(
+            "canvas-loop-framerate-cap",
+            indexToLine(content, lm.index),
+            `<Canvas> Animated.loop must explicitly declare numeric \`frameRate <= ${MAX_CANVAS_LOOP_FPS}\``,
+          );
+        } else {
+          for (const sm of fileSteps) {
+            auditAnimStepCall(codeOnly, 0, sm);
+          }
+        }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Rule 13: Performance gate `keepalive-unguarded-live-eyes` (Item #709 P1-3)
+  // Forbid hardcoded `liveEyes={true}`, boolean shorthand `liveEyes`, or
+  // unguarded `liveEyes={expr}` (missing active/visibility gate) in `src/screens/**`.
+  // ---------------------------------------------------------------------------
+  if (rel.startsWith("src/screens/") || rel === "src/app/DroneAppMainStage.tsx") {
+    const trueConsts = new Set();
+    for (const bm of noComments.matchAll(/\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*true\b/g)) {
+      trueConsts.add(bm[1]);
+    }
+
+    for (const m of codeOnly.matchAll(/<[A-Z][A-Za-z0-9_$.]*(?=[\s/><])/g)) {
+      const openEnd = findJsxOpenTag(codeOnly, m.index + m[0].length);
+      const openTagMasked = codeOnly.slice(m.index, openEnd);
+      const openTagRaw = noComments.slice(m.index, openEnd);
+      for (const attr of scanJsxTagAttributes(openTagMasked)) {
+        if (attr.name !== "liveEyes") continue;
+        const lineNum = indexToLine(content, m.index + attr.offset);
+        if (attr.valueStart === -1) {
+          add(
+            "keepalive-unguarded-live-eyes",
+            lineNum,
+            "Forbidden boolean shorthand `liveEyes` in screen component; gate with an `active`/visibility expression",
+          );
+          continue;
+        }
+        const rawVal = openTagRaw.slice(attr.valueStart, attr.valueEnd).trim();
+        if (!rawVal.startsWith("{") || !rawVal.endsWith("}")) continue;
+        const expr = rawVal.slice(1, -1).trim();
+        if (expr === "false") continue;
+        if (expr === "true" || trueConsts.has(expr) || /^!+\s*false$/.test(expr)) {
+          add(
+            "keepalive-unguarded-live-eyes",
+            lineNum,
+            "Forbidden hardcoded `liveEyes={true}` in screen component; gate with an `active`/visibility expression to prevent hidden KeepAliveSlot <Canvas> leaks",
+          );
+          continue;
+        }
+        if (!LIVE_EYES_GUARD_RE.test(expr)) {
+          add(
+            "keepalive-unguarded-live-eyes",
+            lineNum,
+            `Unguarded \`liveEyes={${expr}}\` in screen component; include an \`active\`/visibility guard`,
+          );
+        }
       }
     }
   }

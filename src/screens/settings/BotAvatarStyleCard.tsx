@@ -22,6 +22,8 @@ import { botAvatarStyleDesc, botAvatarStyleTitle, botAvatarT } from "./strings-b
 
 export interface BotAvatarStyleCardProps {
   readonly client?: DroneClient;
+  /** Keep-alive/visibility gate; `false` unmounts plush preview live-eye `<Canvas>`. */
+  readonly active?: boolean;
   readonly testID?: string;
 }
 
@@ -116,7 +118,7 @@ export function BotAvatarStyleCard(props: BotAvatarStyleCardProps) {
                   id="bee"
                   styleOverride={style()}
                   size={48}
-                  liveEyes={style() === "plush"}
+                  liveEyes={props.active !== false && style() === "plush"}
                   accessibilityLabel={title()}
                 />
                 <Text

@@ -480,3 +480,218 @@ test("T39 edge cases: scale 0, non-overlay inline startingStyle, and generic JSX
   `;
   assert.ok(rulesOf(auditSource("src/screens/demo/GenericPopover.tsx", genericTag)).includes("t39-symmetric-enter-exit"));
 });
+
+test("Item #709 P1-3: canvas-loop-framerate-cap enforces explicit frameRate <= 30 on <Canvas> Animated.loop", () => {
+  const validLiteral = `
+    import { Animated, Canvas, createAnimatedValue } from "nsh";
+    import { motionAllowed } from "./env";
+    export function GoodCanvasLoop() {
+      const a = createAnimatedValue(0);
+      if (motionAllowed()) {
+        Animated.loop(Animated.timing(a, { toValue: 1, duration: 900, frameRate: 30 })).start();
+      }
+      return <Canvas draw={() => {}} />;
+    }
+  `;
+  assert.deepEqual(
+    auditSource("src/motion/GoodCanvasLoop.tsx", validLiteral).filter((v) => v.rule === "canvas-loop-framerate-cap"),
+    [],
+  );
+
+  const validConstSequence = `
+    import { Animated, Canvas, createAnimatedValue } from "nsh";
+    import { motionAllowed } from "./env";
+    const EYES_FPS = 24;
+    export function GoodEyes() {
+      const v = createAnimatedValue(0);
+      if (motionAllowed()) {
+        Animated.loop(
+          Animated.sequence([
+            Animated.delay(1000),
+            Animated.timing(v, { toValue: 1, duration: 90, frameRate: EYES_FPS }),
+            Animated.timing(v, { toValue: 0, duration: 130, frameRate: EYES_FPS }),
+          ]),
+        ).start();
+      }
+      return <Canvas draw={() => {}} />;
+    }
+  `;
+  assert.deepEqual(
+    auditSource("src/motion/GoodEyes.tsx", validConstSequence).filter((v) => v.rule === "canvas-loop-framerate-cap"),
+    [],
+  );
+
+  const missingFrameRate = `
+    import { Animated, Canvas, createAnimatedValue } from "nsh";
+    import { motionAllowed } from "./env";
+    export function UncappedSpinner() {
+      const a = createAnimatedValue(0);
+      if (motionAllowed()) {
+        Animated.loop(Animated.timing(a, { toValue: 6.28, duration: 900, easing: "linear" })).start();
+      }
+      return <Canvas draw={() => {}} />;
+    }
+  `;
+  assert.ok(
+    rulesOf(auditSource("src/motion/UncappedSpinner.tsx", missingFrameRate)).includes(
+      "canvas-loop-framerate-cap",
+    ),
+  );
+
+  const overCapLiteral = `
+    import { Animated, Canvas, createAnimatedValue } from "nsh";
+    import { motionAllowed } from "./env";
+    export function TooFastCanvas() {
+      const a = createAnimatedValue(0);
+      if (motionAllowed()) {
+        Animated.loop(Animated.timing(a, { toValue: 1, duration: 900, frameRate: 60 })).start();
+      }
+      return <Canvas draw={() => {}} />;
+    }
+  `;
+  assert.ok(
+    rulesOf(auditSource("src/motion/TooFastCanvas.tsx", overCapLiteral)).includes(
+      "canvas-loop-framerate-cap",
+    ),
+  );
+
+  const overCapConstAndPartialSeq = `
+    import { Animated as Anim, Canvas, createAnimatedValue } from "nsh";
+    import { motionAllowed } from "./env";
+    const FAST_FPS = 120;
+    export function SneakySeq() {
+      const a = createAnimatedValue(0);
+      if (motionAllowed()) {
+        Anim.loop(
+          Anim.sequence([
+            Anim.timing(a, { toValue: 1, duration: 200, frameRate: 24 }),
+            Anim.timing(a, { toValue: 0, duration: 200, frameRate: FAST_FPS }),
+          ]),
+        ).start();
+      }
+      return <Canvas draw={() => {}} />;
+    }
+  `;
+  assert.ok(
+    rulesOf(auditSource("src/motion/SneakySeq.tsx", overCapConstAndPartialSeq)).includes(
+      "canvas-loop-framerate-cap",
+    ),
+  );
+
+  const indirectLoopUncapped = `
+    import { Animated, Canvas, createAnimatedValue } from "nsh";
+    import { motionAllowed } from "./env";
+    export function IndirectSpin() {
+      const a = createAnimatedValue(0);
+      const step = Animated.timing(a, { toValue: 1, duration: 800 });
+      if (motionAllowed()) Animated.loop(step).start();
+      return <Canvas draw={() => {}} />;
+    }
+  `;
+  assert.ok(
+    rulesOf(auditSource("src/motion/IndirectSpin.tsx", indirectLoopUncapped)).includes(
+      "canvas-loop-framerate-cap",
+    ),
+  );
+
+  const dynamicUnverifiedFps = `
+    import { Animated, Canvas, createAnimatedValue } from "nsh";
+    import { motionAllowed } from "./env";
+    export function DynamicFps(fps: number) {
+      const a = createAnimatedValue(0);
+      if (motionAllowed()) {
+        Animated.loop(Animated.timing(a, { toValue: 1, duration: 800, frameRate: fps })).start();
+      }
+      return <Canvas draw={() => {}} />;
+    }
+  `;
+  assert.ok(
+    rulesOf(auditSource("src/motion/DynamicFps.tsx", dynamicUnverifiedFps)).includes(
+      "canvas-loop-framerate-cap",
+    ),
+  );
+});
+
+test("Item #709 P1-3: keepalive-unguarded-live-eyes blocks hardcoded/shorthand/unguarded liveEyes in src/screens/**", () => {
+  const validGuarded = `
+    import { BloubInsectAvatar } from "../../primitives";
+    export function SafeScreen(props: { active?: boolean; liveEyes?: boolean; style: () => string }) {
+      return (
+        <>
+          <BloubInsectAvatar id="bee" size={28} liveEyes={false} />
+          <BloubInsectAvatar id="bee" size={28} liveEyes={props.active !== false} />
+          <BloubInsectAvatar id="bee" size={48} liveEyes={props.active !== false && props.style() === "plush"} />
+          <BloubInsectAvatar id="bee" size={32} liveEyes={Boolean(props.liveEyes)} />
+        </>
+      );
+    }
+  `;
+  assert.deepEqual(
+    auditSource("src/screens/home/SafeScreen.tsx", validGuarded).filter(
+      (v) => v.rule === "keepalive-unguarded-live-eyes",
+    ),
+    [],
+  );
+
+  const hardcodedTrue = `
+    import { BloubInsectAvatar } from "../../primitives";
+    export function LeakyBotSelect() {
+      return <BloubInsectAvatar id="bee" size={28} liveEyes={true} />;
+    }
+  `;
+  assert.ok(
+    rulesOf(auditSource("src/screens/home/LeakyBotSelect.tsx", hardcodedTrue)).includes(
+      "keepalive-unguarded-live-eyes",
+    ),
+  );
+
+  const booleanShorthand = `
+    import { BloubInsectAvatar } from "../../primitives";
+    export function ShorthandLeak() {
+      return <BloubInsectAvatar id="bee" size={44} liveEyes />;
+    }
+  `;
+  assert.ok(
+    rulesOf(auditSource("src/screens/ops/ShorthandLeak.tsx", booleanShorthand)).includes(
+      "keepalive-unguarded-live-eyes",
+    ),
+  );
+
+  const aliasedTrueConst = `
+    import { BloubInsectAvatar } from "../../primitives";
+    const ALWAYS_LIVE = true;
+    export function IndirectLeak() {
+      return <BloubInsectAvatar id="bee" size={44} liveEyes={ALWAYS_LIVE} />;
+    }
+  `;
+  assert.ok(
+    rulesOf(auditSource("src/screens/ops/IndirectLeak.tsx", aliasedTrueConst)).includes(
+      "keepalive-unguarded-live-eyes",
+    ),
+  );
+
+  const unguardedStyleOnly = `
+    import { BloubInsectAvatar } from "../../primitives";
+    export function UnguardedSettings(props: { style: () => string }) {
+      return <BloubInsectAvatar id="bee" size={48} liveEyes={props.style() === "plush"} />;
+    }
+  `;
+  assert.ok(
+    rulesOf(auditSource("src/screens/settings/UnguardedSettings.tsx", unguardedStyleOnly)).includes(
+      "keepalive-unguarded-live-eyes",
+    ),
+  );
+
+  const commentIgnored = `
+    // <BloubInsectAvatar liveEyes={true} />
+    export function DocsOnly() {
+      return "liveEyes={true}";
+    }
+  `;
+  assert.deepEqual(
+    auditSource("src/screens/demo/DocsOnly.tsx", commentIgnored).filter(
+      (v) => v.rule === "keepalive-unguarded-live-eyes",
+    ),
+    [],
+  );
+});

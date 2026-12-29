@@ -30,6 +30,7 @@ import { dedupeTurnDeliverablesAgainstGallery } from "./turn-deliverable-dedupe"
 export { formatJevRouteSummary } from "./MessageProcessCard";
 
 export interface MessageRowProps {
+  readonly active?: boolean;
   readonly session?: string;
   readonly client?: DroneClient;
   readonly cwd?: string;
@@ -68,7 +69,8 @@ export function MessageRow(props: MessageRowProps) {
   const isStreaming = () => isAssistant() && props.streamingMessageId?.() === m().id;
   const sessionActivity = useSessionActivity(() => props.session);
   const liveEyeActive = () =>
-    isStreaming() || (Boolean(props.isLatestAssistant) && sessionActivity()?.kind === "done");
+    props.active !== false &&
+    (isStreaming() || (Boolean(props.isLatestAssistant) && sessionActivity()?.kind === "done"));
   const liveActivityKind = () =>
     liveEyeActive() ? (sessionActivity()?.kind ?? (isStreaming() ? "thinking" : undefined)) : undefined;
   const isCopied = () => props.copiedMessageId?.() === m().id;

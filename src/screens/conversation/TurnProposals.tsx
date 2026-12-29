@@ -6,6 +6,7 @@ import { MemoryAutoCapturePill, type PillUndoOutcome } from "./MemoryAutoCapture
 import { SessionTasks } from "./SessionTasks";
 
 export interface TurnProposalsProps {
+  readonly active?: boolean;
   readonly client: DroneClient;
   readonly session: string;
   readonly cwd?: string;
@@ -32,6 +33,7 @@ export function TurnProposals(props: TurnProposalsProps) {
   return (
     <View style={{ gap: SPACE.xs }}>
       <SessionTasks
+        active={props.active}
         session={props.session}
         client={props.client}
         projectDir={props.cwd}

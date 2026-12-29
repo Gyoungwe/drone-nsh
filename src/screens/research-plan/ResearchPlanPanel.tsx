@@ -57,6 +57,7 @@ export type ResearchPlanViewMode = ResearchPlanTab;
 export type ProjectScopeMode = "tree" | "current-only";
 
 export interface ResearchPlanPanelProps {
+  readonly active?: boolean;
   readonly client: DroneClient;
   readonly projectDir?: string;
   readonly sessionId?: string;
@@ -206,6 +207,7 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
         {() => (
           <SubagentChildView
             testID="research-plan-child-view"
+            active={props.active}
             parentSessionId={displayedPlan()?.planId ?? "research-plan"}
             client={props.client}
             handoff={activeChildHandoff()!}
@@ -318,7 +320,7 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
 
                   <If when={activeTab() === "overview"}><ResearchPlanOverviewSection plan={reconciled()!.plan} tickets={allTickets()} members={planMembers()} compact={props.compact} headerTitle={displayedPlan()?.title} onOpenChildSession={openChildSession} /></If>
                   <If when={activeTab() === "board"}><SwarmBoardFeed posts={boardPosts()} members={planMembers()} tickets={allTickets()} redactedCount={displayedPlan()?.redactedBoardPostCount} compact={props.compact} /></If>
-                  <If when={activeTab() === "members"}><SwarmMembersView members={planMembers()} tickets={allTickets()} boardPosts={boardPosts()} compact={props.compact} onInspectMemberSession={inspectMemberSession} /></If>
+                  <If when={activeTab() === "members"}><SwarmMembersView active={props.active !== false && activeTab() === "members"} members={planMembers()} tickets={allTickets()} boardPosts={boardPosts()} compact={props.compact} onInspectMemberSession={inspectMemberSession} /></If>
                   <If when={activeTab() === "graph"}><Scroll style={{ flex: 1, minHeight: 0 }} contentStyle={{ gap: 12, paddingBottom: 16 }}><ResearchDependencyGraph tickets={allTickets()} members={planMembers()} boardPosts={boardPosts()} onOpenChildSession={openChildSession} /></Scroll></If>
                 </View>
               )}

@@ -21,6 +21,7 @@ import { ct } from "./strings";
 import { recordSessionFailedDraft, restoreDraftSafely, sessionFailedDraftVersion, takeSessionFailedDraft } from "./draft-restore";
 
 export interface SubagentChildViewProps {
+  readonly active?: boolean;
   readonly parentSessionId: string;
   readonly client: DroneClient;
   readonly handoff: SubagentHandoffSnapshot;
@@ -183,6 +184,7 @@ export function SubagentChildView(props: SubagentChildViewProps) {
     >
       {/* Coplanar Header: ← 返回父会话 / 子 Bot 名称 / 状态点 */}
       <SubagentChildHeader
+        active={props.active}
         handoff={current()}
         botLabel={botLabel()}
         onBack={props.onBack}
@@ -324,7 +326,7 @@ export function SubagentChildView(props: SubagentChildViewProps) {
         </Text>
       </If>
       <If when={!current().readOnly}>
-        <ConversationComposer mode="child" testID="child-composer" draft={draft()}
+        <ConversationComposer mode="child" active={props.active} testID="child-composer" draft={draft()}
           onDraftChange={value => draft.set(value)} blocked={sending()} running={false}
           queueCount={0} attachments={[]} onSend={() => void handleSend()} onAbort={() => {}}
           quote={current().childMessages.filter(row => row.role === "assistant" && row.content).at(-1)?.content} />

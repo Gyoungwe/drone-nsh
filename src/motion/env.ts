@@ -1,4 +1,5 @@
-import { reduceMotion, signal, Storage, type ViewStyle } from "nsh";
+import { lifecycle, reduceMotion, signal, Storage, type ViewStyle } from "nsh";
+import { isAvailable as isDesktopAvailable, windowState } from "nsh/desktop";
 import { DURATION, SPRING } from "./tokens";
 
 /**
@@ -13,10 +14,48 @@ export const MOTION_PREF_STORAGE_KEY = "drone.appearance.motionPreference";
 
 const userMotionPref = signal<MotionPreference | null>(null);
 const reducedOverride = signal<boolean | null>(null);
+const windowActiveOverride = signal<boolean | null>(null);
 let userHasChosenMotionPref = false;
+
+function readAppLifecycle(): "active" | "inactive" | "background" {
+  try {
+    return typeof lifecycle === "function" ? lifecycle() : "active";
+  } catch {
+    return "active";
+  }
+}
+
+function readDesktopWindowVisible(): boolean {
+  try {
+    if (!isDesktopAvailable || typeof windowState !== "function") return true;
+    const state = windowState();
+    if (!state) return true;
+    return state.visible && !state.minimized;
+  } catch {
+    return true;
+  }
+}
 
 export function isValidMotionPreference(value: unknown): value is MotionPreference {
   return value === "full" || value === "reduced" || value === "instant";
+}
+
+/**
+ * Reactive "is the app foregrounded and visible?" signal backed by NSH `lifecycle()`
+ * and desktop `windowState()` (`visible && !minimized`).
+ * Returns `false` on window blur (`"inactive"`), minimize/hide, or app backgrounding
+ * (`"background"`), with safe `true` fallback in non-desktop/test environments.
+ */
+export function isWindowActive(): boolean {
+  const forced = windowActiveOverride();
+  if (forced !== null) return forced;
+  if (readAppLifecycle() !== "active") return false;
+  return readDesktopWindowVisible();
+}
+
+/** Reactive "should continuous motion loops be paused right now?" (`!isWindowActive() || motionReduced()`). */
+export function isMotionPaused(): boolean {
+  return !isWindowActive() || motionReduced();
 }
 
 /** Reactive effective motion tier (respects OS `reduceMotion()` when no explicit user choice). */
@@ -64,6 +103,7 @@ export function resetMotionPreferenceForTests(pref: MotionPreference | null = nu
   userHasChosenMotionPref = pref !== null;
   userMotionPref.set(pref);
   reducedOverride.set(null);
+  windowActiveOverride.set(null);
 }
 
 /**
@@ -74,9 +114,12 @@ export function motionReduced(): boolean {
   return motionPreference() !== "full";
 }
 
-/** Reactive "may this surface run spatial/spring motion?" (`motionPreference() === "full"`). */
+/**
+ * Reactive "may this surface run spatial/spring motion?"
+ * True only when user/OS motion preference is `"full"` AND the app window is active/visible.
+ */
 export function motionAllowed(): boolean {
-  return motionPreference() === "full";
+  return motionPreference() === "full" && isWindowActive();
 }
 
 /** Reactive "may opacity/color fades run?" (true for `"full"` and `"reduced"`, false for `"instant"`). */
@@ -92,6 +135,14 @@ export function setReducedMotionOverrideForTests(value: boolean | null): void {
   userMotionPref.set(null);
   userHasChosenMotionPref = false;
   reducedOverride.set(value);
+}
+
+/**
+ * Tests only: force window/app active state (`false` simulates window blur or
+ * backgrounding, `true` forces foreground, `null` restores live `lifecycle()`).
+ */
+export function setWindowActiveOverrideForTests(value: boolean | null): void {
+  windowActiveOverride.set(value);
 }
 
 /**

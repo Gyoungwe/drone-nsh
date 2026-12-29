@@ -1,6 +1,6 @@
 import { cleanup, effect, View } from "nsh";
 import { RADIUS } from "../theme";
-import { motionReduced } from "./env";
+import { motionAllowed, motionReduced } from "./env";
 import { createSpringMotion, springTo } from "./springs";
 import { DURATION } from "./tokens";
 
@@ -27,7 +27,7 @@ export function BreathingPulse(props: BreathingPulseProps) {
   const m = createSpringMotion({ opacity: 1 });
 
   effect(() => {
-    if (props.active && !motionReduced()) {
+    if (props.active && motionAllowed()) {
       void m.play({
         keyframes: { opacity: [1, LOW_OPACITY, 1] },
         duration: DURATION.loop,
@@ -37,7 +37,8 @@ export function BreathingPulse(props: BreathingPulseProps) {
       });
       return;
     }
-    void springTo(m, { opacity: 1 }, "snap", { instant: motionReduced() });
+    m.stop();
+    void springTo(m, { opacity: 1 }, "snap", { instant: motionReduced() || !motionAllowed() });
   });
   cleanup(() => m.stop());
 
