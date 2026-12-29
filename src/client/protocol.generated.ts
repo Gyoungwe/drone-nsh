@@ -1571,6 +1571,99 @@ export type ResearchLedgerCitationMatchedSource =
 	| "literature_vault_abstract"
 	| "literature_vault_pdf";
 
+export type ResearchLedgerFileDigestMode = "full_sha256" | "bounded_header";
+export type ResearchLedgerTrackedFileRole =
+	| "input_data"
+	| "metadata_table"
+	| "script"
+	| "figure"
+	| "table_output"
+	| "report";
+
+export interface TrackedFileDigest {
+	readonly path: string;
+	readonly role: ResearchLedgerTrackedFileRole;
+	readonly mode: ResearchLedgerFileDigestMode;
+	readonly digest: string;
+	readonly sizeBytes: number;
+	readonly mtimeMs: number;
+	readonly capturedAt: string;
+}
+
+export interface ActiveResearchScope {
+	readonly scopeVersion: number;
+	readonly cohortLabel: string;
+	readonly comparisonSpec?: string;
+	readonly inclusionCriteria?: string;
+	readonly manifestFiles: readonly TrackedFileDigest[];
+	readonly manifestHash: string;
+	readonly updatedAt: string;
+	readonly updatedReason?: string;
+}
+
+export interface FindingScopeStamp {
+	readonly scopeVersion: number;
+	readonly cohortLabel: string;
+	readonly manifestHash: string;
+	readonly stampedAt: string;
+}
+
+export interface FindingScopeWaiver {
+	readonly forScopeVersion: number;
+	readonly reason: string;
+	readonly waivedAt: string;
+	readonly waivedBy: "human";
+}
+
+export type FileFreshnessStatus = "fresh" | "stale_file" | "missing_file" | "untracked";
+export type ScopeAlignmentStatus = "aligned" | "scope_drift" | "waived" | "unscoped";
+
+export interface FindingFreshnessEval {
+	readonly fileFreshness: FileFreshnessStatus;
+	readonly changedFiles: readonly string[];
+	readonly missingFiles: readonly string[];
+	readonly scopeStatus: ScopeAlignmentStatus;
+	readonly scopeDiffSummary?: string;
+}
+
+export type ExecutionFactStatus = "passed" | "failed" | "unknown" | "not_run";
+export type ArtifactFactStatus = "verified" | "stale" | "missing" | "unverified";
+export type DomainCheckFactStatus = "signal" | "null_or_negative" | "untested" | "failed";
+export type ExplanationFactStatus = "draft" | "caveated" | "deferred";
+
+export interface EvidenceFourFacts {
+	readonly execution: ExecutionFactStatus;
+	readonly artifact: ArtifactFactStatus;
+	readonly domainCheck: DomainCheckFactStatus;
+	readonly explanation: ExplanationFactStatus;
+}
+
+export interface FindingHumanReview {
+	readonly dataVerified?: boolean;
+	readonly dataVerifiedAt?: string;
+	readonly interpretationEndorsed?: boolean;
+	readonly interpretationEndorsedAt?: string;
+	readonly reviewedAtFileHash?: string;
+	readonly reviewedAtScopeVersion?: number;
+	readonly note?: string;
+}
+
+export type HumanReviewValidity =
+	| "current"
+	| "needs_recheck_file"
+	| "needs_recheck_scope"
+	| "needs_recheck_both";
+
+export type ResearchLedgerFindingOrigin = "agent" | "auto_capture" | "session_extract";
+
+export interface PendingScopeChange {
+	readonly detectedAt: string;
+	readonly changedFiles: readonly string[];
+	readonly addedFiles: readonly string[];
+	readonly removedFiles: readonly string[];
+	readonly currentManifestFiles: readonly TrackedFileDigest[];
+}
+
 export interface ResearchLedgerHypothesis {
 	readonly id: string;
 	readonly statement: string;
@@ -1603,6 +1696,13 @@ export interface ResearchLedgerFinding {
 	readonly figurePaths?: readonly string[];
 	readonly citations: readonly ResearchLedgerFindingCitation[];
 	readonly createdAt: string;
+	readonly origin?: ResearchLedgerFindingOrigin;
+	readonly autoCaptureKey?: string;
+	readonly trackedFiles?: readonly TrackedFileDigest[];
+	readonly scopeStamp?: FindingScopeStamp;
+	readonly scopeWaiver?: FindingScopeWaiver;
+	readonly facts?: EvidenceFourFacts;
+	readonly humanReview?: FindingHumanReview;
 }
 
 export interface ResearchLedgerNullCheck {
@@ -1627,20 +1727,63 @@ export interface ResearchLedgerAuditMeta {
 }
 
 export interface ResearchLedgerSnapshot {
-	readonly schemaVersion: 1;
+	readonly schemaVersion: 1 | 2;
 	readonly projectDir: string;
 	readonly currentVerdict: ResearchLedgerVerdict;
 	readonly verdictRationale?: string;
 	readonly linkedPlanId?: string;
+	readonly activeScope?: ActiveResearchScope;
 	readonly hypotheses: readonly ResearchLedgerHypothesis[];
 	readonly findings: readonly ResearchLedgerFinding[];
 	readonly nullChecks: readonly ResearchLedgerNullCheck[];
 	readonly auditMeta: ResearchLedgerAuditMeta;
+	readonly freshnessByFindingId?: Readonly<Record<string, FindingFreshnessEval>>;
+	readonly humanReviewValidityByFindingId?: Readonly<Record<string, HumanReviewValidity>>;
+	readonly pendingScopeChange?: PendingScopeChange | null;
+	readonly driftWarnings?: readonly string[];
 }
 
 export interface ResearchLedgerGetParams {
 	readonly projectDir: string;
 	readonly sessionId?: string;
+}
+
+export interface ResearchLedgerUpdateHumanReviewParams {
+	readonly projectDir: string;
+	readonly findingId: string;
+	readonly dataVerified?: boolean;
+	readonly interpretationEndorsed?: boolean;
+	readonly note?: string;
+}
+
+export interface ResearchLedgerSetScopeParams {
+	readonly projectDir: string;
+	readonly cohortLabel: string;
+	readonly comparisonSpec?: string;
+	readonly inclusionCriteria?: string;
+	readonly manifestPaths?: readonly string[];
+	readonly updatedReason?: string;
+}
+
+export interface ResearchLedgerWaiveScopeDriftParams {
+	readonly projectDir: string;
+	readonly findingId: string;
+	readonly reason: string;
+	readonly forScopeVersion?: number;
+}
+
+export interface ResearchLedgerExtractFromSessionParams {
+	readonly projectDir: string;
+	readonly sessionId: string;
+}
+
+export interface ResearchLedgerExtractFromSessionResult {
+	readonly snapshot: ResearchLedgerSnapshot;
+	readonly extractedCount: number;
+	readonly extractedFindings: number;
+	readonly extractedCitations: number;
+	readonly scannedEntries: number;
+	readonly truncated: boolean;
 }
 
 export interface ResearchLedgerExportBundleParams {
@@ -1676,6 +1819,16 @@ export interface NshResearchLedgerRpcMethods {
 	"researchLedger.exportBundle": (
 		input: ResearchLedgerExportBundleParams,
 	) => Promise<ResearchLedgerExportBundleResult>;
+	"researchLedger.updateHumanReview": (
+		input: ResearchLedgerUpdateHumanReviewParams,
+	) => Promise<ResearchLedgerSnapshot>;
+	"researchLedger.setScope": (input: ResearchLedgerSetScopeParams) => Promise<ResearchLedgerSnapshot>;
+	"researchLedger.waiveScopeDrift": (
+		input: ResearchLedgerWaiveScopeDriftParams,
+	) => Promise<ResearchLedgerSnapshot>;
+	"researchLedger.extractFromSession": (
+		input: ResearchLedgerExtractFromSessionParams,
+	) => Promise<ResearchLedgerExtractFromSessionResult>;
 }
 
 // --- types-knowledge.ts ---
@@ -4942,6 +5095,14 @@ export type ArtifactCommentAnchorKind =
 
 export type ArtifactCommentStatus = "draft" | "submitted" | "resolved" | "outdated";
 
+export interface ArtifactCommentDigest {
+	readonly sha256: string;
+	readonly bytes: number;
+	readonly imageWidth?: number;
+	readonly imageHeight?: number;
+	readonly capturedAt: number;
+}
+
 export interface ArtifactCommentAnchor {
 	readonly kind: ArtifactCommentAnchorKind;
 	readonly startLine?: number;
@@ -4954,6 +5115,7 @@ export interface ArtifactCommentAnchor {
 	readonly prefix?: string;
 	readonly suffix?: string;
 	readonly fileSha256?: string;
+	readonly artifactDigest?: ArtifactCommentDigest;
 	/** Normalized [0, 1] coordinates relative to natural image or rendered viewport */
 	readonly x?: number;
 	readonly y?: number;
@@ -4976,6 +5138,9 @@ export interface ArtifactComment {
 	readonly anchor: ArtifactCommentAnchor;
 	readonly body: string;
 	readonly status: ArtifactCommentStatus;
+	readonly outdatedReason?: "artifact_digest_changed" | "text_anchor_lost";
+	readonly outdatedDetectedSha256?: string;
+	readonly archivedHistory?: boolean;
 	readonly reanchored?: boolean;
 	readonly submittedMessageId?: string;
 	readonly createdAt: number;
@@ -5025,6 +5190,7 @@ export interface ArtifactCommentResolveInput {
 	readonly relativePath: string;
 	readonly id: string;
 	readonly resolved?: boolean;
+	readonly archiveHistory?: boolean;
 }
 
 export interface ArtifactCommentReanchorInput {
@@ -5035,6 +5201,7 @@ export interface ArtifactCommentReanchorInput {
 export interface ArtifactCommentReanchorResult {
 	readonly comments: readonly ArtifactComment[];
 	readonly fileSha256?: string;
+	readonly artifactDigest?: ArtifactCommentDigest;
 	readonly reanchoredCount: number;
 	readonly outdatedCount: number;
 }
