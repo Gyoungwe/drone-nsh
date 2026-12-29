@@ -140,6 +140,7 @@ export function ConversationMessageStream(p: ConversationMessageStreamProps) {
         {(item) => (
           <View testID={`conv-row-column-${item().id}`} style={streamRowStyle()}>
             <MessageRow
+              active={props.active}
               session={props.sessionId}
               client={props.client}
               cwd={sessionMeta()?.cwd}

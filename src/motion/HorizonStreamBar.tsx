@@ -10,6 +10,8 @@ import { palette } from "../theme";
 import { motionAllowed } from "./env";
 import { MOTION_TOKENS } from "./tokens";
 
+export const HORIZON_STREAM_FPS = 30;
+
 export interface HorizonStreamBarColors {
   readonly mid: string;
   readonly head: string;
@@ -53,12 +55,13 @@ export function HorizonStreamBar(props: HorizonStreamBarProps) {
         toValue: 1,
         duration: MOTION_TOKENS.stream.cycleMs,
         easing: "easeInOut",
-        frameRate: MOTION_TOKENS.stream.frameRate,
+        frameRate: HORIZON_STREAM_FPS,
       }),
     );
     loop.start();
     return () => {
       loop.stop();
+      void sweep.stop();
     };
   });
 
@@ -100,22 +103,30 @@ export function HorizonStreamBar(props: HorizonStreamBarProps) {
             return;
           }
 
-          // Indeterminate UI-thread animated luminous comet
+          // Indeterminate UI-thread animated luminous comet (static fallback when motion paused)
           const segW = Math.max(56, w * 0.34);
           const travel = w + segW;
-          const startX = Animated.subtract(Animated.multiply(sweep, travel), segW);
           const midW = segW * 0.65;
           const headW = segW * 0.28;
           const coreW = Math.max(6, segW * 0.07);
 
-          cx.fillStyle = c.mid;
-          cx.fillRect(startX, 0, midW, h);
-
-          cx.fillStyle = c.head;
-          cx.fillRect(Animated.add(startX, midW), 0, headW, h);
-
-          cx.fillStyle = c.core;
-          cx.fillRect(Animated.add(startX, midW + headW), 0, coreW, h);
+          if (motionAllowed()) {
+            const startX = Animated.subtract(Animated.multiply(sweep, travel), segW);
+            cx.fillStyle = c.mid;
+            cx.fillRect(startX, 0, midW, h);
+            cx.fillStyle = c.head;
+            cx.fillRect(Animated.add(startX, midW), 0, headW, h);
+            cx.fillStyle = c.core;
+            cx.fillRect(Animated.add(startX, midW + headW), 0, coreW, h);
+          } else {
+            const startX = 0.35 * travel - segW;
+            cx.fillStyle = c.mid;
+            cx.fillRect(startX, 0, midW, h);
+            cx.fillStyle = c.head;
+            cx.fillRect(startX + midW, 0, headW, h);
+            cx.fillStyle = c.core;
+            cx.fillRect(startX + midW + headW, 0, coreW, h);
+          }
         }}
       />
     </View>

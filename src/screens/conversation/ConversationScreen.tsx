@@ -71,6 +71,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
       <If when={activeSubagent() !== null}>
         <View style={{ ...readingColumnStyle(), flex: 1, minHeight: 0 }}>
         <SubagentChildView parentSessionId={props.sessionId}
+          active={props.active}
           client={props.client}
           handoff={activeSubagent()!}
           onBack={() => activeSubagent.set(null)}
@@ -97,6 +98,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
           <ConversationMessageStream props={props} state={state} actions={actions} />
           <View style={{ ...readingColumnStyle(), gap: 10 }}>
           <TurnProposals
+            active={props.active}
             session={props.sessionId}
             client={props.client}
             cwd={sessionMeta()?.cwd}

@@ -39,6 +39,7 @@ export function TextShimmer(props: TextShimmerProps) {
         easing: "easeInOut",
         frameRate: FRAME_RATE,
       });
+      cleanup(() => m.stop());
       return;
     }
     m.stop();

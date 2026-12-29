@@ -8,6 +8,7 @@ import { handoffStatusLabel, handoffStatusTone } from "./handoff";
 import { ct } from "./strings";
 
 export interface SubagentChildHeaderProps {
+  readonly active?: boolean;
   readonly handoff: SubagentHandoffSnapshot;
   readonly botLabel: string;
   readonly onBack: () => void;
@@ -53,7 +54,7 @@ export function SubagentChildHeader(props: SubagentChildHeaderProps) {
         <BloubInsectAvatar
           id={current().botId}
           size={28}
-          liveEyes={current().status === "running" || current().status === "blocked"}
+          liveEyes={props.active !== false && (current().status === "running" || current().status === "blocked")}
           activityKind={liveActivityKind()}
           accessibilityLabel={props.botLabel}
           tooltipLabel={props.botLabel}

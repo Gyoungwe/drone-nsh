@@ -4,12 +4,13 @@ import type { SessionActivityKind } from "../client";
 import { UiIcon } from "../primitives";
 import { palette } from "../theme";
 import { defaultActivityLabel, resolveActivityGlyph } from "./activity-icons";
-import { motionAllowed, motionReduced } from "./env";
+import { motionAllowed } from "./env";
 import { IconSwap } from "./IconSwap";
 import { createSpringMotion, springTo } from "./springs";
 import { DURATION } from "./tokens";
 
 export const ACTIVITY_RING_CYCLE_MS = 900;
+export const ACTIVITY_RING_FPS = 30;
 export const ACTIVITY_RING_COMPACT_SCALE = 0.66;
 export const ACTIVITY_RING_EXPANDED_SCALE = 1;
 const WARN_BREATHE_LOW_OPACITY = 0.62;
@@ -78,7 +79,7 @@ export function ActivityRing(props: ActivityRingProps) {
   const initialExpanded = untracked(() => isActivityRingExpanded(props.kind));
 
   const expanded = computed(() => isActivityRingExpanded(props.kind));
-  const breathing = computed(() => props.kind === "waiting_user" && !motionReduced());
+  const breathing = computed(() => props.kind === "waiting_user" && motionAllowed());
   const spinning = computed(() => isActivityRingSpinning(props.kind) && motionAllowed());
 
   const shellMotion = createSpringMotion({ scale: initialExpanded ? ACTIVITY_RING_EXPANDED_SCALE : ACTIVITY_RING_COMPACT_SCALE });
@@ -87,7 +88,7 @@ export function ActivityRing(props: ActivityRingProps) {
 
   effect(() => {
     const scale = expanded() ? ACTIVITY_RING_EXPANDED_SCALE : ACTIVITY_RING_COMPACT_SCALE;
-    void springTo(shellMotion, { scale }, "snap", { instant: motionReduced() });
+    void springTo(shellMotion, { scale }, "snap", { instant: !motionAllowed() });
   });
 
   effect(() => {
@@ -102,7 +103,7 @@ export function ActivityRing(props: ActivityRingProps) {
       cleanup(() => breatheMotion.stop());
       return;
     }
-    void springTo(breatheMotion, { opacity: 1 }, "snap", { instant: motionReduced() });
+    void springTo(breatheMotion, { opacity: 1 }, "snap", { instant: !motionAllowed() });
   });
 
   effect(() => {
@@ -112,7 +113,14 @@ export function ActivityRing(props: ActivityRingProps) {
       return;
     }
     angle.set(0);
-    const spin = Animated.loop(Animated.timing(angle, { toValue: Math.PI * 2, duration: ACTIVITY_RING_CYCLE_MS, easing: "linear" }));
+    const spin = Animated.loop(
+      Animated.timing(angle, {
+        toValue: Math.PI * 2,
+        duration: ACTIVITY_RING_CYCLE_MS,
+        easing: "linear",
+        frameRate: ACTIVITY_RING_FPS,
+      }),
+    );
     spin.start();
     cleanup(() => { spin.stop(); void angle.stop(); });
   });

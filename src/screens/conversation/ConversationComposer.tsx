@@ -278,6 +278,7 @@ export function ConversationComposer(props: ComposerProps) {
           <If when={Boolean(props.selectedBot && props.onSelectBot)}>
             <BotSelect
               testID={home() ? "composer-bot-select" : "conversation-bot-select"}
+              active={props.active}
               value={props.selectedBot ?? "bee"}
               onChange={value => props.onSelectBot?.(value)}
             />

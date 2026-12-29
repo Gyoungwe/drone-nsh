@@ -108,6 +108,7 @@ export function BloubInsectAvatar(props: BloubInsectAvatarProps) {
           insect={insect()}
           size={size()}
           mood={mood()}
+          active={useLive()}
         />
       </If>
       <If when={!useLive()}>

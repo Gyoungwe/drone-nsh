@@ -15,6 +15,7 @@ import { SystemPrefsCard } from "./SystemPrefsCard";
 
 export interface AppearanceSectionProps {
   readonly client: DroneClient;
+  readonly active?: boolean;
   readonly autoCompact: boolean;
   readonly permissionMode: DroneSettingsSnapshot["permissionMode"];
   readonly onAutoCompactChange: (next: boolean) => void;
@@ -81,7 +82,7 @@ export function AppearanceSection(props: AppearanceSectionProps) {
         subtitle={iaT("appearanceSubtitle")}
       />
       <SystemPrefsCard hideHeader onLanguageChange={handleLanguage} />
-      <BotAvatarStyleCard client={props.client} />
+      <BotAvatarStyleCard client={props.client} active={props.active} />
       <ComputerUseSettingsCard client={props.client} />
 
       <SettingsSectionCard testID="settings-section-session" title={iaT("sessionTitle")}>

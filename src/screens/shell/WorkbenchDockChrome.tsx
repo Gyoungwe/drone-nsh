@@ -1,7 +1,7 @@
 import { computed, View, type JSX } from "nsh";
 import { DockArea, type DockAreaLayout, type DockPanelOptions, type DockTab } from "nsh/base";
 import { t } from "../../i18n";
-import { HorizonStreamBar } from "../../motion";
+import { HorizonStreamBar, MotionSurfaceScope } from "../../motion";
 import { dockAreaOutsideDropProps, type DockPanelOutsideDropEvent } from "./dock-outside-drop";
 import { DockDragPreview } from "./DockDragPreview";
 import { DOCK_PANEL_OPTIONS, type DockPanelId } from "./DockLayoutManager";
@@ -12,7 +12,7 @@ import { renderDockDropPreview } from "./SplitDropPreview";
 import { groupPanelsOf } from "./pane-tab-groups";
 import { isExtraPanelKey, renderRegisteredPanel } from "./panel-registry";
 import { canCloseStage } from "./stage-dismiss";
-import { collectLayoutPanelKeys } from "./window-layout-ops";
+import { collectActiveLayoutPanelKeys, collectLayoutPanelKeys } from "./window-layout-ops";
 import { isTerminalPanelKey, terminalStripFor } from "../terminal/terminal-panes";
 import type { DropOutcome, WorkbenchWindowRegistry } from "./workbench-window-registry";
 import {
@@ -292,7 +292,13 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
         onLayoutChange={(e) => props.onDockLayoutChange(e.layout)}
         onPanelActiveChange={(e) => { if (e.active) props.onPanelActivated?.(e.panel); }}
         {...outsideDropProps()}
-        renderPanel={(p) => renderDockPanel(p.id)}
+        renderPanel={(p) => (
+          <MotionSurfaceScope
+            active={!props.dockLayout || collectActiveLayoutPanelKeys(props.dockLayout).includes(p.id)}
+          >
+            {renderDockPanel(p.id)}
+          </MotionSurfaceScope>
+        )}
         renderTab={renderDockTab}
         renderTabBarPrefix={renderTabBarPrefix}
         renderToolbar={renderTabBarToolbar}

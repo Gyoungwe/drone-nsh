@@ -14,6 +14,7 @@ import { displayMemberId, normalizeMemberId } from "./research-plan-receipts";
 import { formatPostTime, memberStatusLabel } from "./swarm-strings";
 
 export interface SwarmMembersViewProps {
+  readonly active?: boolean;
   readonly members: readonly ResearchSwarmMemberSnapshot[];
   readonly tickets: readonly ResearchTicketSnapshot[];
   readonly boardPosts?: readonly ResearchSwarmBoardPostSnapshot[];
@@ -172,7 +173,7 @@ export function SwarmMembersView(props: SwarmMembersViewProps) {
                       presetBotId={member().presetBotId}
                       ephemeral={member().ephemeral}
                       size="md"
-                      liveEyes={member().status === "working" || member().status === "waiting"}
+                      liveEyes={props.active !== false && (member().status === "working" || member().status === "waiting")}
                       activityKind={
                         member().status === "waiting"
                           ? "waiting_user"

@@ -1,6 +1,7 @@
 import { effect, signal, Text, View } from "nsh";
 import { language } from "../../i18n";
 import { pad2 } from "../../lib/format";
+import { isSurfaceActive, isWindowActive, motionAllowed } from "../../motion";
 import { BloubInsectAvatar } from "../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY, type InsectId } from "../../theme";
 import { homeStr, type HomeStringKey } from "./strings";
@@ -51,7 +52,7 @@ export function EditorialClock(props: EditorialClockProps) {
   const tick = signal<Date>(props.now ?? new Date());
 
   effect(() => {
-    if (props.now || props.active === false) return;
+    if (props.now || props.active === false || !isWindowActive() || !isSurfaceActive()) return;
     tick.set(new Date());
     const timer = setInterval(() => {
       tick.set(new Date());
@@ -68,6 +69,7 @@ export function EditorialClock(props: EditorialClockProps) {
   const dateText = () => formatEditorialDate(currentDate(), language());
   const periodLabel = () => homeStr(`period.${period()}` as HomeStringKey);
   const greetingText = () => homeStr(`greeting.${period()}` as HomeStringKey);
+  const liveActive = () => props.active !== false && motionAllowed();
 
   return (
     <View
@@ -82,8 +84,8 @@ export function EditorialClock(props: EditorialClockProps) {
           testID="home-companion-avatar"
           id={props.companionBot}
           size={props.compact ? 48 : 60}
-          liveEyes={props.active !== false}
-          ambientBreathing={props.active !== false}
+          liveEyes={liveActive()}
+          ambientBreathing={liveActive()}
         />
       </If>
 

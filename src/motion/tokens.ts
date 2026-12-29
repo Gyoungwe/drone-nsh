@@ -52,7 +52,7 @@ export const MOTION_TOKENS = {
   stream: {
     cycleMs: 1800,
     height: 2,
-    frameRate: 60,
+    frameRate: 30,
   },
   rolling: {
     durationMs: 240,

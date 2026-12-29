@@ -331,7 +331,7 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
 
       <KeepAliveSlot testID="keepalive-squadron" active={app.route() === "squadron"}>
         <SquadronScheduleScreen
-          testID="screen-squadron"
+          testID="screen-squadron" active={app.route() === "squadron"}
           models={app.models()}
           client={app.client()}
           projectDir={app.activeCwd()}

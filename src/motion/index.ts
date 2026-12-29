@@ -3,6 +3,7 @@ export {
   ACTIVITY_RING_COMPACT_SCALE,
   ACTIVITY_RING_CYCLE_MS,
   ACTIVITY_RING_EXPANDED_SCALE,
+  ACTIVITY_RING_FPS,
   isActivityRingExpanded,
   isActivityRingSpinning,
   type ActivityRingProps,
@@ -11,6 +12,7 @@ export { defaultActivityLabel, resolveActivityGlyph, type ActivityGlyphSpec } fr
 export {
   BLOUB_EYE_MOODS,
   DEG_TO_RAD,
+  isActiveEyeMood,
   projectSphericalEye,
   resolveEyeMood,
   resolveEyeMoodSpec,
@@ -28,14 +30,19 @@ export {
   type SphericalEyeProjection,
 } from "./bloub-eye-math";
 export {
+  activeBloubEyeLoopCount,
+  BLOUB_LIVE_EYES_FPS,
   BloubAmbientBreath,
   BloubLiveEyes,
+  resolveBloubEyeLoopPlan,
   type BloubAmbientBreathProps,
+  type BloubEyeLoopPlan,
   type BloubLiveEyesProps,
 } from "./BloubLiveEyes";
 export { BreathingPulse, type BreathingPulseProps } from "./BreathingPulse";
+export { BUSY_CYCLE_MS, BUSY_DELAY_MS, BUSY_SPINNER_FPS, BusySpinner } from "./BusySpinner";
 export { DigitColumn, type DigitColumnProps } from "./DigitColumn";
-export { HorizonStreamBar, type HorizonStreamBarProps } from "./HorizonStreamBar";
+export { HORIZON_STREAM_FPS, HorizonStreamBar, type HorizonStreamBarProps } from "./HorizonStreamBar";
 export { IconSwap, type IconSwapProps } from "./IconSwap";
 export { MeadowLine, type MeadowLineProps } from "./MeadowLine";
 export { RevealCard, type RevealCardProps } from "./RevealCard";
@@ -45,20 +52,26 @@ export { TextShimmer, type TextShimmerProps } from "./TextShimmer";
 export {
   createCadenceGate,
   hydrateMotionPreference,
+  isMotionPaused,
+  isSurfaceActive,
   isValidMotionPreference,
+  isWindowActive,
   MOTION_PREF_STORAGE_KEY,
   MOTION_PREFERENCES,
   motionAllowed,
   motionFadeAllowed,
   motionPreference,
   motionReduced,
+  MotionSurfaceActiveContext,
   motionTransition,
   resetMotionPreferenceForTests,
   setMotionPreference,
   setReducedMotionOverrideForTests,
+  setWindowActiveOverrideForTests,
   type MotionPreference,
   type MotionTransitionProperty,
 } from "./env";
+export { MotionSurfaceScope, type MotionSurfaceScopeProps } from "./MotionSurfaceScope";
 export {
   animateLocalLayout,
   createSpringMotion,

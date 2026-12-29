@@ -43,6 +43,7 @@ export interface SquadronScheduleScreenProps {
   onLaunchSwarm?: (prompt: string) => void;
   /** Refresh assignments after changes to models or bot documents. */
   revision?: number;
+  active?: boolean;
   testID?: string;
 }
 
@@ -301,7 +302,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
         <SlidingTabPanel tabKey={currentTab()} style={{ flex: 1, minHeight: 0 }}>
         <If when={currentTab() === "research-plan"}>
           <ResearchPlanPanel
-            testID="squadron-research-plan-panel"
+            testID="squadron-research-plan-panel" active={props.active !== false && currentTab() === "research-plan"}
             client={props.client}
             projectDir={props.projectDir}
             stageWidth={props.stageWidth}
@@ -313,7 +314,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
           <ScrollArea testID="squadron-content-scroll" contentStyle={{ paddingRight: SCROLL_AREA_BAR.gutterRight, paddingBottom: PAGE.scrollBottom, gap: PAGE.gap }}>
             <If when={currentTab() === "bots"}>
               <BotSquadronTab
-                models={props.models} stageWidth={props.stageWidth}
+                active={props.active !== false && currentTab() === "bots"} models={props.models} stageWidth={props.stageWidth}
                 onSaveModel={props.client.ops.setBotModel ? saveBotModel : undefined}
                 onSaveBotAvatar={actions.handleSaveBotAvatar} onOpenAppearanceSettings={props.onOpenAppearanceSettings}
                 bots={bots()} hasPendingApprovals={pendingApprovalIds().length > 0}
