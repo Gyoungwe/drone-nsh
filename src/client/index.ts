@@ -94,6 +94,14 @@ export {
 export {
   createCatalogUpdatesSettingsRpcApi,
   type DroneCatalogUpdatesSettingsApi,
+  type RedundancyArchiveEntryDto,
+  type RedundancyArchiveManifestDto,
+  type RedundancyArchiveResult,
+  type RedundancyAuditItemDto,
+  type RedundancyAuditResult,
+  type RedundancyAuditSummaryDto,
+  type RedundancyClassification,
+  type RedundancyRestoreResult,
 } from "./catalog-updates-client";
 export {
   createComputerUseSettingsRpcApi,

@@ -7,6 +7,7 @@ import { buildApprovalDisplay } from "./approval-display";
 import { ApprovalCodeReviewBox } from "./ApprovalCodeReviewBox";
 import { ContextualApprovalCard, sanitizeContextualOptions } from "./ContextualApprovalCard";
 import { CredentialGrantInlineCard } from "./CredentialGrantInlineCard";
+import { ResourceProposalInlineCard } from "./ResourceProposalInlineCard";
 import { isBlockingReviewRequest } from "./review-errors";
 import { ct } from "./strings";
 
@@ -34,6 +35,17 @@ export function PermissionApprovalCard(props: PermissionApprovalCardProps) {
         request={props.request}
         client={props.client}
         projectCwd={props.projectCwd}
+        busy={props.busy}
+        shortcutsEnabled={props.shortcutsEnabled}
+        headerTrailing={props.headerTrailing}
+        onDecision={props.onDecision}
+      />
+    );
+  }
+  if (props.request.scenario === "resource_proposal") {
+    return (
+      <ResourceProposalInlineCard
+        request={props.request}
         busy={props.busy}
         shortcutsEnabled={props.shortcutsEnabled}
         headerTrailing={props.headerTrailing}

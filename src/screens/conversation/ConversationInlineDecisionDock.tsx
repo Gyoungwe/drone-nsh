@@ -25,6 +25,7 @@ export interface ConversationInlineDecisionDockProps {
 
 function hasContextualEscapeHandler(item: ReviewItem): boolean {
   if ("questions" in item) return false;
+  if (item.scenario === "resource_proposal") return true;
   if (item.scenario === "credential_grant" && item.credentialContext) {
     return Boolean(item.credentialContext.hasStoredAccount);
   }
@@ -94,7 +95,11 @@ export function ConversationInlineDecisionDock(props: ConversationInlineDecision
             const item = entry();
             const ask = "questions" in item;
             const draft = ask ? getOrCreateDraft(item.requestId) : undefined;
-            const isContextual = !ask && ((item.scenario === "credential_grant" && Boolean(item.credentialContext)) || sanitizeContextualOptions(item).length > 0);
+            const isContextual = !ask && (
+              item.scenario === "resource_proposal" ||
+              (item.scenario === "credential_grant" && Boolean(item.credentialContext)) ||
+              sanitizeContextualOptions(item).length > 0
+            );
             const headerLabel = () => (ask ? (isZh() ? "待确认问题" : "Questions to confirm") : (isZh() ? "操作审批" : "Action approval"));
             const inlineHeaderTrailing = (
               <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flexShrink: 0 }}>

@@ -110,7 +110,14 @@ export type ContextualDecisionEffect =
 	| "allow_mcp_tool_always"
 	| "grant_credential_project"
 	| "grant_credential_global"
-	| "grant_credential_with_mcp";
+	| "grant_credential_with_mcp"
+	| "resource_install_global"
+	| "resource_install_project"
+	| "resource_enable_project"
+	| "resource_enable_global"
+	| "resource_update"
+	| "resource_dedup_archive"
+	| "resource_dismiss_session";
 
 export interface ContextualApprovalOption {
 	readonly id: string;
@@ -140,11 +147,28 @@ export interface PermissionCredentialContext {
 	readonly keyGuideUrl?: string;
 }
 
+export type ResourceProposalType =
+	| "install_missing"
+	| "enable_existing"
+	| "update_upstream"
+	| "dedup_archive";
+
 export interface PermissionResourceProposalContext {
-	readonly resourceKind: string;
+	readonly resourceKind?: string;
 	readonly targetPath?: string;
 	readonly summary?: string;
 	readonly metadata?: Readonly<Record<string, string>>;
+	readonly proposalType?: ResourceProposalType;
+	readonly targetId?: string;
+	readonly title?: string;
+	readonly sourceRepo?: string;
+	readonly license?: string;
+	readonly itemCountSummary?: string;
+	readonly runtimeBadge?: string;
+	readonly runtimeReady?: boolean;
+	readonly securityBadge?: string;
+	readonly diffSummary?: string;
+	readonly archiveTargets?: readonly string[];
 }
 
 export interface ApproveActionOptionPayload {
@@ -2976,8 +3000,26 @@ export type SidecarStatusChangedEvent = PluginRpcScopeRef & {
 	readonly sessionId?: string;
 	readonly pluginKey?: string;
 };
+export interface LocalAgPluginSummaryDto {
+	readonly pluginId: string;
+	readonly name: string;
+	readonly displayName: string;
+	readonly description: string;
+	readonly version: string;
+	readonly license: string;
+	readonly skillCount: number;
+	readonly mcpCount: number;
+	readonly sidecarCount: number;
+	readonly dirPath: string;
+	readonly alreadyImported: boolean;
+}
+export type PluginsDiscoverLocalAgResult = {
+	readonly pluginsDir: string;
+	readonly items: readonly LocalAgPluginSummaryDto[];
+};
 export interface NshPluginsRpcMethods {
 	"plugins.catalog": (input?: PluginsCatalogInput) => Promise<PluginsCatalogResult>;
+	"plugins.discoverLocalAntigravity": () => Promise<PluginsDiscoverLocalAgResult>;
 	"plugins.list": (input?: PluginsListInput) => Promise<PluginsListResult>;
 	"plugins.getDetail": (input: PluginsGetDetailInput) => Promise<PluginDetailDto>;
 	"plugins.preview": (input: PluginsPreviewInput) => Promise<PluginPreviewResult>;

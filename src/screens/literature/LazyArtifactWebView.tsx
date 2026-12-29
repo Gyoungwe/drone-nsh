@@ -25,6 +25,7 @@ export interface SidecarWebViewConfig {
   readonly themeMode: "warm" | "glass";
   readonly onReviewSnippet?: (payload: { readonly text: string; readonly locator?: string }) => void;
   readonly onExportCsv?: (payload?: { readonly filename?: string }) => void;
+  readonly onExportXlsx?: (payload?: { readonly filename?: string }) => void;
   readonly onBlockedNavigation?: (detail: string) => void;
   readonly onBootstrapConsumed?: () => void;
 }
@@ -55,6 +56,7 @@ export interface LazyArtifactWebViewProps {
   onClose: () => void;
   openButtonLabel?: string;
   hideHeader?: boolean;
+  hideLoadingBar?: boolean;
   fillHeight?: boolean;
   height?: number;
   dragShieldActive?: boolean;
@@ -224,6 +226,8 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
       sc.onReviewSnippet?.({ text: msg.text, locator: msg.locator });
     } else if (msg.type === "sidecar:export_csv") {
       sc.onExportCsv?.(msg.filename ? { filename: msg.filename } : undefined);
+    } else if (msg.type === "sidecar:export_xlsx") {
+      sc.onExportXlsx?.(msg.filename ? { filename: msg.filename } : undefined);
     }
   };
 
@@ -266,7 +270,7 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
               </View>
             </View>
           </If>
-          <If when={Boolean(props.loading) || (canMountWebView() && loadState() === "loading")}>
+          <If when={!props.hideLoadingBar && (Boolean(props.loading) || (canMountWebView() && loadState() === "loading"))}>
             <HorizonStreamBar active={true} progress={0.45} height={2} />
           </If>
           <If when={Boolean(props.error || webError() || sidecarConfigError())}>

@@ -24,6 +24,7 @@ import type {
   PluginsCheckUpdatesResult,
   PluginsClearPermissionsInput,
   PluginsClearPermissionsResult,
+  PluginsDiscoverLocalAgResult,
   PluginsGetDetailInput,
   PluginsInstallInput,
   PluginsInstallResult,
@@ -64,6 +65,7 @@ export interface DronePluginAccountsClient {
 
 export interface DronePluginsClient {
   readonly catalog: (input?: PluginsCatalogInput) => Promise<PluginsCatalogResult>;
+  readonly discoverLocalAntigravity?: () => Promise<PluginsDiscoverLocalAgResult>;
   readonly list: (input?: PluginsListInput) => Promise<PluginsListResult>;
   readonly getDetail: (input: PluginsGetDetailInput) => Promise<PluginDetailDto>;
   readonly preview: (input: PluginsPreviewInput) => Promise<PluginPreviewResult>;
@@ -98,6 +100,7 @@ export type PluginRpcRequest = <T>(method: string, args: unknown[]) => Promise<T
 export function createPluginsClient(request: PluginRpcRequest): DronePluginsClient {
   return {
     catalog: (input) => request("plugins.catalog", input !== undefined ? [input] : []),
+    discoverLocalAntigravity: () => request("plugins.discoverLocalAntigravity", []),
     list: (input) => request("plugins.list", input !== undefined ? [input] : []),
     getDetail: (input) => request("plugins.getDetail", [input]),
     preview: (input) => request("plugins.preview", [input]),

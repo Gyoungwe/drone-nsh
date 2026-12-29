@@ -1,9 +1,12 @@
-import { Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
+import { language } from "../../../i18n";
 import { InlineCount, InsetScrollArea, PressableRow, V2Button } from "../../../primitives";
 import { accentSoft, editorialTitleStyle, palette, RADIUS, SPACE, WINDOW_BREAKPOINTS } from "../../../theme";
 import { BioContextCatalogView } from "../BioContextCatalogView";
+import { RedundancyAuditDrawer } from "../RedundancyAuditDrawer";
 import { resourceLibraryTab, type DiscoverySection } from "../resource-route";
 import { FilterPill, grow, Install, Mark, note, row, rule, stats, Status, type, wrap } from "./HubParts";
+import { LocalAntigravitySyncStrip } from "./LocalAntigravitySyncStrip";
 import { SkillSourceCardGrid } from "./SkillSourceCardGrid";
 import { copy, local } from "./strings-plugins";
 import { gridColumns, type HubProps, type PackProps } from "./use-plugin-hub-state";
@@ -12,6 +15,8 @@ const DISCOVERY_SECTIONS: readonly DiscoverySection[] = ["all", "packs", "skills
 
 export function DiscoveryGrid(props: HubProps) {
   const hub = props.hub;
+  const auditOpen = signal(false);
+  const isZh = () => language() === "zh";
   const available = () => hub.size() - 2 * hub.inset();
   const columns = () => gridColumns(available());
   const section = () => hub.discoverySection();
@@ -48,6 +53,16 @@ export function DiscoveryGrid(props: HubProps) {
         />
       )}</Each>
       <View style={grow} />
+      <V2Button
+        variant="secondary"
+        size="xs"
+        touchSlop
+        testID="discovery-redundancy-audit-btn"
+        icon="archive"
+        onPress={() => auditOpen.set(true)}
+      >
+        {isZh() ? "扫描并清理冗余技能" : "Audit redundant skills"}
+      </V2Button>
       <If when={!hub.compact()}>
         <View style={wrap}>
           <Text style={note()}>{copy("advancedComponents")}</Text>
@@ -61,6 +76,8 @@ export function DiscoveryGrid(props: HubProps) {
         </View>
       </If>
     </View>
+
+    <LocalAntigravitySyncStrip hub={hub} />
 
     <If when={showPacks()}>
       <View testID="discovery-packs-section" style={{ gap: SPACE.lg }}>
@@ -135,6 +152,12 @@ export function DiscoveryGrid(props: HubProps) {
         />
       </View>
     </If>
+    <RedundancyAuditDrawer
+      open={auditOpen()}
+      client={hub.client}
+      onClose={() => auditOpen.set(false)}
+      onChanged={hub.refresh}
+    />
   </InsetScrollArea>;
 }
 

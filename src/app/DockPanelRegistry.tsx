@@ -14,6 +14,7 @@ import { surfaceProps } from "../theme";
 import { DockRegistryPanelContent } from "./DockPanelContent";
 import { SidecarDockPanel } from "./SidecarDockPanel";
 import { closeSidecarsForPlugin, normalizeSidecarOwnerPluginKey, openSidecarInDock, pruneCrossProjectSidecarPanels } from "./sidecar-layout";
+import { openSidecarFromLink } from "./sidecar-link";
 import type { DroneAppController } from "./use-drone-app";
 import type { createMemoryLifecycleWiring } from "./memory-lifecycle-wiring";
 import { resolveSessionProjectCwd } from "./session-workspace-focus";
@@ -102,6 +103,7 @@ export function DockSessionPanel(props: {
             sessionCwd: session()?.cwd,
             activeCwd: cwd(),
             openExternalUrl: (u) => void openUrl(u),
+            openSidecarLink: (u) => void openSidecarFromLink({ registry: workbenchWindowRegistry, client: app.client(), url: u, cwd: session()?.cwd ?? cwd(), sessionId: props.sessionId, expectedSessionId: () => props.sessionId }).catch(() => {}),
             openLocalArtifact: (path, name, owner) =>
               app.openAttachmentPreview({ id: path, name, path, kind: classifyAttachmentKind(name || path) }, owner),
           })

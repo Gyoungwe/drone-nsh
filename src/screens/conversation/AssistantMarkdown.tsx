@@ -152,6 +152,7 @@ export function renderMarkdownImageNode(
 export type AssistantLinkAction =
   | { readonly kind: "blocked" }
   | { readonly kind: "external"; readonly url: string }
+  | { readonly kind: "sidecar"; readonly url: string }
   | { readonly kind: "local"; readonly path: string; readonly anchor?: string };
 
 /** Pure link-press security router shared by `AssistantMarkdown` and regression tests. */
@@ -162,6 +163,7 @@ export function resolveAssistantLinkAction(
 ): AssistantLinkAction {
   const target = classifyMarkdownLinkTarget(rawUrl);
   if (target.kind === "blocked") return { kind: "blocked" };
+  if (target.kind === "sidecar") return { kind: "sidecar", url: target.url };
   if (target.kind === "local") {
     if (isBlockedSensitivePath(target.path)) return { kind: "blocked" };
     const stripped = stripLineAnchorFromPath(target.path);

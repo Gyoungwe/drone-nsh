@@ -108,6 +108,7 @@ const ANSI_ESCAPE_RE = /\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1B]*(?:\x07|\x1B\\)
 const CONTROL_CHARS_RE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
 const SIDECAR_OPAQUE_ID_RE = /^[A-Za-z0-9._-]{1,64}$/;
 const SIDECAR_CSV_FILENAME_RE = /^[A-Za-z0-9][A-Za-z0-9._ -]{0,115}\.csv$/i;
+const SIDECAR_XLSX_FILENAME_RE = /^[A-Za-z0-9][A-Za-z0-9._ -]{0,115}\.xlsx$/i;
 const SIDECAR_ORIGIN_RE = /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})$/;
 const SIDECAR_URL_SECRET_PARAM_RE = /(?:^|[?&#;])(?:bootstrap_?ticket|ticket|csrf(?:_?token|token)?|token|auth|secret)=/i;
 const SIDECAR_NOTICE_URL_RE = /\bhttps?:\/\/[^\s"'<>]+/gi;
@@ -189,10 +190,20 @@ export function validateSidecarCsvFilename(raw: unknown): string | null {
   return SIDECAR_CSV_FILENAME_RE.test(trimmed) ? trimmed : null;
 }
 
+/** Strictly validates an optional XLSX export filename: basename only, `.xlsx` extension, no traversal/separators/control chars. */
+export function validateSidecarXlsxFilename(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > MAX_SIDECAR_CSV_FILENAME_LEN) return null;
+  if (/[\x00-\x1F\x7F/\\<>:"|?*]/.test(trimmed) || trimmed.includes("..")) return null;
+  return SIDECAR_XLSX_FILENAME_RE.test(trimmed) ? trimmed : null;
+}
+
 export type SidecarInboundMessage =
   | { readonly type: "sidecar:ready"; readonly instanceId?: string }
   | { readonly type: "sidecar:review_snippet"; readonly text: string; readonly locator?: string; readonly instanceId?: string }
-  | { readonly type: "sidecar:export_csv"; readonly filename?: string; readonly data?: string; readonly instanceId?: string };
+  | { readonly type: "sidecar:export_csv"; readonly filename?: string; readonly data?: string; readonly instanceId?: string }
+  | { readonly type: "sidecar:export_xlsx"; readonly filename?: string; readonly instanceId?: string };
 
 export function parseSidecarInboundMessage(raw: string): SidecarInboundMessage | null {
   if (typeof raw !== "string" || raw.length === 0 || raw.length > MAX_SIDECAR_RAW_MESSAGE_LEN) return null;
@@ -215,6 +226,19 @@ export function parseSidecarInboundMessage(raw: string): SidecarInboundMessage |
   }
   if (rec.type === "sidecar:ready") {
     return instanceId ? { type: "sidecar:ready", instanceId } : { type: "sidecar:ready" };
+  }
+  if (rec.type === "sidecar:export_xlsx") {
+    let filename: string | undefined;
+    if (rec.filename !== undefined) {
+      const validName = validateSidecarXlsxFilename(rec.filename);
+      if (!validName) return null;
+      filename = validName;
+    }
+    return {
+      type: "sidecar:export_xlsx",
+      ...(filename ? { filename } : {}),
+      ...(instanceId ? { instanceId } : {}),
+    };
   }
   if (rec.type === "sidecar:export_csv") {
     let filename: string | undefined;

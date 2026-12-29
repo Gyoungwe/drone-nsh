@@ -4,6 +4,7 @@ import { pathBasename } from "../lib/format";
 import { droneToast } from "../primitives/ToastHost";
 import { isBlockedSensitivePath } from "../screens/conversation/chat-path-links";
 import { matchesProjectScope } from "./job-project-scope";
+import { parseSidecarLink } from "./sidecar-link";
 
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f-\u009f\p{Cf}]/u;
 const POSIX_ABS_RE = /^\/(?![\\/])/;
@@ -33,6 +34,7 @@ export interface WorkspaceRelativeDisplayPath {
 
 export type MarkdownLinkTarget =
   | { readonly kind: "external"; readonly url: string }
+  | { readonly kind: "sidecar"; readonly url: string }
   | { readonly kind: "local"; readonly path: string }
   | { readonly kind: "blocked"; readonly reason: string };
 
@@ -277,6 +279,12 @@ export function classifyMarkdownLinkTarget(rawUrl: string): MarkdownLinkTarget {
       return { kind: "blocked", reason: "invalid-http-url" };
     }
   }
+  if (/^sidecar:\/\//i.test(trimmed)) {
+    const parsedSidecar = parseSidecarLink(trimmed);
+    return parsedSidecar
+      ? { kind: "sidecar", url: parsedSidecar.url }
+      : { kind: "blocked", reason: "invalid-sidecar-url" };
+  }
   if (/^file:/i.test(trimmed)) {
     const unwrapped = unwrapLocalFileUri(trimmed);
     return unwrapped.ok
@@ -320,12 +328,18 @@ export function dispatchConversationLink(
     readonly activeCwd?: string | null;
     readonly openExternalUrl: (url: string) => void;
     readonly openLocalArtifact: (path: string, name: string, sessionId?: string | null) => void;
+    readonly openSidecarLink?: (url: string) => void;
   },
-): "external" | "local" | "blocked" {
+): "external" | "local" | "sidecar" | "blocked" {
   const target = classifyMarkdownLinkTarget(rawUrl);
   if (target.kind === "external") {
     opts.openExternalUrl(target.url);
     return "external";
+  }
+  if (target.kind === "sidecar") {
+    if (!opts.openSidecarLink) return "blocked";
+    opts.openSidecarLink(target.url);
+    return "sidecar";
   }
   if (target.kind === "local") {
     if (isBlockedSensitivePath(target.path)) return "blocked";
