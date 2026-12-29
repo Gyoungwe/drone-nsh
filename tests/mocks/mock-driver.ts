@@ -21,6 +21,7 @@ import {
   type MockKnowledgeProposalFixture,
   INITIAL_LITERATURE,
   INITIAL_LOCAL_EXTENSIONS,
+  INITIAL_MCP_APPS,
   INITIAL_MEMORY_ITEMS,
   INITIAL_MEMORY_PROPOSALS,
   INITIAL_MESSAGES,
@@ -3986,6 +3987,107 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
     },
 
     slides: createMockSlidesApi(),
+
+    mcpApps: (() => {
+      let seq = 0;
+      const sessions = new Map<string, {
+        instanceId: string;
+        serverName: string;
+        resourceUri: string;
+        origin: string;
+        url: string;
+        bridgeToken: string;
+        offlineMode: boolean;
+        approvedDomains: string[];
+        pendingApprovalDomains: string[];
+      }>();
+      return {
+        async open(params) {
+          const instanceId = `mcp-mock-${++seq}`;
+          const port = 43200 + seq;
+          const origin = `http://127.0.0.1:${port}`;
+          const fixture = INITIAL_MCP_APPS.find(
+            (item) => item.serverName === params.serverName || item.resourceUri === params.resourceUri,
+          );
+          const declared = [
+            ...(params.declaredCsp?.connectDomains ?? []),
+            ...(params.declaredCsp?.resourceDomains ?? []),
+            ...(fixture?.pendingApprovalDomains ?? []),
+          ];
+          const pending = params.offlineMode ? [] : [...new Set(declared)];
+          const rec = {
+            instanceId,
+            serverName: params.serverName,
+            resourceUri: params.resourceUri,
+            origin,
+            url: `${origin}/bootstrap`,
+            bridgeToken: `mock-bridge-${seq}`,
+            offlineMode: Boolean(params.offlineMode),
+            approvedDomains: [],
+            pendingApprovalDomains: pending,
+          };
+          sessions.set(instanceId, rec);
+          return {
+            instanceId,
+            panelKey: `sidecar:${instanceId}`,
+            serverName: rec.serverName,
+            resourceUri: rec.resourceUri,
+            state: "running",
+            url: rec.url,
+            origin: rec.origin,
+            bootstrapTicket: `mock-ticket-${seq}`,
+            csrfToken: `mock-csrf-${seq}`,
+            bridgeToken: rec.bridgeToken,
+            approvedDomains: [],
+            pendingApprovalDomains: pending,
+            rejectedDomains: [],
+            offlineMode: rec.offlineMode,
+          };
+        },
+        async approveDomains(params) {
+          const rec = sessions.get(params.instanceId);
+          if (!rec) throw new Error("MCP App session not found");
+          const nextApproved = rec.offlineMode ? [] : [...new Set([...rec.approvedDomains, ...params.domains])];
+          const nextPending = rec.pendingApprovalDomains.filter((d) => !nextApproved.includes(d));
+          rec.approvedDomains = nextApproved;
+          rec.pendingApprovalDomains = nextPending;
+          return {
+            instanceId: rec.instanceId,
+            approvedDomains: nextApproved,
+            pendingApprovalDomains: nextPending,
+            rejectedDomains: [],
+            cspHeader: `default-src 'none'; connect-src ${nextApproved.length > 0 ? nextApproved.join(" ") : "'none'"}`,
+          };
+        },
+        async callBridge(params) {
+          const id = params.message.id ?? null;
+          const rec = sessions.get(params.instanceId);
+          if (!rec || rec.origin !== params.origin || rec.bridgeToken !== params.bridgeToken) {
+            return { jsonrpc: "2.0", id, error: { code: -32001, message: "Unauthorized bridge token" } };
+          }
+          if (params.message.method === "ui/initialize") {
+            return {
+              jsonrpc: "2.0",
+              id,
+              result: {
+                protocolVersion: "2026-01-26",
+                hostInfo: { name: "Drone", version: "1.0.0" },
+                hostCapabilities: { openLinks: {}, serverTools: { listChanged: false } },
+              },
+            };
+          }
+          if (params.message.method === "ping") return { jsonrpc: "2.0", id, result: {} };
+          if (params.message.method === "tools/call") {
+            return { jsonrpc: "2.0", id, error: { code: -32003, message: "PermissionGate approval required" } };
+          }
+          return { jsonrpc: "2.0", id, result: { ok: true } };
+        },
+        async close(params) {
+          const closed = sessions.delete(params.instanceId);
+          return { ok: true, instanceId: params.instanceId, closed };
+        },
+      };
+    })(),
 
     events: {
       subscribe(onEvent) {

@@ -19,6 +19,7 @@ import { SentMessageAttachments } from "./SentMessageAttachments";
 import type { InlineEntityRef } from "./InlineEntityChips";
 import { InlineImageGallery } from "./InlineImageGallery";
 import { InlineCustomPanelHost, stripInlineDroneViewBlocks } from "./InlineCustomPanelHost";
+import { InlineMcpAppCard } from "./InlineMcpAppCard";
 import { openCustomViewInDock } from "../../ui-custom/CustomViewDockPanel";
 import { workbenchWindowRegistry } from "../shell/workbench-window-registry";
 import { MessageAction } from "./MessageAction";
@@ -309,6 +310,14 @@ export function MessageRow(props: MessageRowProps) {
             onRunSkill={(slug, args) => props.onSendPrompt?.(args ? `/skill:${slug} ${args}` : `/skill:${slug}`, false)}
             onOpenExternalUrl={props.onOpenLink}
             onOpenInDock={(viewId) => openCustomViewInDock(workbenchWindowRegistry, viewId)}
+          />
+
+          <InlineMcpAppCard
+            message={m()}
+            client={props.client}
+            cwd={props.cwd}
+            sessionId={props.session}
+            active={props.active}
           />
 
           <If when={computerUseAction() !== null}>

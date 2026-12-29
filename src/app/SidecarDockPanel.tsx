@@ -1,12 +1,14 @@
-import { cleanup, effect, signal, Text, View } from "nsh";
+import { cleanup, effect, signal, Text, untracked, View } from "nsh";
 import { InlineBanner, MetaTag, StatusChip, UiIcon, V2Button } from "../primitives";
 import { LazyArtifactWebView } from "../screens/literature/LazyArtifactWebView";
 import { validateSidecarCsvFilename, validateSidecarXlsxFilename } from "../screens/literature/lazy-webview-html";
 import { sanitizePluginError } from "../screens/settings/plugins/plugin-security";
 import { copy } from "../screens/settings/plugins/strings-plugins";
+import { McpAppDockView } from "../screens/shell/McpAppDockView";
 import { panelKeyFor } from "../screens/shell/panel-registry";
 import { workbenchWindowRegistry } from "../screens/shell/workbench-window-registry";
 import { droneThemePreset, palette, RADIUS, SPACE, TYPOGRAPHY } from "../theme";
+import { mcpAppsStore } from "../ui-custom/mcp-apps-store";
 import { closeSidecarInDock, consumeSidecarBootstrapTicket, getSidecarRecord, openSidecarInDock } from "./sidecar-layout";
 import type { DroneAppController } from "./use-drone-app";
 
@@ -32,12 +34,14 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
   const staleRestored = signal(false);
   let unmounted = false;
   cleanup(() => { unmounted = true; });
+  const isMcpApp = () => mcpAppsStore.isMcpAppInstance(props.instanceId);
   const record = () => getSidecarRecord(props.instanceId);
   const themeMode = (): "warm" | "glass" => (droneThemePreset() === "light-glass" ? "glass" : "warm");
 
   // Stop sidecar when closed via Dock tab `×` or window close (preserve during tear-off/re-dock).
   effect(() => {
     const id = props.instanceId;
+    if (mcpAppsStore.isMcpAppInstance(id)) return;
     const panelKey = panelKeyFor("sidecar", id);
     cleanup(() => {
       if (!workbenchWindowRegistry.ownerOf(panelKey) && !workbenchWindowRegistry.isPanelRelocating(panelKey)) {
@@ -48,7 +52,7 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
 
   // Sync live status from host if restored from persisted layout without an in-memory ticket.
   effect(() => {
-    if (record()) { staleRestored.set(false); return; }
+    if (isMcpApp() || record()) { if (untracked(() => staleRestored())) staleRestored.set(false); return; }
     const api = props.app.client().plugins;
     if (!api) { staleRestored.set(true); return; }
     let cancelled = false;
@@ -152,6 +156,16 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
 
   return (
     <View testID={props.testID ?? `sidecar-dock-${props.instanceId}`} style={{ flex: 1, minWidth: 0, minHeight: 0, backgroundColor: palette().canvas }}>
+      <If when={isMcpApp()}>
+        <McpAppDockView
+          instanceId={props.instanceId}
+          client={props.app.client()}
+          onReviewSnippet={props.onReviewSnippet}
+          testID={props.testID ? `${props.testID}-mcp` : undefined}
+        />
+      </If>
+      <If when={!isMcpApp()}>
+      <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
       <View
         style={{
           flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm,
@@ -273,6 +287,8 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
           onClose={handleClose}
           testID={`sidecar-webview-${props.instanceId}`}
         />
+      </If>
+      </View>
       </If>
     </View>
   );

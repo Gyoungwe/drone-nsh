@@ -41,3 +41,16 @@ export {
   openCustomViewInDock,
   type CustomViewDockPanelProps,
 } from "./CustomViewDockPanel";
+export {
+  mcpAppsStore,
+  parseMcpAppLink,
+  resetMcpAppsStoreForTests,
+  validateMcpAppServerName,
+  validateMcpAppUri,
+  type McpAppInstanceRecord,
+  type McpAppOpenInput,
+} from "./mcp-apps-store";
+export {
+  extractMcpAppResourcesFromMessage,
+  type ExtractedMcpAppResource,
+} from "./mcp-apps-uri";
