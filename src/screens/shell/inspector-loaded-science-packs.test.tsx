@@ -91,6 +91,13 @@ test("#694 P0-C: InspectorLoadedSciencePacksRow renders active packs, zero secre
   // Emitting plugins.changed refreshes badges automatically
   await app.press("id:emit-plugins-changed");
   await app.waitUntil(() => app.texts("id:inspector-loaded-science-packs").join(" ").includes("AlphaGenome 已生效"));
+
+  // Disconnect clears loaded science packs fail-closed; reconnect restores them automatically
+  await app.press("id:emit-disconnected");
+  await app.waitUntil(() => !app.shows("id:inspector-loaded-science-packs"));
+  await app.press("id:emit-connected");
+  await app.waitFor("id:inspector-loaded-science-packs");
+  expect(app.texts("id:inspector-loaded-science-packs").join(" ").includes("AlphaGenome 已生效")).toBe(true);
 });
 
 test("#694 P0-C: InspectorLoadedSciencePacksRow collapses cleanly when 0 enabled science packs exist", async () => {

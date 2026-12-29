@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { legacyProjectGrantTag } from "./Accounts";
 
 const HARNESS = "../../../../tests/harnesses/screens/settings/__i694_account_scope_harness__.tsx";
 
@@ -37,6 +38,28 @@ test("#694 P0-C: global plugin connect defaults to scope=global and supports tog
   expect(secondCall.scope).toBe("project");
   expect(secondCall.projectCwd).toBe("/Users/researcher/Projects/水陆梯度昆虫基因组");
   expect(app.texts().join(" ").includes("ncbi-project-secret-999")).toBe(false);
+
+  // 3) Reopening the add form on the same global plugin resets scope back to default "global"
+  await app.press("id:add-NCBI");
+  await app.waitFor("id:account-secret-NCBI");
+  await app.type("id:account-secret-NCBI", "ncbi-global-secret-1000");
+  await app.press("id:account-save-NCBI");
+  await app.waitUntil(() => !app.shows("id:account-secret-NCBI"));
+
+  const thirdCall = JSON.parse(app.texts("id:connect-log").join(""));
+  expect(thirdCall.provider).toBe("NCBI");
+  expect(thirdCall.scope).toBe("global");
+  expect(thirdCall.projectCwd).toBe(null);
+  expect(app.texts().join(" ").includes("ncbi-global-secret-1000")).toBe(false);
+});
+
+test("#694 P0-C: legacyProjectGrantTag handles empty active project without mislabeling as current project", () => {
+  const otherGrant = { accountId: "acc-1", scope: "project" as const, projectCwd: "/Users/researcher/Downloads/旌蛉文章", paused: false };
+  expect(legacyProjectGrantTag(otherGrant, "global", "")).toBe("仅限其他项目（旌蛉文章）");
+  expect(legacyProjectGrantTag(otherGrant, "global", "/Users/researcher/Projects/水陆梯度昆虫基因组")).toBe("仅限其他项目（旌蛉文章）");
+  expect(legacyProjectGrantTag(otherGrant, "global", "/Users/researcher/Downloads/旌蛉文章/")).toBe("仅限当前项目");
+  expect(legacyProjectGrantTag(otherGrant, "project", "")).toBe(null);
+  expect(legacyProjectGrantTag({ accountId: "acc-1", scope: "global", projectCwd: null, paused: false }, "global", "")).toBe(null);
 });
 
 test("#694 P0-C: legacy single-project grants show warm-amber tag and 1-click upgrade without key re-entry", async () => {

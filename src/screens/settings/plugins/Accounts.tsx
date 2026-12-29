@@ -41,7 +41,7 @@ function normalizeScopeCwd(cwd: string | null | undefined): string {
   return (cwd ?? "").trim().replace(/\/+$/, "");
 }
 
-function legacyProjectGrantTag(
+export function legacyProjectGrantTag(
   grant: Grant | undefined,
   packScope: "global" | "project" | undefined,
   currentProjectKey: string,
@@ -49,7 +49,7 @@ function legacyProjectGrantTag(
   if (packScope === "project" || !grant?.accountId || grant.scope !== "project") return null;
   const grantCwd = normalizeScopeCwd(grant.projectCwd);
   const currentCwd = normalizeScopeCwd(currentProjectKey);
-  if (grantCwd && currentCwd && grantCwd !== currentCwd) {
+  if (grantCwd && (!currentCwd || grantCwd !== currentCwd)) {
     const folder = pathBasename(grantCwd) || grantCwd;
     return `${copy("scopeTagOtherProjectPrefix")}${folder}${copy("scopeTagOtherProjectSuffix")}`;
   }
@@ -100,38 +100,58 @@ function Provider(props: PackProps & { service: PackProviderAccount }) {
   const connectError = signal<string | null>(null);
   let lastPackId = props.pack.id;
   let lastProjectKey = hub.projectKey();
-  const clearSecrets = () => {
+  let lastPackScope = props.pack.scope;
+  let connectEpoch = 0;
+  const clearSecrets = (resetFeedback = false) => {
     if (untracked(() => secretValue() !== "")) secretValue.set("");
     if (untracked(() => labelValue() !== "")) labelValue.set("");
     if (untracked(() => adding())) adding.set(false);
     const desired = defaultGrantScope(props.pack);
     if (untracked(() => connectScope() !== desired)) connectScope.set(desired);
+    if (resetFeedback) {
+      connectEpoch += 1;
+      if (untracked(() => submitting())) submitting.set(false);
+      if (untracked(() => oauthWaiting())) oauthWaiting.set(false);
+      if (untracked(() => connectError() !== null)) connectError.set(null);
+    }
   };
   effect(() => {
     const packChanged = props.pack.id !== lastPackId;
     const projectChanged = hub.projectKey() !== lastProjectKey;
+    const scopeChanged = props.pack.scope !== lastPackScope;
     lastPackId = props.pack.id;
     lastProjectKey = hub.projectKey();
-    if (packChanged || projectChanged || hub.tab() !== "accounts" || hub.view() !== "installed" || paused() || hub.disconnected()) {
-      clearSecrets();
+    lastPackScope = props.pack.scope;
+    if (packChanged || projectChanged || hub.disconnected()) {
+      clearSecrets(true);
+    } else if (hub.tab() !== "accounts" || hub.view() !== "installed" || paused()) {
+      clearSecrets(false);
+    } else if (scopeChanged && !untracked(() => adding())) {
+      const desired = defaultGrantScope(props.pack);
+      if (untracked(() => connectScope() !== desired)) connectScope.set(desired);
     }
-    cleanup(clearSecrets);
+  });
+  effect(() => {
+    cleanup(() => { clearSecrets(true); });
   });
   const submitConnect = async (overrideMethod?: "key" | "oauth" | "email") => {
     if (submitting()) return;
+    const epoch = ++connectEpoch;
+    const targetPackId = props.pack.id;
     const raw = secretValue().trim();
     const label = labelValue().trim() || undefined;
     const effectiveMethod = overrideMethod ?? props.service.method;
-    const effectiveScope = connectScope();
+    const effectiveScope = adding() ? connectScope() : defaultGrantScope(props.pack);
     const isEmail = effectiveMethod === "email";
     const isOAuth = effectiveMethod === "oauth";
     secretValue.set("");
     labelValue.set("");
     adding.set(false);
+    connectScope.set(defaultGrantScope(props.pack));
     connectError.set(null);
     submitting.set(true);
     try {
-      const outcome = await hub.connectAccount(props.pack.id, {
+      const outcome = await hub.connectAccount(targetPackId, {
         provider: provider(),
         method: effectiveMethod,
         label,
@@ -139,6 +159,7 @@ function Provider(props: PackProps & { service: PackProviderAccount }) {
         email: isEmail && raw ? raw : undefined,
         scope: effectiveScope,
       });
+      if (epoch !== connectEpoch || props.pack.id !== targetPackId) return;
       if (!outcome.ok) {
         connectError.set(sanitizePluginError(outcome.error, copy("actionErrorAuth"), [raw]));
         oauthWaiting.set(false);
@@ -155,7 +176,7 @@ function Provider(props: PackProps & { service: PackProviderAccount }) {
         oauthWaiting.set(false);
       }
     } finally {
-      submitting.set(false);
+      if (epoch === connectEpoch) submitting.set(false);
     }
   };
   const oauth = () => props.service.method === "oauth";
@@ -227,13 +248,13 @@ function Provider(props: PackProps & { service: PackProviderAccount }) {
           <V2Button variant="secondary" size="sm" disabled={!props.pack.installed || submitting()} testID={"add-" + provider()}
             onPress={() => {
               if (oauth()) { void submitConnect("oauth"); }
-              else { secretValue.set(""); labelValue.set(""); connectError.set(null); adding.set(true); }
+              else { secretValue.set(""); labelValue.set(""); connectScope.set(defaultGrantScope(props.pack)); connectError.set(null); adding.set(true); }
             }}>
             {oauth() ? copy("connectAccount") : props.service.method === "email" ? copy("addContactEmail") : copy("addApiKey")}
           </V2Button>
           <If when={oauth() && Boolean(tokenFallback())}>
             <V2Button variant="ghost" size="sm" disabled={!props.pack.installed || submitting()} testID={"add-token-" + provider()}
-              onPress={() => { secretValue.set(""); labelValue.set(""); connectError.set(null); adding.set(true); }}>
+              onPress={() => { secretValue.set(""); labelValue.set(""); connectScope.set(defaultGrantScope(props.pack)); connectError.set(null); adding.set(true); }}>
               {tokenFallbackLabel()}
             </V2Button>
           </If>
@@ -269,7 +290,7 @@ function Provider(props: PackProps & { service: PackProviderAccount }) {
               testID={"account-secret-" + provider()} style={{ ...fieldStyle(), width: HUB_LAYOUT.accountSecretWidth }} focusVisibleStyle={inputFocusStyle()}
               onChange={e => secretValue.set(e.value)} />
             <V2Button variant="ghost" size="sm" testID={"account-cancel-" + provider()} disabled={submitting()}
-              onPress={clearSecrets}>{copy("cancel")}</V2Button>
+              onPress={() => clearSecrets(false)}>{copy("cancel")}</V2Button>
             <V2Button variant="primary" size="sm" disabled={!secretValue().trim() || submitting()} onPress={() => void submitConnect(oauth() ? "key" : undefined)}
               testID={"account-save-" + provider()}>
               {submitting() ? copy("savingAndAuthorizing") : copy("saveAndAuthorize")}

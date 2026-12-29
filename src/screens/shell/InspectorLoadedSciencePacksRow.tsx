@@ -119,6 +119,11 @@ export function InspectorLoadedSciencePacksRow(props: InspectorLoadedSciencePack
 
     void load();
     const unsubscribe = client.events.subscribe((event) => {
+      if (event.type === "connection_state") {
+        if (event.state === "connected") void load();
+        else { seq += 1; entries.set([]); }
+        return;
+      }
       if (isPluginsChangedEvent(event) || isAccountsChangedEvent(event)) void load();
     });
     cleanup(() => { cancelled = true; unsubscribe(); });

@@ -87,6 +87,12 @@ const emitUpgrade = () => {
   }
 };
 
+const emitConnection = (state: "connected" | "disconnected") => {
+  for (const fn of listeners) {
+    fn({ type: "connection_state", state });
+  }
+};
+
 const client = {
   events: { subscribe: (fn: (e: DroneEvent) => void) => { listeners.add(fn); return () => listeners.delete(fn); } },
   sessions: {
@@ -115,6 +121,12 @@ mount(() => (
         </Text>
         <V2Button testID="emit-plugins-changed" size="xs" variant="secondary" onPress={emitUpgrade}>
           Emit plugins.changed
+        </V2Button>
+        <V2Button testID="emit-disconnected" size="xs" variant="secondary" onPress={() => emitConnection("disconnected")}>
+          Emit disconnected
+        </V2Button>
+        <V2Button testID="emit-connected" size="xs" variant="secondary" onPress={() => emitConnection("connected")}>
+          Emit connected
         </V2Button>
       </If>
     </View>

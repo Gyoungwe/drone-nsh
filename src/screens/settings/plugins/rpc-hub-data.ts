@@ -302,7 +302,7 @@ export function createRpcPluginHubDataSource(
             provider: action.provider, accountId: action.accountId, consumerKind: "plugin", consumerId: pluginKey,
             scope: resolvedScope, projectCwd: resolvedScope === "project" ? cwd : undefined,
           });
-          if (action.upgradeFeedback && resolvedScope === "global") {
+          if (!disposed && action.upgradeFeedback && resolvedScope === "global") {
             droneToast.push({ title: copy("scopeUpgradedToast"), tone: "success" });
           }
         } else {

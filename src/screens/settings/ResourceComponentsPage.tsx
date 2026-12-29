@@ -21,7 +21,7 @@ import { ResourceLibraryHeader } from "./ResourceLibraryHeader";
 import { ResourceMcpMasterDetail } from "./ResourceMcpMasterDetail";
 import { ResourceSkillMasterDetail } from "./ResourceSkillMasterDetail";
 
-import { resourceLibraryTab, RESOURCE_NARROW_BREAKPOINT, type ResourceLibraryScreenProps, type ResourceLibraryTab } from "./resource-route";
+import { pendingPluginTarget, resourceLibraryTab, RESOURCE_NARROW_BREAKPOINT, type ResourceLibraryScreenProps, type ResourceLibraryTab } from "./resource-route";
 import { copy } from "./plugins/strings-plugins";
 
 export function ResourceComponentsPage(props: ResourceLibraryScreenProps & { onBack: () => void }) {
@@ -43,6 +43,10 @@ export function ResourceComponentsPage(props: ResourceLibraryScreenProps & { onB
   const containerWidth = signal<number | null>(null);
   const cwd = () => props.activeProjectCwd || undefined;
   const isNarrow = () => (containerWidth() ?? windowSize().width) < RESOURCE_NARROW_BREAKPOINT;
+
+  effect(() => {
+    if (props.active !== false && pendingPluginTarget()) props.onBack();
+  });
 
   /** Extensions: Pi-native inventory on new hosts, `builtin + local` on older ones. */
   const loadExtensions = async (client: DroneClient, requestCwd: string | undefined, isCancelled: () => boolean) => {
