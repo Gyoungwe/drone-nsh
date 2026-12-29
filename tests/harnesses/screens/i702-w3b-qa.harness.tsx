@@ -6,16 +6,17 @@ import type {
   ApproveActionInput,
   ChatMessage,
   DroneClient,
+  DroneEvent,
   PermissionRequest,
   RedundancyArchiveManifestDto,
   RedundancyAuditItemDto,
   RedundancyAuditResult,
+  ResourceSourceOrigin,
   SessionDetail,
 } from "../../../src/client";
 import type { LocalAgPluginSummaryDto } from "../../../src/client/protocol.generated";
 import { setLanguage } from "../../../src/i18n";
-import { ConversationScreen } from "../../../src/screens/conversation";
-import { ResourceProposalInlineCard } from "../../../src/screens/conversation/ResourceProposalInlineCard";
+import { ConversationScreen, PermissionApprovalCard } from "../../../src/screens/conversation";
 import { RedundancyAuditDrawer } from "../../../src/screens/settings/RedundancyAuditDrawer";
 import { ResourceHubScreen } from "../../../src/screens/settings/plugins/ResourceHubScreen";
 import { usePluginHubState } from "../../../src/screens/settings/plugins/use-plugin-hub-state";
@@ -79,13 +80,14 @@ function buildProposal(scene: QaScene): PermissionRequest | null {
         targetId: "pack:builtin:literature",
         title: "文献检索与引文核验",
         sourceRepo: "google-deepmind/science-skills",
+        sourceOrigin: "mixed" as ResourceSourceOrigin,
         license: "Apache-2.0",
         itemCountSummary: "含 9 项技能 · 引文核验离线视图",
         runtimeBadge: "本地运行（已就绪）",
         runtimeReady: true,
         securityBadge: "内置科研包 · 安全校验通过",
         metadata: {
-          sourceOrigin: "local_and_bundled",
+          sourceOrigin: "mixed",
           scope: "global",
           bundleSha256: "4b75658aa2e74995920adb275ba7077de9adf161",
         },
@@ -144,13 +146,15 @@ function buildProposal(scene: QaScene): PermissionRequest | null {
         targetId: "pack:builtin:genomics",
         title: "基因组学与变异注释（AlphaGenome v2）",
         sourceRepo: "google-deepmind/science-skills",
+        sourceOrigin: "drone_bundled" as ResourceSourceOrigin,
+        currentlyDisabledGlobally: true,
         license: "Apache-2.0",
         itemCountSummary: "含 13 项基因组预测与变异注释技能",
         runtimeBadge: "本地运行（已就绪）",
         runtimeReady: true,
         securityBadge: "内置科研包 · 安全校验通过",
         metadata: {
-          sourceOrigin: "bundled",
+          sourceOrigin: "drone_bundled",
           scope: "project",
           effectiveConfigDigest: "9c8d7e6f5a4b3c2d",
         },
@@ -288,6 +292,9 @@ export default function I702W3bQaHarness() {
     exportedBytes?: number;
     autoExport?: boolean;
     pendingReload?: boolean;
+    emitReceiptOnApprove?: boolean;
+    partialRestore?: boolean;
+    reloadError?: string;
     screenshot?: boolean;
   };
   const effectiveCwd = params.projectCwd ?? PROJECT_CWD;
@@ -299,6 +306,10 @@ export default function I702W3bQaHarness() {
 
   const lastEvent = signal("");
   const baseClient = createMockFixtureDriver();
+  const eventListeners = new Set<(ev: DroneEvent) => void>();
+  const emitEvent = (ev: DroneEvent) => {
+    for (const fn of [...eventListeners]) fn(ev);
+  };
 
   const localAgItems = signal<LocalAgPluginSummaryDto[]>(
     scene === "discovery-ag-empty"
@@ -334,6 +345,27 @@ export default function I702W3bQaHarness() {
   );
 
   const redundancyState = createInitialRedundancyData();
+  if (params.partialRestore && redundancyState.archives[0]) {
+    const first = redundancyState.archives[0];
+    redundancyState.archives[0] = {
+      ...first,
+      entryCount: 2,
+      remainingCount: 2,
+      entries: [
+        ...first.entries,
+        {
+          id: "skill:research-packs/bioskills/clinvar-lookup",
+          classification: "duplicate_capability",
+          originalPath: "~/.pi/agent/skills/research-packs/bioskills/clinvar-lookup",
+          archivedRelativePath: "items/research-packs/bioskills/clinvar-lookup",
+          sha256: "c".repeat(64),
+          sizeBytes: 98_304,
+          timestamp: "2026-12-29T18:05:00.000Z",
+          reason: { zh: "与官方 clinvar_database 功能重叠。", en: "Duplicates clinvar_database." },
+        },
+      ],
+    };
+  }
   const buildRedundancyReport = (): RedundancyAuditResult => ({
     auditedAt: "2026-12-29T18:10:00.000Z",
     skillsRoot: "~/.pi/agent/skills",
@@ -398,6 +430,17 @@ export default function I702W3bQaHarness() {
   const proposal = buildProposal(scene);
   const client: DroneClient = {
     ...baseClient,
+    events: {
+      ...baseClient.events,
+      subscribe: (fn) => {
+        eventListeners.add(fn);
+        const unsub = baseClient.events.subscribe(fn);
+        return () => {
+          eventListeners.delete(fn);
+          unsub();
+        };
+      },
+    },
     sessions: {
       ...baseClient.sessions,
       get: async (sid): Promise<SessionDetail> => ({
@@ -413,6 +456,29 @@ export default function I702W3bQaHarness() {
       ...baseClient.ops,
       approveAction: async (requestId: string, decision: ApproveActionInput) => {
         lastEvent.set(JSON.stringify({ kind: "approveAction", requestId, decision }));
+        if (params.emitReceiptOnApprove && proposal && proposal.requestId === requestId) {
+          emitEvent({ type: "permission_resolved", requestId, decision: "once" });
+          emitEvent({
+            type: "resource_proposal_receipt",
+            sessionId: SESSION_ID,
+            requestId,
+            receipt: {
+              requestId,
+              sessionId: SESSION_ID,
+              proposalId: proposal.resourceProposalContext?.targetId ?? "pack:builtin:literature",
+              targetId: proposal.resourceProposalContext?.targetId ?? "pack:builtin:literature",
+              proposalType: proposal.resourceProposalContext?.proposalType ?? "install_missing",
+              applied: true,
+              effectiveScope: "global",
+              reloaded: false,
+              pendingReload: true,
+              matchedSessions: 1,
+              sourceOrigin: "drone_bundled",
+              bundleSha256: "4b75658aa2e74995920adb275ba7077de9adf161",
+            },
+            at: Date.now(),
+          });
+        }
       },
     },
     settings: {
@@ -443,17 +509,36 @@ export default function I702W3bQaHarness() {
           totalBytes,
         });
         lastEvent.set(JSON.stringify({ kind: "archiveRedundant", itemIds, archiveId }));
-        return { archiveId, archiveDir: `~/.pi/agent/drone/archive/${archiveId}`, manifestPath: "manifest.json", archived: entries, totalBytes };
+        return {
+          archiveId,
+          archiveDir: `~/.pi/agent/drone/archive/${archiveId}`,
+          manifestPath: "manifest.json",
+          archived: entries,
+          totalBytes,
+          ...(params.reloadError ? { reloadError: params.reloadError } : {}),
+        };
       },
       restoreRedundancyArchive: async ({ archiveId }) => {
         const idx = redundancyState.archives.findIndex((a) => a.archiveId === archiveId);
         const target = redundancyState.archives[idx];
+        lastEvent.set(JSON.stringify({ kind: "restoreArchive", archiveId }));
+        if (params.partialRestore && target && idx >= 0) {
+          const entries = target.entries.map((e, i) => (i === 0 ? { ...e, restoredAt: "2026-12-30T00:46:00.000Z" } : e));
+          const remaining = Math.max(1, target.entries.length - 1);
+          redundancyState.archives[idx] = { ...target, remainingCount: remaining, entries };
+          const err = Object.assign(new Error("PARTIAL_RESTORE: Restored 1 item, 1 conflict kept"), { code: "PARTIAL_RESTORE" });
+          throw err;
+        }
         const restored = (target?.entries ?? []).map((e) => ({ ...e, restoredAt: "2026-12-30T00:46:00.000Z" }));
         if (target && idx >= 0) {
           redundancyState.archives[idx] = { ...target, remainingCount: 0, entries: restored };
         }
-        lastEvent.set(JSON.stringify({ kind: "restoreArchive", archiveId }));
-        return { archiveId, restored, remainingCount: 0 };
+        return {
+          archiveId,
+          restored,
+          remainingCount: 0,
+          ...(params.reloadError ? { reloadError: params.reloadError } : {}),
+        };
       },
     },
     plugins: {
@@ -593,12 +678,34 @@ export default function I702W3bQaHarness() {
 
   if (scene === "proposal-pack" && params.pendingReload) {
     const req = buildProposal("proposal-pack")!;
+    setTimeout(() => {
+      emitEvent({
+        type: "resource_proposal_receipt",
+        sessionId: req.sessionId,
+        requestId: req.requestId,
+        receipt: {
+          requestId: req.requestId,
+          sessionId: req.sessionId,
+          proposalId: "pack:builtin:literature",
+          targetId: "pack:builtin:literature",
+          proposalType: "install_missing",
+          applied: true,
+          effectiveScope: "global",
+          reloaded: false,
+          pendingReload: true,
+          matchedSessions: 1,
+          sourceOrigin: "drone_bundled",
+          bundleSha256: "4b75658aa2e74995920adb275ba7077de9adf161",
+        },
+        at: Date.now(),
+      });
+    }, 30);
     return (
       <View style={{ flex: 1, backgroundColor: palette().shellBackdrop, padding: 24, justifyContent: "center" }}>
         <View style={{ maxWidth: 820, alignSelf: "center", width: "100%", borderRadius: 14, borderWidth: 1, borderColor: palette().borderStrong, backgroundColor: palette().canvas, padding: 20 }}>
-          <ResourceProposalInlineCard
+          <PermissionApprovalCard
             request={req}
-            applyReceipt={{ applied: true, reloaded: false, pendingReload: true }}
+            client={client}
             onDecision={(id, decision) => { lastEvent.set(JSON.stringify({ kind: "approveAction", requestId: id, decision })); }}
           />
         </View>

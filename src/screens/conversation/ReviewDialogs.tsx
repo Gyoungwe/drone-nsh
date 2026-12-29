@@ -6,6 +6,7 @@ import { palette, TYPOGRAPHY } from "../../theme";
 import { isWideApprovalRequest } from "./approval-display";
 import { sanitizeContextualOptions } from "./ContextualApprovalCard";
 import { PermissionApprovalCard } from "./PermissionApprovalCard";
+import { createSessionProposalReceiptTracker } from "./proposal-receipt-store";
 import {
   formatReviewError,
   isBlockingReviewRequest,
@@ -89,6 +90,7 @@ export function createReviews() {
   const failed = () => errorMessage() !== null;
   const settled = new Set<string>();
   const itemArrivalSeq = new Map<string, number>();
+  const proposalReceipts = createSessionProposalReceiptTracker();
   let arrivalSeq = 0;
   let syncEpoch = 0;
   let appliedSyncEpoch = 0;
@@ -105,6 +107,7 @@ export function createReviews() {
     offline = disconnected;
     settled.clear();
     itemArrivalSeq.clear();
+    proposalReceipts.clear();
     batch(() => {
       pending.set([]);
       processed.set(0);
@@ -115,6 +118,7 @@ export function createReviews() {
   }
 
   function enqueue(request: Review) {
+    if (!("questions" in request)) proposalReceipts.recordRequest(request);
     const id = key(request);
     if (offline || settled.has(id) || pending().some(item => key(item) === id)) return;
     itemArrivalSeq.set(id, ++arrivalSeq);
@@ -150,6 +154,7 @@ export function createReviews() {
       }
     }
     for (const item of snapshot.items) {
+      if (!("questions" in item)) proposalReceipts.recordRequest(item);
       const id = key(item);
       if (settled.has(id) || next.some(existing => key(existing) === id)) continue;
       itemArrivalSeq.set(id, 0);
@@ -219,6 +224,7 @@ export function createReviews() {
         void syncFromServer(sessionId, client, current);
       }
     } else if (event.type === "permission_resolved") resolve("permission:" + event.requestId);
+    else if (event.type === "resource_proposal_receipt") proposalReceipts.ingestEvent(event, sessionId);
     else if (event.type === "ask_resolved" && event.sessionId === sessionId) resolve("ask:" + event.requestId);
     else if ((event.type === "permission_request" || event.type === "ask_request") && event.request.sessionId === sessionId)
       enqueue(event.request);
@@ -265,7 +271,21 @@ export function createReviews() {
     }
   }
 
-  return { pending, later, processed, busy, failed, errorMessage, reset, receive, restore, submit };
+  return {
+    pending,
+    later,
+    processed,
+    busy,
+    failed,
+    errorMessage,
+    latestProposalReceipt: proposalReceipts.latestReceipt,
+    getProposalReceipt: proposalReceipts.getReceipt,
+    dismissProposalReceipt: proposalReceipts.dismissLatest,
+    reset,
+    receive,
+    restore,
+    submit,
+  };
 }
 
 export function ReviewDialogs(props: {

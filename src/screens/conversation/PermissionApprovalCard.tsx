@@ -1,4 +1,4 @@
-import { cleanup, Clipboard, type JSX, linkedSignal, Scroll, Text, View, windowSize } from "nsh";
+import { cleanup, Clipboard, effect, type JSX, linkedSignal, Scroll, Text, View, windowSize } from "nsh";
 import type { ApproveActionInput, DroneClient, PermissionDecision, PermissionRequest } from "../../client";
 import { language } from "../../i18n";
 import { MetaTag, V2Button } from "../../primitives";
@@ -7,6 +7,8 @@ import { buildApprovalDisplay } from "./approval-display";
 import { ApprovalCodeReviewBox } from "./ApprovalCodeReviewBox";
 import { ContextualApprovalCard, sanitizeContextualOptions } from "./ContextualApprovalCard";
 import { CredentialGrantInlineCard } from "./CredentialGrantInlineCard";
+import { subscribeProposalReceiptForRequest } from "./proposal-receipt-store";
+import type { ResourceProposalApplyReceipt } from "./proposal-reload-status";
 import { ResourceProposalInlineCard } from "./ResourceProposalInlineCard";
 import { isBlockingReviewRequest } from "./review-errors";
 import { ct } from "./strings";
@@ -19,7 +21,37 @@ export interface PermissionApprovalCardProps {
   readonly inline?: boolean;
   readonly shortcutsEnabled?: boolean;
   readonly headerTrailing?: JSX.Element;
+  readonly applyReceipt?: ResourceProposalApplyReceipt | null;
+  readonly onDismissReceipt?: () => void;
   readonly onDecision: (requestId: string, decision: ApproveActionInput) => void;
+}
+
+/** Subscribes to live `resource_proposal_receipt` events bound to `(sessionId, requestId)` and feeds `ResourceProposalInlineCard`. */
+function LiveResourceProposalCard(props: PermissionApprovalCardProps) {
+  const liveReceipt = linkedSignal<ResourceProposalApplyReceipt | null>(() => {
+    void props.request.requestId;
+    void props.request.sessionId;
+    return null;
+  });
+  effect(() => {
+    const req = props.request;
+    const client = props.client;
+    if (!client) return;
+    return subscribeProposalReceiptForRequest(client, () => req, (receipt) => {
+      liveReceipt.set(receipt);
+    });
+  });
+  return (
+    <ResourceProposalInlineCard
+      request={props.request}
+      busy={props.busy}
+      shortcutsEnabled={props.shortcutsEnabled}
+      headerTrailing={props.headerTrailing}
+      applyReceipt={props.applyReceipt ?? liveReceipt()}
+      onDismissReceipt={props.onDismissReceipt}
+      onDecision={props.onDecision}
+    />
+  );
 }
 
 /**
@@ -43,15 +75,7 @@ export function PermissionApprovalCard(props: PermissionApprovalCardProps) {
     );
   }
   if (props.request.scenario === "resource_proposal") {
-    return (
-      <ResourceProposalInlineCard
-        request={props.request}
-        busy={props.busy}
-        shortcutsEnabled={props.shortcutsEnabled}
-        headerTrailing={props.headerTrailing}
-        onDecision={props.onDecision}
-      />
-    );
+    return <LiveResourceProposalCard {...props} />;
   }
   if (sanitizeContextualOptions(props.request).length > 0) {
     return (

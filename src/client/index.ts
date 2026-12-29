@@ -55,6 +55,10 @@ export type {
   McpAppSessionState,
   McpAppsOpenParams,
   McpAppThemeMode,
+  ResourceProposalApplyReceipt as ProtocolResourceProposalApplyReceipt,
+  ResourceProposalFailedItemDto,
+  ResourceProposalReceiptEvent,
+  ResourceSourceOrigin,
 } from "./protocol.generated";
 export type {
   UiCustomizationUpdatedEvent,

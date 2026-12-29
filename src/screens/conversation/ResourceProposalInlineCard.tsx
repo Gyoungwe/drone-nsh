@@ -1,10 +1,12 @@
 import { cleanup, effect, type JSX, keymap, linkedSignal, Text, View } from "nsh";
 import type { ApproveActionInput, PermissionRequest } from "../../client";
 import { language } from "../../i18n";
-import { InlineBanner, MetaTag, PressableRow, UiIcon, V2Button } from "../../primitives";
+import { InlineBanner, MetaTag, PressableRow, UiIcon, type UiIconName, V2Button } from "../../primitives";
 import { EDITORIAL_MONO_FONT, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { ApprovalOptionList } from "./approval-option-list";
 import {
+  extractProposalDigestSummary,
+  extractProposalMetadataSummary,
   formatDeferredOptionLabel,
   formatProposalApplyReceipt,
   isDeferredReloadReceipt,
@@ -18,7 +20,21 @@ export interface ResourceProposalInlineCardProps {
   readonly shortcutsEnabled?: boolean;
   readonly headerTrailing?: JSX.Element;
   readonly applyReceipt?: ResourceProposalApplyReceipt | null;
+  readonly onDismissReceipt?: () => void;
   readonly onDecision: (requestId: string, decision: ApproveActionInput) => void | Promise<unknown>;
+}
+
+function receiptEyebrowIcon(tone: "ok" | "warn" | "err" | "info"): UiIconName {
+  if (tone === "ok") return "check-circle";
+  if (tone === "warn" || tone === "err") return "alert-triangle";
+  return "clock";
+}
+
+function receiptEyebrowColor(tone: "ok" | "warn" | "err" | "info"): string {
+  if (tone === "ok") return palette().ok;
+  if (tone === "warn") return palette().warn;
+  if (tone === "err") return palette().destructive;
+  return palette().primary;
 }
 
 /**
@@ -93,6 +109,10 @@ export function ResourceProposalInlineCard(props: ResourceProposalInlineCardProp
 
   effect(() => {
     if (isBusy() || props.shortcutsEnabled === false) return;
+    if (receiptBanner()) {
+      if (!props.onDismissReceipt) return;
+      return keymap.bind({ escape: () => props.onDismissReceipt?.() }, { when: "notEditing" });
+    }
     const m = model();
     const opts = approveOptions();
     const bindings: Record<string, () => void> = {
@@ -108,18 +128,44 @@ export function ResourceProposalInlineCard(props: ResourceProposalInlineCardProp
     return keymap.bind(bindings, { when: "notEditing" });
   });
 
-  const hasDetails = () => Boolean(model().diffSummary || model().digestSummary || model().archiveTargets.length > 0);
   const receiptBanner = () => formatProposalApplyReceipt(props.applyReceipt, isZh());
+  const isReadOnlyReceipt = () => Boolean(receiptBanner());
+  const effectiveMetadataSummary = () => {
+    const rec = props.applyReceipt;
+    if (!rec) return model().metadataSummary;
+    const rawMeta = props.request.resourceProposalContext?.metadata;
+    return extractProposalMetadataSummary(
+      rawMeta,
+      isZh(),
+      rec.sourceOrigin ?? model().sourceOrigin,
+      rec.effectiveScope,
+    ) ?? model().metadataSummary;
+  };
+  const effectiveDigestSummary = () => {
+    const rec = props.applyReceipt;
+    if (!rec?.bundleSha256) return model().digestSummary;
+    return extractProposalDigestSummary(props.request.resourceProposalContext?.metadata, isZh(), rec.bundleSha256);
+  };
+  const hasDetails = () => Boolean(model().diffSummary || effectiveDigestSummary() || model().archiveTargets.length > 0);
   const hasMetaRow = () =>
-    Boolean(model().sourceLabel || model().metadataSummary || model().scopeSummary || model().runtimeLabel);
+    Boolean(model().sourceLabel || effectiveMetadataSummary() || model().scopeSummary || model().runtimeLabel);
+  const eyebrowIcon = () => {
+    const banner = receiptBanner();
+    return banner ? receiptEyebrowIcon(banner.tone) : model().icon;
+  };
+  const eyebrowColor = () => {
+    const banner = receiptBanner();
+    return banner ? receiptEyebrowColor(banner.tone) : (model().trusted ? palette().primary : palette().warn);
+  };
+  const eyebrowText = () => receiptBanner()?.eyebrow ?? model().eyebrowLabel;
 
   return (
     <View testID={"resource-proposal-card-" + props.request.requestId} style={{ gap: SPACE.md, minWidth: 0 }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.smOptical, flexShrink: 1, minWidth: 0 }}>
-          <UiIcon name={model().icon} size={14} color={model().trusted ? palette().primary : palette().warn} />
-          <Text testID="resource-proposal-eyebrow" style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: model().trusted ? palette().primary : palette().warn }}>
-            {model().eyebrowLabel}
+          <UiIcon name={eyebrowIcon()} size={14} color={eyebrowColor()} />
+          <Text testID="resource-proposal-eyebrow" style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: eyebrowColor() }}>
+            {eyebrowText()}
           </Text>
           <If when={Boolean(model().license)}>
             <MetaTag testID="resource-proposal-license" tone={model().licenseUnverified ? "warn" : "default"} style={{ borderWidth: 0, backgroundColor: model().licenseUnverified ? palette().warnSurface : palette().surfaceSubtle }}>
@@ -131,7 +177,7 @@ export function ResourceProposalInlineCard(props: ResourceProposalInlineCardProp
               {model().securityLabel ?? ""}
             </MetaTag>
           </If>
-          <If when={Boolean(props.request.sessionOnly) && model().trusted}>
+          <If when={!isReadOnlyReceipt() && Boolean(props.request.sessionOnly) && model().trusted}>
             <MetaTag testID="resource-proposal-session-only" tone="default" style={{ borderWidth: 0, backgroundColor: palette().surfaceSubtle }}>
               {isZh() ? "仅本次明确确认" : "Single explicit confirmation"}
             </MetaTag>
@@ -144,12 +190,32 @@ export function ResourceProposalInlineCard(props: ResourceProposalInlineCardProp
         <Text testID="resource-proposal-title" style={{ fontSize: TYPOGRAPHY.fontSize.md, lineHeight: 20, fontWeight: "600", color: palette().ink }}>
           {model().title}
         </Text>
-        <If when={Boolean(model().reason)}>
+        <If when={!isReadOnlyReceipt() && Boolean(model().reason)}>
           <Text testID="resource-proposal-reason" style={{ fontSize: TYPOGRAPHY.fontSize.sm, lineHeight: 19, color: palette().inkMuted }}>
             {model().reason}
           </Text>
         </If>
       </View>
+
+      <If when={!isReadOnlyReceipt() && model().trusted && Boolean(model().currentlyDisabledGlobally)}>
+        <View
+          testID="resource-proposal-globally-disabled"
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: SPACE.smOptical,
+            paddingHorizontal: SPACE.mdOptical,
+            paddingVertical: SPACE.smOptical,
+            borderRadius: RADIUS.tag,
+            backgroundColor: palette().warnSurface,
+          }}
+        >
+          <UiIcon name="shield" size={13} color={palette().warn} />
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().warn, fontWeight: "500" }}>
+            {isZh() ? "该扩展当前处于全局停用状态" : "This extension is currently disabled globally"}
+          </Text>
+        </View>
+      </If>
 
       <If when={model().trusted && hasMetaRow()}>
         <View testID="resource-proposal-scope" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.smOptical }}>
@@ -158,15 +224,15 @@ export function ResourceProposalInlineCard(props: ResourceProposalInlineCardProp
               {isZh() ? `来源：${model().sourceLabel}` : `Source: ${model().sourceLabel}`}
             </Text>
           </If>
-          <If when={Boolean(model().sourceLabel) && Boolean(model().metadataSummary)}>
+          <If when={Boolean(model().sourceLabel) && Boolean(effectiveMetadataSummary())}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>·</Text>
           </If>
-          <If when={Boolean(model().metadataSummary)}>
+          <If when={Boolean(effectiveMetadataSummary())}>
             <Text testID="resource-proposal-metadata" style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-              {model().metadataSummary ?? ""}
+              {effectiveMetadataSummary() ?? ""}
             </Text>
           </If>
-          <If when={(Boolean(model().sourceLabel) || Boolean(model().metadataSummary)) && Boolean(model().scopeSummary)}>
+          <If when={(Boolean(model().sourceLabel) || Boolean(effectiveMetadataSummary())) && Boolean(model().scopeSummary)}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>·</Text>
           </If>
           <If when={Boolean(model().scopeSummary)}>
@@ -189,7 +255,7 @@ export function ResourceProposalInlineCard(props: ResourceProposalInlineCardProp
         </View>
       </If>
 
-      <If when={Boolean(receiptBanner())}>
+      <If when={isReadOnlyReceipt()}>
         <InlineBanner
           tone={receiptBanner()?.tone ?? "info"}
           testID="resource-proposal-receipt-banner"
@@ -218,9 +284,9 @@ export function ResourceProposalInlineCard(props: ResourceProposalInlineCardProp
               <If when={Boolean(model().diffSummary)}>
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 18, color: palette().ink }}>{model().diffSummary ?? ""}</Text>
               </If>
-              <If when={Boolean(model().digestSummary)}>
+              <If when={Boolean(effectiveDigestSummary())}>
                 <Text testID="resource-proposal-digest" style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: EDITORIAL_MONO_FONT, color: palette().inkMuted }}>
-                  {model().digestSummary ?? ""}
+                  {effectiveDigestSummary() ?? ""}
                 </Text>
               </If>
               <Each of={model().archiveTargets} key={(item) => item}>
@@ -231,13 +297,13 @@ export function ResourceProposalInlineCard(props: ResourceProposalInlineCardProp
         </View>
       </If>
 
-      <If when={!model().trusted}>
+      <If when={!isReadOnlyReceipt() && !model().trusted}>
         <InlineBanner tone="warn" testID="resource-proposal-failsafe-banner" title={isZh() ? "已启用安全回退保护" : "Safe fallback active"}>
           {model().failReason ?? ""}
         </InlineBanner>
       </If>
 
-      <If when={model().trusted && approveOptions().length > 1}>
+      <If when={!isReadOnlyReceipt() && model().trusted && approveOptions().length > 1}>
         <ApprovalOptionList
           testID={"resource-proposal-scopes-" + props.request.requestId}
           optionTestPrefix="resource-proposal-scope-"
@@ -249,22 +315,32 @@ export function ResourceProposalInlineCard(props: ResourceProposalInlineCardProp
         />
       </If>
 
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.sm, paddingTop: SPACE.sm, borderTopWidth: 1, borderTopColor: palette().border }}>
-        <V2Button testID={"resource-proposal-deny-" + props.request.requestId} variant="secondary" size="sm" disabled={isBusy()} onPress={submitDenyOnce}>
-          {isZh() ? "本次拒绝" : "Decline once"}
-        </V2Button>
-        <If when={model().trusted}>
-          <V2Button testID={"resource-proposal-mute-" + props.request.requestId} variant="secondary" size="sm" disabled={isBusy()} onPress={submitMuteSession}>
-            {isZh() ? "本会话不再提醒" : "Mute for session"}
+      <If when={!isReadOnlyReceipt()}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.sm, paddingTop: SPACE.sm, borderTopWidth: 1, borderTopColor: palette().border }}>
+          <V2Button testID={"resource-proposal-deny-" + props.request.requestId} variant="secondary" size="sm" disabled={isBusy()} onPress={submitDenyOnce}>
+            {isZh() ? "本次拒绝" : "Decline once"}
           </V2Button>
-        </If>
-        <View style={{ flex: 1 }} />
-        <If when={model().trusted && Boolean(selectedApprove())}>
-          <V2Button testID={"resource-proposal-approve-" + props.request.requestId} variant="primary" size="sm" disabled={isBusy() || !selectedApprove()} busy={isBusy()} onPress={submitApprove}>
-            {approvePrimaryLabel()}
+          <If when={model().trusted}>
+            <V2Button testID={"resource-proposal-mute-" + props.request.requestId} variant="secondary" size="sm" disabled={isBusy()} onPress={submitMuteSession}>
+              {isZh() ? "本会话不再提醒" : "Mute for session"}
+            </V2Button>
+          </If>
+          <View style={{ flex: 1 }} />
+          <If when={model().trusted && Boolean(selectedApprove())}>
+            <V2Button testID={"resource-proposal-approve-" + props.request.requestId} variant="primary" size="sm" disabled={isBusy() || !selectedApprove()} busy={isBusy()} onPress={submitApprove}>
+              {approvePrimaryLabel()}
+            </V2Button>
+          </If>
+        </View>
+      </If>
+
+      <If when={isReadOnlyReceipt() && Boolean(props.onDismissReceipt)}>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: SPACE.sm, paddingTop: SPACE.sm, borderTopWidth: 1, borderTopColor: palette().border }}>
+          <V2Button testID={"resource-proposal-receipt-dismiss-" + props.request.requestId} variant="secondary" size="sm" onPress={() => props.onDismissReceipt?.()}>
+            {isZh() ? "知道了" : "Got it"}
           </V2Button>
-        </If>
-      </View>
+        </View>
+      </If>
     </View>
   );
 }

@@ -9,8 +9,13 @@ import {
 import {
   formatPluginSyncReloadStatus,
   formatProposalApplyReceipt,
+  formatResourceSourceOrigin,
   normalizeProposalLicense,
 } from "./proposal-reload-status";
+import {
+  createSessionProposalReceiptTracker,
+  matchesProposalRequest,
+} from "./proposal-receipt-store";
 import { resolveResourceProposalOptions, validateResourceProposal } from "./resource-proposal-model";
 import { formatReviewError, isBlockingReviewRequest } from "./ReviewDialogs";
 
@@ -74,7 +79,7 @@ describe("Item #702 R2-C: Real events-bridge-dispatch P0-1 contract & P1-1 hones
       securityBadge: "内置科研包 · 安全校验通过",
       runtimeBadge: "uv（已就绪）",
       metadata: {
-        sourceOrigin: "bundled",
+        sourceOrigin: "drone_bundled",
         scope: "global",
         bundleSha256: "4b75658aa2e74995920adb275ba7077de9adf161",
       },
@@ -90,11 +95,19 @@ describe("Item #702 R2-C: Real events-bridge-dispatch P0-1 contract & P1-1 hones
     expect(vPack.trusted).toBe(true);
     expect(vPack.license).toBe("Apache-2.0");
     expect(vPack.licenseUnverified).toBe(false);
-    expect(vPack.metadataSummary).toContain("内置离线快照");
+    expect(vPack.metadataSummary).toContain("内置离线科研包");
     expect(vPack.metadataSummary).not.toContain("4b75658a");
     expect(vPack.metadataSummary).toContain("作用域：全部项目");
     expect(vPack.digestSummary).toContain("4b75658a");
     expect(vPack.runtimeLabel).toBe("本地运行 · 已就绪");
+
+    // R2-P0-D: All 4 canonical ResourceSourceOrigin values map accurately; retired legacy values do not match
+    expect(formatResourceSourceOrigin("drone_bundled", true)).toBe("内置离线科研包");
+    expect(formatResourceSourceOrigin("local_ag", true)).toBe("本机 Antigravity");
+    expect(formatResourceSourceOrigin("cached_upstream", true)).toBe("本地缓存源");
+    expect(formatResourceSourceOrigin("mixed", true)).toBe("混合来源");
+    expect(formatResourceSourceOrigin("bundled", true)).toBeUndefined();
+    expect(formatResourceSourceOrigin("local_and_bundled", true)).toBeUndefined();
 
     const localAg = buildRealBackendDispatchedProposal({
       requestId: "r-local-ag",
@@ -115,7 +128,7 @@ describe("Item #702 R2-C: Real events-bridge-dispatch P0-1 contract & P1-1 hones
     const vAg = validateResourceProposal(localAg, true);
     expect(vAg.trusted).toBe(true);
     expect(vAg.eyebrowKind).toBe("sync_local_ag");
-    expect(vAg.metadataSummary).toContain("本机快照同步");
+    expect(vAg.metadataSummary).toContain("本机 Antigravity");
     expect(vAg.metadataSummary).not.toContain("1a2b3c4d");
     expect(vAg.digestSummary).toContain("1a2b3c4d");
 
@@ -385,9 +398,21 @@ describe("Item #702 R2-C: Real events-bridge-dispatch P0-1 contract & P1-1 hones
     expect(pending?.title).not.toContain("已热重载生效");
 
     const hot = formatProposalApplyReceipt({ applied: true, reloaded: true, pendingReload: false }, true);
-    expect(hot).toEqual({ tone: "ok", title: "已热重载生效" });
+    expect(hot).toMatchObject({ tone: "ok", title: "已热重载生效" });
 
-    const drift = formatProposalApplyReceipt({ applied: false, error: "APPROVAL_BINDING_DRIFT", requiresRePreview: true }, true);
+    const nextSession = formatProposalApplyReceipt(
+      { applied: true, reloaded: false, pendingReload: false, matchedSessions: 0 },
+      true,
+    );
+    expect(nextSession?.title).toBe("配置已保存，下次启动会话生效");
+
+    const upToDate = formatProposalApplyReceipt({ applied: false, errorCode: "ALREADY_UP_TO_DATE" }, true);
+    expect(upToDate?.title).toBe("当前已是最新版本，无需变更");
+
+    const cancelled = formatProposalApplyReceipt({ applied: false, errorCode: "CANCELLED", cancelled: true }, true);
+    expect(cancelled?.title).toBe("已取消，未做任何改动");
+
+    const drift = formatProposalApplyReceipt({ applied: false, errorCode: "APPROVAL_BINDING_DRIFT", requiresRePreview: true }, true);
     expect(drift?.tone).toBe("warn");
     expect(drift?.title).toBe("目标配置已变化，请重新预览后再确认");
 
@@ -510,13 +535,13 @@ describe("Item #702 R2-C: Real events-bridge-dispatch P0-1 contract & P1-1 hones
     ).toBe("foo");
   });
 
-  test("UI: RedundancyAuditDrawer displays honest '移出活动目录' copy & user_authored_protected guidance, and proposal card renders pendingReload honestly", async () => {
+  test("UI: RedundancyAuditDrawer honest copy, PARTIAL_RESTORE, reloadError & live production PermissionApprovalCard receipt", async () => {
     const appDrawer = await open(HARNESS, { width: 1200, height: 820, host: { params: { scene: "redundancy-drawer" } } });
     await appDrawer.waitFor("id:redundancy-item-skill:alphagenome_single_variant_analysis");
     await appDrawer.press("id:redundancy-item-skill:alphagenome_single_variant_analysis");
     const drawerText = appDrawer.texts().join("\n");
     expect(drawerText).toContain("移出活动目录");
-    expect(drawerText).toContain("可随时一键恢复");
+    expect(drawerText).toContain("若目标位置已有同名文件将跳过冲突项并保留归档");
     expect(drawerText).not.toContain("预计释放");
     expect(drawerText).not.toContain("释放 1.");
     expect(drawerText).not.toContain("软链");
@@ -525,15 +550,118 @@ describe("Item #702 R2-C: Real events-bridge-dispatch P0-1 contract & P1-1 hones
     expect(appDrawer.shows("id:redundancy-protected-hint-bioskills")).toBe(true);
     expect(drawerText).toContain("含自建内容，整包受保护");
 
-    const appPending = await open(HARNESS, { width: 1080, height: 760, host: { params: { scene: "proposal-pack", pendingReload: true } } });
-    await appPending.waitFor("id:resource-proposal-receipt-banner");
-    const pendingText = appPending.texts().join("\n");
-    expect(pendingText).toContain("配置已保存，当前任务结束后自动重载生效");
-    expect(pendingText).toContain("仅本次明确确认");
-    expect(pendingText).not.toContain("立即生效");
-    expect(pendingText).not.toContain("4b75658a");
-    await appPending.press("id:resource-proposal-details-toggle-prop-pack");
-    await appPending.waitFor("id:resource-proposal-digest");
-    expect(appPending.texts().join("\n")).toContain("4b75658a");
+    // R2-P0-C P1: PARTIAL_RESTORE refreshes archive list and surfaces restored vs conflicting counts
+    const appPartial = await open(HARNESS, {
+      width: 1200,
+      height: 820,
+      host: { params: { scene: "redundancy-drawer", partialRestore: true } },
+    });
+    await appPartial.waitFor("id:redundancy-tab-bar");
+    await appPartial.press("归档还原 (1)");
+    await appPartial.waitFor("id:redundancy-restore-dedup-20261229-180500");
+    await appPartial.press("id:redundancy-restore-dedup-20261229-180500");
+    await appPartial.waitFor("id:redundancy-notice-banner");
+    const partialText = appPartial.texts().join("\n");
+    expect(partialText).toContain("已还原 1 项 · 未能还原 1 项（存在同名文件冲突，原归档记录已保留）");
+
+    // R2-P0-C P1: archiveRedundant reloadError is surfaced honestly instead of silently ignored
+    const appReloadErr = await open(HARNESS, {
+      width: 1200,
+      height: 820,
+      host: { params: { scene: "redundancy-drawer", reloadError: "session reload exploded" } },
+    });
+    await appReloadErr.waitFor("id:redundancy-item-skill:alphagenome_single_variant_analysis");
+    await appReloadErr.press("id:redundancy-item-skill:alphagenome_single_variant_analysis");
+    await appReloadErr.press("id:redundancy-archive-submit");
+    await appReloadErr.waitFor("id:redundancy-notice-banner");
+    expect(appReloadErr.texts().join("\n")).toContain("session reload exploded");
+
+    // R2-P0-B: Production PermissionApprovalCard subscribes to real resource_proposal_receipt and switches to read-only result card
+    const appLiveReceipt = await open(HARNESS, { width: 1080, height: 760, host: { params: { scene: "proposal-pack", pendingReload: true } } });
+    await appLiveReceipt.waitFor("id:resource-proposal-receipt-banner");
+    const receiptText = appLiveReceipt.texts().join("\n");
+    expect(receiptText).toContain("配置已保存，当前任务结束后自动重载生效");
+    expect(receiptText).toContain("内置离线科研包");
+    // Must NEVER show contradictory pending copy or approval buttons on a read-only receipt card
+    expect(receiptText).not.toContain("尚未安装");
+    expect(receiptText).not.toContain("仅本次明确确认");
+    expect(receiptText).not.toContain("立即生效");
+    expect(receiptText).not.toContain("确认并任务后生效");
+    expect(receiptText).not.toContain("本次拒绝");
+    expect(receiptText).not.toContain("本会话不再提醒");
+    expect(appLiveReceipt.shows("id:resource-proposal-approve-prop-pack")).toBe(false);
+    expect(appLiveReceipt.shows("id:resource-proposal-deny-prop-pack")).toBe(false);
+    expect(appLiveReceipt.shows("id:resource-proposal-mute-prop-pack")).toBe(false);
+    expect(receiptText).not.toContain("4b75658a");
+    await appLiveReceipt.press("id:resource-proposal-details-toggle-prop-pack");
+    await appLiveReceipt.waitFor("id:resource-proposal-digest");
+    expect(appLiveReceipt.texts().join("\n")).toContain("4b75658a");
+
+    // R2-P0-B: Full ConversationScreen -> ConversationInlineDecisionDock -> PermissionApprovalCard live receipt flow + dismiss
+    const appConv = await open(HARNESS, {
+      width: 1200,
+      height: 820,
+      host: { params: { scene: "proposal-pack", emitReceiptOnApprove: true } },
+    });
+    await appConv.waitFor("id:resource-proposal-approve-prop-pack");
+    expect(appConv.texts().join("\n")).toContain("混合来源");
+    await appConv.press("id:resource-proposal-approve-prop-pack");
+    await appConv.waitFor("id:review-receipt-dialog");
+    const convReceiptText = appConv.texts().join("\n");
+    expect(convReceiptText).toContain("配置已保存，当前任务结束后自动重载生效");
+    expect(convReceiptText).not.toContain("尚未安装");
+    expect(appConv.shows("id:resource-proposal-approve-prop-pack")).toBe(false);
+    await appConv.press("id:resource-proposal-receipt-dismiss-prop-pack");
+    expect(appConv.shows("id:review-receipt-dialog")).toBe(false);
+
+    // R2-P0-B: currentlyDisabledGlobally shows gentle notice on enable_existing card
+    const appDisabledGlobally = await open(HARNESS, {
+      width: 1200,
+      height: 820,
+      host: { params: { scene: "proposal-enable" } },
+    });
+    await appDisabledGlobally.waitFor("id:resource-proposal-globally-disabled");
+    expect(appDisabledGlobally.texts().join("\n")).toContain("该扩展当前处于全局停用状态");
+
+    // Session & request binding prevents cross-session receipt bleed
+    const req = buildRealBackendDispatchedProposal({
+      requestId: "req-bound-1",
+      proposalType: "install_missing",
+      resourceKind: "pack",
+      targetId: "pack:builtin:literature",
+      title: "Lit",
+      securityBadge: "内置科研包 · 安全校验通过",
+      risk: "low",
+    });
+    const tracker = createSessionProposalReceiptTracker();
+    tracker.recordRequest(req);
+    const wrongSessionEv = {
+      type: "resource_proposal_receipt" as const,
+      sessionId: "other-session",
+      requestId: "req-bound-1",
+      receipt: {
+        requestId: "req-bound-1",
+        sessionId: "other-session",
+        targetId: "pack:builtin:literature",
+        proposalType: "install_missing" as const,
+        applied: true,
+        reloaded: true,
+        pendingReload: false,
+      },
+      at: Date.now(),
+    };
+    expect(matchesProposalRequest(wrongSessionEv, req)).toBe(false);
+    expect(tracker.ingestEvent(wrongSessionEv, "sess-r2c-e2e")).toBe(false);
+    expect(tracker.latestReceipt()).toBeNull();
+    const rightEv = {
+      ...wrongSessionEv,
+      sessionId: "sess-r2c-e2e",
+      receipt: { ...wrongSessionEv.receipt, sessionId: "sess-r2c-e2e", sourceOrigin: "cached_upstream" as const },
+    };
+    expect(tracker.ingestEvent(rightEv, "sess-r2c-e2e")).toBe(true);
+    expect(tracker.getReceipt("req-bound-1")?.sourceOrigin).toBe("cached_upstream");
+    tracker.clear();
+    expect(tracker.latestReceipt()).toBeNull();
+    expect(tracker.getReceipt("req-bound-1")).toBeNull();
   });
 });

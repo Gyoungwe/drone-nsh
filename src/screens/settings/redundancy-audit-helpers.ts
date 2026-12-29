@@ -1,4 +1,4 @@
-import type { RedundancyArchiveEntryDto, RedundancyAuditItemDto, RedundancyClassification } from "../../client";
+import type { McpReloadReceipt, RedundancyArchiveEntryDto, RedundancyAuditItemDto, RedundancyClassification } from "../../client";
 import { sanitizePluginError } from "./plugins/plugin-security";
 
 export function normalizeStorageUnitText(text: string): string {
@@ -213,4 +213,61 @@ export function computeSelectedSavingsBytes(
 
 export function formatRedundancyError(err: unknown, fallback: string): string {
   return sanitizePluginError(err, fallback);
+}
+
+function extractErrorCode(err: unknown): string {
+  if (err && typeof err === "object" && "code" in err && typeof (err as { code?: unknown }).code === "string") {
+    return (err as { code: string }).code.trim().toUpperCase();
+  }
+  const msg = err instanceof Error ? err.message : typeof err === "string" ? err : "";
+  const match = /\b(PARTIAL_RESTORE|RESTORE_CONFLICT)\b/i.exec(msg);
+  return match?.[1]?.toUpperCase() ?? "";
+}
+
+export function isPartialRestoreError(err: unknown): boolean {
+  return extractErrorCode(err) === "PARTIAL_RESTORE";
+}
+
+export function isRestoreConflictError(err: unknown): boolean {
+  return extractErrorCode(err) === "RESTORE_CONFLICT";
+}
+
+/** Extracts an honest reload error string from redundancy archive/restore RPC results. */
+export function extractRedundancyReloadError(res: {
+  readonly reloadError?: string;
+  readonly reloadReceipt?: McpReloadReceipt;
+} | null | undefined): string | undefined {
+  if (!res || typeof res !== "object") return undefined;
+  const direct = typeof res.reloadError === "string" ? res.reloadError.trim() : "";
+  if (direct) return sanitizePluginError(direct, direct);
+  const failed = res.reloadReceipt?.failed;
+  if (Array.isArray(failed) && failed.length > 0) {
+    const raw = failed.slice(0, 3).map((f) => `${f.sessionId}: ${f.error}`).join("; ");
+    return sanitizePluginError(raw, raw);
+  }
+  return undefined;
+}
+
+/** Formats an honest suffix when archiving or restoring succeeded on disk but session hot-reload failed. */
+export function formatRedundancyReloadSuffix(reloadError: string | undefined, isZh: boolean): string {
+  if (!reloadError) return "";
+  return isZh ? `（但会话热重载未完成：${reloadError}）` : ` (session hot-reload failed: ${reloadError})`;
+}
+
+/** Formats a clear partial-restore notice detailing restored vs remaining conflicting items. */
+export function formatPartialRestoreNotice(
+  restoredCount: number,
+  remainingCount: number,
+  reloadError: string | undefined,
+  isZh: boolean,
+): string {
+  const reloadSuffix = formatRedundancyReloadSuffix(reloadError, isZh);
+  if (restoredCount > 0 || remainingCount > 0) {
+    return isZh
+      ? `已还原 ${restoredCount} 项 · 未能还原 ${remainingCount} 项（存在同名文件冲突，原归档记录已保留）${reloadSuffix}`
+      : `Restored ${restoredCount} item(s) · ${remainingCount} could not be restored (name conflict; original archive kept)${reloadSuffix}`;
+  }
+  return isZh
+    ? `部分技能已还原，未能还原项存在同名文件冲突，原归档记录已保留${reloadSuffix}`
+    : `Partially restored; conflicting items were skipped and original archive records kept${reloadSuffix}`;
 }

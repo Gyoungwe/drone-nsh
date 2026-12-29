@@ -66,6 +66,7 @@ export function ConversationInlineDecisionDock(props: ConversationInlineDecision
     reviews.later()
       ? []
       : reviews.pending().slice(0, 1).filter((item) => !isBlockingReviewRequest(item));
+  const settledReceipt = () => (inlineItems().length === 0 ? reviews.latestProposalReceipt() : null);
 
   const defer = () => {
     if (!reviews.busy()) reviews.later.set(true);
@@ -88,8 +89,40 @@ export function ConversationInlineDecisionDock(props: ConversationInlineDecision
   };
 
   return (
-    <If when={inlineItems().length > 0}>
+    <If when={inlineItems().length > 0 || Boolean(settledReceipt())}>
       <View testID="conversation-inline-decision-dock" style={{ minWidth: 0 }}>
+        <If when={Boolean(settledReceipt())}>
+          {() => {
+            const entry = settledReceipt();
+            if (!entry) return null;
+            return (
+              <View
+                testID="review-receipt-dialog"
+                style={{
+                  borderRadius: RADIUS.panel,
+                  borderWidth: 1,
+                  borderColor: palette().border,
+                  backgroundColor: palette().canvas,
+                  paddingHorizontal: SPACE.lg,
+                  paddingVertical: SPACE.md,
+                  gap: SPACE.md,
+                  minWidth: 0,
+                }}
+              >
+                <PermissionApprovalCard
+                  request={entry.request}
+                  client={props.client}
+                  projectCwd={props.projectCwd}
+                  inline={true}
+                  shortcutsEnabled={shortcutsActive()}
+                  applyReceipt={entry.receipt}
+                  onDismissReceipt={() => reviews.dismissProposalReceipt()}
+                  onDecision={() => {}}
+                />
+              </View>
+            );
+          }}
+        </If>
         <Each of={inlineItems()} key={reviewKey}>
           {(entry) => {
             const item = entry();
@@ -169,6 +202,7 @@ export function ConversationInlineDecisionDock(props: ConversationInlineDecision
                     busy={reviews.busy()}
                     inline={true}
                     shortcutsEnabled={shortcutsActive()}
+                    applyReceipt={reviews.getProposalReceipt(item.requestId)}
                     headerTrailing={isContextual ? inlineHeaderTrailing : undefined}
                     onDecision={(id, decision) =>
                       reviews.submit(item, () => props.client.ops.approveAction(id, decision), {
