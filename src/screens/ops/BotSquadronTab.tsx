@@ -5,7 +5,7 @@ import type { CanonicalInsectId } from "../../assets/insects/registry";
 import type { BotSquadronMember, ModelInfo } from "../../client";
 import { language } from "../../i18n";
 import { BloubInsectAvatar, StatusChip, V2Button } from "../../primitives";
-import { palette, RADIUS, type InsectId } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY, type InsectId } from "../../theme";
 import { BotActivitySections } from "./BotActivitySections";
 import { BotAvatarPickerRow } from "./BotAvatarPickerRow";
 import { BotListRail } from "./BotListRail";
@@ -225,7 +225,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
   return (
     <View testID="ops-bots-tab" style={{ gap: 12 }}>
       <If when={props.bots.length === 0}>
-        <Text style={{ fontSize: 12, color: palette().inkSubtle, paddingVertical: 12 }}>
+        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, paddingVertical: SPACE.md }}>
           {opsT("botEmpty")}
         </Text>
       </If>
@@ -290,7 +290,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                         <View style={{ gap: 2, flex: 1, minWidth: 0 }}>
                           <Text
                             style={{
-                              fontSize: 16,
+                              fontSize: TYPOGRAPHY.fontSize.lg,
                               lineHeight: 22,
                               fontWeight: "600",
                               color: palette().ink,
@@ -300,7 +300,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                           >
                             {botDisplayName(bot())}
                           </Text>
-                          <Text style={{ fontSize: 12, color: palette().inkSubtle }}>
+                          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
                             {bot().role.replaceAll(/\bbots?\b/gi, zh() ? "助手" : "assistant")}
                           </Text>
                         </View>
@@ -322,14 +322,14 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                     </View>
 
                     <If when={Boolean(bot().progressText)}>
-                      <Text testID="ops-bot-progress-text" style={{ fontSize: 12.5, lineHeight: 18, color: palette().inkMuted }}>
+                      <Text testID="ops-bot-progress-text" style={{ fontSize: TYPOGRAPHY.fontSize.sm, lineHeight: 18, color: palette().inkMuted }}>
                         {bot().progressText}
                       </Text>
                     </If>
 
                     <If when={shouldShowBotHandoffQuote(bot().progressText, bot().handoffSummary)}>
-                      <View testID="ops-bot-handoff-quote" style={{ borderLeftWidth: 2, borderLeftColor: palette().borderStrong, paddingLeft: 10, paddingVertical: 2 }}>
-                        <Text style={{ fontSize: 11.5, lineHeight: 17, color: palette().inkSubtle }}>
+                      <View testID="ops-bot-handoff-quote" style={{ borderLeftWidth: 2, borderLeftColor: palette().borderStrong, paddingLeft: SPACE.mdOptical, paddingVertical: SPACE.xxs }}>
+                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 18, color: palette().inkSubtle }}>
                           {bot().handoffSummary ?? ""}
                         </Text>
                       </View>
@@ -342,8 +342,8 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                     </Each>
                     <BotAvatarPickerRow bot={bot()} onSaveAvatar={props.onSaveBotAvatar} onOpenAppearanceSettings={props.onOpenAppearanceSettings} />
 
-                    <View style={{ gap: 7, paddingTop: 10, borderTopWidth: 1, borderTopColor: palette().border }}>
-                      <Text style={{ fontSize: 11, fontWeight: "600", color: palette().inkSubtle }}>
+                    <View style={{ gap: SPACE.sm, paddingTop: SPACE.mdOptical, borderTopWidth: 1, borderTopColor: palette().border }}>
+                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().inkSubtle }}>
                         {opsT("botDocsHeading")}
                       </Text>
                       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>

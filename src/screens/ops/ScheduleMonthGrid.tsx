@@ -2,7 +2,7 @@ import { Text, View } from "nsh";
 import type { ScheduleEntry } from "../../client";
 import type { CalendarEventItem, CalendarItem, ReminderItem } from "../../client/protocol.generated";
 import { language } from "../../i18n";
-import { assistantTheme, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { assistantTheme, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { formatLocalDateKey, getCnDayInfo } from "./cn-holidays";
 import { calendarEventMatchesDay, eventTime, reminderMatchesDay } from "./ScheduleCalendar";
 
@@ -188,8 +188,8 @@ export function ScheduleMonthGrid(props: ScheduleMonthGridProps) {
                         <View
                           testID={`month-day-badge-${dateKey()}`}
                           style={{
-                            paddingHorizontal: 4,
-                            paddingVertical: 1,
+                            paddingHorizontal: SPACE.xs,
+                            paddingVertical: SPACE.xxs,
                             borderRadius: RADIUS.tag,
                             backgroundColor:
                               info().badge === "rest" ? palette().okSurface : palette().warnSurface,
@@ -223,8 +223,8 @@ export function ScheduleMonthGrid(props: ScheduleMonthGridProps) {
                             else props.onOpenCalendarItem(p.item);
                           }}
                           style={{
-                            paddingHorizontal: 5,
-                            paddingVertical: 2,
+                            paddingHorizontal: SPACE.smOptical,
+                            paddingVertical: SPACE.xxs,
                             borderRadius: RADIUS.tag,
                             backgroundColor:
                               pill().kind === "event"

@@ -4,7 +4,7 @@ import { Input } from "nsh/base";
 import type { DirectReview, DroneClient } from "../../client";
 import { language } from "../../i18n";
 import { EditorialModal, fieldStyle, inputFocusStyle, InlineBanner, V2Button } from "../../primitives";
-import { palette } from "../../theme";
+import { palette, SPACE, TYPOGRAPHY } from "../../theme";
 
 const copy = (zh: string, en: string) => (language() === "zh" ? zh : en);
 const control = () => fieldStyle({ tone: "surface" });
@@ -159,15 +159,15 @@ export function DirectTask(props: DirectTaskProps) {
           },
         ]}
       >
-        <Scroll style={{ maxHeight: 380 }} contentStyle={{ gap: 10 }}>
-          <Text style={{ color: palette().ink, fontSize: 13, lineHeight: 20 }}>
+        <Scroll style={{ maxHeight: 380 }} contentStyle={{ gap: SPACE.mdOptical }}>
+          <Text style={{ color: palette().ink, fontSize: TYPOGRAPHY.fontSize.sm, lineHeight: 20 }}>
             {copy(
               "该主机无调度器，任务将以你的账户直接在后台运行。命令可以访问根目录以外的文件。资源说明不构成限额。",
               "No scheduler. Commands run under your account and may access files outside the root. Resource notes are not limits.",
             )}
           </Text>
           <If when={!review()}>
-            <View style={{ gap: 9 }}>
+            <View style={{ gap: SPACE.sm }}>
               <Input focusVisibleStyle={inputFocusStyle()}
                 testID="direct-task-root-input"
                 style={control()}
@@ -207,12 +207,12 @@ export function DirectTask(props: DirectTaskProps) {
             </View>
           </If>
           <If when={!!review()}>
-            <Text style={{ color: palette().ink, fontSize: 13, fontFamily: "monospace", lineHeight: 21 }}>
+            <Text style={{ color: palette().ink, fontSize: TYPOGRAPHY.fontSize.sm, fontFamily: "monospace", lineHeight: 21 }}>
               {[
                 copy("根目录", "Root") + ": " + review()?.root,
                 copy("工作目录", "Working directory") + ": " + review()?.cwd,
-                copy("资源", "Resources") + ": " + (review()?.resources || "—"),
-                copy("结果", "Result") + ": " + (review()?.result || "—"),
+                copy("资源", "Resources") + ": " + (review()?.resources || copy("未提供", "None")),
+                copy("结果", "Result") + ": " + (review()?.result || copy("未提供", "None")),
                 "",
                 review()?.command,
               ].join("\n")}

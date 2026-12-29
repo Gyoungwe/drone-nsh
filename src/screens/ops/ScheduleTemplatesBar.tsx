@@ -2,7 +2,7 @@ import { effect, signal, Text, View } from "nsh";
 import type { ScheduleTemplate } from "../../client";
 import { language } from "../../i18n";
 import { InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
-import { assistantTheme, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { assistantTheme, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { formatRsiActionError } from "./rsi-audit-helpers";
 
 export interface ScheduleTemplatesBarProps {
@@ -89,14 +89,14 @@ export function ScheduleTemplatesBar(props: ScheduleTemplatesBarProps) {
                   borderWidth: 1,
                   borderColor: isEnabled() ? palette().accent : palette().border,
                   backgroundColor: palette().surface,
-                  paddingHorizontal: 14,
-                  paddingVertical: 11,
-                  gap: 8,
+                  paddingHorizontal: SPACE.lg,
+                  paddingVertical: SPACE.md,
+                  gap: SPACE.sm,
                 }}
               >
-                <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-                  <View style={{ flex: 1, minWidth: 240, gap: 4 }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
+                <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: SPACE.md, flexWrap: "wrap" }}>
+                  <View style={{ flex: 1, minWidth: 240, gap: SPACE.xs }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flexWrap: "wrap" }}>
                       <View style={{ width: 8, height: 8, borderRadius: RADIUS.pill, backgroundColor: insect().fill, borderWidth: 1, borderColor: insect().stroke }} />
                       <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
                         {tpl().title}
@@ -118,7 +118,7 @@ export function ScheduleTemplatesBar(props: ScheduleTemplatesBarProps) {
                     </If>
                   </View>
 
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flexWrap: "wrap" }}>
                     <If when={!isEnabled()}>
                       <V2Button
                         testID={`ops-template-enable-${tpl().id}`}

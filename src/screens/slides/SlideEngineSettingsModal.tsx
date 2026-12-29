@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import type { SlideRuntimeStatus, SlideTemplateInfo } from "../../client/protocol.generated";
 import { EditorialModal, StatusChip, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { st } from "./slide-strings";
 
 export interface SlideEngineSettingsModalProps {
@@ -38,7 +38,7 @@ export function SlideEngineSettingsModal(props: SlideEngineSettingsModalProps) {
             borderColor: palette().border,
           }}
         >
-          <View style={{ gap: 3 }}>
+          <View style={{ gap: SPACE.xs }}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
               {st("settings.version")}
             </Text>
@@ -67,7 +67,7 @@ export function SlideEngineSettingsModal(props: SlideEngineSettingsModalProps) {
           </V2Button>
         </View>
 
-        <View style={{ gap: 8, borderTopWidth: 1, borderTopColor: palette().border, paddingTop: 14 }}>
+        <View style={{ gap: SPACE.sm, borderTopWidth: 1, borderTopColor: palette().border, paddingTop: SPACE.md }}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
               {st("settings.templatesTitle")}
@@ -99,7 +99,7 @@ export function SlideEngineSettingsModal(props: SlideEngineSettingsModalProps) {
                     }}
                   >
                     <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().ink }}>{tpl().name}</Text>
-                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: "monospace", color: palette().inkSubtle }}>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: "monospace", color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                       {`${Math.max(1, Math.round(tpl().sizeBytes / 1024))} KB`}
                     </Text>
                   </View>

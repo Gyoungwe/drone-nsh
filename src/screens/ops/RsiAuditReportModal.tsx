@@ -2,7 +2,7 @@ import { effect, Scroll, signal, Text, View } from "nsh";
 import type { DroneClient, RsiAuditReport, RsiProposalCard as RsiProposalCardModel } from "../../client";
 import { language } from "../../i18n";
 import { EditorialModal, Fold, InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { buildRsiApplyPayload, formatRsiActionError, formatRsiProposalError } from "./rsi-audit-helpers";
 import { formatSchedulePastTime } from "./schedule-format";
 import { RsiProposalCard, type ProposalActionError } from "./RsiProposalCard";
@@ -236,7 +236,7 @@ export function RsiAuditReportModal(props: RsiAuditReportModalProps) {
 
       <If when={!loading() && report() !== null}>
         <Scroll style={{ maxHeight: 540 }}>
-          <View style={{ gap: 14, paddingBottom: 6 }}>
+          <View style={{ gap: SPACE.md, paddingBottom: SPACE.smOptical }}>
             <View testID="rsi-health-snapshot" style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
               {renderMetric("rsi-metric-sessions", zh() ? "本周巡检会话" : "Sessions", `${report()!.health.scannedSessions}`, zh() ? `近 ${report()!.health.windowDays} 天共 ${report()!.health.totalSessionsInWindow}` : `of ${report()!.health.totalSessionsInWindow}`)}
               {renderMetric("rsi-metric-anomalies", zh() ? "异常簇数" : "Anomaly Clusters", `${anomalyClusterCount()}`)}
@@ -254,7 +254,7 @@ export function RsiAuditReportModal(props: RsiAuditReportModalProps) {
               <InlineBanner
                 testID="rsi-empty-week-banner"
                 tone="info"
-                title={report()!.skipReason || (zh() ? "本周无新增会话或人工纠偏，已触发空周短路（0 Token 消耗）。" : "No new sessions or manual overrides this week — skipped with 0 tokens.")}
+                title={report()!.skipReason || (zh() ? "本周无新增会话或人工纠偏，已触发空周短路（0 Token 消耗）。" : "No new sessions or manual overrides this week; skipped with 0 tokens.")}
               />
             </If>
 

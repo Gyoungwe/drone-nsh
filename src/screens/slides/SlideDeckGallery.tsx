@@ -14,7 +14,7 @@ import {
   UiIcon,
   V2Button,
 } from "../../primitives";
-import { editorialTitleStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { editorialTitleStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { SlideEngineSettingsModal } from "./SlideEngineSettingsModal";
 import { st } from "./slide-strings";
 
@@ -97,15 +97,15 @@ export function SlideDeckGallery(props: SlideDeckGalleryProps) {
           flexWrap: "wrap",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: 12,
-          paddingHorizontal: 24,
-          paddingTop: 20,
-          paddingBottom: 14,
+          gap: SPACE.md,
+          paddingHorizontal: SPACE.xxl,
+          paddingTop: SPACE.xl,
+          paddingBottom: SPACE.lg,
           borderBottomWidth: 1,
           borderBottomColor: palette().border,
         }}
       >
-        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 14 }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.md }}>
           <Text testID="slide-gallery-title" style={{ ...editorialTitleStyle("title"), color: palette().ink }}>
             {st("studio.title")}
           </Text>
@@ -185,17 +185,18 @@ export function SlideDeckGallery(props: SlideDeckGalleryProps) {
                       borderColor: palette().border,
                       borderRadius: RADIUS.panel,
                       overflow: "hidden",
+                      justifyContent: "space-between",
                     }}
                   >
                     <PressableRow
                       testID={`slide-deck-open-${deck().id}`}
                       onPress={() => props.onOpenDeck(deck().id)}
-                      style={{ padding: 0, borderRadius: 0, flexDirection: "column", alignItems: "stretch" }}
+                      style={{ padding: 0, borderRadius: 0, flexDirection: "column", alignItems: "stretch", flexGrow: 1 }}
                     >
                       <View
                         style={{
                           width: "100%",
-                          height: 146,
+                          height: 144,
                           backgroundColor: cover() ? palette().canvas : palette().surfaceSubtle,
                           borderBottomWidth: 1,
                           borderBottomColor: palette().border,
@@ -207,9 +208,16 @@ export function SlideDeckGallery(props: SlideDeckGalleryProps) {
                         <If
                           when={Boolean(cover())}
                           else={
-                            <View style={{ alignItems: "center", gap: 6 }}>
+                            <View style={{ alignItems: "center", gap: SPACE.smOptical }}>
                               <UiIcon name="presentation" size={24} color={palette().inkSubtle} strokeWidth={1.5} />
-                              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: "monospace", color: palette().inkSubtle }}>
+                              <Text
+                                style={{
+                                  fontSize: TYPOGRAPHY.fontSize.xs,
+                                  fontFamily: "monospace",
+                                  color: palette().inkSubtle,
+                                  fontVariant: [...TYPOGRAPHY.tabularNums],
+                                }}
+                              >
                                 {deck().aspectRatio}
                               </Text>
                             </View>
@@ -222,76 +230,121 @@ export function SlideDeckGallery(props: SlideDeckGalleryProps) {
                           />
                         </If>
                       </View>
-                      <View style={{ padding: 14, gap: 8 }}>
+
+                      <View style={{ padding: SPACE.md, gap: SPACE.sm }}>
+                        {/* Band 1: micro category icon + aspect ratio | quiet RADIUS.tag binding tag */}
+                        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs, flexShrink: 0 }}>
+                            <UiIcon name="presentation" size={12} color={palette().inkSubtle} strokeWidth={1.6} />
+                            <Text
+                              style={{
+                                fontSize: TYPOGRAPHY.fontSize.dense,
+                                fontFamily: "monospace",
+                                color: palette().inkSubtle,
+                                fontVariant: [...TYPOGRAPHY.tabularNums],
+                              }}
+                            >
+                              {deck().aspectRatio}
+                            </Text>
+                          </View>
+                          <MetaTag truncate tone={deck().bindingMode === "project-bound" ? "accent" : "default"}>
+                            {badgeText()}
+                          </MetaTag>
+                        </View>
+
+                        {/* Band 2: crisp deck title */}
                         <Text
                           style={{
                             fontSize: TYPOGRAPHY.fontSize.md,
+                            lineHeight: 20,
                             fontWeight: "600",
                             color: palette().ink,
-                            numberOfLines: 1,
+                            numberOfLines: 2,
+                            textOverflow: "ellipsis",
                           }}
                         >
                           {deck().title}
                         </Text>
-                        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-                          <MetaTag tone={deck().bindingMode === "project-bound" ? "accent" : "default"}>
-                            {badgeText()}
-                          </MetaTag>
-                          <If when={typeof count() === "number"}>
-                            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
-                              {st("gallery.pagesCount", { count: count() ?? 0 })}
-                            </Text>
-                          </If>
-                          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
-                            {formatRelativeTime(deck().updatedAt)}
-                          </Text>
-                        </View>
                       </View>
                     </PressableRow>
 
+                    {/* Band 3: bottom 1px hairline + tabular page count & timestamp | quick actions */}
                     <View
                       style={{
                         flexDirection: "row",
                         alignItems: "center",
-                        justifyContent: "flex-end",
-                        gap: 4,
-                        paddingHorizontal: 10,
-                        paddingBottom: 10,
+                        justifyContent: "space-between",
+                        gap: SPACE.sm,
+                        paddingHorizontal: SPACE.md,
+                        paddingVertical: SPACE.sm,
+                        borderTopWidth: 1,
+                        borderTopColor: palette().border,
                       }}
                     >
-                      <V2Button
-                        testID={`slide-deck-rename-${deck().id}`}
-                        variant="ghost"
-                        size="xs"
-                        iconOnly
-                        accessibilityLabel={st("gallery.rename")}
-                        onPress={() => {
-                          renameDraft.set(deck().title);
-                          renameTarget.set(deck());
-                        }}
-                      >
-                        <UiIcon name="pencil" size={13} color={palette().inkMuted} />
-                      </V2Button>
-                      <V2Button
-                        testID={`slide-deck-reveal-${deck().id}`}
-                        variant="ghost"
-                        size="xs"
-                        iconOnly
-                        accessibilityLabel={st("gallery.reveal")}
-                        onPress={() => props.onRevealDeck(deck().id)}
-                      >
-                        <UiIcon name="folder-open" size={13} color={palette().inkMuted} />
-                      </V2Button>
-                      <V2Button
-                        testID={`slide-deck-archive-${deck().id}`}
-                        variant="ghost"
-                        size="xs"
-                        iconOnly
-                        accessibilityLabel={st("gallery.delete")}
-                        onPress={() => void props.onArchiveDeck(deck().id)}
-                      >
-                        <UiIcon name="archive" size={13} color={palette().inkMuted} />
-                      </V2Button>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flex: 1, minWidth: 0 }}>
+                        <If when={typeof count() === "number"}>
+                          <Text
+                            testID={`slide-deck-pages-${deck().id}`}
+                            style={{
+                              fontSize: TYPOGRAPHY.fontSize.dense,
+                              color: palette().inkSubtle,
+                              fontVariant: [...TYPOGRAPHY.tabularNums],
+                              flexShrink: 0,
+                            }}
+                          >
+                            {st("gallery.pagesCount", { count: count() ?? 0 })}
+                          </Text>
+                        </If>
+                        <Text
+                          testID={`slide-deck-updated-${deck().id}`}
+                          style={{
+                            fontSize: TYPOGRAPHY.fontSize.dense,
+                            color: palette().inkSubtle,
+                            fontVariant: [...TYPOGRAPHY.tabularNums],
+                            flexShrink: 1,
+                            numberOfLines: 1,
+                            textOverflow: "ellipsis",
+                          }}
+                        >
+                          {formatRelativeTime(deck().updatedAt)}
+                        </Text>
+                      </View>
+
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs, flexShrink: 0 }}>
+                        <V2Button
+                          testID={`slide-deck-rename-${deck().id}`}
+                          variant="ghost"
+                          size="xs"
+                          iconOnly
+                          accessibilityLabel={st("gallery.rename")}
+                          onPress={() => {
+                            renameDraft.set(deck().title);
+                            renameTarget.set(deck());
+                          }}
+                        >
+                          <UiIcon name="pencil" size={13} color={palette().inkMuted} />
+                        </V2Button>
+                        <V2Button
+                          testID={`slide-deck-reveal-${deck().id}`}
+                          variant="ghost"
+                          size="xs"
+                          iconOnly
+                          accessibilityLabel={st("gallery.reveal")}
+                          onPress={() => props.onRevealDeck(deck().id)}
+                        >
+                          <UiIcon name="folder-open" size={13} color={palette().inkMuted} />
+                        </V2Button>
+                        <V2Button
+                          testID={`slide-deck-archive-${deck().id}`}
+                          variant="ghost"
+                          size="xs"
+                          iconOnly
+                          accessibilityLabel={st("gallery.delete")}
+                          onPress={() => void props.onArchiveDeck(deck().id)}
+                        >
+                          <UiIcon name="archive" size={13} color={palette().inkMuted} />
+                        </V2Button>
+                      </View>
                     </View>
                   </View>
                 );

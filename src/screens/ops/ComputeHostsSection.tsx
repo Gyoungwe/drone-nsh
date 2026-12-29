@@ -187,7 +187,7 @@ export function ComputeHostsSection(props: ComputeHostsSectionProps) {
                     <View style={{ flex: 1, minWidth: 200, gap: SPACE.xxs }}>
                       <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flexWrap: "wrap" }}>
                         <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>{host().label}</Text>
-                        <MetaTag>{host().scheduler.toUpperCase()}</MetaTag>
+                        <MetaTag>{host().scheduler === "ssh" ? "SSH" : "Slurm"}</MetaTag>
                       </View>
                       <Text testID={`ops-host-meta-${host().id}`} style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontFamily: "monospace", color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
                         {formatHostCompactMeta(extHost(), zh())}

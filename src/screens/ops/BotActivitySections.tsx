@@ -2,7 +2,7 @@ import { signal, Text, View } from "nsh";
 import type { BotHandoffRecord, BotRunRecord } from "../../client";
 import { language } from "../../i18n";
 import { Fold, MetaTag, StatusChip, type StatusTone } from "../../primitives";
-import { assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
+import { assistantTheme, palette, RADIUS, SPACE, TYPOGRAPHY, type InsectId } from "../../theme";
 import { opsT } from "./strings";
 
 const KNOWN_INSECTS = new Set<InsectId>(["bee", "dragonfly", "beetle", "mantis", "ant"]);
@@ -106,24 +106,24 @@ export function BotActivitySections(props: {
 
   return (
     <View style={{ gap: 16 }}>
-      {/* Recent Runs — Paper Light single-layer hairline section */}
-      <View testID="ops-bot-runs-card" style={{ gap: 8 }}>
+      {/* Recent Runs: Paper Light single-layer hairline section */}
+      <View testID="ops-bot-runs-card" style={{ gap: SPACE.sm }}>
         <View
           style={{
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "space-between",
-            paddingBottom: 6,
+            paddingBottom: SPACE.smOptical,
             borderBottomWidth: 1,
             borderBottomColor: palette().border,
           }}
         >
-          <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>
             {opsT("botRunsHeading")}
           </Text>
           <Text
             style={{
-              fontSize: 11,
+              fontSize: TYPOGRAPHY.fontSize.dense,
               color: palette().inkSubtle,
               fontVariant: [...TYPOGRAPHY.tabularNums],
             }}
@@ -135,7 +135,7 @@ export function BotActivitySections(props: {
         <If when={props.runs.length === 0}>
           <Text
             testID="ops-bot-runs-empty"
-            style={{ fontSize: 12, color: palette().inkSubtle, paddingVertical: 6 }}
+            style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, paddingVertical: SPACE.smOptical }}
           >
             {opsT("botRunsEmpty")}
           </Text>
@@ -167,9 +167,9 @@ export function BotActivitySections(props: {
                   <View
                     testID={`ops-bot-run-${run().id}`}
                     style={{
-                      paddingHorizontal: 12,
-                      paddingVertical: 9,
-                      gap: 4,
+                      paddingHorizontal: SPACE.md,
+                      paddingVertical: SPACE.mdOptical,
+                      gap: SPACE.xs,
                       borderTopWidth: idx() === 0 ? 0 : 1,
                       borderTopColor: palette().border,
                     }}
@@ -179,11 +179,11 @@ export function BotActivitySections(props: {
                         flexDirection: "row",
                         alignItems: "center",
                         justifyContent: "space-between",
-                        gap: 8,
+                        gap: SPACE.sm,
                         flexWrap: "wrap",
                       }}
                     >
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 7, flex: 1, minWidth: 160 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flex: 1, minWidth: 160 }}>
                         <StatusChip testID={`ops-bot-run-status-${run().id}`} tone={st().tone}>
                           {st().label}
                         </StatusChip>
@@ -201,7 +201,7 @@ export function BotActivitySections(props: {
                       <If when={Boolean(timeMeta())}>
                         <Text
                           style={{
-                            fontSize: 11,
+                            fontSize: TYPOGRAPHY.fontSize.dense,
                             color: palette().inkSubtle,
                             fontVariant: [...TYPOGRAPHY.tabularNums],
                           }}
@@ -223,24 +223,24 @@ export function BotActivitySections(props: {
         </If>
       </View>
 
-      {/* Assistant Handoffs — clickable expand/collapse summary */}
-      <View testID="ops-bot-handoffs-card" style={{ gap: 8 }}>
+      {/* Assistant Handoffs: clickable expand/collapse summary */}
+      <View testID="ops-bot-handoffs-card" style={{ gap: SPACE.sm }}>
         <View
           style={{
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "space-between",
-            paddingBottom: 6,
+            paddingBottom: SPACE.smOptical,
             borderBottomWidth: 1,
             borderBottomColor: palette().border,
           }}
         >
-          <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>
             {opsT("botHandoffsHeading")}
           </Text>
           <Text
             style={{
-              fontSize: 11,
+              fontSize: TYPOGRAPHY.fontSize.dense,
               color: palette().inkSubtle,
               fontVariant: [...TYPOGRAPHY.tabularNums],
             }}
@@ -252,7 +252,7 @@ export function BotActivitySections(props: {
         <If when={props.handoffs.length === 0}>
           <Text
             testID="ops-bot-handoffs-empty"
-            style={{ fontSize: 12, color: palette().inkSubtle, paddingVertical: 6 }}
+            style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, paddingVertical: SPACE.smOptical }}
           >
             {opsT("botHandoffsEmpty")}
           </Text>
@@ -352,7 +352,7 @@ export function BotActivitySections(props: {
                           <If when={Boolean(timeText())}>
                             <Text
                               style={{
-                                fontSize: 11,
+                                fontSize: TYPOGRAPHY.fontSize.dense,
                                 color: palette().inkSubtle,
                                 fontVariant: [...TYPOGRAPHY.tabularNums],
                               }}
@@ -366,13 +366,13 @@ export function BotActivitySections(props: {
                       <View
                         testID={`ops-bot-handoff-detail-${ho().id}`}
                         style={{
-                          paddingHorizontal: 14,
-                          paddingBottom: 6,
-                          paddingTop: 2,
-                          gap: 4,
+                          paddingHorizontal: SPACE.md,
+                          paddingBottom: SPACE.smOptical,
+                          paddingTop: SPACE.xxs,
+                          gap: SPACE.xs,
                         }}
                       >
-                        <Text style={{ fontSize: 12, lineHeight: 18, color: palette().ink }}>
+                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 18, color: palette().ink }}>
                           {ho().summary || (zh() ? "暂无更多交接摘要" : "No additional handoff summary.")}
                         </Text>
                       </View>

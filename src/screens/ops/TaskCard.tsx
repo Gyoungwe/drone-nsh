@@ -3,7 +3,7 @@ import type { ComputeJob, DroneClient } from "../../client";
 import { language } from "../../i18n";
 import { HorizonStreamBar } from "../../motion";
 import { CopyActionButton, Fold, InlineBanner, MetaTag, StatusChip, type StatusTone, UiIcon, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { sharedClock, useJobOutput, useSharedClockNow } from "./shared-clock";
 import { opsT } from "./strings";
 
@@ -32,8 +32,8 @@ const missing = () => (zh() ? "未提供" : "Not provided");
 const active = (job: ComputeJob) => job.state === "running" || job.state === "queued";
 const host = (job: ComputeJob, label?: string) =>
   job.hostId === "local" ? (zh() ? "本机" : "Local") : (label || job.hostId);
-const mono = () => ({ fontFamily: "monospace", fontSize: 12, lineHeight: 18, color: palette().ink });
-const labelStyle = () => ({ fontSize: 11, fontWeight: "600" as const, color: palette().inkSubtle });
+const mono = () => ({ fontFamily: "monospace", fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 18, color: palette().ink });
+const labelStyle = () => ({ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600" as const, color: palette().inkSubtle });
 const wellStyle = () => ({
   borderRadius: RADIUS.control,
   borderWidth: 1,
@@ -120,7 +120,7 @@ function TaskDetails(props: Props & { expanded: boolean; visible: boolean }) {
       style={{ borderTopWidth: 1, borderTopColor: palette().border, paddingTop: 10, gap: 10 }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-        <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkMuted, flex: 1 }}>
+        <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontFamily: "monospace", color: palette().inkMuted, flex: 1 }}>
           {host(props.job, props.hostLabel) + "  ·  " + (props.job.cwd ?? missing())}
         </Text>
         <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
@@ -241,18 +241,18 @@ export function TaskCard(props: Props) {
               borderTopWidth: props.divided ? 1 : 0,
               borderTopColor: palette().border,
               backgroundColor: palette().surface,
-              paddingHorizontal: 14,
-              paddingVertical: 11,
-              gap: 8,
+              paddingHorizontal: SPACE.md,
+              paddingVertical: SPACE.mdOptical,
+              gap: SPACE.sm,
             }
           : {
               borderRadius: RADIUS.overlay,
               borderWidth: 1,
               borderColor: active(props.job) ? palette().borderStrong : palette().border,
               backgroundColor: palette().surface,
-              paddingHorizontal: 12,
-              paddingVertical: 10,
-              gap: 8,
+              paddingHorizontal: SPACE.md,
+              paddingVertical: SPACE.mdOptical,
+              gap: SPACE.sm,
             }
       }
     >
@@ -266,12 +266,12 @@ export function TaskCard(props: Props) {
         triggerTestID={"ops-job-log-btn-" + props.job.id}
         contentStyle={{ paddingTop: 0 }}
         header={
-          <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 7, minWidth: 0 }}>
+          <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: SPACE.sm, minWidth: 0 }}>
             <StatusChip tone={state(props.job)[0]}>{state(props.job)[1]}</StatusChip>
             <Text
               style={{
                 flex: 1,
-                fontSize: 12,
+                fontSize: TYPOGRAPHY.fontSize.xs,
                 fontWeight: "600",
                 color: palette().ink,
                 numberOfLines: 1,
@@ -284,19 +284,19 @@ export function TaskCard(props: Props) {
           </View>
         }
         trailing={
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 0 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flexShrink: 0 }}>
             <If when={pct() !== null}>
-              <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontFamily: "monospace", color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                 {pct() ?? ""}
               </Text>
             </If>
-            <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontFamily: "monospace", color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
               {elapsed(props.job, now())}
             </Text>
             <If when={exitText() !== null}>
               <Text
                 style={{
-                  fontSize: 11,
+                  fontSize: TYPOGRAPHY.fontSize.dense,
                   fontFamily: "monospace",
                   color: props.job.exitCode === 0 ? palette().inkSubtle : palette().destructive,
                   fontVariant: [...TYPOGRAPHY.tabularNums],
