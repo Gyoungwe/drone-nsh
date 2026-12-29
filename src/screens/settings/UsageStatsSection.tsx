@@ -298,7 +298,7 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
 
       <If when={!unsupported()}>
         <SlidingTabPanel tabKey={range()} style={{ gap: SPACE.lg }}>
-        {/* Row 1: 2x3 KPI + 7d Dual-Axis Bar Chart + 12w Compact Heatmap */}
+        {/* Row 1: 4 Subtracted Single-KPI Cards + 7d Dual-Axis Bar Chart + 12w Compact Heatmap */}
         <UsageBentoRow1
           report={report()}
           pending={loading() && report() !== null}
@@ -354,7 +354,7 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
         size="sm"
         testID="usage-reset-confirm-modal"
         footer={
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: SPACE.sm }}>
             <V2Button
               testID="usage-reset-cancel-btn"
               variant="ghost"

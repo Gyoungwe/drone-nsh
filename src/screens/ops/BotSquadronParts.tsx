@@ -5,7 +5,7 @@ import { modelOptions } from "../../client/model-options";
 import { language } from "../../i18n";
 import { fieldStyle, inputFocusStyle, InlineBanner, Select, UiIcon, V2Button } from "../../primitives";
 import { textStats } from "../../text";
-import { palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY, type InsectId } from "../../theme";
 import { openSafePreviewLink, sanitizeBotDocPreviewMarkdown } from "./doc-preview";
 import { opsT } from "./strings";
 
@@ -102,9 +102,9 @@ export function BotDocLinkButton(props: {
       style={{
         flexDirection: "row",
         alignItems: "center",
-        gap: 7,
-        paddingHorizontal: 10,
-        paddingVertical: 7,
+        gap: SPACE.smOptical,
+        paddingHorizontal: SPACE.mdOptical,
+        paddingVertical: SPACE.smOptical,
         borderRadius: RADIUS.control,
         borderWidth: 1,
         borderColor: props.active ? palette().ink : palette().border,

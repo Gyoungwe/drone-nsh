@@ -142,7 +142,7 @@ export function ResourceMcpMasterDetail(props: ResourceMcpMasterDetailProps) {
       header={
         <ShelfListHeader
           testID="resources-mcp-header"
-          label={zh() ? "MCP 服务器" : "MCP SERVERS"}
+          label={zh() ? "MCP 服务器" : "MCP servers"}
           count={servers().length}
           trailing={
             props.onOpenDiscovery ? (
@@ -207,7 +207,7 @@ export function ResourceMcpMasterDetail(props: ResourceMcpMasterDetailProps) {
         <View testID="settings-tab-connections" style={{ paddingTop: 4, gap: 2 }}>
           <ShelfListHeader
             testID="resources-mcp-connectors-header"
-            label={zh() ? "已配置连接器" : "CONFIGURED CONNECTORS"}
+            label={zh() ? "已配置连接器" : "Configured connectors"}
             count={connectors().length}
             topGap={true}
           />

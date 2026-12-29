@@ -1,7 +1,7 @@
 import { effect, signal, Text, View } from "nsh";
 import { RevealCard } from "../../motion";
 import { CloseButton, MetaTag, V2Button } from "../../primitives";
-import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, surfaceProps, TYPOGRAPHY } from "../../theme";
 import {
   healthRoleLabel,
   type KnowledgeGraphNodePayload,
@@ -74,12 +74,12 @@ export function GraphFocusCard(props: GraphFocusCardProps) {
             borderRadius: RADIUS.panel,
             borderWidth: 1,
             borderColor: palette().borderStrong,
-            padding: 12,
-            gap: 7,
+            padding: SPACE.md,
+            gap: SPACE.sm,
           }}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flex: 1, minWidth: 0 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.smOptical }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flex: 1, minWidth: 0 }}>
               <View style={{ width: 7, height: 7, borderRadius: RADIUS.pill, backgroundColor: roleColor() }} />
               <Text style={{ fontSize: 11, fontWeight: "600", color: roleColor(), numberOfLines: 1 }}>
                 {roleText()}

@@ -1,5 +1,5 @@
 import { signal } from "nsh";
-import { accentSoft, FONT_SCALE, palette, RADIUS, scaledFontSize } from "../../theme";
+import { accentSoft, FONT_SCALE, palette, RADIUS, scaledFontSize, SPACE } from "../../theme";
 import { isTerminalPanelKey } from "../terminal/terminal-panes";
 
 export type PaneTabVariant = "capsule" | "dock-single" | "dock-multi";
@@ -150,8 +150,8 @@ export function resolveDockTabVisual(input: DockTabVisualInput): DockTabVisualSp
     const iconColor = hovered || groupFocused ? p.inkMuted : p.inkSubtle;
     return {
       height: DOCK_TAB_SINGLE_HEIGHT,
-      paddingLeft: symmetricLeadingSpacer ? 6 : 8,
-      paddingRight: symmetricLeadingSpacer ? 6 : closable ? 4 : 8,
+      paddingLeft: symmetricLeadingSpacer ? SPACE.smOptical : SPACE.sm,
+      paddingRight: symmetricLeadingSpacer ? SPACE.smOptical : closable ? SPACE.xs : SPACE.sm,
       borderRadius: DOCK_TAB_RADIUS,
       borderWidth: 0,
       borderColor: "transparent",
@@ -197,8 +197,8 @@ export function resolveDockTabVisual(input: DockTabVisualInput): DockTabVisualSp
 
   return {
     height: DOCK_TAB_MULTI_HEIGHT,
-    paddingLeft: 9,
-    paddingRight: closable ? 4 : 9,
+    paddingLeft: SPACE.mdOptical,
+    paddingRight: closable ? SPACE.xs : SPACE.mdOptical,
     borderRadius: DOCK_TAB_RADIUS,
     borderWidth: 0,
     borderColor: "transparent",

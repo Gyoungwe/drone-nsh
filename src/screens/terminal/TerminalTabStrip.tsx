@@ -3,7 +3,7 @@ import { signal, Text, View } from "nsh";
 import { Popover } from "nsh/base";
 import type { ComputeHost } from "../../client/types";
 import { CloseButton, ContextMenu, menuPopupStyle, PressableRow, UiIcon, type ContextMenuItemSpec } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { PaneTabCapsule } from "../shell/PaneTabCapsule";
 import { sessionDragSourceProps } from "../shell/session-split-drag";
 import { terminalDragId } from "./terminal-panes";
@@ -15,7 +15,7 @@ function GhostAction(props: { readonly testID: string; readonly label: string; r
       testID={props.testID}
       disablePressOffset
       onPress={props.onPress}
-      style={{ flexDirection: "row", alignItems: "center", gap: 3, paddingHorizontal: 8, height: 22, justifyContent: "center", backgroundColor: "transparent" }}
+      style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs, paddingHorizontal: SPACE.sm, height: 22, justifyContent: "center", backgroundColor: "transparent" }}
     >
       <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted }}>{props.label}</Text>
       <UiIcon name="chevron-down" size={11} color={palette().inkSubtle} strokeWidth={1.8} />
@@ -111,7 +111,7 @@ export function TerminalTabStrip(props: {
           <View testID="terminal-ssh-menu" style={{ gap: 2 }}>
             <Each of={props.computeHosts ?? []} key={(h) => h.id}>
               {(host) => (
-                <PressableRow testID={`terminal-ssh-host-${host().id}`} radius={RADIUS.tag} onPress={() => { sshMenuOpen.set(false); props.ctrl.openSshTab(host()); }} style={{ paddingHorizontal: 8, paddingVertical: 5 }}>
+                <PressableRow testID={`terminal-ssh-host-${host().id}`} radius={RADIUS.tag} onPress={() => { sshMenuOpen.set(false); props.ctrl.openSshTab(host()); }} style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.smOptical }}>
                   <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink }}>{`${host().label || host().address} (${host().address})`}</Text>
                 </PressableRow>
               )}

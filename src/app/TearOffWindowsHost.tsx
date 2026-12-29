@@ -13,7 +13,7 @@ import {
   type WindowId,
   type WorkbenchWindowRegistry,
 } from "../screens/shell/workbench-window-registry";
-import { palette, RADIUS, scaledFontSize, surfaceProps } from "../theme";
+import { palette, RADIUS, scaledFontSize, SPACE, surfaceProps, TYPOGRAPHY } from "../theme";
 import { SecondaryWindowDockPane } from "./SecondaryWindowDockPane";
 import { saveDirtyPanels, UnsavedCloseDialog } from "./UnsavedCloseDialog";
 
@@ -163,7 +163,7 @@ function SecondaryWindowShell(props: {
             {props.record.title}
           </Text>
           <If when={dirtyCount() > 0}>
-            <Text testID={`secondary-dirty-badge-${props.record.id}`} style={{ fontSize: 11, color: palette().primary }}>
+            <Text testID={`secondary-dirty-badge-${props.record.id}`} style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().primary, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
               {isZh() ? `${dirtyCount()} 项未保存` : `${dirtyCount()} unsaved`}
             </Text>
           </If>
@@ -177,16 +177,16 @@ function SecondaryWindowShell(props: {
             style={{
               flexDirection: "row",
               alignItems: "center",
-              gap: 4,
-              paddingHorizontal: 8,
-              paddingVertical: 3,
+              gap: SPACE.xs,
+              paddingHorizontal: SPACE.sm,
+              paddingVertical: SPACE.xs,
               borderRadius: RADIUS.tag,
               backgroundColor: "transparent",
             }}
             hoverStyle={{ backgroundColor: palette().surfaceHover }}
           >
             <UiIcon name="panel-left" size={11} color={palette().inkMuted} strokeWidth={1.7} />
-            <Text style={{ fontSize: 11, color: palette().inkMuted }}>{isZh() ? "归位主窗" : "Dock Back"}</Text>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted }}>{isZh() ? "归位主窗" : "Dock Back"}</Text>
           </Button>
           <CloseButton
             testID={`secondary-header-close-${props.record.id}`}

@@ -2,7 +2,7 @@ import { Text, View } from "nsh";
 import type { KnowledgeNode } from "../../client";
 import { language } from "../../i18n";
 import { PressableRow, UiIcon, V2Button } from "../../primitives";
-import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { kt } from "./strings";
 
 export interface KnowledgeWelcomeEmptyProps {
@@ -62,10 +62,10 @@ export function KnowledgeWelcomeEmpty(props: KnowledgeWelcomeEmptyProps) {
     <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 20 }}>
       <View
         testID="knowledge-welcome-empty"
-        style={{ ...surfaceProps("card"), width: "100%", maxWidth: 440, borderRadius: RADIUS.panel, borderWidth: 1, padding: 20, gap: 14 }}
+        style={{ ...surfaceProps("card"), width: "100%", maxWidth: 440, borderRadius: RADIUS.panel, borderWidth: 1, padding: SPACE.xl, gap: SPACE.lg }}
       >
-        <View style={{ gap: 4 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+        <View style={{ gap: SPACE.xs }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm }}>
             <UiIcon name="book-open" size={15} color={palette().inkMuted} strokeWidth={1.6} />
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "600", color: palette().ink }}>
               {isZh() ? "研究知识与笔记" : "Research Notes & Knowledge"}
@@ -101,7 +101,7 @@ export function KnowledgeWelcomeEmpty(props: KnowledgeWelcomeEmptyProps) {
                     paddingHorizontal: 10, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: palette().border,
                   }}
                 >
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 7, flex: 1, minWidth: 0 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flex: 1, minWidth: 0 }}>
                     <UiIcon name="file-text" size={13} color={palette().inkSubtle} strokeWidth={1.6} />
                     <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "500", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
                       {item().title}

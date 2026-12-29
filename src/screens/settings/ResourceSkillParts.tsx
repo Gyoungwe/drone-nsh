@@ -14,7 +14,7 @@ import { settingsT } from "./strings";
 /** Inline skill preview, used only when no host inspector takes `onPreviewSkill` (e.g. harnesses). */
 export function SkillInlinePreview(props: { readonly skill: SkillCatalogEntry; readonly onClose: () => void }) {
   return (
-    <View testID="settings-skill-preview" style={{ ...settingsCardStyle(), padding: 14, gap: 8 }}>
+    <View testID="settings-skill-preview" style={{ ...settingsCardStyle(), padding: 16, gap: 8 }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1, minWidth: 0 }}>
           <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>{props.skill.name}</Text>

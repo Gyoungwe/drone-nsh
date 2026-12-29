@@ -4,7 +4,7 @@ import type { LiteratureRecord } from "../../client";
 import { literatureDragSourceProps } from "../../lib/literature-drag";
 import { Checkbox, MetaTag, SCROLL_AREA_BAR, StatusChip, V2Button } from "../../primitives";
 import { LiteratureEmptyState } from "./LiteratureEmptyState";
-import { BOOK_SPINE_COLORS, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { BOOK_SPINE_COLORS, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { formatPaperYear } from "./bibtex";
 import { chunkBookshelfRows, resolveBookshelfColumns, type PaperShelfRow } from "./bookshelf-rows";
 import { toLiteratureDragPayload } from "./drag-payload";
@@ -106,10 +106,10 @@ export function LiteratureBookshelf(props: LiteratureBookshelfProps) {
           estimatedItemSize={228}
           scrollbar={false}
           style={{ flex: 1, width: "100%", minWidth: 0, minHeight: 0 }}
-          contentStyle={{ gap: 12, paddingRight: SCROLL_AREA_BAR.gutterRight, paddingBottom: 16 }}
+          contentStyle={{ gap: SPACE.md, paddingRight: SCROLL_AREA_BAR.gutterRight, paddingBottom: SPACE.lg }}
         >
           {(row) => (
-            <View testID={`lit-shelf-row-${row().key}`} style={{ flexDirection: "row", gap: 12 }}>
+            <View testID={`lit-shelf-row-${row().key}`} style={{ flexDirection: "row", gap: SPACE.md }}>
               <Each of={row().items} key={(rec) => rec.id}>
                 {(rec) => {
                   const selected = () => rec().id === props.selectedId;
@@ -132,18 +132,18 @@ export function LiteratureBookshelf(props: LiteratureBookshelfProps) {
                         overflow: "hidden",
                       }}
                     >
-                      <View style={{ flex: 1, padding: 14, gap: 10, justifyContent: "space-between" }}>
-                        <View style={{ gap: 8 }}>
-                          {/* Top meta row: Checkbox + 6px soft category dot + Journal + Year + Verification */}
+                      <View style={{ flex: 1, padding: SPACE.lg, gap: SPACE.mdOptical, justifyContent: "space-between" }}>
+                        <View style={{ gap: SPACE.sm }}>
+                          {/* Top bar: Checkbox + 6px soft category dot + Journal + Year | Verification */}
                           <View
                             style={{
                               flexDirection: "row",
                               alignItems: "center",
                               justifyContent: "space-between",
-                              gap: 6,
+                              gap: SPACE.smOptical,
                             }}
                           >
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: 7, flex: 1, minWidth: 0 }}>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flex: 1, minWidth: 0 }}>
                               <Checkbox
                                 testID={`lit-check-${rec().id}`}
                                 size="md"
@@ -237,7 +237,7 @@ export function LiteratureBookshelf(props: LiteratureBookshelfProps) {
                           </If>
 
                           {/* Category + Reading Progress */}
-                          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+                          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.smOptical }}>
                             <If when={Boolean(rec().category)}>
                               <MetaTag>{rec().category ?? ""}</MetaTag>
                             </If>
@@ -269,19 +269,19 @@ export function LiteratureBookshelf(props: LiteratureBookshelfProps) {
                           </If>
                         </View>
 
-                        {/* Card Action Footer */}
+                        {/* Card Action Footer (1px hairline divider) */}
                         <View
                           style={{
                             flexDirection: "row",
                             alignItems: "center",
                             justifyContent: "space-between",
-                            gap: 6,
-                            paddingTop: 8,
+                            gap: SPACE.smOptical,
+                            paddingTop: SPACE.mdOptical,
                             borderTopWidth: 1,
                             borderTopColor: palette().border,
                           }}
                         >
-                          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
                             <V2Button
                               variant="secondary"
                               size="xs"

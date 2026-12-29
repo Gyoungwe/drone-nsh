@@ -1,6 +1,6 @@
 import { View } from "nsh";
 import { RollingNumber } from "../../motion";
-import { palette } from "../../theme";
+import { palette, TYPOGRAPHY } from "../../theme";
 
 export interface UsageMetricProps {
   readonly value: number | null | undefined;
@@ -35,7 +35,7 @@ export function UsageMetric(props: UsageMetricProps) {
         testID={props.testID}
         value={props.value}
         formatted={props.formatted}
-        fontSize={props.fontSize ?? 17}
+        fontSize={props.fontSize ?? TYPOGRAPHY.fontSize.lg}
         color={props.color ?? palette().ink}
         pending={props.pending}
       />

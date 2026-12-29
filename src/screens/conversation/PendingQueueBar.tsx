@@ -1,6 +1,6 @@
 import { Text, View } from "nsh";
 import { ActionChip, CountBadge, InlineBanner, V2Button } from "../../primitives";
-import { palette, RADIUS } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import type { ArtifactCommentRef } from "../../client";
 import type { AttachmentChipItem } from "./ConversationComposer";
 import { ct } from "./strings";
@@ -59,7 +59,7 @@ export function PendingQueueBar(props: PendingQueueBarProps) {
               tone={props.items.length >= MAX_PENDING_QUEUE ? "warn" : "default"}
             />
           </View>
-          <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
             {`${props.items.length}/${MAX_PENDING_QUEUE}`}
           </Text>
         </View>
@@ -79,8 +79,8 @@ export function PendingQueueBar(props: PendingQueueBarProps) {
                 borderWidth: 1,
                 borderColor: palette().border,
                 backgroundColor: palette().surface,
-                paddingHorizontal: 10,
-                paddingVertical: 7,
+                paddingHorizontal: SPACE.mdOptical,
+                paddingVertical: SPACE.sm,
                 flexDirection: "row",
                 alignItems: "center",
                 justifyContent: "space-between",

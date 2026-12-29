@@ -2,7 +2,7 @@ import { Clipboard, effect, Scroll, signal, Text, View, windowSize } from "nsh";
 import type { PermissionDecision, PermissionRequest } from "../../client";
 import { language } from "../../i18n";
 import { MetaTag, V2Button } from "../../primitives";
-import { EDITORIAL_MONO_FONT, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { EDITORIAL_MONO_FONT, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { buildApprovalDisplay } from "./approval-display";
 import { ct } from "./strings";
 
@@ -309,8 +309,8 @@ export function PermissionApprovalCard(props: PermissionApprovalCardProps) {
           <View
             testID="approval-reason"
             style={{
-              paddingHorizontal: 12,
-              paddingVertical: 9,
+              paddingHorizontal: SPACE.md,
+              paddingVertical: SPACE.mdOptical,
               borderRadius: RADIUS.control,
               backgroundColor: palette().surfaceSubtle,
             }}

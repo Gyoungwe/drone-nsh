@@ -10,6 +10,7 @@ export * from "./editorial-markdown";
 export * from "./focus";
 export * from "./motion-surface";
 export * from "./presets";
+export * from "./project-swatch";
 export * from "./reading";
 export * from "./space";
 export * from "./tokens";

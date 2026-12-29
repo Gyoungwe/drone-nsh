@@ -4,7 +4,7 @@ import { sanitizeSlideError } from "../../client/slides-client";
 import type { SlideRuntimeProgressEvent } from "../../client/protocol.generated";
 import { HorizonStreamBar } from "../../motion";
 import { InlineBanner, UiIcon, V2Button } from "../../primitives";
-import { editorialTitleStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { editorialTitleStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { formatSlideInstallError, st, type SlideStringKey } from "./slide-strings";
 
 export interface SlideOnboardingViewProps {
@@ -51,7 +51,7 @@ export function SlideOnboardingView(props: SlideOnboardingViewProps) {
         paddingVertical: 36,
       }}
     >
-      <View style={{ width: "100%", maxWidth: 580, gap: 14 }}>
+      <View style={{ width: "100%", maxWidth: 580, gap: SPACE.lg }}>
         <If when={Boolean(draftName())}>
           <InlineBanner
             testID="slide-onboarding-pending-banner"
@@ -117,7 +117,7 @@ export function SlideOnboardingView(props: SlideOnboardingViewProps) {
                   <View style={{ paddingTop: 2 }}>
                     <UiIcon name={row().icon} size={15} color={palette().inkSubtle} strokeWidth={1.6} />
                   </View>
-                  <View style={{ flex: 1, gap: 3 }}>
+                  <View style={{ flex: 1, gap: SPACE.xs }}>
                     <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
                       {st(row().titleKey)}
                     </Text>
@@ -162,7 +162,7 @@ export function SlideOnboardingView(props: SlideOnboardingViewProps) {
                     : phaseLabel(props.progress?.phase)}
                 </Text>
                 <If when={typeof props.progress?.percent === "number"}>
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: "monospace", color: palette().inkSubtle }}>
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: "monospace", color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                     {`${Math.max(0, Math.min(100, Math.round(props.progress?.percent ?? 0)))}%`}
                   </Text>
                 </If>

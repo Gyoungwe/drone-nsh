@@ -90,10 +90,17 @@ export function formatUsd(costUsd: number): string {
   return `$${costUsd.toFixed(2)}`;
 }
 
-export function formatCurrency(costUsd: number, currency: CurrencyCode = "USD"): string {
+export function convertCurrencyAmount(costUsd: number, currency: CurrencyCode = "USD"): number {
   const safe = Number.isFinite(costUsd) && costUsd > 0 ? costUsd : 0;
-  const val = currency === "CNY" ? safe * CNY_PER_USD : safe;
+  if (currency !== "CNY") return safe;
+  const converted = safe * CNY_PER_USD;
+  return Number.isFinite(converted) ? converted : Number.MAX_VALUE;
+}
+
+export function formatCurrency(costUsd: number, currency: CurrencyCode = "USD"): string {
+  const val = convertCurrencyAmount(costUsd, currency);
   const sym = currency === "CNY" ? "¥" : "$";
+  if (val >= 1_000_000_000_000) return `${sym}${formatCompactTokens(val)}`;
   if (val >= 1000) return `${sym}${Math.round(val).toLocaleString("en-US")}`;
   return `${sym}${val.toFixed(2)}`;
 }

@@ -25,6 +25,7 @@ import { SidebarSettingsButton } from "./SidebarSettingsButton";
 import { SidebarToggleButton } from "./sidebar-toggle-button";
 import { shellStr } from "./strings";
 import { COMPACT_NAV_ROUTES, NAV_ROUTES, type ShellRoute } from "./nav-routes";
+import { DOCK_TAB_BAR_HEIGHT } from "./workbench-dock-styles";
 import { workbenchWindowRegistry } from "./workbench-window-registry";
 
 export type { ShellRoute };
@@ -221,42 +222,59 @@ export function SidebarPane(props: SidebarPaneProps) {
         borderRightColor: palette().border,
       }}
     >
+      <If when={!props.inSheet}>
+        <TitleBar
+          testID="sidebar-header-titlebar"
+          desktop={{ windowDrag: true }}
+          style={{
+            width: "100%",
+            minWidth: 0,
+            height: DOCK_TAB_BAR_HEIGHT,
+            paddingLeft: SPACE.md,
+            paddingRight: SPACE.sm,
+            borderBottomWidth: 1,
+            borderBottomColor: palette().border,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: SPACE.xs,
+            flexShrink: 0,
+          }}
+        >
+          <View style={{ flex: 1, minWidth: 0, overflow: "hidden", flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
+            <UiIcon name="dna" size={15} color={palette().accent} strokeWidth={1.7} />
+            <Text testID="sidebar-brand-title" style={{ flexShrink: 0, fontFamily: "Georgia", fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: "600", color: palette().ink, numberOfLines: 1 }}>Drone</Text>
+          </View>
+          <View desktop={{ windowDrag: false }} style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs, flexShrink: 0 }}>
+            {searchButton()}
+            <If when={Boolean(props.onCollapseSidebar)}>
+              <View testID="sidebar-header-toggle-slot" style={{ flexShrink: 0 }}>
+                <SidebarToggleButton open={true} onPress={() => props.onCollapseSidebar?.()} />
+              </View>
+            </If>
+          </View>
+        </TitleBar>
+      </If>
+
       <View
         style={{
-          paddingHorizontal: 10,
-          paddingTop: props.inSheet ? 4 : 10,
-          paddingBottom: 10,
-          gap: 10,
+          paddingHorizontal: SPACE.sm,
+          paddingTop: props.inSheet ? SPACE.xs : SPACE.mdOptical,
+          paddingBottom: SPACE.mdOptical,
+          gap: SPACE.sm,
           borderBottomWidth: 1,
           borderBottomColor: palette().border,
         }}
       >
-        <If when={!props.inSheet}>
-          <TitleBar testID="sidebar-header-titlebar" desktop={{ windowDrag: true }} style={{ width: "100%", minWidth: 0, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4, minHeight: 28, marginTop: -4 }}>
-            <View style={{ flex: 1, minWidth: 0, overflow: "hidden", flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
-              <UiIcon name="sparkles" size={15} color={palette().accent} />
-              <Text testID="sidebar-brand-title" style={{ flexShrink: 0, fontFamily: "Georgia", fontSize: 17, fontWeight: "600", color: palette().ink, numberOfLines: 1 }}>Drone</Text>
-            </View>
-            <View desktop={{ windowDrag: false }} style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
-              {searchButton()}
-              <If when={Boolean(props.onCollapseSidebar)}>
-                <View testID="sidebar-header-toggle-slot" style={{ flexShrink: 0 }}>
-                  <SidebarToggleButton open={true} onPress={() => props.onCollapseSidebar?.()} />
-                </View>
-              </If>
-            </View>
-          </TitleBar>
-        </If>
-
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
           <View style={{ flex: 1 }}>
-            <V2Button testID="sidebar-new-session" variant="primary" onPress={props.onNewSession}>
+            <V2Button testID="sidebar-new-session" variant="primary" size="sm" onPress={props.onNewSession}>
               <View style={{ width: "100%", flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
-                <UiIcon name="sparkles" size={14} color={palette().primaryForeground} />
-                <Text style={{ flex: 1, color: palette().primaryForeground, fontWeight: "600", fontSize: 13 }}>
+                <UiIcon name="plus" size={14} color={palette().primaryForeground} strokeWidth={1.9} />
+                <Text style={{ flex: 1, color: palette().primaryForeground, fontWeight: "600", fontSize: TYPOGRAPHY.fontSize.sm }}>
                   {language() === "zh" ? "新建研究" : "New research"}
                 </Text>
-                <Text style={{ fontSize: 11, color: palette().primaryForeground, opacity: 0.7 }}>⌘N</Text>
+                <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().primaryForeground, opacity: 0.7 }}>⌘N</Text>
               </View>
             </V2Button>
           </View>
@@ -269,9 +287,9 @@ export function SidebarPane(props: SidebarPaneProps) {
               testID="sidebar-nav-indicator"
               variant="bar"
               x={0}
-              y={activeNavIndex() * (NAV_ROW_HEIGHT + SPACE.xxs) + 6}
+              y={activeNavIndex() * (NAV_ROW_HEIGHT + SPACE.xxs) + SPACE.smOptical}
               width={2.5}
-              height={17}
+              height={16}
               color={palette().ink}
             />
           </If>
@@ -286,7 +304,7 @@ export function SidebarPane(props: SidebarPaneProps) {
                   focusVisibleStyle={focusRingStyle()}
                   style={{
                     height: NAV_ROW_HEIGHT,
-                    paddingHorizontal: SPACE.mdOptical,
+                    paddingHorizontal: SPACE.xs,
                     borderRadius: RADIUS.control,
                     backgroundColor: isSelected() ? palette().surfaceHover : "transparent",
                     flexDirection: "row",
@@ -306,7 +324,7 @@ export function SidebarPane(props: SidebarPaneProps) {
         </View>
       </View>
 
-      <View style={{ paddingHorizontal: 10, paddingTop: 10, paddingBottom: 4 }}>
+      <View style={{ paddingHorizontal: SPACE.sm, paddingTop: SPACE.mdOptical, paddingBottom: SPACE.xs }}>
         <Input
           testID="sidebar-session-search"
           accessibilityLabel={shellStr("sidebar.searchPlaceholder")}
@@ -324,7 +342,7 @@ export function SidebarPane(props: SidebarPaneProps) {
         />
       </View>
 
-      <ScrollArea testID="sidebar-session-list" scrollbarInsetRight={2} contentStyle={{ paddingLeft: SPACE.sm, paddingRight: SPACE.md, paddingVertical: SPACE.sm, gap: SPACE.mdOptical }}>
+      <ScrollArea testID="sidebar-session-list" scrollbarInsetRight={2} contentStyle={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.sm, gap: SPACE.mdOptical }}>
         <SidebarProjectList
           route={props.route}
           activeSessionId={props.activeSessionId}

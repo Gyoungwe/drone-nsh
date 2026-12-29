@@ -2,7 +2,7 @@ import { Scroll, Text, View } from "nsh";
 import type { KnowledgeProposal, MemoryProposal } from "../../client";
 import { language } from "../../i18n";
 import { CardFrame, EmptyState, MetaTag, PressableRow, UiIcon, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { CONTROL_HEIGHT, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { ProposalCard } from "../knowledge/ProposalCard";
 import type { FlatNoteItem, MobileKnowledgeRow } from "./mobile-knowledge-tree";
 
@@ -24,7 +24,7 @@ export function MobileNotesList(props: MobileNotesListProps) {
   const isZh = () => language() === "zh";
 
   return (
-    <Scroll style={{ flex: 1, minHeight: 0 }} contentStyle={{ padding: 14, gap: 8 }}>
+    <Scroll style={{ flex: 1, minHeight: 0 }} contentStyle={{ padding: SPACE.lg, gap: SPACE.sm }}>
       <If when={props.loadingNotes || props.loadingDoc}>
         <View style={{ paddingVertical: 20, alignItems: "center" }}>
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkSubtle }}>
@@ -67,10 +67,10 @@ export function MobileNotesList(props: MobileNotesListProps) {
                   backgroundColor: isFolder() ? palette().surfaceSubtle : palette().surface,
                   borderWidth: 1,
                   borderColor: palette().border,
-                  paddingLeft: 12 + row().depth * 16,
-                  paddingRight: 14,
-                  paddingVertical: 10,
-                  gap: 8,
+                  paddingLeft: SPACE.md + row().depth * SPACE.lg,
+                  paddingRight: SPACE.lg,
+                  paddingVertical: SPACE.mdOptical,
+                  gap: SPACE.sm,
                 }}
               >
                 <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -125,9 +125,9 @@ export function MobileNotesList(props: MobileNotesListProps) {
                 backgroundColor: palette().surface,
                 borderWidth: 1,
                 borderColor: palette().border,
-                paddingHorizontal: 14,
-                paddingVertical: 12,
-                gap: 4,
+                paddingHorizontal: SPACE.lg,
+                paddingVertical: SPACE.md,
+                gap: SPACE.xs,
               }}
             >
               <Text
@@ -163,10 +163,10 @@ export function MobileNotesList(props: MobileNotesListProps) {
           testID="mobile-knowledge-toggle-hidden"
           onPress={props.onToggleHidden}
           style={{
-            minHeight: 44,
-            marginTop: 4,
-            paddingHorizontal: 14,
-            paddingVertical: 8,
+            minHeight: CONTROL_HEIGHT.touch,
+            marginTop: SPACE.xs,
+            paddingHorizontal: SPACE.lg,
+            paddingVertical: SPACE.sm,
             backgroundColor: palette().surfaceSubtle,
             alignItems: "center",
             justifyContent: "center",
@@ -200,7 +200,7 @@ export function MobileProposalsList(props: MobileProposalsListProps) {
   const isZh = () => language() === "zh";
 
   return (
-    <Scroll testID="mobile-proposals-list" style={{ flex: 1, minHeight: 0 }} contentStyle={{ padding: 14, gap: 12 }}>
+    <Scroll testID="mobile-proposals-list" style={{ flex: 1, minHeight: 0 }} contentStyle={{ padding: SPACE.lg, gap: SPACE.md }}>
       <If when={props.memoryProposals.length === 0 && props.knowledgeProposals.length === 0}>
         <EmptyState testID="mobile-proposals-empty" title={isZh() ? "暂无待审提案" : "No pending proposals"} />
       </If>

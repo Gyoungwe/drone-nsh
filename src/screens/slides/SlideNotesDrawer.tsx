@@ -1,7 +1,7 @@
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { fieldStyle, inputFocusStyle, PressableRow, UiIcon, V2Button } from "../../primitives";
-import { palette, TYPOGRAPHY } from "../../theme";
+import { palette, SPACE, TYPOGRAPHY } from "../../theme";
 import { st } from "./slide-strings";
 
 export interface SlideNotesDrawerProps {
@@ -33,11 +33,11 @@ export function SlideNotesDrawer(props: SlideNotesDrawerProps) {
       <View
         style={{
           height: 36,
-          paddingHorizontal: 14,
+          paddingHorizontal: SPACE.md,
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: 8,
+          gap: SPACE.sm,
         }}
       >
         <PressableRow
@@ -83,7 +83,7 @@ export function SlideNotesDrawer(props: SlideNotesDrawerProps) {
       </View>
 
       <If when={expanded()}>
-        <View style={{ paddingHorizontal: 14, paddingBottom: 12 }}>
+        <View style={{ paddingHorizontal: SPACE.md, paddingBottom: SPACE.md }}>
           <Input
             testID="slide-notes-input"
             multiline={true}

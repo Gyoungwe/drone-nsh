@@ -95,7 +95,7 @@ export function HarnessWorkbench(props: HarnessWorkbenchProps) {
       <If when={props.view === "promptFragments"}>
         <View
           testID="harness-rules-split"
-          style={{ flexDirection: props.wide ? "row" : "column", alignItems: props.wide ? "flex-start" : "stretch", gap: 14 }}
+          style={{ flexDirection: props.wide ? "row" : "column", alignItems: props.wide ? "flex-start" : "stretch", gap: 16 }}
         >
           <View style={props.wide ? { flex: 38, minWidth: 0 } : {}}>
             <BuiltinRulesPanel snapshot={props.snapshot} />

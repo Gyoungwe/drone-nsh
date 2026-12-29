@@ -1,7 +1,7 @@
 import { effect, Overlay, signal, Text, View } from "nsh";
 import { Toast, ToastManager, ToastStack, type ToastEntry, type ToastMotion } from "nsh/base";
 import { DRONE_TOAST_MOTION, DURATION, motionAllowed, motionFadeAllowed, motionPreference, motionTransition, type MotionPreference } from "../motion";
-import { palette, RADIUS, scaledFontSize, surfaceProps } from "../theme";
+import { palette, RADIUS, scaledFontSize, SPACE, surfaceProps } from "../theme";
 import { CloseButton } from "./CloseButton";
 import { V2Button } from "./V2Button";
 
@@ -336,8 +336,8 @@ export function ToastHost(props: ToastHostProps = {}) {
                       width: "100%",
                     }}
                   >
-                    <View style={{ width: 7, height: 7, borderRadius: RADIUS.pill, backgroundColor: toneColor(tone()), marginTop: 5, flexShrink: 0 }} />
-                    <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                    <View style={{ width: 7, height: 7, borderRadius: RADIUS.pill, backgroundColor: toneColor(tone()), marginTop: SPACE.smOptical, flexShrink: 0 }} />
+                    <View style={{ flex: 1, minWidth: 0, gap: SPACE.xs }}>
                       <Text style={{ fontSize: scaledFontSize(12.5), fontWeight: "600", color: palette().ink }}>
                         {payload().title ?? ""}
                       </Text>

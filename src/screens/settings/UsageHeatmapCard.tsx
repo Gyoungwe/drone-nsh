@@ -1,9 +1,8 @@
 import { computed, signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
 import { Cell, Plot } from "nsh/base/plot";
 import type { UsageDailyPoint } from "../../client";
 import { language } from "../../i18n";
-import { Segmented, V2Button } from "../../primitives";
+import { PressableRow, Segmented, V2Button } from "../../primitives";
 import { palette, RADIUS, SPACE, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { settingsT } from "./strings";
 import {
@@ -165,20 +164,20 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
         ...cardSurface(),
         borderRadius: RADIUS.panel,
         borderWidth: 1,
-        padding: 16,
-        gap: 12,
+        padding: SPACE.lg,
+        gap: SPACE.md,
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: SPACE.sm }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
             {settingsT("usageHeatmapTitle")}
           </Text>
-          <Text style={{ fontSize: 11, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
             {windowSubtitle()}
           </Text>
         </View>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flexWrap: "wrap" }}>
           <Segmented<HeatmapScale>
             testID="usage-heatmap-scale-switcher"
             size="sm"
@@ -209,7 +208,7 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
       />
 
       <If when={activeScale() === "year"}>
-        <View testID="usage-heatmap-grid" style={{ gap: 6 }}>
+        <View testID="usage-heatmap-grid" style={{ gap: SPACE.smOptical }}>
           <Plot<PlotCellRow>
             testID="usage-heatmap-plot-53w"
             data={yearPlotData().rows}
@@ -248,21 +247,23 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
       </If>
 
       <If when={activeScale() === "month"}>
-        <View testID="usage-heatmap-month-grid" style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        <View testID="usage-heatmap-month-grid" style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.sm }}>
           <Each of={monthlyBuckets()} key={(m) => m.monthKey}>
             {(m) => (
-              <Button
+              <PressableRow
                 testID={`heatmap-month-${m().monthKey}`}
+                selected={selectedMonth() === m().monthKey}
+                radius={RADIUS.control}
                 onPress={() => selectedMonth.set(selectedMonth() === m().monthKey ? null : m().monthKey)}
                 style={{
                   minWidth: 112,
                   flexGrow: 1,
-                  padding: 10,
+                  padding: SPACE.mdOptical,
                   borderRadius: RADIUS.control,
                   borderWidth: 1,
                   borderColor: selectedMonth() === m().monthKey ? palette().primary : palette().border,
                   backgroundColor: palette().heatmapScale[m().level],
-                  gap: 2,
+                  gap: SPACE.xxs,
                 }}
               >
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: m().level >= 3 ? palette().primaryForeground : palette().ink }}>
@@ -271,33 +272,35 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: m().level >= 3 ? palette().primaryForeground : palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                   {`${formatCompactTokens(m().tokens)} · ${formatCurrency(m().costUsd, cur())}`}
                 </Text>
-              </Button>
+              </PressableRow>
             )}
           </Each>
         </View>
       </If>
 
       <If when={activeScale() === "day"}>
-        <View testID="usage-heatmap-day-grid" style={{ gap: 6 }}>
+        <View testID="usage-heatmap-day-grid" style={{ gap: SPACE.smOptical }}>
           <Each of={dailyWeeks()} key={(_, ri) => `dw-${ri}`}>
             {(row) => (
-              <View style={{ flexDirection: "row", gap: 6 }}>
+              <View style={{ flexDirection: "row", gap: SPACE.smOptical }}>
                 <Each of={row()} key={(cell, ci) => cell ? cell.point.date : `empty-${ci}`}>
                   {(cell) => (
                     <View style={{ flex: 1 }}>
                       <If when={cell() !== null}>
-                        <Button
+                        <PressableRow
                           testID={`heatmap-day-${cell()!.point.date}`}
+                          selected={activeSelectedDate() === cell()!.point.date}
+                          radius={RADIUS.tag}
                           onPress={() => handlePickDate(cell()!.point.date)}
                           style={{
-                            paddingVertical: 6,
-                            paddingHorizontal: 6,
+                            paddingVertical: SPACE.smOptical,
+                            paddingHorizontal: SPACE.smOptical,
                             borderRadius: RADIUS.tag,
                             borderWidth: 1,
                             borderColor: activeSelectedDate() === cell()!.point.date ? palette().ink : palette().border,
                             backgroundColor: palette().heatmapScale[cell()!.level],
                             alignItems: "center",
-                            gap: 2,
+                            gap: SPACE.xxs,
                           }}
                         >
                           <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
@@ -313,7 +316,7 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
                           <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: cell()!.level >= 3 ? palette().primaryForeground : palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                             {formatCompactTokens(cell()!.point.tokens)}
                           </Text>
-                        </Button>
+                        </PressableRow>
                       </If>
                     </View>
                   )}
@@ -328,23 +331,23 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
         <View
           testID="heatmap-selected-summary"
           style={{
-            paddingVertical: 8,
-            paddingHorizontal: 10,
+            paddingVertical: SPACE.sm,
+            paddingHorizontal: SPACE.mdOptical,
             borderRadius: RADIUS.control,
             backgroundColor: palette().surfaceSubtle,
-            gap: 2,
+            gap: SPACE.xxs,
           }}
         >
           <If when={activeScale() === "month" && selectedMonth() !== null}>
-            <Text style={{ fontSize: 11, fontWeight: "600", color: palette().ink }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().ink }}>
               {formatHeatmapMonthLabel(selectedMonth()!, isZh())}
             </Text>
           </If>
           <If when={hoveredPoint() !== null && activeScale() !== "month"}>
-            <Text style={{ fontSize: 11, fontWeight: "600", color: palette().ink }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().ink }}>
               {formatHeatmapDateLabel(hoveredPoint()!.date, isZh())}
             </Text>
-            <Text style={{ fontSize: 11, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
               {settingsT("usageHeatmapTokenSummary", {
                 tokens: formatCompactTokens(hoveredPoint()!.tokens),
                 requests: hoveredPoint()!.requests,

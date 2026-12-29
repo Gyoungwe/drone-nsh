@@ -4,9 +4,9 @@ import { Button, Input } from "nsh/base";
 import type { KnowledgeVaultInfo } from "../../client";
 import { language } from "../../i18n";
 import {
-  CountBadge,
   EditorialModal,
   InlineBanner,
+  InlineCount,
   MetaTag,
   Segmented,
   V2Button,
@@ -234,7 +234,7 @@ export function KnowledgeModals(props: KnowledgeModalsProps) {
                       </Text>
                     </View>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                      <CountBadge count={vault().noteCount} />
+                      <InlineCount count={vault().noteCount} />
                       <If when={vault().active}>
                         <MetaTag tone="accent">{isZh() ? "当前" : "Active"}</MetaTag>
                       </If>

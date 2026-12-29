@@ -1,8 +1,8 @@
 import { effect, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { MemoryItem } from "../../client/types";
-import { CardFrame, fieldStyle, inputFocusStyle, PressableRow, Segmented, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { fieldStyle, inputFocusStyle, PressableRow, Segmented, TrayCard, V2Button } from "../../primitives";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { shellStr } from "./strings";
 
 export function InspectorLegacyMemoryCard(props: {
@@ -73,10 +73,11 @@ export function InspectorLegacyMemoryCard(props: {
 
   return (
     <If when={showLegacyMemoryCard()}>
-      <CardFrame
+      <TrayCard
         density="compact"
         testID="inspector-memory-section"
         title={shellStr("inspector.memoryTitle")}
+        count={filteredMemory().length}
         trailing={
           <V2Button
             testID="inspector-memory-add-btn"
@@ -88,7 +89,7 @@ export function InspectorLegacyMemoryCard(props: {
           </V2Button>
         }
       >
-        <View style={{ gap: 8 }}>
+        <View style={{ gap: SPACE.sm }}>
           <Segmented<"project" | "global">
             testID="inspector-memory-scope"
             label={shellStr("inspector.memoryTitle")}
@@ -106,11 +107,9 @@ export function InspectorLegacyMemoryCard(props: {
               testID="inspector-memory-editor"
               style={{
                 borderRadius: RADIUS.control,
-                borderWidth: 1,
-                borderColor: palette().borderStrong,
-                backgroundColor: palette().canvas,
-                padding: 8,
-                gap: 6,
+                backgroundColor: palette().surfaceSubtle,
+                padding: SPACE.sm,
+                gap: SPACE.smOptical,
               }}
             >
               <Input focusVisibleStyle={inputFocusStyle()}
@@ -128,7 +127,7 @@ export function InspectorLegacyMemoryCard(props: {
                 onChange={(e) => memBodyDraft.set(e.value)}
                 style={{ ...fieldStyle({ multiline: true, tone: "surface" }), minHeight: 52 }}
               />
-              <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 6 }}>
+              <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: SPACE.smOptical }}>
                 <V2Button variant="ghost" size="xs" onPress={cancelMemoryEdit}>
                   {shellStr("inspector.memoryCancel")}
                 </V2Button>
@@ -151,30 +150,33 @@ export function InspectorLegacyMemoryCard(props: {
             </Text>
           </If>
 
-          <Each of={filteredMemory()} key={(m) => m.id}>
-            {(item) => (
-              <PressableRow
-                testID={`inspector-memory-item-${item().id}`}
-                onPress={() => startEditMemory(item())}
-                style={{
-                  borderWidth: 1,
-                  borderColor: palette().border,
-                  backgroundColor: palette().canvas,
-                  padding: 8,
-                  gap: 3,
-                }}
-              >
-                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>
-                  {item().title}
-                </Text>
-                <Text style={{ fontSize: 11, lineHeight: 16, color: palette().inkMuted }}>
-                  {item().content}
-                </Text>
-              </PressableRow>
-            )}
-          </Each>
+          <View style={{ gap: SPACE.none }}>
+            <Each of={filteredMemory()} key={(m) => m.id}>
+              {(item, index) => (
+                <PressableRow
+                  testID={`inspector-memory-item-${item().id}`}
+                  onPress={() => startEditMemory(item())}
+                  style={{
+                    borderTopWidth: index() > 0 ? 1 : 0,
+                    borderTopColor: palette().border,
+                    backgroundColor: "transparent",
+                    paddingHorizontal: SPACE.xs,
+                    paddingVertical: SPACE.sm,
+                    gap: SPACE.xs,
+                  }}
+                >
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>
+                    {item().title}
+                  </Text>
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, lineHeight: 16, color: palette().inkMuted }}>
+                    {item().content}
+                  </Text>
+                </PressableRow>
+              )}
+            </Each>
+          </View>
         </View>
-      </CardFrame>
+      </TrayCard>
     </If>
   );
 }

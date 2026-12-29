@@ -103,7 +103,7 @@ export function ResourceSkillInspector(props: ResourceSkillInspectorProps) {
 
               <SkillZhSummaryBanner skill={sk()} testID="resources-skill-inspector-summary" />
 
-              <InspectorSection label={zh() ? "来源与路径" : "SOURCE & PATH"}>
+              <InspectorSection label={zh() ? "来源与路径" : "Source & path"}>
                 <InspectorKvRow label={zh() ? "仓库" : "Repo"} value={repo()} testID="resources-skill-inspector-repo" />
                 <If when={Boolean(props.repoUpdate?.installedCommit)}>
                   <InspectorKvRow label={zh() ? "版本提交" : "Commit"} value={(props.repoUpdate?.installedCommit ?? "").slice(0, 7)} />
@@ -111,7 +111,7 @@ export function ResourceSkillInspector(props: ResourceSkillInspectorProps) {
               </InspectorSection>
 
               <If when={!isSkillDetailDuplicate(sk(), zh())}>
-                <InspectorSection label={zh() ? "说明摘录" : "DOCUMENTATION"}>
+                <InspectorSection label={zh() ? "说明摘录" : "Documentation"}>
                   <Scroll
                     testID="resources-skill-inspector-doc"
                     style={{

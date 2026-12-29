@@ -138,7 +138,7 @@ export function KnowledgeChangeSetView(props: KnowledgeChangeSetViewProps) {
         const nextSel = new Set(selectedIds());
         for (const r of results) {
           if (r.ok) { delete nextConflicts[r.id]; nextSel.delete(r.id); }
-          else nextConflicts[r.id] = r.code === "CONFLICT" || r.status === "conflict" ? (stripRawConflictCode(r.error) || (zh() ? "笔记已被修改，存在冲突" : "Note changed — conflict")) : (stripRawConflictCode(r.error) || (zh() ? "处理失败" : "Failed"));
+          else nextConflicts[r.id] = r.code === "CONFLICT" || r.status === "conflict" ? (stripRawConflictCode(r.error) || (zh() ? "笔记已被修改，存在冲突" : "Note changed (conflict)")) : (stripRawConflictCode(r.error) || (zh() ? "处理失败" : "Failed"));
         }
         itemConflicts.set(nextConflicts);
         selectedIds.set(nextSel);
@@ -153,7 +153,7 @@ export function KnowledgeChangeSetView(props: KnowledgeChangeSetViewProps) {
             else { delete nextConflicts[t.id]; nextSel.delete(t.id); }
           } catch (err) {
             if (disposed) return;
-            nextConflicts[t.id] = actionError(err, "笔记已被修改，存在冲突", "Note changed — conflict");
+            nextConflicts[t.id] = actionError(err, "笔记已被修改，存在冲突", "Note changed (conflict)");
           }
         }
         itemConflicts.set(nextConflicts);

@@ -99,12 +99,12 @@ export function ResourceLibraryHeader(props: ResourceLibraryHeaderProps) {
         flexWrap: "wrap",
         alignItems: "center",
         justifyContent: "space-between",
-        columnGap: 14,
+        columnGap: 16,
         rowGap: 8,
         backgroundColor: palette().stageCard,
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 14, rowGap: 6, minWidth: 0 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 16, rowGap: 6, minWidth: 0 }}>
         <Text
           testID="resources-header-title"
           style={{
@@ -139,11 +139,11 @@ export function ResourceLibraryHeader(props: ResourceLibraryHeaderProps) {
                   hoverStyle={active() ? undefined : { backgroundColor: palette().paperTint }}
                   style={{
                     height: 30,
-                    paddingHorizontal: 9,
+                    paddingHorizontal: 10,
                     borderRadius: RADIUS.control,
                     flexDirection: "row",
                     alignItems: "center",
-                    gap: 5,
+                    gap: 6,
                     backgroundColor: active() ? palette().surfaceHover : "transparent",
                     ...motionTransition("colors", "micro"),
                   }}
@@ -213,7 +213,7 @@ export function ResourceLibraryHeader(props: ResourceLibraryHeaderProps) {
             borderRadius: RADIUS.control,
             flexDirection: "row",
             alignItems: "center",
-            gap: 5,
+            gap: 6,
             backgroundColor: props.onlyActive ? accentSoft() : "transparent",
             ...motionTransition("colors", "micro"),
           }}

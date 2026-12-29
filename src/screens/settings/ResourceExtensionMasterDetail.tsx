@@ -122,7 +122,7 @@ export function ResourceExtensionMasterDetail(props: ResourceExtensionMasterDeta
           <If when={officials().length > 0}>
             <ShelfListHeader
               testID="resources-extensions-official-header"
-              label={zh() ? "随包官方扩展" : "OFFICIAL PACKS"}
+              label={zh() ? "随包官方扩展" : "Official packs"}
               count={officials().length}
               trailing={
                 <V2Button
@@ -160,7 +160,7 @@ export function ResourceExtensionMasterDetail(props: ResourceExtensionMasterDeta
           </If>
 
           <If when={userDiscovered().length > 0}>
-            <ShelfListHeader label={zh() ? "Pi 用户与项目扩展" : "PI USER & PROJECT"} count={userDiscovered().length} topGap={true} />
+            <ShelfListHeader label={zh() ? "Pi 用户与项目扩展" : "Pi user & project"} count={userDiscovered().length} topGap={true} />
             <View testID="resources-extensions-pi-group" style={{ gap: 2 }}>
               <Each of={userDiscovered()} key={(e) => e.id}>
                 {(entry) => {
@@ -189,7 +189,7 @@ export function ResourceExtensionMasterDetail(props: ResourceExtensionMasterDeta
           </If>
 
           <If when={piBuiltins().length > 0}>
-            <ShelfListHeader label={zh() ? "Pi 内置扩展" : "PI BUILT-IN"} count={piBuiltins().length} topGap={true} />
+            <ShelfListHeader label={zh() ? "Pi 内置扩展" : "Pi built-in"} count={piBuiltins().length} topGap={true} />
             <View style={{ gap: 2 }}>
               <Each of={piBuiltins()} key={(e) => e.id}>
                 {(entry) => {
@@ -213,7 +213,7 @@ export function ResourceExtensionMasterDetail(props: ResourceExtensionMasterDeta
           </If>
 
           <If when={locals().length > 0}>
-            <ShelfListHeader label={zh() ? "本地扩展目录" : "LOCAL FOLDERS"} count={locals().length} topGap={true} />
+            <ShelfListHeader label={zh() ? "本地扩展目录" : "Local folders"} count={locals().length} topGap={true} />
             <View style={{ gap: 2 }}>
               <Each of={locals()} key={(e) => e.id}>
                 {(ext) => (
@@ -236,7 +236,7 @@ export function ResourceExtensionMasterDetail(props: ResourceExtensionMasterDeta
             </View>
           </If>
 
-          <View style={{ paddingTop: 14, paddingHorizontal: 6, flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+          <View style={{ paddingTop: 12, paddingHorizontal: 6, flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
             <Input
               testID="settings-local-ext-input"
               value={a.localPathDraft()}

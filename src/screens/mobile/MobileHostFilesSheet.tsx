@@ -5,7 +5,7 @@ import type { ArtifactPreviewState } from "../../app/use-drone-app";
 import type { DroneClient, WorkspaceEntry } from "../../client";
 import { language } from "../../i18n";
 import { EditorialSheet, MetaTag, PressableRow, UiIcon, V2Button } from "../../primitives";
-import { palette, TYPOGRAPHY } from "../../theme";
+import { CONTROL_HEIGHT, palette, SPACE, TYPOGRAPHY } from "../../theme";
 import { pathTail } from "../../text";
 import { filterVisibleEntries } from "../shell/hidden-files";
 import { MobileHostFileRow } from "./MobileHostFileRow";
@@ -155,8 +155,8 @@ export function MobileHostFilesSheet(props: MobileHostFilesSheetProps) {
               flexDirection: "row",
               alignItems: "center",
               justifyContent: "space-between",
-              paddingHorizontal: 14,
-              paddingVertical: 10,
+              paddingHorizontal: SPACE.lg,
+              paddingVertical: SPACE.mdOptical,
               borderBottomWidth: 1,
               borderBottomColor: palette().border,
               gap: 8,
@@ -322,10 +322,10 @@ export function MobileHostFilesSheet(props: MobileHostFilesSheetProps) {
                     testID="mobile-host-files-toggle-hidden"
                     onPress={() => showHidden.set(!showHidden())}
                     style={{
-                      minHeight: 44,
-                      marginTop: 4,
-                      paddingHorizontal: 14,
-                      paddingVertical: 8,
+                      minHeight: CONTROL_HEIGHT.touch,
+                      marginTop: SPACE.xs,
+                      paddingHorizontal: SPACE.lg,
+                      paddingVertical: SPACE.sm,
                       backgroundColor: palette().surfaceSubtle,
                       alignItems: "center",
                       justifyContent: "center",

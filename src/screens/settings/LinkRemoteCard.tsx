@@ -153,7 +153,6 @@ export function LinkRemoteCard(props: LinkRemoteCardProps) {
                     style={{
                       fontSize: 20,
                       fontWeight: "700",
-                      letterSpacing: 2,
                       fontFamily: "monospace",
                       fontVariant: [...TYPOGRAPHY.tabularNums],
                       color: palette().ink,

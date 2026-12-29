@@ -14,7 +14,7 @@ import {
   sanitizeSkillMarkdown,
 } from "../screens/settings/helpers";
 import { SkillZhSummaryBanner } from "../screens/settings/SkillTranslateControl";
-import { assistantName, assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../theme";
+import { assistantName, assistantTheme, palette, RADIUS, SPACE, TYPOGRAPHY, type InsectId } from "../theme";
 
 export interface BotDocEditorSlotProps {
   readonly bot: BotSquadronMember;
@@ -267,7 +267,7 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
         <If when={isDirty()}>
           <View
             testID="inspector-botdoc-dirty"
-            style={{ flexDirection: "row", alignItems: "center", gap: 5 }}
+            style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}
           >
             <View
               style={{
@@ -277,7 +277,7 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
                 backgroundColor: palette().warn,
               }}
             />
-            <Text style={{ fontSize: 11, color: palette().warn, fontWeight: "500" }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().warn, fontWeight: "500" }}>
               {isZh() ? "未保存更改" : "Unsaved changes"}
             </Text>
           </View>
@@ -354,11 +354,11 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
           style={{
             ...fieldStyle({ multiline: true, tone: "surface" }),
             minHeight: 300,
-            paddingHorizontal: 11,
-            paddingVertical: 9,
+            paddingHorizontal: SPACE.md,
+            paddingVertical: SPACE.sm,
             borderColor: palette().border,
             fontFamily: "monospace",
-            fontSize: 11.5,
+            fontSize: TYPOGRAPHY.fontSize.xs,
             lineHeight: 18,
           }}
         />
@@ -389,7 +389,7 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
             selectable={true}
             options={{ math: true, alerts: true, links: true }}
             styles={{
-              paragraph: { color: palette().ink, fontSize: 12.5, lineHeight: 19 },
+              paragraph: { color: palette().ink, fontSize: TYPOGRAPHY.fontSize.sm, lineHeight: 20 },
             }}
           />
         </Scroll>
@@ -408,7 +408,7 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
         <Text
           testID="inspector-botdoc-stats"
           style={{
-            fontSize: 11,
+            fontSize: TYPOGRAPHY.fontSize.dense,
             color: palette().inkSubtle,
             fontVariant: [...TYPOGRAPHY.tabularNums],
           }}
@@ -457,8 +457,8 @@ export function JobLogPreviewSlot(props: JobLogPreviewSlotProps) {
         title={props.job.name}
         leading={<StatusChip tone={mapJobState(props.job.state).tone}>{mapJobState(props.job.state).label}</StatusChip>} />
 
-      <View style={{ gap: 4 }}>
-        <Text style={{ fontSize: 10, fontWeight: "600", color: palette().inkSubtle }}>
+      <View style={{ gap: SPACE.xs }}>
+        <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().inkSubtle }}>
           {props.result ? (isZh() ? "结果文件" : "Result file") : isZh() ? "执行命令" : "Command"}
         </Text>
         <View
@@ -467,15 +467,15 @@ export function JobLogPreviewSlot(props: JobLogPreviewSlotProps) {
             borderWidth: 1,
             borderColor: palette().border,
             backgroundColor: palette().canvas,
-            paddingHorizontal: 8,
-            paddingVertical: 6,
+            paddingHorizontal: SPACE.sm,
+            paddingVertical: SPACE.smOptical,
           }}
         >
           <Text
             testID="inspector-joblog-command"
             style={{
               fontFamily: "monospace",
-              fontSize: 11,
+              fontSize: TYPOGRAPHY.fontSize.dense,
               lineHeight: 16,
               color: palette().ink,
             }}
@@ -485,8 +485,8 @@ export function JobLogPreviewSlot(props: JobLogPreviewSlotProps) {
         </View>
       </View>
 
-      <View style={{ gap: 4 }}>
-        <Text style={{ fontSize: 10, fontWeight: "600", color: palette().inkSubtle }}>
+      <View style={{ gap: SPACE.xs }}>
+        <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().inkSubtle }}>
           {props.result ? (isZh() ? "文本预览 · 末尾 32 KiB" : "Text preview · last 32 KiB") : isZh() ? "输出日志" : "Log Output"}
         </Text>
         <Scroll
@@ -496,14 +496,14 @@ export function JobLogPreviewSlot(props: JobLogPreviewSlotProps) {
             borderWidth: 1,
             borderColor: palette().border,
             backgroundColor: palette().canvas,
-            padding: 8,
+            padding: SPACE.sm,
           }}
         >
           <Text
             testID="inspector-joblog-text"
             style={{
               fontFamily: "monospace",
-              fontSize: 11,
+              fontSize: TYPOGRAPHY.fontSize.dense,
               lineHeight: 16,
               color: palette().ink,
             }}
@@ -577,7 +577,7 @@ export function SkillPreviewSlot(props: SkillPreviewSlotProps) {
           gap: 4,
         }}
       >
-        <Text style={{ fontSize: 10, fontWeight: "600", color: palette().inkSubtle }}>
+        <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().inkSubtle }}>
           {isZh() ? "功能简介" : "Overview"}
         </Text>
         <SkillZhSummaryBanner skill={props.skill} testID="inspector-skill-summary" />
@@ -588,11 +588,11 @@ export function SkillPreviewSlot(props: SkillPreviewSlotProps) {
           style={{
             borderTopWidth: 1,
             borderTopColor: palette().border,
-            paddingTop: 10,
-            gap: 6,
+            paddingTop: SPACE.mdOptical,
+            gap: SPACE.smOptical,
           }}
         >
-          <Text style={{ fontSize: 10, fontWeight: "600", color: palette().inkSubtle }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().inkSubtle }}>
             {isZh() ? "技能文档 (SKILL.md)" : "Documentation (SKILL.md)"}
           </Text>
           <Scroll
@@ -600,7 +600,7 @@ export function SkillPreviewSlot(props: SkillPreviewSlotProps) {
               maxHeight: 520,
               borderRadius: RADIUS.control,
               backgroundColor: palette().canvas,
-              padding: 10,
+              padding: SPACE.mdOptical,
             }}
           >
             <View testID="inspector-skill-detail">
@@ -610,10 +610,10 @@ export function SkillPreviewSlot(props: SkillPreviewSlotProps) {
                 selectable={true}
                 options={{ math: true, alerts: true, links: true }}
                 styles={{
-                  heading1: { fontSize: 15, fontWeight: "600", lineHeight: 22, color: palette().ink },
-                  heading2: { fontSize: 13, fontWeight: "600", lineHeight: 19, color: palette().ink },
-                  heading3: { fontSize: 12, fontWeight: "600", lineHeight: 18, color: palette().ink },
-                  paragraph: { color: palette().ink, fontSize: 12, lineHeight: 18 },
+                  heading1: { fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: "600", lineHeight: 22, color: palette().ink },
+                  heading2: { fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", lineHeight: 19, color: palette().ink },
+                  heading3: { fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", lineHeight: 18, color: palette().ink },
+                  paragraph: { color: palette().ink, fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 18 },
                 }}
               />
             </View>

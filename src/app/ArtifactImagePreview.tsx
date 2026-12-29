@@ -5,7 +5,7 @@ import {
 import type { ArtifactComment, ArtifactCommentAnchor, DroneClient } from "../client";
 import { language } from "../i18n";
 import { V2Button } from "../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../theme";
 import { popupPaper } from "../theme/overlay";
 import {
   formatImageLoadError, IMAGE_ORIGINAL_UPGRADE_ZOOM_THRESHOLD, IMAGE_PREVIEW_THUMBNAIL_MAX_WIDTH,
@@ -304,7 +304,7 @@ export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
       </If>
 
       <If when={!loading() && Boolean(loadError())}>
-        <View testID="artifact-preview-image-error" style={{ width: "100%", minHeight: 140, borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surfaceSubtle, padding: 14, gap: 8, justifyContent: "center" }}>
+        <View testID="artifact-preview-image-error" style={{ width: "100%", minHeight: 140, borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surfaceSubtle, padding: SPACE.lg, gap: SPACE.sm, justifyContent: "center" }}>
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().destructive }}>{isZh() ? "无法内嵌预览该图片" : "Unable to preview image inline"}</Text>
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, lineHeight: 18 }}>{loadError() ?? ""}</Text>
           <If when={Boolean(props.onOpenExternal)}>
@@ -355,7 +355,7 @@ export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
           </Scroll>
 
           <If when={Boolean(props.annotateMode)}>
-            <View testID="artifact-image-annotate-hint" style={{ position: "absolute", pointerEvents: "none", top: 10, alignSelf: "center", paddingHorizontal: 12, paddingVertical: 5, borderRadius: RADIUS.pill, borderWidth: 1, borderColor: palette().borderStrong, ...popupPaper() }}>
+            <View testID="artifact-image-annotate-hint" style={{ position: "absolute", pointerEvents: "none", top: 10, alignSelf: "center", paddingHorizontal: SPACE.md, paddingVertical: SPACE.xs, borderRadius: RADIUS.tag, borderWidth: 1, borderColor: palette().borderStrong, ...popupPaper() }}>
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "500", color: palette().ink }}>
                 {props.reanchoringComment
                   ? (isZh() ? "重新框选旧批注 · 单击落针或拖拽框选 · 按 Esc 取消" : "Re-anchoring outdated comment · Click pin or drag region · Esc to cancel")

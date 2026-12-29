@@ -2,7 +2,7 @@ import { Text, View, type ContextMenuEvent } from "nsh";
 import type { ArtifactComment } from "../client";
 import { language } from "../i18n";
 import { V2Button } from "../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../theme";
 import { overlayShadow, popupPaper } from "../theme/overlay";
 import {
   computeOverlayBorderWidth,
@@ -315,8 +315,8 @@ export function ArtifactImageZoomCapsule(props: ArtifactImageZoomCapsuleProps) {
     <View
       testID="artifact-image-zoom-capsule"
       style={{
-        position: "absolute", bottom: 10, alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 2,
-        paddingHorizontal: 6, paddingVertical: 3, borderRadius: RADIUS.pill,
+        position: "absolute", bottom: 10, alignSelf: "center", flexDirection: "row", alignItems: "center", gap: SPACE.xxs,
+        paddingHorizontal: SPACE.smOptical, paddingVertical: SPACE.xs, borderRadius: RADIUS.pill,
         borderWidth: 1, borderColor: palette().borderStrong, ...popupPaper(),
       }}
     >

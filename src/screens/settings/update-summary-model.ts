@@ -45,7 +45,7 @@ export function getChannelDescription(channel: UpdateChannel, isZh: boolean): st
       ? "自动跟随主干热更，界面与核心修复即时生效，大版本时提示升级客户端。"
       : "Follow main with instant UI and core hotfixes; prompts for a client upgrade on major releases.";
   }
-  return isZh ? "仅在正式发版时提醒更新，适合追求稳定环境。" : "Notify only on official releases — best for a stable environment.";
+  return isZh ? "仅在正式发版时提醒更新，适合追求稳定环境。" : "Notify only on official releases; best for a stable environment.";
 }
 
 export interface UpdatesStatusBadgeModel {

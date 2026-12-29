@@ -5,7 +5,7 @@ import { isConflictError, isPendingMemoryConflict, type MemoryActivityEntry, typ
 import type { MemoryItem, MemoryProposal, ProjectSpace, ResolveProposalOptions } from "../../client/types";
 import { language } from "../../i18n";
 import { motionTransition } from "../../motion";
-import { CardFrame, InlineBanner, MetaTag, PressableRow, StatusChip, UiIcon, V2Button } from "../../primitives";
+import { InlineBanner, InlineCount, MetaTag, PressableRow, StatusChip, TrayCard, UiIcon, V2Button } from "../../primitives";
 import { accentSoft, focusRingStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { ProposalCard } from "../knowledge/ProposalCard";
 import { resolveProjectName } from "../knowledge/ProposalMetaSection";
@@ -207,7 +207,7 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
           <View testID="inspector-recent-auto-memories" style={{ gap: SPACE.xs }}>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>{zh() ? "最近自动记住" : "Recently Auto-Remembered"}</Text>
-              <MetaTag>{String(recentAuto().length)}</MetaTag>
+              <InlineCount count={recentAuto().length} size="dense" />
             </View>
             <View style={{ gap: 0 }}>
               <Each of={recentAuto()} key={(a) => a.activityId}>
@@ -235,7 +235,7 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
         </If>
 
         <If when={pending().length > 0}>
-          <CardFrame density="compact" testID="inspector-memory-proposals-section" title={shellStr("inspector.memoryProposalsTitle")} trailing={<StatusChip testID="inspector-memory-proposals-badge" tone="warn">{String(pending().length)}</StatusChip>}>
+          <TrayCard density="compact" testID="inspector-memory-proposals-section" title={shellStr("inspector.memoryProposalsTitle")} trailing={<StatusChip testID="inspector-memory-proposals-badge" tone="warn">{String(pending().length)}</StatusChip>}>
             <View testID="inspector-memory-proposals-list" style={{ gap: 0 }}>
               <Each of={pending()} key={(p) => p.id}>
                 {(prop) => (
@@ -254,14 +254,16 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
                 )}
               </Each>
             </View>
-          </CardFrame>
+          </TrayCard>
         </If>
 
         <If when={showLegacyRecent()}>
-          <CardFrame density="compact" testID="inspector-recent-accepted-memories">
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
-              <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>{shellStr("inspector.recentAcceptedMemoriesTitle")}</Text>
-              <ToggleGroup axis="horizontal" testID="inspector-recent-scope-toggle" accessibilityLabel={zh() ? "近期采纳记忆范围" : "Recent accepted memory scope"} style={{ flexDirection: "row", alignItems: "center", flexShrink: 0, backgroundColor: palette().surfaceSubtle, borderRadius: RADIUS.pill, borderWidth: 1, borderColor: palette().border, padding: SPACE.xxs, gap: SPACE.xxs }}>
+          <TrayCard
+            density="compact"
+            testID="inspector-recent-accepted-memories"
+            title={shellStr("inspector.recentAcceptedMemoriesTitle")}
+            trailing={
+              <ToggleGroup axis="horizontal" testID="inspector-recent-scope-toggle" accessibilityLabel={zh() ? "近期采纳记忆范围" : "Recent accepted memory scope"} style={{ flexDirection: "row", alignItems: "center", flexShrink: 0, backgroundColor: palette().surface, borderRadius: RADIUS.pill, borderWidth: 1, borderColor: palette().border, padding: SPACE.xxs, gap: SPACE.xxs }}>
                 <Toggle testID="inspector-recent-scope-session" pressed={recentScope() === "session"} onChange={() => setRecentScope("session")} focusVisibleStyle={focusRingStyle({ offset: 1 })} style={pillStyle(recentScope() === "session")}>
                   <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: recentScope() === "session" ? "600" : "500", color: recentScope() === "session" ? palette().ink : palette().inkMuted }}>{zh() ? "本会话" : "Session"}</Text>
                 </Toggle>
@@ -271,7 +273,8 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
                   </Toggle>
                 </If>
               </ToggleGroup>
-            </View>
+            }
+          >
             <If when={recentAccepted().length > 0} else={
               <Text testID="inspector-recent-accepted-empty" style={{ fontSize: TYPOGRAPHY.fontSize.dense, lineHeight: 16, color: palette().inkSubtle, paddingVertical: SPACE.xs }}>
                 {recentScope() === "project" ? (zh() ? "本项目暂无近期采纳记忆" : "No recently accepted memories in this project.") : (zh() ? "本会话暂无已采纳记忆" : "No accepted memories in this session yet.")}
@@ -295,7 +298,7 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
                 </Each>
               </View>
             </If>
-          </CardFrame>
+          </TrayCard>
         </If>
       </View>
     </If>

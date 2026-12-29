@@ -1,8 +1,8 @@
 import { Scroll, Text, View } from "nsh";
 import type { ProjectSpace, SessionSummary } from "../../client";
 import { language } from "../../i18n";
-import { CountBadge, MetaTag, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { InlineCount, MetaTag, V2Button } from "../../primitives";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { normalizeProjectCwd } from "../shell/sidebar-projects";
 
 export interface MobileProjectsViewProps {
@@ -61,24 +61,22 @@ export function MobileProjectsView(props: MobileProjectsViewProps) {
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
-          paddingHorizontal: 16,
+          paddingHorizontal: SPACE.lg,
           minHeight: 48,
           backgroundColor: palette().surface,
           borderBottomWidth: 1,
           borderBottomColor: palette().border,
         }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: "600", color: palette().ink }}>
-            {isZh() ? "研究项目" : "Projects"}
-          </Text>
-          <CountBadge count={activeProjects().length} />
-        </View>
+        <Text style={{ fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: "600", color: palette().ink }}>
+          {isZh() ? "研究项目" : "Projects"}
+        </Text>
+        <InlineCount count={activeProjects().length} />
       </View>
 
       <Scroll
         style={{ flex: 1, minHeight: 0 }}
-        contentStyle={{ padding: 14, gap: 12 }}
+        contentStyle={{ padding: SPACE.lg, gap: SPACE.md }}
       >
         <If when={activeProjects().length === 0}>
           <View style={{ paddingVertical: 40, alignItems: "center", gap: 6 }}>
@@ -101,8 +99,8 @@ export function MobileProjectsView(props: MobileProjectsViewProps) {
                   borderRadius: RADIUS.panel,
                   borderWidth: 1,
                   borderColor: isCurrent() ? palette().borderStrong : palette().border,
-                  padding: 14,
-                  gap: 10,
+                  padding: SPACE.lg,
+                  gap: SPACE.mdOptical,
                 }}
               >
                 <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>

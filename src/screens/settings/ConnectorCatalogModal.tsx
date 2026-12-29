@@ -469,13 +469,13 @@ export function ConnectorCatalogModal(props: ConnectorCatalogModalProps) {
               <View
                 testID={`connector-catalog-card-${serverKey()}`}
                 style={{
-                  paddingHorizontal: 13,
-                  paddingVertical: 11,
+                  paddingHorizontal: 12,
+                  paddingVertical: 12,
                   borderRadius: RADIUS.overlay,
                   borderWidth: 1,
                   borderColor: palette().border,
                   backgroundColor: palette().canvas,
-                  gap: 7,
+                  gap: 8,
                 }}
               >
                 <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
@@ -493,7 +493,7 @@ export function ConnectorCatalogModal(props: ConnectorCatalogModalProps) {
                         </StatusChip>
                       </If>
                     </View>
-                    <Text style={{ fontSize: 11.5, color: palette().inkMuted, lineHeight: 16 }}>
+                    <Text style={{ fontSize: 12, color: palette().inkMuted, lineHeight: 16 }}>
                       {item().description}
                     </Text>
                   </View>
@@ -544,7 +544,7 @@ export function ConnectorCatalogModal(props: ConnectorCatalogModalProps) {
                 </StatusChip>
               </View>
 
-              <Text style={{ fontSize: 11.5, color: palette().inkMuted, lineHeight: 16 }}>
+              <Text style={{ fontSize: 12, color: palette().inkMuted, lineHeight: 16 }}>
                 {selectedItem()!.description}
               </Text>
 
@@ -582,7 +582,7 @@ export function ConnectorCatalogModal(props: ConnectorCatalogModalProps) {
             </CardFrame>
 
             <If when={selectedItem()!.transport === "streamable-http"}>
-              <View style={{ gap: 5 }}>
+              <View style={{ gap: 6 }}>
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>
                   {settingsT("connectorConfirmEndpointLabel")}
                 </Text>
@@ -607,7 +607,7 @@ export function ConnectorCatalogModal(props: ConnectorCatalogModalProps) {
                   <View
                     style={{
                       paddingHorizontal: 10,
-                      paddingVertical: 7,
+                      paddingVertical: 8,
                       borderRadius: RADIUS.control,
                       borderWidth: 1,
                       borderColor: palette().border,
@@ -616,7 +616,7 @@ export function ConnectorCatalogModal(props: ConnectorCatalogModalProps) {
                   >
                     <Text
                       testID="connector-confirm-url-readonly"
-                      style={{ fontSize: 11.5, fontFamily: "monospace", color: palette().ink }}
+                      style={{ fontSize: 12, fontFamily: "monospace", color: palette().ink }}
                     >
                       {selectedItem()!.url}
                     </Text>
@@ -626,14 +626,14 @@ export function ConnectorCatalogModal(props: ConnectorCatalogModalProps) {
             </If>
 
             <If when={selectedItem()!.transport === "stdio"}>
-              <View style={{ gap: 5 }}>
+              <View style={{ gap: 6 }}>
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>
                   {settingsT("connectorConfirmCommandLabel")}
                 </Text>
                 <View
                   style={{
                     paddingHorizontal: 10,
-                    paddingVertical: 7,
+                    paddingVertical: 8,
                     borderRadius: RADIUS.control,
                     borderWidth: 1,
                     borderColor: palette().border,
@@ -642,7 +642,7 @@ export function ConnectorCatalogModal(props: ConnectorCatalogModalProps) {
                 >
                   <Text
                     testID="connector-confirm-command-readonly"
-                    style={{ fontSize: 11.5, fontFamily: "monospace", color: palette().ink }}
+                    style={{ fontSize: 12, fontFamily: "monospace", color: palette().ink }}
                   >
                     {`${selectedItem()!.command ?? "uvx"}${
                       selectedItem()!.args && selectedItem()!.args!.length > 0
@@ -688,7 +688,7 @@ export function ConnectorCatalogModal(props: ConnectorCatalogModalProps) {
                         style={fieldStyle({ density: "compact", tone: "surface" })}
                       />
                       <If when={Boolean(hint().description)}>
-                        <Text style={{ fontSize: 10.5, color: palette().inkSubtle }}>
+                        <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
                           {hint().description}
                         </Text>
                       </If>

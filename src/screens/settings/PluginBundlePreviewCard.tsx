@@ -4,15 +4,15 @@ import type {
   PluginBundleSummary,
 } from "../../client";
 import {
-  CardFrame,
   InlineBanner,
   MetaTag,
   Segmented,
   StatusChip,
   Switch,
+  TrayCard,
   V2Button,
 } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { waveC3T } from "./strings-wave-c3";
 
 export function createBundleInstallState() {
@@ -91,67 +91,66 @@ export function PluginBundlePreviewCard(props: PluginBundlePreviewCardProps) {
     props.bundle.skippedClaudeCommands.length > 0;
 
   return (
-    <CardFrame testID="plugin-bundle-preview-card" density="compact">
-      <View style={{ gap: 12 }}>
-        {/* Header */}
-        <View style={{ gap: 3 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-            <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
+    <TrayCard
+      testID="plugin-bundle-preview-card"
+      density="compact"
+      header={
+        <View style={{ flex: 1, minWidth: 0, gap: SPACE.xxs }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flexWrap: "wrap" }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
               {waveC3T("bundleTitle")}
             </Text>
             <MetaTag tone="accent">{waveC3T("bundleCompositeBadge")}</MetaTag>
           </View>
-          <Text style={{ fontSize: 11, color: palette().inkMuted, lineHeight: 16 }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted, lineHeight: 16 }}>
             {waveC3T("bundleSubtitle")}
           </Text>
         </View>
-
+      }
+    >
+      <View style={{ gap: SPACE.md }}>
         {/* Section 1: Skills */}
         <If when={props.bundle.skills.length > 0}>
-          <View testID="plugin-bundle-skills-section" style={{ gap: 6 }}>
-            <Text style={{ fontSize: 11, fontWeight: "600", color: palette().inkMuted }}>
+          <View testID="plugin-bundle-skills-section" style={{ gap: SPACE.smOptical }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().inkMuted }}>
               {waveC3T("bundleSkillsSection")}
             </Text>
-            <View
-              style={{
-                borderRadius: RADIUS.control,
-                borderWidth: 1,
-                borderColor: palette().border,
-                backgroundColor: palette().canvas,
-                paddingHorizontal: 10,
-                paddingVertical: 6,
-                gap: 6,
-              }}
-            >
+            <View style={{ gap: SPACE.smOptical }}>
               <Each of={props.bundle.skills} key={(skill) => skill.slug}>
-                {(skill) => (
-                  <View
-                    testID={`plugin-bundle-skill-${skill().slug}`}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 8,
-                      flexWrap: "wrap",
-                    }}
-                  >
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                      <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
-                        {skill().name}
-                      </Text>
-                      <MetaTag>{skill().slug}</MetaTag>
-                    </View>
-                    <Text
+                {(skill) => {
+                  const isFirst = () => props.bundle.skills[0]?.slug === skill().slug;
+                  return (
+                    <View
+                      testID={`plugin-bundle-skill-${skill().slug}`}
                       style={{
-                        fontSize: 11,
-                        color: palette().inkSubtle,
-                        fontVariant: [...TYPOGRAPHY.tabularNums],
+                        flexDirection: "row",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: SPACE.sm,
+                        flexWrap: "wrap",
+                        paddingTop: isFirst() ? SPACE.none : SPACE.smOptical,
+                        borderTopWidth: isFirst() ? 0 : 1,
+                        borderTopColor: palette().border,
                       }}
                     >
-                      {waveC3T("bundleSkillFiles", { count: skill().fileCount })}
-                    </Text>
-                  </View>
-                )}
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flexWrap: "wrap" }}>
+                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>
+                          {skill().name}
+                        </Text>
+                        <MetaTag>{skill().slug}</MetaTag>
+                      </View>
+                      <Text
+                        style={{
+                          fontSize: TYPOGRAPHY.fontSize.dense,
+                          color: palette().inkSubtle,
+                          fontVariant: [...TYPOGRAPHY.tabularNums],
+                        }}
+                      >
+                        {waveC3T("bundleSkillFiles", { count: skill().fileCount })}
+                      </Text>
+                    </View>
+                  );
+                }}
               </Each>
             </View>
           </View>
@@ -159,13 +158,22 @@ export function PluginBundlePreviewCard(props: PluginBundlePreviewCardProps) {
 
         {/* Section 2: MCP Connectors */}
         <If when={props.bundle.mcpServers.length > 0}>
-          <View testID="plugin-bundle-mcp-section" style={{ gap: 8 }}>
-            <Text style={{ fontSize: 11, fontWeight: "600", color: palette().inkMuted }}>
+          <View
+            testID="plugin-bundle-mcp-section"
+            style={{
+              gap: SPACE.sm,
+              paddingTop: props.bundle.skills.length > 0 ? SPACE.md : SPACE.none,
+              borderTopWidth: props.bundle.skills.length > 0 ? 1 : 0,
+              borderTopColor: palette().border,
+            }}
+          >
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().inkMuted }}>
               {waveC3T("bundleMcpSection")}
             </Text>
-            <View style={{ gap: 6 }}>
+            <View style={{ gap: SPACE.sm }}>
               <Each of={props.bundle.mcpServers} key={(srv) => srv.name}>
                 {(srv) => {
+                  const isFirst = () => props.bundle.mcpServers[0]?.name === srv().name;
                   const isBlocked = () => Boolean(srv().blockedReason);
                   const endpoint = () => formatBundleEndpoint(srv());
                   const activeExposure = (): PluginBundleMcpExposure =>
@@ -178,17 +186,18 @@ export function PluginBundlePreviewCard(props: PluginBundlePreviewCardProps) {
                     <View
                       testID={`plugin-bundle-mcp-${srv().name}`}
                       style={{
-                        borderRadius: RADIUS.control,
-                        borderWidth: 1,
-                        borderColor: isBlocked() ? palette().destructive : palette().border,
-                        backgroundColor: palette().canvas,
-                        paddingHorizontal: 10,
-                        paddingVertical: 8,
-                        gap: 6,
+                        borderRadius: isBlocked() ? RADIUS.control : RADIUS.none,
+                        backgroundColor: isBlocked() ? palette().destructiveSurface : "transparent",
+                        paddingHorizontal: isBlocked() ? SPACE.mdOptical : SPACE.none,
+                        paddingVertical: isBlocked() ? SPACE.sm : SPACE.none,
+                        paddingTop: isBlocked() ? SPACE.sm : (isFirst() ? SPACE.none : SPACE.sm),
+                        borderTopWidth: isBlocked() || isFirst() ? 0 : 1,
+                        borderTopColor: palette().border,
+                        gap: SPACE.smOptical,
                       }}
                     >
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                        <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flexWrap: "wrap" }}>
+                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>
                           {srv().name}
                         </Text>
                         <MetaTag testID={`plugin-bundle-mcp-transport-${srv().name}`}>
@@ -227,7 +236,7 @@ export function PluginBundlePreviewCard(props: PluginBundlePreviewCardProps) {
                         <Text
                           testID={`plugin-bundle-mcp-endpoint-${srv().name}`}
                           style={{
-                            fontSize: 10,
+                            fontSize: TYPOGRAPHY.fontSize.dense,
                             fontFamily: "monospace",
                             color: palette().inkSubtle,
                           }}
@@ -253,23 +262,21 @@ export function PluginBundlePreviewCard(props: PluginBundlePreviewCardProps) {
               <View
                 style={{
                   borderRadius: RADIUS.control,
-                  borderWidth: 1,
-                  borderColor: palette().border,
                   backgroundColor: palette().surfaceSubtle,
-                  paddingHorizontal: 10,
-                  paddingVertical: 8,
-                  gap: 8,
+                  paddingHorizontal: SPACE.mdOptical,
+                  paddingVertical: SPACE.sm,
+                  gap: SPACE.sm,
                 }}
               >
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm, flexWrap: "wrap" }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm }}>
                     <Switch
                       testID="plugin-bundle-sync-mcp-switch"
                       checked={props.options.installMcp()}
                       accessibilityLabel={waveC3T("bundleSyncMcpLabel")}
                       onCheckedChange={(checked) => props.options.installMcp.set(checked)}
                     />
-                    <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>
                       {waveC3T("bundleSyncMcpLabel")}
                     </Text>
                   </View>
@@ -296,7 +303,7 @@ export function PluginBundlePreviewCard(props: PluginBundlePreviewCardProps) {
                   </If>
                 </View>
                 <If when={props.options.installMcp()}>
-                  <Text style={{ fontSize: 11, color: palette().inkSubtle, lineHeight: 15 }}>
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, lineHeight: 16 }}>
                     {waveC3T("bundleExposureHint")}
                   </Text>
                 </If>
@@ -311,16 +318,14 @@ export function PluginBundlePreviewCard(props: PluginBundlePreviewCardProps) {
             testID="plugin-bundle-skipped-claude"
             style={{
               borderRadius: RADIUS.control,
-              borderWidth: 1,
-              borderColor: palette().border,
               backgroundColor: palette().surfaceSubtle,
-              paddingHorizontal: 10,
-              paddingVertical: 8,
-              gap: 6,
+              paddingHorizontal: SPACE.mdOptical,
+              paddingVertical: SPACE.sm,
+              gap: SPACE.smOptical,
             }}
           >
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-              <Text style={{ fontSize: 11, fontWeight: "600", color: palette().inkMuted }}>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().inkMuted }}>
                 {waveC3T("bundleSkippedHeader")}
               </Text>
               <V2Button
@@ -335,9 +340,9 @@ export function PluginBundlePreviewCard(props: PluginBundlePreviewCardProps) {
               </V2Button>
             </View>
             <If when={showSkippedDetails()}>
-              <View style={{ gap: 4 }}>
+              <View style={{ gap: SPACE.xs }}>
                 <If when={props.bundle.skippedClaudeHooks.length > 0}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flexWrap: "wrap" }}>
                     <MetaTag tone="warn">{waveC3T("bundleSkippedHooksLabel")}</MetaTag>
                     <Each of={props.bundle.skippedClaudeHooks} key={(h) => h}>
                       {(hook) => <MetaTag>{hook()}</MetaTag>}
@@ -345,7 +350,7 @@ export function PluginBundlePreviewCard(props: PluginBundlePreviewCardProps) {
                   </View>
                 </If>
                 <If when={props.bundle.skippedClaudeCommands.length > 0}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flexWrap: "wrap" }}>
                     <MetaTag tone="warn">{waveC3T("bundleSkippedCommandsLabel")}</MetaTag>
                     <Each of={props.bundle.skippedClaudeCommands} key={(c) => c}>
                       {(cmd) => <MetaTag>{cmd()}</MetaTag>}
@@ -357,6 +362,6 @@ export function PluginBundlePreviewCard(props: PluginBundlePreviewCardProps) {
           </View>
         </If>
       </View>
-    </CardFrame>
+    </TrayCard>
   );
 }

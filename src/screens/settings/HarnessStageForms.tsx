@@ -125,7 +125,7 @@ export function EvaporationForm(props: {
 }) {
   const keys = () => EVAPORATION_FIELD_ORDER.filter((k) => props.snapshot.evaporationBounds[k] !== undefined);
   return (
-    <View testID="harness-evap-grid" style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 16, rowGap: 14 }}>
+    <View testID="harness-evap-grid" style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 16, rowGap: 16 }}>
       <Each of={keys()} key={(k) => k}>
         {(key) => {
           const range = () => props.snapshot.evaporationBounds[key()];
@@ -133,7 +133,7 @@ export function EvaporationForm(props: {
           const err = () => validateEvaporationInput(key(), raw(), props.snapshot.evaporationBounds);
           const fmt = (n: number) => n.toLocaleString("en-US");
           return (
-            <View testID={`harness-evap-field-${key()}`} style={{ flexGrow: 1, flexBasis: 260, minWidth: 0, gap: 5 }}>
+            <View testID={`harness-evap-field-${key()}`} style={{ flexGrow: 1, flexBasis: 260, minWidth: 0, gap: 6 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <Text style={{ fontSize: 12, fontWeight: "500", color: palette().ink }}>{evaporationFieldLabel(key())}</Text>
                 <If when={raw().trim().length > 0}>

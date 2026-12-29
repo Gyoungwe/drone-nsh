@@ -2,7 +2,7 @@ import { Clipboard, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { LiteratureOutlineItem, LiteratureRecord } from "../../client";
 import { MetaTag, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { formatBibTeX, hasValidPaperYear } from "./bibtex";
 import { lt } from "./strings";
 
@@ -18,7 +18,7 @@ export interface ReaderOutlineTabProps {
 
 export function ReaderOutlineTab(props: ReaderOutlineTabProps) {
   return (
-    <View testID="lit-reader-outline-tab" style={{ gap: 14 }}>
+    <View testID="lit-reader-outline-tab" style={{ gap: SPACE.lg }}>
       <View style={{ gap: 8 }}>
         <Text
           style={{
@@ -77,7 +77,7 @@ export function ReaderOutlineTab(props: ReaderOutlineTabProps) {
                     </Text>
                     <Text
                       style={{
-                        fontSize: 11,
+                        fontSize: TYPOGRAPHY.fontSize.dense,
                         fontVariant: [...TYPOGRAPHY.tabularNums],
                         color: active() ? palette().info : palette().inkSubtle,
                       }}

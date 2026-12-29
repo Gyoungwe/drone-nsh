@@ -3,7 +3,7 @@ import type { ProcessTraceStep, SessionActivityKind } from "../../client";
 import { language } from "../../i18n";
 import { IconSwap, TextShimmer } from "../../motion";
 import { LabelTooltip, UiIcon } from "../../primitives";
-import { droneFontSize, palette, TYPOGRAPHY } from "../../theme";
+import { droneFontSize, palette, SPACE, TYPOGRAPHY } from "../../theme";
 import { ProcessStatusIndicator } from "./ProcessStatusIndicator";
 import {
   BadgePill,
@@ -246,7 +246,7 @@ export function ProcessHeader(props: ProcessHeaderProps) {
   const showTopRail = () => state().visibleCount > 0 || (state().hiddenCount > 0 && !state().countInSubRow);
 
   return (
-    <View testID={`process-header-${props.messageId}`} style={{ flex: 1, minWidth: 0, gap: 3, position: "relative" }}>
+    <View testID={`process-header-${props.messageId}`} style={{ flex: 1, minWidth: 0, gap: SPACE.xs, position: "relative" }}>
       <View
         testID={`process-header-top-${props.messageId}`}
         style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: HEADER_STATUS_GAP, minWidth: 0, width: "100%" }}

@@ -1,4 +1,4 @@
-import { Scroll, Text, View } from "nsh";
+import { Scroll, Text, View, windowSize } from "nsh";
 import { Button, Input } from "nsh/base";
 import {
   artifactBasename,
@@ -12,7 +12,7 @@ import { homeStr } from "../home/strings";
 import { language } from "../../i18n";
 import { BotSelect } from "../home/BotSelect";
 import { fieldStyle, inputFocusStyle, InlineBanner, Select, V2Button } from "../../primitives";
-import { palette, RADIUS } from "../../theme";
+import { isCompactWindow, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { AttachmentCardTray } from "./AttachmentCardTray";
 import { CommentRefChip } from "./CommentRefChip";
 import { ComposerModelSelect } from "./ComposerModelSelect";
@@ -38,6 +38,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
   } = createComposerState(props);
   const activeCommentRefs = () =>
     home() || child() ? [] : getStagedCommentRefsForSession(props.sessionId);
+  const compactHomeFooter = () => home() && isCompactWindow(windowSize().width);
   const effectiveCanSubmit = () =>
     canSubmit() || (!props.blocked && !isComposing() && activeCommentRefs().length > 0);
   const showChipsRow = () => (props.mentions?.length ?? 0) > 0 || activeCommentRefs().length > 0;
@@ -86,7 +87,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
             paddingBottom: 6,
           }}
         >
-          <Scroll style={{ maxHeight: 240 }} contentStyle={{ gap: 3 }}>
+          <Scroll style={{ maxHeight: 240 }} contentStyle={{ gap: SPACE.xs }}>
             <Each of={commands()} key={item => item.name}>
               {item => {
                 const isSelected = () => commands()[clampedSlashIndex()]?.name === item().name;
@@ -99,8 +100,8 @@ export function ConversationComposer(props: ConversationComposerProps) {
                     alignItems: "center",
                     justifyContent: "space-between",
                     gap: 8,
-                    paddingHorizontal: 8,
-                    paddingVertical: 5,
+                    paddingHorizontal: SPACE.sm,
+                    paddingVertical: SPACE.smOptical,
                     borderRadius: RADIUS.control,
                     borderWidth: 1,
                     borderColor: isSelected() ? palette().borderStrong : "transparent",
@@ -133,8 +134,8 @@ export function ConversationComposer(props: ConversationComposerProps) {
                   </View>
                   <View
                     style={{
-                      paddingHorizontal: 6,
-                      paddingVertical: 1,
+                      paddingHorizontal: SPACE.smOptical,
+                      paddingVertical: SPACE.xxs,
                       borderRadius: RADIUS.tag,
                       borderWidth: 1,
                       borderColor: palette().border,
@@ -142,7 +143,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
                       flexShrink: 0,
                     }}
                   >
-                    <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>
                       {slashSourceBadge(item().source)}
                     </Text>
                   </View>
@@ -161,7 +162,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
               paddingHorizontal: 4,
             }}
           >
-            <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>
               {ct("conv.slashKeyHint")}
             </Text>
           </View>
@@ -228,19 +229,20 @@ export function ConversationComposer(props: ConversationComposerProps) {
       />
 
       <View
+        testID={home() ? "home-composer-footer" : "conversation-composer-footer"}
         style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "space-between",
+          flexDirection: compactHomeFooter() ? "column" : "row",
+          flexWrap: compactHomeFooter() ? "nowrap" : "wrap",
+          alignItems: compactHomeFooter() ? "stretch" : "center",
+          justifyContent: compactHomeFooter() ? "flex-start" : "space-between",
           borderTopWidth: 1,
           borderTopColor: palette().border,
-          paddingTop: 8,
-          rowGap: 6,
-          columnGap: 6,
+          paddingTop: SPACE.sm,
+          rowGap: SPACE.smOptical,
+          columnGap: SPACE.smOptical,
         }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1, minWidth: 0 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flexShrink: 1, minWidth: 0 }}>
           <If when={!child() && showProjectPicker()}>
             <Select
               testID="composer-project-select"
@@ -271,37 +273,49 @@ export function ConversationComposer(props: ConversationComposerProps) {
         <View
           style={{
             flexDirection: "row",
-            flexWrap: "wrap",
+            flexWrap: compactHomeFooter() ? "nowrap" : "wrap",
             alignItems: "center",
-            justifyContent: "flex-end",
-            gap: 6,
-            marginLeft: "auto",
+            justifyContent: compactHomeFooter() ? "space-between" : "flex-end",
+            gap: compactHomeFooter() ? SPACE.xs : SPACE.smOptical,
+            marginLeft: compactHomeFooter() ? SPACE.none : "auto",
+            width: compactHomeFooter() ? "100%" : undefined,
             flexShrink: 1,
             minWidth: 0,
           }}
         >
-          <If when={home() || Boolean(props.onSelectModel)}>
-            <ComposerModelSelect
-              home={home()}
-              value={effectiveModelId()}
-              options={modelOptions()}
-              onChange={value => props.onSelectModel?.(value)}
-            />
-          </If>
-          <If when={showThinkingSelect()}>
-            <Select
-              testID="composer-thinking-select"
-              label="思考强度"
-              size="sm"
-              fitContent={true}
-              maxTriggerWidth={language() === "zh" ? 120 : 156}
-              triggerHeight={30}
-              value={props.thinking ?? "medium"}
-              options={thinkingOptions()}
-              onChange={value => props.onThinking?.(value)}
-            />
-          </If>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: compactHomeFooter() ? SPACE.xs : SPACE.smOptical,
+              flexShrink: 1,
+              minWidth: 0,
+            }}
+          >
+            <If when={home() || Boolean(props.onSelectModel)}>
+              <ComposerModelSelect
+                home={home()}
+                maxTriggerWidth={compactHomeFooter() ? 132 : 260}
+                value={effectiveModelId()}
+                options={modelOptions()}
+                onChange={value => props.onSelectModel?.(value)}
+              />
+            </If>
+            <If when={showThinkingSelect()}>
+              <Select
+                testID="composer-thinking-select"
+                label="思考强度"
+                size="sm"
+                fitContent={true}
+                maxTriggerWidth={compactHomeFooter() ? 82 : (language() === "zh" ? 120 : 156)}
+                triggerHeight={30}
+                value={props.thinking ?? "medium"}
+                options={thinkingOptions()}
+                onChange={value => props.onThinking?.(value)}
+              />
+            </If>
+          </View>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: compactHomeFooter() ? SPACE.xs : SPACE.smOptical, flexShrink: 0 }}>
             <If when={Boolean(props.onAddAttachment)}>
               <V2Button variant="secondary" size="sm" iconOnly={true} height={30} testID="composer-attach-btn" accessibilityLabel="添加附件" onPress={() => props.onAddAttachment?.()}>
                 ＋

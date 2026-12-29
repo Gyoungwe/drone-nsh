@@ -2,7 +2,7 @@ import { PdfNative } from "drone-host-nshm";
 import { effect, Image, Scroll, signal, Text, View, type ContextMenuEvent } from "nsh";
 import { language } from "../i18n";
 import { V2Button } from "../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../theme";
 import { isAbsoluteOrTildeLocalPath } from "./artifact-path-resolver";
 import { resolveLocalImageSrc } from "./ArtifactImagePreview";
 
@@ -165,7 +165,7 @@ export function ArtifactPdfPreview(props: ArtifactPdfPreviewProps) {
             </V2Button>
             <Text
               style={{
-                fontSize: 11,
+                fontSize: TYPOGRAPHY.fontSize.dense,
                 color: palette().inkMuted,
                 fontVariant: [...TYPOGRAPHY.tabularNums],
               }}
@@ -206,7 +206,7 @@ export function ArtifactPdfPreview(props: ArtifactPdfPreviewProps) {
       </If>
 
       <If when={!pdfPageSrc()}>
-        <View style={{ padding: 14, gap: 8 }}>
+        <View style={{ padding: SPACE.lg, gap: SPACE.sm }}>
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
             {props.title}
           </Text>

@@ -80,7 +80,7 @@ const EN: Stage3Strings = {
   groomSuggestedBanner: (count) => `${count} project memory ${count === 1 ? "suggestion is" : "suggestions are"} ready to review`,
   groomOpenAction: "Open Memory Grooming",
   groomDismissLabel: "Dismiss memory grooming suggestion",
-  untrustedBannerMessage: "This workspace is untrusted — memory & research ledger are paused until trusted.",
+  untrustedBannerMessage: "This workspace is untrusted. Memory and research ledger are paused until trusted.",
   untrustedTrustAction: "Trust this workspace",
   untrustedTrusting: "Trusting…",
   untrustedTrustFailed: "Could not save workspace trust. Try again.",

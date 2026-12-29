@@ -78,7 +78,7 @@ export function ResourceAcpMasterDetail(props: ResourceAcpMasterDetailProps) {
       header={
         <ShelfListHeader
           testID="resources-acp-header"
-          label={zh() ? "本机自动发现 ACP 代理" : "DETECTED ACP AGENTS"}
+          label={zh() ? "本机自动发现 ACP 代理" : "Detected ACP agents"}
           count={agents().length}
         />
       }
@@ -122,7 +122,7 @@ export function ResourceAcpMasterDetail(props: ResourceAcpMasterDetailProps) {
                         : "Detected automatically by Drone with centralized permission oversight.")}
                   </Text>
 
-                  <InspectorSection label={zh() ? "来源与路径" : "SOURCE & PATH"}>
+                  <InspectorSection label={zh() ? "来源与路径" : "Source & path"}>
                     <InspectorKvRow label={zh() ? "路径" : "Path"} value={displayExtensionPath(ag().binaryPath || ag().detail)} />
                     <If when={Boolean(ag().version)}>
                       <InspectorKvRow label={zh() ? "版本" : "Version"} value={`v${ag().version}`} />

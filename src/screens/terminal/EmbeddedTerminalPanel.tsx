@@ -2,7 +2,7 @@ import { effect, signal, Text, untracked, View } from "nsh";
 import { Terminal, type TerminalRef } from "nsh/base";
 import type { ComputeHost } from "../../client/types";
 import { language } from "../../i18n";
-import { droneFontSize, palette, RADIUS, scaledFontSize, TYPOGRAPHY } from "../../theme";
+import { droneFontSize, palette, RADIUS, scaledFontSize, SPACE, TYPOGRAPHY } from "../../theme";
 import { workbenchWindowRegistry, type WorkbenchWindowRegistry } from "../shell/workbench-window-registry";
 import {
   buildScopedTerminalKey,
@@ -227,7 +227,7 @@ export function EmbeddedTerminalPanel(props: EmbeddedTerminalPanelProps) {
           flexShrink: 0,
           maxWidth: 150,
           height: 20,
-          paddingHorizontal: 7,
+          paddingHorizontal: SPACE.sm,
           borderRadius: RADIUS.tag,
           backgroundColor: palette().paperTint,
           justifyContent: "center",

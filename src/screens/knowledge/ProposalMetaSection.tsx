@@ -4,7 +4,7 @@ import { pathBasename } from "../../lib/format";
 import type { MemoryProposal, ProjectSpace } from "../../client/types";
 import { language } from "../../i18n";
 import { MetaTag, PressableRow, UiIcon } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { memoryTypeLabel } from "./SharedMemoryItemRow";
 
 export function formatProposalBasis(basis: string | undefined, zh: boolean): string | null {
@@ -122,10 +122,10 @@ export function ProposalEvidenceBlock(props: ProposalEvidenceBlockProps) {
             backgroundColor: palette().surfaceSubtle,
           }}
         >
-          <Text style={{ fontSize: 10, fontWeight: "600", color: palette().inkSubtle }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().inkSubtle }}>
             {isZh() ? "提议依据" : "Basis"}
           </Text>
-          <Text style={{ flex: 1, fontSize: 11, color: palette().inkMuted }}>
+          <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted }}>
             {basisLabel() ?? ""}
           </Text>
         </View>
@@ -135,19 +135,19 @@ export function ProposalEvidenceBlock(props: ProposalEvidenceBlockProps) {
         <View
           testID={`proposal-quote-${id()}`}
           style={{
-            paddingHorizontal: 8,
-            paddingVertical: 6,
+            paddingHorizontal: SPACE.sm,
+            paddingVertical: SPACE.smOptical,
             borderRadius: RADIUS.control,
             backgroundColor: palette().canvas,
             borderLeftWidth: 2,
             borderLeftColor: palette().borderStrong,
-            gap: 2,
+            gap: SPACE.xxs,
           }}
         >
-          <Text style={{ fontSize: 10, fontWeight: "600", color: palette().inkSubtle }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().inkSubtle }}>
             {isZh() ? "原话引用" : "User Quote"}
           </Text>
-          <Text style={{ fontSize: 11, lineHeight: 16, color: palette().inkMuted }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, lineHeight: 16, color: palette().inkMuted }}>
             {`“${quoteText()}”`}
           </Text>
         </View>
@@ -209,7 +209,7 @@ export function ProposalTargetProjectBar(props: ProposalTargetProjectBarProps) {
           </View>
           <Text
             style={{
-              fontSize: 10,
+              fontSize: TYPOGRAPHY.fontSize.dense,
               fontFamily: "monospace",
               color: palette().inkSubtle,
               numberOfLines: 1,
@@ -222,7 +222,7 @@ export function ProposalTargetProjectBar(props: ProposalTargetProjectBarProps) {
       </If>
 
       <If when={!lockedCwd() && props.activeProjects.length > 0}>
-        <View style={{ gap: 4 }}>
+        <View style={{ gap: SPACE.xs }}>
           <PressableRow
             testID={`proposal-target-project-${id()}`}
             disablePressOffset
@@ -233,10 +233,10 @@ export function ProposalTargetProjectBar(props: ProposalTargetProjectBarProps) {
               flexDirection: "row",
               alignItems: "center",
               justifyContent: "space-between",
-              paddingHorizontal: 8,
-              paddingVertical: 5,
+              paddingHorizontal: SPACE.sm,
+              paddingVertical: SPACE.smOptical,
               backgroundColor: palette().surfaceSubtle,
-              gap: 6,
+              gap: SPACE.smOptical,
             }}
           >
             <Text
@@ -286,9 +286,9 @@ export function ProposalTargetProjectBar(props: ProposalTargetProjectBarProps) {
                       style={{
                         flexDirection: "row",
                         alignItems: "center",
-                        gap: 6,
-                        paddingHorizontal: 8,
-                        paddingVertical: 5,
+                        gap: SPACE.smOptical,
+                        paddingHorizontal: SPACE.sm,
+                        paddingVertical: SPACE.smOptical,
                         backgroundColor: selected() ? palette().surfaceHover : "transparent",
                       }}
                     >

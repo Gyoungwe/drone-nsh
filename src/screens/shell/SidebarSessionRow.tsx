@@ -6,9 +6,10 @@ import { language } from "../../i18n";
 import { ActivityRing } from "../../motion";
 import { CloseButton, TREE_PITCH, ContextMenu, LabelTooltip, PressableRow, UiIcon, type ContextMenuItemSpec } from "../../primitives";
 import { pathTail } from "../../text";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { RunningElapsed } from "./RunningElapsed";
 import { sessionDragSourceProps } from "./session-split-drag";
+import { resolveSessionTypeIcon } from "./sidebar-visuals";
 import { shellStr } from "./strings";
 
 const IDLE_TRAILING_WIDTH = 30;
@@ -84,6 +85,7 @@ export function SidebarSessionRow(props: SidebarSessionRowProps) {
     if (!act) return { project, action: "" };
     return { project, action: act.label };
   };
+  const sessionIcon = () => resolveSessionTypeIcon(props.session);
   const dragProps = sessionDragSourceProps(() => ({ sessionId: props.session.id, title: props.session.title }));
 
   const rowContent = (
@@ -96,11 +98,11 @@ export function SidebarSessionRow(props: SidebarSessionRowProps) {
         flexDirection: "row",
         alignItems: "center",
         justifyContent: "space-between",
-        gap: 6,
-        marginLeft: props.showCwdSubtitle ? 0 : 25,
+        gap: SPACE.smOptical,
+        marginLeft: props.showCwdSubtitle ? SPACE.none : SPACE.xxl,
         height: props.showCwdSubtitle ? undefined : TREE_PITCH,
-        paddingHorizontal: 5,
-        paddingVertical: props.showCwdSubtitle ? 6 : 0,
+        paddingHorizontal: SPACE.smOptical,
+        paddingVertical: props.showCwdSubtitle ? SPACE.smOptical : SPACE.none,
         borderRadius: RADIUS.control,
         backgroundColor: props.selected ? palette().surfaceHover : "transparent",
       }}
@@ -113,14 +115,27 @@ export function SidebarSessionRow(props: SidebarSessionRowProps) {
         hoverBackground="transparent"
         activeBackground="transparent"
         onPress={() => props.onSelect(props.session.id)}
-        style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 7, minWidth: 0 }}
+        style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, minWidth: 0 }}
       >
-        <If when={props.showCwdSubtitle && !showActivityRing()}>
-          <View style={{ width: 14, height: 14, alignItems: "center", justifyContent: "center", flexShrink: 0, opacity: props.selected ? 0.8 : 0.45 }}>
-            <UiIcon name="message-square" size={12} color={props.selected ? palette().ink : palette().inkSubtle} strokeWidth={1.5} />
-          </View>
-        </If>
-        <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+        <View
+          testID={`sidebar-session-icon-${props.session.id}`}
+          style={{
+            width: 14,
+            height: 14,
+            alignItems: "center",
+            justifyContent: "center",
+            flexShrink: 0,
+            opacity: props.selected ? 0.85 : 0.6,
+          }}
+        >
+          <UiIcon
+            name={sessionIcon()}
+            size={12}
+            color={props.selected ? palette().ink : palette().inkSubtle}
+            strokeWidth={1.55}
+          />
+        </View>
+        <View style={{ flex: 1, minWidth: 0, gap: SPACE.xxs }}>
           <Text
             style={{
               fontSize: TYPOGRAPHY.fontSize.sm,
@@ -133,7 +148,7 @@ export function SidebarSessionRow(props: SidebarSessionRowProps) {
             {props.session.title}
           </Text>
           <If when={props.showCwdSubtitle && (Boolean(props.session.cwd) || Boolean(subtitleParts().action))}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 4, minWidth: 0 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs, minWidth: 0 }}>
               <If when={Boolean(subtitleParts().project)}>
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis", flexShrink: 1 }}>
                   {subtitleParts().project}

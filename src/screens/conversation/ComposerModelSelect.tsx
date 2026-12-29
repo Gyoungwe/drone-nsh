@@ -1,6 +1,6 @@
 import { Text, View } from "nsh";
 import { ProviderLogo, Select } from "../../primitives";
-import { palette } from "../../theme";
+import { palette, SPACE } from "../../theme";
 import { ct } from "./strings";
 
 export interface ComposerModelOption {
@@ -13,6 +13,7 @@ export interface ComposerModelSelectProps {
   readonly home: boolean;
   readonly value: string;
   readonly options: readonly ComposerModelOption[];
+  readonly maxTriggerWidth?: number;
   readonly onChange: (value: string) => void;
 }
 
@@ -23,7 +24,7 @@ export function ComposerModelSelect(props: ComposerModelSelectProps) {
       label={ct("conv.modelLabel")}
       size="sm"
       fitContent={true}
-      maxTriggerWidth={260}
+      maxTriggerWidth={props.maxTriggerWidth ?? 260}
       triggerHeight={30}
       value={props.value}
       placeholder="暂无可用模型"
@@ -40,7 +41,7 @@ export function ComposerModelSelect(props: ComposerModelSelectProps) {
         ) : null
       }
       renderItem={(opt) => (
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 7, minWidth: 0 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, minWidth: 0 }}>
           <ProviderLogo providerId={opt.value} name={opt.group ?? opt.label} size={16} />
           <Text
             style={{

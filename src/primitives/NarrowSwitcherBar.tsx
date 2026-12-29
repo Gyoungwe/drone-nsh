@@ -2,7 +2,7 @@ import { effect, signal, Text, View, type JSX, type ViewStyle } from "nsh";
 import { Button } from "nsh/base";
 import { motionTransition } from "../motion";
 import { focusRingStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../theme";
-import { CountBadge } from "./Indicators";
+import { InlineCount } from "./InlineCount";
 import { UiIcon } from "./UiIcon";
 
 export interface NarrowSwitcherBarProps {
@@ -45,7 +45,7 @@ export function narrowSwitcherItemStyle(selected: boolean): ViewStyle {
 
 /**
  * Shared compact single-row switcher bar for narrow viewports (< 720px).
- * Replaces a 236px side list with a trigger button (label + optional CountBadge + caret),
+ * Replaces a 236px side list with a trigger button (label + optional InlineCount + caret),
  * optional trailing action button, and an inline RADIUS.overlay dropdown panel.
  */
 export function NarrowSwitcherBar(props: NarrowSwitcherBarProps) {
@@ -126,7 +126,7 @@ export function NarrowSwitcherBar(props: NarrowSwitcherBarProps) {
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>
             <If when={props.count !== undefined}>
-              <CountBadge count={props.count!} />
+              <InlineCount count={props.count!} />
             </If>
             <UiIcon
               name={isOpen() ? "chevron-up" : "chevron-down"}

@@ -1,7 +1,7 @@
 import { Scroll, Text, View } from "nsh";
 import type { SlideAssetRefInput, SlideBindingMode } from "../../client/protocol.generated";
 import { MetaTag, PressableRow, UiIcon, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { st } from "./slide-strings";
 
 export type SlideAssetTab = "project_file" | "literature" | "knowledge_note";
@@ -76,7 +76,7 @@ export function SlideAssetPickerSection(props: SlideAssetPickerSectionProps) {
                     testID={`slide-asset-pick-${asset().pathOrId}`}
                     selected={checked()}
                     onPress={() => props.onToggleAsset(asset())}
-                    style={{ paddingHorizontal: 8, paddingVertical: 5, flexDirection: "row", alignItems: "center", gap: 8 }}
+                    style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.smOptical, flexDirection: "row", alignItems: "center", gap: SPACE.sm }}
                   >
                     <UiIcon name={checked() ? "check" : "plus"} size={13} color={checked() ? palette().primary : palette().inkSubtle} />
                     <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink, numberOfLines: 1 }}>

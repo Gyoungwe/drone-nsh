@@ -2,7 +2,7 @@ import { signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { language } from "../../i18n";
 import { fieldStyle, inputFocusStyle, UiIcon, V2Button } from "../../primitives";
-import { palette, RADIUS, surfaceProps } from "../../theme";
+import { palette, RADIUS, SPACE } from "../../theme";
 import { buildSwarmPrompt, SWARM_TEMPLATES, type SwarmTemplateSpec } from "./swarm-strings";
 
 export interface SwarmQuickLaunchCardProps {
@@ -38,28 +38,30 @@ export function SwarmQuickLaunchCard(props: SwarmQuickLaunchCardProps) {
     <View
       testID={props.testID ?? "swarm-quick-launch-card"}
       style={{
-        ...surfaceProps("card"),
+        backgroundColor: p().surfaceSubtle,
+        borderWidth: 1,
+        borderColor: p().border,
         borderRadius: RADIUS.panel,
-        padding: props.compact ? 14 : 18,
-        gap: 12,
+        padding: props.compact ? SPACE.md : SPACE.lg,
+        gap: SPACE.md,
       }}
     >
       {/* Header & concise explanation */}
-      <View style={{ gap: 4 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+      <View style={{ gap: SPACE.xs }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm }}>
           <View
             style={{
               width: 26,
               height: 26,
               borderRadius: RADIUS.tag,
-              backgroundColor: p().surfaceSubtle,
+              backgroundColor: p().canvas,
               borderWidth: 1,
               borderColor: p().border,
               alignItems: "center",
               justifyContent: "center",
             }}
           >
-            <UiIcon name="sparkles" size={14} color={p().primary} strokeWidth={1.8} />
+            <UiIcon name="layers" size={14} color={p().primary} strokeWidth={1.8} />
           </View>
           <Text style={{ fontSize: 15, fontWeight: "600", color: p().ink }}>
             {isZh() ? "启动多 Bot 科研 Swarm 协作" : "Launch Multi-Bot Research Swarm"}
@@ -111,8 +113,8 @@ export function SwarmQuickLaunchCard(props: SwarmQuickLaunchCardProps) {
             disabled={!props.onLaunchSwarm}
             onPress={() => triggerLaunch(goal(), true)}
           >
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <UiIcon name="sparkles" size={13} color={p().primaryForeground} strokeWidth={1.8} />
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
+              <UiIcon name="bot" size={13} color={p().primaryForeground} strokeWidth={1.8} />
               <Text style={{ fontSize: 12, fontWeight: "600", color: p().primaryForeground }}>
                 {isZh() ? "以 /swarm 启动协作" : "Launch with /swarm"}
               </Text>
@@ -139,15 +141,16 @@ export function SwarmQuickLaunchCard(props: SwarmQuickLaunchCardProps) {
                 style={{
                   flexGrow: 1,
                   flexBasis: 196,
-                  paddingHorizontal: 11,
-                  paddingVertical: 9,
+                  paddingHorizontal: SPACE.md,
+                  paddingVertical: SPACE.sm,
                   borderRadius: RADIUS.control,
-                  backgroundColor: p().surfaceSubtle,
+                  backgroundColor: p().canvas,
                   borderWidth: 1,
                   borderColor: p().border,
-                  gap: 3,
+                  gap: SPACE.xs,
                   alignItems: "flex-start",
                 }}
+                hoverStyle={{ backgroundColor: p().surfaceHover }}
               >
                 <Text style={{ fontSize: 12, fontWeight: "600", color: p().ink }}>
                   {isZh() ? tpl().titleZh : tpl().titleEn}

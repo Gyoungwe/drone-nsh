@@ -3,7 +3,7 @@ import { artifactBasename } from "../../app/artifact-comments-store";
 import type { ArtifactCommentAnchor, ArtifactCommentRef } from "../../client";
 import { language } from "../../i18n";
 import { LabelTooltip, PressableRow, UiIcon, type UiIconName } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 
 export interface CommentRefChipProps {
   readonly refs: readonly ArtifactCommentRef[];
@@ -71,9 +71,9 @@ export function CommentRefChip(props: CommentRefChipProps) {
                 borderWidth: 1,
                 borderColor: palette().borderStrong,
                 backgroundColor: palette().chips.paper.bg,
-                paddingLeft: 6,
-                paddingRight: props.onRemove ? 3 : 7,
-                gap: 2,
+                paddingLeft: SPACE.smOptical,
+                paddingRight: props.onRemove ? SPACE.xs : SPACE.sm,
+                gap: SPACE.xxs,
               }}
             >
               <PressableRow
@@ -85,8 +85,8 @@ export function CommentRefChip(props: CommentRefChipProps) {
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
-                  gap: 3,
-                  paddingRight: 2,
+                  gap: SPACE.xs,
+                  paddingRight: SPACE.xxs,
                 }}
               >
                 <UiIcon
@@ -164,9 +164,9 @@ export function MessageCommentRefsStrip(props: MessageCommentRefsStripProps) {
               style={{
                 flexDirection: "row",
                 alignItems: "center",
-                gap: 3,
+                gap: SPACE.xs,
                 height: 22,
-                paddingHorizontal: 7,
+                paddingHorizontal: SPACE.sm,
                 borderRadius: RADIUS.pill,
                 borderWidth: 1,
                 borderColor: palette().borderStrong,

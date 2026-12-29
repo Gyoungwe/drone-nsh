@@ -2,7 +2,7 @@ import { cleanup, Clipboard, signal, Text, View, type JSX } from "nsh";
 import { language } from "../../i18n";
 import { UiIcon } from "../../primitives";
 import { EditorialModal } from "../../primitives/EditorialModal";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { copyText } from "./table-copy";
 import type { TableSource } from "./table-source";
 
@@ -23,8 +23,8 @@ function toolbarTooltip(text: string) {
       style={{
         backgroundColor: palette().ink,
         borderRadius: RADIUS.tag,
-        paddingHorizontal: 7,
-        paddingVertical: 4,
+        paddingHorizontal: SPACE.sm,
+        paddingVertical: SPACE.xs,
       }}
     >
       <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().surface }}>{text}</Text>
@@ -106,9 +106,9 @@ export function TableActions(props: TableActionsProps) {
         style={{
           flexDirection: "row",
           alignItems: "center",
-          gap: 3,
-          paddingHorizontal: 6,
-          paddingVertical: 4,
+          gap: SPACE.xs,
+          paddingHorizontal: SPACE.smOptical,
+          paddingVertical: SPACE.xs,
           borderRadius: RADIUS.tag - 1,
           borderWidth: 1,
           borderColor: isActive() ? palette().borderStrong : "transparent",

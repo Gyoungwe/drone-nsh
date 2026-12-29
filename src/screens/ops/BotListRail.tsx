@@ -4,7 +4,7 @@ import { resolveBotMemberInsect } from "../../app/bot-avatar-store";
 import type { BotSquadronMember } from "../../client";
 import { language } from "../../i18n";
 import { BloubInsectAvatar } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { botDisplayName, mapBotStatus, resolveBotDisplayStatus } from "./BotSwitcherBar";
 
 export function BotListRail(props: {
@@ -51,7 +51,7 @@ export function BotListRail(props: {
                 gap: 8,
               }}
             >
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 9, flex: 1, minWidth: 0 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.mdOptical, flex: 1, minWidth: 0 }}>
                 <BloubInsectAvatar
                   id={bot().id}
                   avatar={resolveBotMemberInsect(bot().id, bot().avatar)}
@@ -59,7 +59,7 @@ export function BotListRail(props: {
                   liveEyes={false}
                   accessibilityLabel={botDisplayName(bot())}
                 />
-                <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                <View style={{ flex: 1, minWidth: 0, gap: SPACE.xxs }}>
                   <Text
                     style={{
                       fontSize: TYPOGRAPHY.fontSize.sm,

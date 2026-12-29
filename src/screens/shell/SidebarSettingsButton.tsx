@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import { language } from "../../i18n";
 import { LabelTooltip, PressableRow, UiIcon } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { RAIL_BUTTON_SIZE } from "./ShellMotion";
 import { SidebarUpdatePill } from "./SidebarUpdatePill";
 import { formatShortcut, WORKBENCH_SHORTCUTS } from "./workbench-commands";
@@ -38,12 +38,12 @@ export function SidebarSettingsButton(props: SidebarSettingsButtonProps) {
       style={{
         width: "100%",
         alignItems: isRail() ? "center" : "stretch",
-        paddingTop: 8,
-        paddingBottom: isRail() ? 0 : 8,
-        paddingHorizontal: isRail() ? 0 : 10,
+        paddingTop: SPACE.sm,
+        paddingBottom: isRail() ? SPACE.none : SPACE.sm,
+        paddingHorizontal: isRail() ? SPACE.none : SPACE.sm,
         borderTopWidth: 1,
         borderTopColor: palette().border,
-        gap: 6,
+        gap: SPACE.smOptical,
         flexShrink: 0,
       }}
     >
@@ -57,11 +57,11 @@ export function SidebarSettingsButton(props: SidebarSettingsButtonProps) {
         style={{
           width: isRail() ? RAIL_BUTTON_SIZE : "100%",
           height: isRail() ? RAIL_BUTTON_SIZE : SETTINGS_ROW_HEIGHT,
-          paddingHorizontal: isRail() ? 0 : 10,
+          paddingHorizontal: isRail() ? SPACE.none : SPACE.xs,
           flexDirection: "row",
           alignItems: "center",
           justifyContent: isRail() ? "center" : "flex-start",
-          gap: isRail() ? 0 : 8,
+          gap: isRail() ? SPACE.none : SPACE.sm,
           backgroundColor: props.active ? palette().infoSurface : "transparent",
           borderWidth: 1,
           borderColor: props.active ? palette().borderStrong : "transparent",

@@ -1,5 +1,4 @@
 import { computed, Text, View } from "nsh";
-import { Button } from "nsh/base";
 import type {
   UsageCategory,
   UsageCounterItem,
@@ -7,11 +6,20 @@ import type {
   UsageStatsReport,
 } from "../../client";
 import { language } from "../../i18n";
-import { CountBadge, MetaTag, ProviderLogo } from "../../primitives";
-import { focusRingStyle, palette, RADIUS, SPACE, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { InlineCount, MetaTag, PressableRow, ProviderLogo, TrayCard } from "../../primitives";
+import {
+  palette,
+  RADIUS,
+  SPACE,
+  STAGE_BREAKPOINTS,
+  surfaceProps,
+  TYPOGRAPHY,
+  WINDOW_BREAKPOINTS,
+} from "../../theme";
 import { settingsT } from "./strings";
 import { cacheHitPct, safePos } from "./usage-format";
-import { CNY_PER_USD, formatCompactTokens, formatCurrency, type CurrencyCode } from "./UsageHeatmapCard";
+import { formatCompactTokens, formatCurrency, type CurrencyCode } from "./UsageHeatmapCard";
+import { convertCurrencyAmount } from "./usage-heatmap-model";
 import { UsageMetric } from "./UsageMetric";
 
 export interface UsageBentoRankingsProps {
@@ -63,10 +71,21 @@ function RankColumnCard(props: {
   });
 
   return (
-    <View testID={props.testID} style={{ ...surfaceProps("card"), flex: 1, minWidth: 0, borderRadius: RADIUS.panel, borderWidth: 1, padding: SPACE.lg, gap: SPACE.mdOptical }}>
+    <View
+      testID={props.testID}
+      style={{
+        ...surfaceProps("card"),
+        flex: 1,
+        minWidth: 0,
+        borderRadius: RADIUS.panel,
+        borderWidth: 1,
+        padding: SPACE.lg,
+        gap: SPACE.mdOptical,
+      }}
+    >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.smOptical }}>
         <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink, numberOfLines: 1 }}>{props.title}</Text>
-        <CountBadge count={props.items.length} />
+        <InlineCount testID={`${props.testID}-count`} count={props.items.length} />
       </View>
 
       <If when={props.items.length === 0}>
@@ -98,15 +117,15 @@ function RankColumnCard(props: {
               </View>
             );
             return it().onPress ? (
-              <Button
+              <PressableRow
                 testID={`${props.testID}-item-${it().id}`}
+                accessibilityLabel={`${it().name} ${it().valueText}`}
                 onPress={it().onPress}
-                focusVisibleStyle={focusRingStyle()}
-                hoverStyle={{ backgroundColor: palette().surfaceHover }}
-                style={{ borderRadius: RADIUS.tag }}
+                radius={RADIUS.tag}
+                style={{ paddingHorizontal: SPACE.xxs, paddingVertical: SPACE.xxs }}
               >
                 {rowBody}
-              </Button>
+              </PressableRow>
             ) : (
               <View testID={`${props.testID}-item-${it().id}`}>{rowBody}</View>
             );
@@ -119,9 +138,9 @@ function RankColumnCard(props: {
 
 export function UsageBentoRankings(props: UsageBentoRankingsProps) {
   const isZh = () => language() === "zh";
-  const width = () => props.contentWidth ?? 1200;
-  const isWide = () => width() >= 1100;
-  const isMedium = () => width() >= 680 && width() < 1100;
+  const width = () => props.contentWidth ?? WINDOW_BREAKPOINTS.largeMin;
+  const isWide = () => width() >= STAGE_BREAKPOINTS.threeColumnMin;
+  const isMedium = () => width() >= WINDOW_BREAKPOINTS.mediumMin && width() < STAGE_BREAKPOINTS.threeColumnMin;
 
   const projectRows = computed<readonly RankRowItem[]>(() =>
     (props.report?.rankings?.projects ?? []).slice(0, 8).map((p) => ({
@@ -186,38 +205,34 @@ export function UsageBentoRankings(props: UsageBentoRankingsProps) {
   );
 
   return (
-    <View style={{ gap: 12 }}>
-      <View testID="usage-bento-row3" style={{ gap: 12 }}>
+    <View style={{ gap: SPACE.md }}>
+      <View testID="usage-bento-row3" style={{ gap: SPACE.md }}>
         <If when={isWide()}>
-          <View style={{ flexDirection: "row", alignItems: "stretch", gap: 12 }}>
+          <View style={{ flexDirection: "row", alignItems: "stretch", gap: SPACE.md }}>
             {renderProjects()}{renderSkills()}{renderTools()}{renderCommands()}
           </View>
         </If>
         <If when={isMedium()}>
-          <View style={{ gap: 12 }}>
-            <View style={{ flexDirection: "row", alignItems: "stretch", gap: 12 }}>{renderProjects()}{renderSkills()}</View>
-            <View style={{ flexDirection: "row", alignItems: "stretch", gap: 12 }}>{renderTools()}{renderCommands()}</View>
+          <View style={{ gap: SPACE.md }}>
+            <View style={{ flexDirection: "row", alignItems: "stretch", gap: SPACE.md }}>{renderProjects()}{renderSkills()}</View>
+            <View style={{ flexDirection: "row", alignItems: "stretch", gap: SPACE.md }}>{renderTools()}{renderCommands()}</View>
           </View>
         </If>
         <If when={!isWide() && !isMedium()}>
-          <View style={{ gap: 12 }}>{renderProjects()}{renderSkills()}{renderTools()}{renderCommands()}</View>
+          <View style={{ gap: SPACE.md }}>{renderProjects()}{renderSkills()}{renderTools()}{renderCommands()}</View>
         </If>
       </View>
 
       <View testID="usage-bento-row4" style={{ alignItems: "stretch", gap: SPACE.md }}>
-        <View
+        <TrayCard
           testID="usage-models-list"
-          style={{ ...surfaceProps("card"), minWidth: 0, borderRadius: RADIUS.panel, borderWidth: 1, padding: SPACE.lg, gap: SPACE.md }}
+          title={isZh() ? "模型成本与缓存命中" : "Model Cost & Cache Hit"}
+          trailing={<InlineCount testID="usage-models-count" count={models().length} />}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
-              {isZh() ? "模型成本与缓存命中" : "Model Cost & Cache Hit"}
-            </Text>
-            <CountBadge count={models().length} />
-          </View>
-
           <If when={models().length === 0}>
-            <Text testID="usage-models-empty" style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>{settingsT("usageModelsEmpty")}</Text>
+            <Text testID="usage-models-empty" style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
+              {settingsT("usageModelsEmpty")}
+            </Text>
           </If>
 
           <Each of={models()} key={(m) => m.key}>
@@ -230,7 +245,7 @@ export function UsageBentoRankings(props: UsageBentoRankingsProps) {
                     <View testID={`usage-model-left-${m().key}`} style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: SPACE.sm, minWidth: 0 }}>
                       <ProviderLogo providerId={m().key} name={m().key} size={16} />
                       <View style={{ flexShrink: 1, minWidth: 0, overflow: "hidden" }}>
-                        <Text testID={`usage-model-name-${m().key}`} style={{ fontSize: 12, fontWeight: "600", fontFamily: "monospace", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                        <Text testID={`usage-model-name-${m().key}`} style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", fontFamily: "monospace", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
                           {m().key}
                         </Text>
                       </View>
@@ -242,14 +257,14 @@ export function UsageBentoRankings(props: UsageBentoRankingsProps) {
                         </View>
                       </If>
                     </View>
-                    <View testID={`usage-model-metrics-${m().key}`} style={{ flexDirection: "row", alignItems: "center", gap: 10, flexShrink: 0 }}>
-                      <Text style={{ fontSize: 11, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                    <View testID={`usage-model-metrics-${m().key}`} style={{ flexDirection: "row", alignItems: "center", gap: SPACE.mdOptical, flexShrink: 0 }}>
+                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                         {settingsT("usageModelRequests", { count: Math.floor(safePos(m().requests)).toLocaleString("en-US") })}
                       </Text>
                       <UsageMetric
-                        value={props.currency === "CNY" ? safePos(m().costUsd) * CNY_PER_USD : safePos(m().costUsd)}
+                        value={convertCurrencyAmount(m().costUsd, props.currency)}
                         formatted={formatCurrency(m().costUsd, props.currency)}
-                        fontSize={11}
+                        fontSize={TYPOGRAPHY.fontSize.dense}
                         color={palette().inkMuted}
                         pending={props.pending}
                         align="right"
@@ -258,7 +273,7 @@ export function UsageBentoRankings(props: UsageBentoRankingsProps) {
                       <UsageMetric
                         value={safePos(m().totalTokens)}
                         formatted={`${formatCompactTokens(m().totalTokens)} token`}
-                        fontSize={12}
+                        fontSize={TYPOGRAPHY.fontSize.xs}
                         color={palette().ink}
                         pending={props.pending}
                         align="right"
@@ -273,8 +288,7 @@ export function UsageBentoRankings(props: UsageBentoRankingsProps) {
               );
             }}
           </Each>
-        </View>
-
+        </TrayCard>
       </View>
     </View>
   );

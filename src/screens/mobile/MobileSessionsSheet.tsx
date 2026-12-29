@@ -2,8 +2,8 @@ import { Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { ProjectSpace, SessionSummary } from "../../client";
 import { language } from "../../i18n";
-import { CountBadge, EditorialSheet, fieldStyle, inputFocusStyle, formatBadgeCount, PressableRow, UiIcon, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { EditorialSheet, fieldStyle, formatBadgeCount, InlineCount, inputFocusStyle, PressableRow, UiIcon, V2Button } from "../../primitives";
+import { CONTROL_HEIGHT, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { sessionTitle } from "../conversation/layout";
 import {
   DEFAULT_SIDEBAR_PROJECT_PREFS,
@@ -85,8 +85,8 @@ export function MobileSessionsSheet(props: MobileSessionsSheetProps) {
               flexDirection: "row",
               alignItems: "center",
               justifyContent: "space-between",
-              paddingHorizontal: 14,
-              paddingVertical: 10,
+              paddingHorizontal: SPACE.lg,
+              paddingVertical: SPACE.mdOptical,
               borderBottomWidth: 1,
               borderBottomColor: palette().border,
             }}
@@ -132,15 +132,15 @@ export function MobileSessionsSheet(props: MobileSessionsSheetProps) {
           {/* Grouped sessions list */}
           <Scroll
             style={{ flex: 1, minHeight: 0 }}
-            contentStyle={{ paddingHorizontal: 10, paddingBottom: 18, gap: 12 }}
+            contentStyle={{ paddingHorizontal: SPACE.mdOptical, paddingBottom: SPACE.xl, gap: SPACE.md }}
           >
             <If when={runningSessions().length > 0}>
-              <View style={{ gap: 4 }}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 4 }}>
+              <View style={{ gap: SPACE.xs }}>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.smOptical, paddingHorizontal: SPACE.xs }}>
                   <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ok }}>
                     {isZh() ? "运行中" : "Running"}
                   </Text>
-                  <CountBadge count={runningSessions().length} />
+                  <InlineCount count={runningSessions().length} />
                 </View>
                 <Each of={runningSessions()} key={(s) => s.id}>
                   {(s) => {
@@ -151,7 +151,7 @@ export function MobileSessionsSheet(props: MobileSessionsSheetProps) {
                         selected={active()}
                         onPress={() => pickSession(s().id)}
                         style={{
-                          minHeight: TYPOGRAPHY.touchMinHeight,
+                          minHeight: CONTROL_HEIGHT.touch,
                           flexDirection: "row",
                           alignItems: "center",
                           justifyContent: "space-between",
@@ -228,12 +228,13 @@ export function MobileSessionsSheet(props: MobileSessionsSheetProps) {
                       >
                         {g().label}
                       </Text>
-                      <CountBadge count={g().sessions.length} />
+                      <InlineCount count={g().sessions.length} />
                     </View>
                     <If when={!g().daily && Boolean(props.onNewSessionInProject)}>
                       <PressableRow
                         testID={`mobile-session-group-new-${g().key}`}
                         accessibilityLabel={isZh() ? `在「${g().label}」新建会话` : `New session in ${g().label}`}
+                        hitSlop={8}
                         onPress={() => startNew(g().cwd)}
                         style={{
                           minHeight: 28,

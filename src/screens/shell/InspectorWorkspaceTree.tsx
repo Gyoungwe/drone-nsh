@@ -11,7 +11,7 @@ import {
   UiIcon,
   type ContextMenuItemSpec,
 } from "../../primitives";
-import { palette, TYPOGRAPHY } from "../../theme";
+import { palette, SPACE, TYPOGRAPHY } from "../../theme";
 import { openLocalAttachment } from "../conversation/files";
 import { filterVisibleEntries } from "./hidden-files";
 import { shellStr } from "./strings";
@@ -224,17 +224,17 @@ export function createInspectorFileTree(opts: {
           style={{
             flexDirection: "row",
             alignItems: "center",
-            gap: 4,
+            gap: SPACE.xs,
             flexShrink: 0,
           }}
         >
-          <Text style={{ fontSize: 11, color: palette().inkSubtle, numberOfLines: 1 }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, numberOfLines: 1 }}>
             {shellStr("inspector.hiddenFilesShort")}
           </Text>
           <Text
             testID={`${prefix}-hidden-files-count`}
             style={{
-              fontSize: 11,
+              fontSize: TYPOGRAPHY.fontSize.dense,
               fontWeight: "500",
               color: palette().inkSubtle,
               fontVariant: [...TYPOGRAPHY.tabularNums],
@@ -301,18 +301,18 @@ export function createInspectorFileTree(opts: {
                     flexDirection: "row",
                     alignItems: "center",
                     justifyContent: "space-between",
-                    gap: 8,
-                    marginLeft: 25 + row().depth * TREE_INDENT,
-                    paddingLeft: 3,
-                    paddingRight: 10,
-                    paddingVertical: 5,
+                    gap: SPACE.sm,
+                    marginLeft: SPACE.xxl + row().depth * TREE_INDENT,
+                    paddingLeft: SPACE.xs,
+                    paddingRight: SPACE.mdOptical,
+                    paddingVertical: SPACE.xs,
                     backgroundColor:
                       row().entry.kind === "dir" && row().expanded
                         ? palette().surfaceSubtle
                         : "transparent",
                   }}
                 >
-                  <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
+                  <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, minWidth: 0 }}>
                     <If when={row().entry.kind === "dir" && expandable}>
                       <ExpandToggleBadge
                         expanded={row().expanded}
@@ -351,12 +351,12 @@ export function createInspectorFileTree(opts: {
                     </Text>
                   </View>
                   <If when={row().loading}>
-                    <Text style={{ fontSize: 10, color: palette().inkSubtle }}>…</Text>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>…</Text>
                   </If>
                   <If when={!row().loading && row().entry.size !== undefined}>
                     <Text
                       style={{
-                        fontSize: 10,
+                        fontSize: TYPOGRAPHY.fontSize.dense,
                         color: palette().inkSubtle,
                         fontVariant: [...TYPOGRAPHY.tabularNums],
                       }}
@@ -384,9 +384,9 @@ export function createInspectorFileTree(opts: {
 
 export function FileSection(props: { first?: boolean; testID: string; title: string; trailing: JSX.Element; children?: JSX.Element }) {
   return (
-    <View testID={props.testID} style={{ borderTopWidth: props.first ? 0 : 1, borderTopColor: palette().border, paddingTop: props.first ? 2 : 10, gap: 6 }}>
-      <View testID={`${props.testID}-header`} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <Text style={{ flex: 1, minWidth: 0, fontSize: 11, letterSpacing: 1, color: palette().inkMuted, fontWeight: "600", numberOfLines: 1, textOverflow: "ellipsis" }}>{props.title}</Text>
+    <View testID={props.testID} style={{ borderTopWidth: props.first ? 0 : 1, borderTopColor: palette().border, paddingTop: props.first ? SPACE.xxs : SPACE.mdOptical, gap: SPACE.smOptical }}>
+      <View testID={`${props.testID}-header`} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
+        <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted, fontWeight: "600", numberOfLines: 1, textOverflow: "ellipsis" }}>{props.title}</Text>
         {props.trailing}
       </View>
       {props.children}

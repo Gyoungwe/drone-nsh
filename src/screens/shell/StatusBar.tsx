@@ -2,7 +2,7 @@ import { Text, View, type ViewStyle } from "nsh";
 import type { StatusBarItem } from "../../client/types";
 import { LabelTooltip, PressableRow, ProviderLogo, UiIcon, type UiIconName } from "../../primitives";
 import { language } from "../../i18n";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { formatShortcut, WORKBENCH_SHORTCUTS } from "./workbench-commands";
 
 export interface StatusBarProps {
@@ -51,9 +51,9 @@ export function statusChipStyle(active: boolean): ViewStyle {
   return {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
+    gap: SPACE.smOptical,
     height: STATUS_ICON_BUTTON.height,
-    paddingHorizontal: 8,
+    paddingHorizontal: SPACE.sm,
     borderRadius: RADIUS.tag,
     backgroundColor: active ? palette().surfaceHover : "transparent",
     flexShrink: 0,
@@ -167,8 +167,8 @@ export function StatusBar(props: StatusBarProps) {
         style={{
           flexDirection: "row",
           alignItems: "center",
-          gap: 5,
-          paddingHorizontal: isLeft() ? 6 : 0,
+          gap: SPACE.smOptical,
+          paddingHorizontal: isLeft() ? SPACE.smOptical : SPACE.none,
           height: isLeft() ? 22 : undefined,
           borderRadius: RADIUS.tag,
           minWidth: 0,
@@ -260,13 +260,13 @@ export function StatusBar(props: StatusBarProps) {
         <If when={!item().onPress}>
           <View
             testID={item().testID ?? `statusbar-item-${item().id}`}
-            style={isLeft() ? { minWidth: 0, flexShrink: 1 } : { ...statusChipStyle(false), paddingHorizontal: 6 }}
+            style={isLeft() ? { minWidth: 0, flexShrink: 1 } : { ...statusChipStyle(false), paddingHorizontal: SPACE.smOptical }}
           >
             {content}
           </View>
         </If>
         <If when={Boolean(item().separatorAfter)}>
-          <View style={{ width: 1, height: 12, backgroundColor: palette().border, marginLeft: 4, flexShrink: 0 }} />
+          <View style={{ width: 1, height: 12, backgroundColor: palette().border, marginLeft: SPACE.xs, flexShrink: 0 }} />
         </If>
       </View>
     );
@@ -278,14 +278,14 @@ export function StatusBar(props: StatusBarProps) {
       style={{
         height: 27,
         width: "100%",
-        paddingHorizontal: 10,
+        paddingHorizontal: SPACE.mdOptical,
         backgroundColor: palette().surfaceSubtle,
         borderTopWidth: 1,
         borderTopColor: palette().border,
         flexDirection: "row",
         alignItems: "center",
         justifyContent: "space-between",
-        gap: 12,
+        gap: SPACE.md,
       }}
     >
       <View
@@ -293,7 +293,7 @@ export function StatusBar(props: StatusBarProps) {
         style={{
           flexDirection: "row",
           alignItems: "center",
-          gap: 6,
+          gap: SPACE.smOptical,
           flexShrink: 1,
           minWidth: 0,
           overflow: "hidden",
@@ -309,7 +309,7 @@ export function StatusBar(props: StatusBarProps) {
         style={{
           flexDirection: "row",
           alignItems: "center",
-          gap: 2,
+          gap: SPACE.xxs,
           flexShrink: 0,
         }}
       >

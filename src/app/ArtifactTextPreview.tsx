@@ -11,7 +11,7 @@ import {
 import type { ArtifactComment } from "../client";
 import { language } from "../i18n";
 import { openSafePreviewLink } from "../screens/ops/doc-preview";
-import { palette, RADIUS, TYPOGRAPHY } from "../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../theme";
 import { buildMarkdownTextViewContextMenu } from "./artifact-context-menu";
 import { buildHighlightedMarkdownDocument } from "./artifact-markdown-highlight";
 import { ArtifactCommentSelectionBar, type MarkdownSelectionDraft } from "./ArtifactCommentPopover";
@@ -305,8 +305,8 @@ export function ArtifactMarkdownPreview(props: ArtifactMarkdownPreviewProps) {
                 tableGrid: { borderWidth: 1, borderColor: palette().border, borderRadius: RADIUS.control, backgroundColor: palette().surface },
                 tableHead: { backgroundColor: palette().surfaceSubtle, borderBottomWidth: 1, borderBottomColor: palette().borderStrong },
                 tableRow: { borderBottomWidth: 1, borderBottomColor: palette().border },
-                tableHeaderCell: { fontSize: tableCellFont(), lineHeight: tableCellLine(), fontWeight: "600", color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums], paddingHorizontal: 6, paddingVertical: 5, borderRightWidth: 1, borderRightColor: palette().border },
-                tableCell: { fontSize: tableCellFont(), lineHeight: tableCellLine(), color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums], paddingHorizontal: 6, paddingVertical: 5, borderRightWidth: 1, borderRightColor: palette().border },
+                tableHeaderCell: { fontSize: tableCellFont(), lineHeight: tableCellLine(), fontWeight: "600", color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums], paddingHorizontal: SPACE.smOptical, paddingVertical: SPACE.smOptical, borderRightWidth: 1, borderRightColor: palette().border },
+                tableCell: { fontSize: tableCellFont(), lineHeight: tableCellLine(), color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums], paddingHorizontal: SPACE.smOptical, paddingVertical: SPACE.smOptical, borderRightWidth: 1, borderRightColor: palette().border },
               }}
             />
           </View>

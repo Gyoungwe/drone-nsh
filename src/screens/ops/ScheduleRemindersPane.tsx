@@ -117,7 +117,15 @@ export function ScheduleRemindersPane(props: ScheduleRemindersPaneProps) {
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
             {zh() ? "提醒事项" : "Reminders"}
           </Text>
-          <MetaTag>{String(openCount())}</MetaTag>
+          <Text
+            style={{
+              fontSize: TYPOGRAPHY.fontSize.dense,
+              color: palette().inkSubtle,
+              fontVariant: [...TYPOGRAPHY.tabularNums],
+            }}
+          >
+            {`${openCount()}`}
+          </Text>
         </View>
         <V2Button
           testID="reminders-pane-toggle"

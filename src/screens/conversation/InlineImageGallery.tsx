@@ -4,7 +4,7 @@ import { basenameOfPath, resolveReadableArtifactPath } from "../../app/artifact-
 import type { ChatInlineImage, DroneClient } from "../../client";
 import { language } from "../../i18n";
 import { InteractiveSurface, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { ImageLightboxModal } from "./ImageLightboxModal";
 import type { GalleryDeliveryBadge } from "./turn-deliverable-dedupe";
 import type { DeliveryArtifactItem } from "./turn-deliverables";
@@ -217,8 +217,8 @@ function GalleryTile(props: GalleryTileProps) {
             position: "absolute",
             top: 6,
             right: 6,
-            paddingHorizontal: 7,
-            paddingVertical: 2,
+            paddingHorizontal: SPACE.sm,
+            paddingVertical: SPACE.xxs,
             borderRadius: RADIUS.pill,
             borderWidth: 1,
             borderColor: props.deliveryBadge === "primary" ? palette().accent : palette().borderStrong,
@@ -247,9 +247,9 @@ function GalleryTile(props: GalleryTileProps) {
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: 6,
-          paddingHorizontal: 8,
-          paddingVertical: 5,
+          gap: SPACE.smOptical,
+          paddingHorizontal: SPACE.sm,
+          paddingVertical: SPACE.smOptical,
           borderTopWidth: 1,
           borderTopColor: palette().border,
           backgroundColor: palette().surface,

@@ -1,7 +1,7 @@
 import { signal, Storage, Text, View } from "nsh";
 import { language } from "../../i18n";
 import { PopoverCard, Segmented, V2Button } from "../../primitives";
-import { palette, TYPOGRAPHY } from "../../theme";
+import { palette, SPACE, TYPOGRAPHY } from "../../theme";
 import { editorialSansFont } from "../../theme/editorial-markdown";
 
 export type ReaderFontSizePref = "sm" | "md" | "lg";
@@ -170,7 +170,7 @@ export function ReaderTypographyPopover(props: ReaderTypographyPopoverProps) {
           </Text>
         </View>
 
-        <View style={{ gap: 5 }}>
+        <View style={{ gap: SPACE.smOptical }}>
           <Text style={labelStyle()}>{zh() ? "字号" : "Font Size"}</Text>
           <Segmented<ReaderFontSizePref>
             testID="lit-typo-font-size"
@@ -186,7 +186,7 @@ export function ReaderTypographyPopover(props: ReaderTypographyPopoverProps) {
           />
         </View>
 
-        <View style={{ gap: 5 }}>
+        <View style={{ gap: SPACE.smOptical }}>
           <Text style={labelStyle()}>{zh() ? "行距" : "Line Height"}</Text>
           <Segmented<ReaderLineHeightPref>
             testID="lit-typo-line-height"
@@ -202,7 +202,7 @@ export function ReaderTypographyPopover(props: ReaderTypographyPopoverProps) {
           />
         </View>
 
-        <View style={{ gap: 5 }}>
+        <View style={{ gap: SPACE.smOptical }}>
           <Text style={labelStyle()}>{zh() ? "栏宽" : "Measure"}</Text>
           <Segmented<ReaderMeasurePref>
             testID="lit-typo-measure"

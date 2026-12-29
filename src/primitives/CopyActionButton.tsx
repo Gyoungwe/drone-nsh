@@ -1,6 +1,6 @@
 import { cleanup, effect, signal, Text, untracked, View, type JSX } from "nsh";
 import { IconSwap } from "../motion";
-import { palette, scaledFontSize } from "../theme";
+import { palette, scaledFontSize, SPACE } from "../theme";
 import { UiIcon } from "./UiIcon";
 import { V2Button, type V2ButtonSize, type V2ButtonVariant } from "./V2Button";
 
@@ -92,7 +92,7 @@ export function CopyActionButton(props: CopyActionButtonProps) {
       accessibilityLabel={isCopied() ? (props.copiedAccessibilityLabel ?? props.copiedLabel ?? props.accessibilityLabel) : isError() && props.errorLabel ? props.errorLabel : props.accessibilityLabel}
       onPress={handlePress}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
         <IconSwap
           size={iconSize()}
           swapKey={isCopied() ? "check" : "copy"}

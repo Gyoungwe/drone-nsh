@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import { language } from "../i18n";
 import { PressableRow } from "../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../theme";
 import { popupPaper } from "../theme/overlay";
 
 export { ArtifactFloatingCommentCard, type ArtifactFloatingCommentCardProps } from "./ArtifactFloatingCommentCard";
@@ -140,7 +140,7 @@ export function ArtifactCommentSelectionBar(props: ArtifactCommentSelectionBarPr
             const sel = props.selection;
             if (sel) props.onAddComment(sel);
           }}
-          style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 11, paddingVertical: 6 }}
+          style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, paddingHorizontal: SPACE.md, paddingVertical: SPACE.smOptical }}
         >
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().ink }}>
             {zh() ? "评论" : "Comment"}
@@ -160,7 +160,7 @@ export function ArtifactCommentSelectionBar(props: ArtifactCommentSelectionBarPr
             const sel = props.selection;
             if (sel) props.onQuoteSelection?.(sel);
           }}
-          style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 11, paddingVertical: 6 }}
+          style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, paddingHorizontal: SPACE.md, paddingVertical: SPACE.smOptical }}
         >
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().ink }}>
             {zh() ? "引用" : "Quote"}

@@ -171,7 +171,7 @@ export function ImageLightboxModal(props: ImageLightboxModalProps) {
               </V2Button>
             </If>
             <If when={dims() !== null}>
-              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                 {`${dims()?.width ?? 0} × ${dims()?.height ?? 0}`}
               </Text>
             </If>

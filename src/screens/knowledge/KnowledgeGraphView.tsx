@@ -3,7 +3,7 @@ import { Menu, type MenuItem } from "nsh/desktop";
 import { createGraphController, GraphView, type HitTarget, type LayoutKind } from "nsh-graph";
 import type { DroneClient, KnowledgeDocument, KnowledgeNode, LiteratureRecord } from "../../client";
 import { language } from "../../i18n";
-import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { GraphFocusCard } from "./GraphFocusCard";
 import {
   classifyZoomBucket, computeVisibleGroupLabels, resolveGraphLabelMode,
@@ -303,7 +303,7 @@ export function KnowledgeGraphView(props: KnowledgeGraphViewProps) {
                 testID="knowledge-graph-tooltip"
                 style={{
                   ...surfaceProps("floatingSolid"), maxWidth: 256, padding: 10,
-                  borderRadius: RADIUS.overlay, borderWidth: 1, borderColor: palette().borderStrong, gap: 3,
+                  borderRadius: RADIUS.overlay, borderWidth: 1, borderColor: palette().borderStrong, gap: SPACE.xs,
                 }}
               >
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>{d.title}</Text>

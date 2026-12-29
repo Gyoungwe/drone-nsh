@@ -8,8 +8,8 @@ import type {
 import { shouldHideBotTextLabel } from "../../app/bot-avatar-store";
 import { language } from "../../i18n";
 import { motionTransition } from "../../motion";
-import { BloubInsectAvatar, CardFrame, UiIcon, V2Button } from "../../primitives";
-import { focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { BloubInsectAvatar, CardFrame, InlineCount, UiIcon, V2Button } from "../../primitives";
+import { focusRingStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import {
   computeDagLayers,
   isBlindDraftIsolated,
@@ -131,12 +131,12 @@ export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
             </View>
           </View>
 
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.md }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
               <View style={{ width: 7, height: 7, borderRadius: RADIUS.pill, backgroundColor: p().ok }} />
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkSubtle }}>{isZh() ? "已完成" : "Done"}</Text>
             </View>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
               <View style={{ width: 7, height: 7, borderRadius: RADIUS.pill, backgroundColor: p().primary }} />
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkSubtle }}>{isZh() ? "运行中" : "Running"}</Text>
             </View>
@@ -164,9 +164,7 @@ export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
                     <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: p().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                       {isZh() ? `阶段 ${col().depth + 1}` : `Stage ${col().depth + 1}`}
                     </Text>
-                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                      {String(col().tickets.length)}
-                    </Text>
+                    <InlineCount count={col().tickets.length} />
                   </View>
 
                   <Each of={col().tickets} key={(t) => t.id}>
@@ -202,8 +200,8 @@ export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
                           hoverStyle={{ backgroundColor: p().surfaceHover }}
                           activeStyle={{ backgroundColor: p().surfaceSubtle }}
                         >
-                          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.smOptical }}>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
                               <View style={{ width: 6, height: 6, borderRadius: RADIUS.pill, backgroundColor: nodeDotColor(ticket()) }} />
                               <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: p().inkMuted }}>
                                 {ticketStatusLabel(ticket().status, isZh())}
@@ -251,16 +249,16 @@ export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
             style={{
               borderRadius: RADIUS.control,
               backgroundColor: p().paperTint,
-              paddingHorizontal: 14,
-              paddingVertical: 11,
+              paddingHorizontal: SPACE.lg,
+              paddingVertical: SPACE.md,
               flexDirection: "row",
               alignItems: "center",
               justifyContent: "space-between",
-              gap: 10,
+              gap: SPACE.mdOptical,
               flexWrap: "wrap",
             }}
           >
-            <View style={{ gap: 3, flex: 1, minWidth: 180 }}>
+            <View style={{ gap: SPACE.xs, flex: 1, minWidth: 180 }}>
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: p().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
                 {truncateText(selectedTicket()?.title, 76)}
               </Text>

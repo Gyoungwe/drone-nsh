@@ -2,7 +2,7 @@ import { signal, Text, View, Scroll } from "nsh";
 import type { DroneClient, ProcessTraceStep } from "../../client";
 import { language } from "../../i18n";
 import { LabelTooltip, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 
 type Source = NonNullable<ProcessTraceStep["sources"]>[number];
 type Selection = { source: Source; session: string; content: string };
@@ -145,8 +145,8 @@ function SourceListRow(props: {
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "flex-start",
-          paddingHorizontal: 8,
-          paddingVertical: 5,
+          paddingHorizontal: SPACE.sm,
+          paddingVertical: SPACE.smOptical,
           borderRadius: RADIUS.control,
           backgroundColor: "transparent",
           overflow: "hidden",
@@ -213,7 +213,7 @@ export function MemorySources(props: { session?: string | null }) {
   const current = () => (selection()?.session === props.session ? selection() : null);
 
   return (
-    <View testID="turn-memory" style={{ width: "100%", minWidth: 0, padding: 14, gap: 6, backgroundColor: palette().canvas, overflow: "hidden" }}>
+    <View testID="turn-memory" style={{ width: "100%", minWidth: 0, padding: SPACE.md, gap: SPACE.smOptical, backgroundColor: palette().canvas, overflow: "hidden" }}>
       <Scroll style={{ width: "100%", minWidth: 0, maxHeight: 250 }} contentStyle={{ width: "100%", minWidth: 0 }}>
         <If when={!!current()}>
           <V2Button size="xs" variant="ghost" onPress={() => selection.set(null)}>← 返回本轮来源</V2Button>
@@ -233,10 +233,10 @@ export function MemorySources(props: { session?: string | null }) {
               const items = () => itemsFor(kind());
               return (
                 <If when={items().length > 0}>
-                  <View style={{ width: "100%", minWidth: 0, gap: 5, paddingBottom: 8 }}>
+                  <View style={{ width: "100%", minWidth: 0, gap: SPACE.smOptical, paddingBottom: SPACE.sm }}>
                     <Text
                       testID={`turn-sources-header-${kind()}`}
-                      style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}
+                      style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}
                     >
                       {kind() === "memory" ? `本轮记忆 · ${items().length} 条` : `知识库 · ${items().length} 篇`}
                     </Text>

@@ -1,8 +1,8 @@
 import { Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { SessionSummary } from "../../client/types";
-import { CountBadge, EditorialModal, fieldStyle, inputFocusStyle, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { EditorialModal, fieldStyle, InlineCount, inputFocusStyle, V2Button } from "../../primitives";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import type { SidebarProjectGroup } from "./sidebar-projects";
 import { shellStr } from "./strings";
 
@@ -130,24 +130,24 @@ export function SidebarModals(props: SidebarModalsProps) {
                   flexDirection: "row",
                   alignItems: "center",
                   justifyContent: "space-between",
-                  paddingHorizontal: 10,
-                  paddingVertical: 8,
+                  paddingHorizontal: SPACE.mdOptical,
+                  paddingVertical: SPACE.sm,
                   borderRadius: RADIUS.control,
                   borderWidth: 1,
                   borderColor: palette().border,
                   backgroundColor: palette().surfaceSubtle,
-                  gap: 8,
+                  gap: SPACE.sm,
                 }}
               >
-                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                <View style={{ flex: 1, minWidth: 0, gap: SPACE.xxs }}>
                   <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "500", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
                     {targetGroup().label}
                   </Text>
-                  <Text style={{ fontSize: 11, color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
                     {targetGroup().cwd}
                   </Text>
                 </View>
-                <CountBadge count={targetGroup().sessions.length} />
+                <InlineCount count={targetGroup().sessions.length} size="dense" />
               </Button>
             )}
           </Each>

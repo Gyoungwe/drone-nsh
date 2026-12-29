@@ -1,7 +1,7 @@
 import { signal, Text, View } from "nsh";
 import { language } from "../i18n";
 import { EditorialModal, type EditorialModalAction } from "../primitives";
-import { palette, RADIUS, scaledFontSize } from "../theme";
+import { palette, RADIUS, TYPOGRAPHY } from "../theme";
 
 export type PanelSaveHandler = () => Promise<boolean> | boolean;
 
@@ -50,7 +50,7 @@ export interface UnsavedCloseDialogProps {
 
 /**
  * Orca `#67551` 3-choice unsaved-changes guard modal:
- * Save & Close / Discard & Close / Cancel — never silently drops edits.
+ * Save & Close / Discard & Close / Cancel; never silently drops edits.
  */
 export function UnsavedCloseDialog(props: UnsavedCloseDialogProps) {
   const saving = signal(false);
@@ -138,7 +138,7 @@ export function UnsavedCloseDialog(props: UnsavedCloseDialogProps) {
       >
         <Each of={props.dirtyPanelLabels} key={(item) => item}>
           {(label) => (
-            <Text style={{ fontSize: scaledFontSize(12.5), color: palette().ink }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().ink }}>
               {`• ${label()}`}
             </Text>
           )}

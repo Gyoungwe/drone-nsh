@@ -7,8 +7,8 @@ import type {
   UsageStatsReport,
 } from "../../client";
 import { language } from "../../i18n";
-import { CountBadge, MetaTag, StatusChip, V2Button } from "../../primitives";
-import { palette, RADIUS } from "../../theme";
+import { InlineCount, MetaTag, StatusChip, V2Button } from "../../primitives";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { IdleCapabilityCleanupCard } from "./IdleCapabilityCleanupCard";
 import { settingsT } from "./strings";
 import { waveC3T } from "./strings-wave-c3";
@@ -52,8 +52,8 @@ export function UsageGovernancePanel(props: UsageGovernancePanelProps) {
   const recs = () => props.recommendations.filter((r) => !props.ignored.has(recommendationKey(r)));
 
   return (
-    <View testID="usage-governance-panel" style={{ gap: 12 }}>
-      <Text style={{ fontSize: 11, color: palette().inkMuted }}>{waveC3T("govSubtitle")}</Text>
+    <View testID="usage-governance-panel" style={{ gap: SPACE.md }}>
+      <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted }}>{waveC3T("govSubtitle")}</Text>
 
       <IdleCapabilityCleanupCard
         client={props.client}
@@ -63,10 +63,10 @@ export function UsageGovernancePanel(props: UsageGovernancePanelProps) {
       />
 
       <If when={recs().length > 0}>
-        <View testID="usage-recommendations-section" style={{ gap: 8 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>{waveC3T("govRecTitle")}</Text>
-            <CountBadge count={recs().length} />
+        <View testID="usage-recommendations-section" style={{ gap: SPACE.sm }}>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>{waveC3T("govRecTitle")}</Text>
+            <InlineCount count={recs().length} />
           </View>
           <Each of={recs()} key={recommendationKey}>
             {(rec) => {
@@ -75,26 +75,26 @@ export function UsageGovernancePanel(props: UsageGovernancePanelProps) {
                 <View
                   testID={`usage-rec-${rec().kind}-${rec().key}`}
                   style={{
-                    gap: 6,
-                    paddingHorizontal: 10,
-                    paddingVertical: 8,
+                    gap: SPACE.smOptical,
+                    paddingHorizontal: SPACE.mdOptical,
+                    paddingVertical: SPACE.sm,
                     borderRadius: RADIUS.control,
                     borderWidth: 1,
                     borderColor: palette().border,
                     backgroundColor: palette().canvas,
                   }}
                 >
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flexWrap: "wrap" }}>
                     <StatusChip tone={isPromote() ? "ok" : "warn"}>
                       {isPromote() ? settingsT("usageRecPromoteBadge") : settingsT("usageRecRetireBadge")}
                     </StatusChip>
-                    <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink, flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink, flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}>
                       {props.formatKeyLabel(rec().category, rec().key, isZh())}
                     </Text>
                     <MetaTag>{usageCategoryBadge(rec().category)}</MetaTag>
                   </View>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                    <Text style={{ flex: 1, minWidth: 0, fontSize: 11, color: palette().inkMuted, numberOfLines: 2, textOverflow: "ellipsis" }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm }}>
+                    <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted, numberOfLines: 2, textOverflow: "ellipsis" }}>
                       {rec().reason}
                     </Text>
                     <V2Button
@@ -114,7 +114,7 @@ export function UsageGovernancePanel(props: UsageGovernancePanelProps) {
       </If>
 
       <If when={props.candidates.length === 0 && recs().length === 0}>
-        <Text testID="usage-governance-empty" style={{ fontSize: 12, color: palette().inkSubtle }}>
+        <Text testID="usage-governance-empty" style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
           {waveC3T("govEmpty")}
         </Text>
       </If>

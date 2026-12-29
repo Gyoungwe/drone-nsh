@@ -54,8 +54,8 @@ export function LocalEmbedCardBody(props: LocalEmbedCardBodyProps) {
                 }}
                 style={{
                   ...settingsInsetStyle(),
-                  paddingVertical: 9,
-                  paddingHorizontal: 11,
+                  paddingVertical: 10,
+                  paddingHorizontal: 12,
                   flexDirection: "row",
                   alignItems: "center",
                   gap: 8,

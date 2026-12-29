@@ -237,7 +237,7 @@ const EN: Record<keyof typeof ZH, string> = {
   resetModuleSuccess: "Reset this stage to the built-in baseline.",
   resetAllSuccess: "Cleared all customizations in this scope.",
   rollbackSuccess: "Restored the selected version.",
-  missingProjectTitle: "Project folder no longer exists — switched to the global view",
+  missingProjectTitle: "Project folder no longer exists; switched to the global view",
   missingProjectBody: "Switch to another existing project in the sidebar to edit project settings:",
   saveSummary: "Updated {modules}",
 };

@@ -2,7 +2,7 @@ import { Text, View } from "nsh";
 import type { DroneClient, ResearchPlanSnapshot } from "../../client";
 import { language } from "../../i18n";
 import { PressableRow, UiIcon } from "../../primitives";
-import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { truncateText } from "../research-plan/research-plan-helpers";
 import { createResearchPlanSync } from "../research-plan/use-research-plan-sync";
 import { isActiveSwarmPlan, summarizeSwarmPlan } from "../research-plan/swarm-strings";
@@ -118,12 +118,12 @@ export function ActiveSwarmPill(props: ActiveSwarmPillProps) {
         <View
           testID={props.testID ?? "active-swarm-pill-bar"}
           style={{
-            paddingHorizontal: 14,
-            paddingTop: 8,
-            paddingBottom: 2,
+            paddingHorizontal: SPACE.md,
+            paddingTop: SPACE.sm,
+            paddingBottom: SPACE.xxs,
             flexDirection: "row",
             alignItems: "center",
-            gap: 6,
+            gap: SPACE.smOptical,
           }}
         >
           <PressableRow
@@ -144,7 +144,7 @@ export function ActiveSwarmPill(props: ActiveSwarmPillProps) {
               borderColor: props.dockOpen ? p().primary : pillBorderColor(),
             }}
           >
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 7, flexShrink: 1, minWidth: 0 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flexShrink: 1, minWidth: 0 }}>
               <View
                 testID="active-swarm-pill-dot"
                 style={{

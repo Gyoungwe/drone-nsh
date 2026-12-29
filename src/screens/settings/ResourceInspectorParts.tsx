@@ -39,7 +39,7 @@ export function InspectorFrame(props: {
     >
       <InsetScrollArea
         style={{ flex: 1, minWidth: 0 }}
-        contentStyle={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 18, gap: 14 }}
+        contentStyle={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 20, gap: 16 }}
       >
         {props.children}
       </InsetScrollArea>
@@ -108,7 +108,7 @@ export function InspectorMetaLine(props: { readonly parts: readonly InspectorMet
     }
   };
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 5 }}>
+    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
       <Each of={props.parts} key={(item) => `${item.text}:${item.tone ?? "default"}`}>
         {(part, idx) => (
           <>
@@ -135,12 +135,11 @@ export function InspectorMetaLine(props: { readonly parts: readonly InspectorMet
 /** Bordered top section inside the right inspector. */
 export function InspectorSection(props: { readonly label: string; readonly children: JSX.Element }) {
   return (
-    <View style={{ borderTopWidth: 1, borderTopColor: palette().border, paddingTop: 11, gap: 7 }}>
+    <View style={{ borderTopWidth: 1, borderTopColor: palette().border, paddingTop: 12, gap: 8 }}>
       <Text
         style={{
           fontSize: TYPOGRAPHY.fontSize.dense,
           fontWeight: "600",
-          letterSpacing: 0.4,
           color: palette().inkSubtle,
         }}
       >

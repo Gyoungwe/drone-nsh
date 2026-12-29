@@ -146,7 +146,7 @@ export function ResourceMcpInspector(props: ResourceMcpInspectorProps) {
                 onDismiss={() => a.dismissTestResult(s().id)}
               />
 
-              <InspectorSection label={zh() ? "来源与配置" : "SOURCE & CONFIG"}>
+              <InspectorSection label={zh() ? "来源与配置" : "Source & config"}>
                 <InspectorKvRow
                   label={zh() ? "作用域" : "Scope"}
                   value={isProject() ? (zh() ? "当前项目" : "Project") : (zh() ? "全局" : "Global")}
@@ -168,8 +168,8 @@ export function ResourceMcpInspector(props: ResourceMcpInspectorProps) {
               </InspectorSection>
 
               <If when={hasSecrets()}>
-                <InspectorSection label={zh() ? "已配置密钥（脱敏）" : "CONFIGURED SECRETS"}>
-                  <View testID="resources-mcp-inspector-secrets" style={{ flexDirection: "row", flexWrap: "wrap", gap: 5 }}>
+                <InspectorSection label={zh() ? "已配置密钥（脱敏）" : "Configured secrets"}>
+                  <View testID="resources-mcp-inspector-secrets" style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
                     <Each of={s().headers ?? []} key={(h) => `h:${h.key}`}>
                       {(h) => (
                         <MetaTag testID={`resources-mcp-header-tag-${h().key}`}>
@@ -188,7 +188,7 @@ export function ResourceMcpInspector(props: ResourceMcpInspectorProps) {
                 </InspectorSection>
               </If>
 
-              <InspectorSection label={zh() ? `暴露工具${a.toolCountByServer()[s().id] !== undefined ? ` (${a.toolCountByServer()[s().id]})` : ""}` : `TOOLS${a.toolCountByServer()[s().id] !== undefined ? ` (${a.toolCountByServer()[s().id]})` : ""}`}>
+              <InspectorSection label={zh() ? `暴露工具${a.toolCountByServer()[s().id] !== undefined ? ` (${a.toolCountByServer()[s().id]})` : ""}` : `Tools${a.toolCountByServer()[s().id] !== undefined ? ` (${a.toolCountByServer()[s().id]})` : ""}`}>
                 <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
                   <V2Button
                     testID={`settings-mcp-tools-${s().id}`}

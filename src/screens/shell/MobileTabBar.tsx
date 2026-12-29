@@ -108,7 +108,7 @@ export function MobileTabBar(props: MobileTabBarProps) {
                   {tab().label}
                 </Text>
                 <If when={(tab().badgeCount ?? 0) > 0}>
-                  <CountBadge count={tab().badgeCount!} />
+                  <CountBadge count={tab().badgeCount!} tone="warn" />
                 </If>
               </View>
             </Button>

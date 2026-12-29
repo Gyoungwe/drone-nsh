@@ -56,7 +56,7 @@ const STRINGS = {
   },
   en: {
     title: "Local Semantic Search Model",
-    subtitle: "Cross-lingual retrieval across your knowledge base, personal memory, and research skills — runs fully offline on your device without using API credits",
+    subtitle: "Cross-lingual retrieval across your knowledge base, personal memory, and research skills. Runs fully offline on your device without using API credits.",
     loading: "Checking local semantic search model status…",
     badgeNotInstalled: "Not downloaded",
     badgeInstalling: "Downloading",

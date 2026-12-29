@@ -104,7 +104,7 @@ export function HarnessPipelineCanvas(props: HarnessPipelineCanvasProps) {
   );
 
   return (
-    <View testID="harness-pipeline-canvas" style={{ ...settingsCardStyle(), padding: 14, gap: 10 }}>
+    <View testID="harness-pipeline-canvas" style={{ ...settingsCardStyle(), padding: 16, gap: 10 }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
         {sideButton("redlines", harnessT("redlinesBtn", { count: redlineItems().length }), "harness-node-redlines")}
         {sideButton("effective", harnessT("effectiveBtn"), "harness-node-effective")}

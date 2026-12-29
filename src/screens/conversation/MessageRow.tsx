@@ -5,7 +5,7 @@ import { resolveWorkspaceFilePath } from "../projects/project-helpers";
 import type { ChatMessage, DroneClient, SubagentHandoffSnapshot } from "../../client";
 import { CopyActionButton, LabelTooltip, MetaTag } from "../../primitives";
 import { formatClock } from "../../text";
-import { type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { type InsectId, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { AssistantMarkdown } from "./AssistantMarkdown";
 import { ComputerUseGuidanceBanner } from "./ComputerUseGuidanceBanner";
 import { extractComputerUseBannerAction, parseComputerUseBanner } from "./computer-use-banner-parser";
@@ -182,9 +182,9 @@ export function MessageRow(props: MessageRowProps) {
               borderWidth: 1,
               borderColor: palette().border,
               backgroundColor: palette().surfaceSubtle,
-              paddingHorizontal: 14,
-              paddingVertical: 10,
-              gap: 6,
+              paddingHorizontal: SPACE.lg,
+              paddingVertical: SPACE.mdOptical,
+              gap: SPACE.smOptical,
             }}
           >
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
@@ -196,7 +196,7 @@ export function MessageRow(props: MessageRowProps) {
               </Text>
             </View>
             <If when={userParsed().text.length > 0}>
-              <Text style={{ fontSize: 14.5, lineHeight: 24, color: palette().ink }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.md, lineHeight: 24, color: palette().ink }}>
                 {userParsed().text}
               </Text>
             </If>

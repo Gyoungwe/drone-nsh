@@ -3,7 +3,7 @@ import { DataTable, type DataTableColumn, type DataTableSort } from "nsh/base";
 import { Bar, Dot, Grid, Plot, PlotAxis } from "nsh/base/plot";
 import { language } from "../i18n";
 import { MetaTag, StatusChip, V2Button } from "../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../theme";
 import {
   buildBioPlotSpec,
   formatSelectedRowsMarkdown,
@@ -120,7 +120,7 @@ export function ArtifactDataTablePreview(props: ArtifactDataTablePreviewProps) {
   };
 
   const tableHeight = () => Math.max(240, (props.maxHeight ?? 420) - 44);
-  const scaledTableFont = () => Math.max(10, Math.round(11.5 * (props.fontScale ?? 1) * 10) / 10);
+  const scaledTableFont = () => Math.max(11, Math.round(TYPOGRAPHY.fontSize.xs * (props.fontScale ?? 1)));
   const scaledRowHeight = () => Math.max(24, Math.round(28 * (props.fontScale ?? 1)));
 
   return (
@@ -151,7 +151,7 @@ export function ArtifactDataTablePreview(props: ArtifactDataTablePreviewProps) {
       <If when={parsed().totalCols === 0}>
         <View
           onContextMenu={props.onTableContextMenu ? (e) => props.onTableContextMenu?.({ pagePosition: e.pagePosition, selectionMarkdown: "" }) : undefined}
-          style={{ padding: 14 }}
+          style={{ padding: SPACE.lg }}
         >
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>{isZh() ? "(空数据表)" : "(Empty table)"}</Text>
         </View>
@@ -182,7 +182,7 @@ export function ArtifactDataTablePreview(props: ArtifactDataTablePreviewProps) {
           onContextMenu={props.onTableContextMenu ? (e) => props.onTableContextMenu?.({ pagePosition: e.pagePosition, selectionMarkdown: buildRowsMarkdown(selectedRows()) }) : undefined}
           style={{ padding: 12, gap: 6, backgroundColor: palette().stageCard }}
         >
-          <Text testID="artifact-table-plot-title" style={{ fontSize: 11.5, fontWeight: "600", color: palette().ink }}>{`${plotSpec().xLabel} vs ${plotSpec().yLabel}`}</Text>
+          <Text testID="artifact-table-plot-title" style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>{`${plotSpec().xLabel} vs ${plotSpec().yLabel}`}</Text>
           <If when={(plotSpec().kind === "volcano" || plotSpec().kind === "scatter") && Boolean(plotSpec().points?.length)}>
             <Plot
               testID="artifact-table-scatter-plot"
@@ -192,16 +192,16 @@ export function ArtifactDataTablePreview(props: ArtifactDataTablePreviewProps) {
               style={{ height: Math.max(200, tableHeight() - 36) }}
             >
               <Grid ticks={4} style={{ stroke: palette().border }} />
-              <PlotAxis placement="bottom" ticks={5} labelStyle={{ fontSize: 10, color: palette().inkSubtle }} />
-              <PlotAxis placement="left" ticks={5} labelStyle={{ fontSize: 10, color: palette().inkSubtle }} />
+              <PlotAxis placement="bottom" ticks={5} labelStyle={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }} />
+              <PlotAxis placement="left" ticks={5} labelStyle={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }} />
               <Dot value="y" r={3} color="group" />
             </Plot>
           </If>
           <If when={plotSpec().kind === "histogram" && Boolean(plotSpec().bins?.length)}>
             <Plot testID="artifact-table-hist-plot" data={plotSpec().bins ?? []} y="count" xScale={{ type: "band", paddingInner: 0.18 }} yScale={{ type: "linear" }} style={{ height: Math.max(200, tableHeight() - 36) }}>
               <Grid ticks={4} style={{ stroke: palette().border }} />
-              <PlotAxis placement="bottom" ticks={6} format={(_, i) => plotSpec().bins?.[i]?.label ?? ""} labelStyle={{ fontSize: 10, color: palette().inkSubtle }} />
-              <PlotAxis placement="left" ticks={4} labelStyle={{ fontSize: 10, color: palette().inkSubtle }} />
+              <PlotAxis placement="bottom" ticks={6} format={(_, i) => plotSpec().bins?.[i]?.label ?? ""} labelStyle={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }} />
+              <PlotAxis placement="left" ticks={4} labelStyle={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }} />
               <Bar value="count" cornerRadii={3} style={{ fill: palette().primary }} />
             </Plot>
           </If>

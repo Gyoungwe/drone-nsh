@@ -4,9 +4,9 @@ import { Input } from "nsh/base";
 import { language } from "../../i18n";
 import { s3 } from "../../lib/stage3-strings";
 import {
-  CountBadge,
   fieldStyle,
   FilterPillGroup,
+  InlineCount,
   inputFocusStyle,
   SectionActions,
   Segmented,
@@ -74,7 +74,7 @@ export function LiteratureHeaderBar(props: LiteratureHeaderBarProps) {
             <Text style={{ ...editorialTitleStyle("title"), color: palette().ink }}>
               {lt("lit.title")}
             </Text>
-            <CountBadge count={props.visibleCount} testID="lit-visible-count" />
+            <InlineCount count={props.visibleCount} testID="lit-visible-count" />
           </View>
 
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.sm }}>

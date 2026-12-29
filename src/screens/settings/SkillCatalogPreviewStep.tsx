@@ -229,7 +229,7 @@ export function SkillCatalogPreviewStep(props: SkillCatalogPreviewStepProps) {
                         </Text>
                         <Text
                           style={{
-                            fontSize: 10,
+                            fontSize: 11,
                             fontFamily: "monospace",
                             color: palette().inkSubtle,
                             fontVariant: [...TYPOGRAPHY.tabularNums],
@@ -253,10 +253,10 @@ export function SkillCatalogPreviewStep(props: SkillCatalogPreviewStepProps) {
                             {(line) => (
                               <Text
                                 style={{
-                                  fontSize: 10,
+                                  fontSize: 11,
                                   fontFamily: "monospace",
                                   color: palette().inkMuted,
-                                  lineHeight: 15,
+                                  lineHeight: 16,
                                 }}
                               >
                                 {line()}

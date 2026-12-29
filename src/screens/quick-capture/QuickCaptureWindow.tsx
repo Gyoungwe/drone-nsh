@@ -6,7 +6,7 @@ import { language } from "../../i18n";
 import { MetaTag, truncateGraphemes, UiIcon, V2Button } from "../../primitives";
 import { fieldStyle, inputFocusStyle } from "../../primitives/fields";
 import { droneToast } from "../../primitives/ToastHost";
-import { palette, RADIUS, scaledFontSize, surfaceProps } from "../../theme";
+import { palette, RADIUS, SPACE, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { overlayShadow } from "../../theme/overlay";
 
 export interface QuickCaptureWindowProps {
@@ -148,14 +148,14 @@ export function QuickCaptureWindow(props: QuickCaptureWindowProps) {
         flex: 1,
         borderRadius: RADIUS.panel,
         borderWidth: 1,
-        padding: 14,
-        gap: 10,
+        padding: SPACE.lg,
+        gap: SPACE.mdOptical,
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
         <View style={{ flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
           <UiIcon name="sparkles" size={14} color={palette().primary} strokeWidth={1.7} />
-          <Text style={{ fontSize: scaledFontSize(13), fontWeight: "600", color: palette().ink, flexShrink: 0 }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink, flexShrink: 0 }}>
             {isZh() ? "Drone 全局快捕" : "Drone Quick Capture"}
           </Text>
           <If when={Boolean(props.activeProjectName)}>
@@ -199,12 +199,12 @@ export function QuickCaptureWindow(props: QuickCaptureWindowProps) {
         <If
           when={Boolean(errorText())}
           else={
-            <Text style={{ flex: 1, minWidth: 0, fontSize: scaledFontSize(11), color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
+            <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
               {isZh() ? "自动识别 DOI · 一键入库或后台研究" : "Auto-detects DOI · Save or ask in background"}
             </Text>
           }
         >
-          <Text testID="quick-capture-error" style={{ flex: 1, minWidth: 0, fontSize: scaledFontSize(11.5), color: palette().warn, numberOfLines: 1, textOverflow: "ellipsis" }}>
+          <Text testID="quick-capture-error" style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.xs, color: palette().warn, numberOfLines: 1, textOverflow: "ellipsis" }}>
             {errorText() ?? ""}
           </Text>
         </If>

@@ -82,6 +82,8 @@ export function createMobileMarkdownStyles(p: SemanticPalette = palette()): Text
     listMarker: { ...base.listMarker, fontSize: TYPOGRAPHY.fontSize.md, lineHeight: 21 },
     listItemContent: { ...base.listItemContent, fontSize: TYPOGRAPHY.fontSize.md, lineHeight: 21 },
     codeBlock: { ...base.codeBlock, paddingHorizontal: 10, paddingVertical: 8, marginVertical: 4 },
+    codeBlockScroll: { ...base.codeBlockScroll, paddingRight: 0 },
+    codeBlockCode: { ...base.codeBlockCode, fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 18, paddingRight: 0 },
   };
 }
 
@@ -290,6 +292,7 @@ export function MobileChatMessageRow(props: MobileChatMessageRowProps) {
                 </Text>
               )}
               selectable={true}
+              wrapAllCodeBlocks={true}
               codeBlockScrollbar={false}
               tableScrollbar={false}
             />
