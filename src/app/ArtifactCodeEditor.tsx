@@ -207,7 +207,7 @@ export function ArtifactCodeEditor(props: ArtifactCodeEditorProps) {
 
   const totalLines = () => Math.max(1, draft().split("\n").length);
   const maxLine0 = () => Math.max(0, totalLines() - 1);
-  const activeComments = () => (props.comments ?? []).filter((c) => c.status !== "outdated");
+  const activeComments = () => (props.comments ?? []).filter((c) => c.status !== "outdated" && !c.archivedHistory);
 
   const commentDecorations = (): EditorDecoration[] => {
     const p = palette();

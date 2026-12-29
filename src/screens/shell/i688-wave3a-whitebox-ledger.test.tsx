@@ -199,4 +199,45 @@ describe("Item #688 Wave 3A: Interactive Inspector Overview, Whitebox Ledger, Dr
     expect(chipText).toContain("领域核验 统计信号");
     expect(chipText).toContain("归因 初步推论");
   });
+
+  test("switching session drops stale extractFromSession reply without polluting current session", async () => {
+    const app = await open(HARNESS, { width: 640, height: 820, platform: "macos", host: { params: { mode: "race_extract", defaultTab: "ledger" } } });
+    await app.waitFor("id:research-ledger-extract-btn");
+    await app.press("id:research-ledger-extract-btn");
+    await app.waitUntil(() => app.texts("id:i688-action-log").join("").includes("extractFromSession:sess-i688-w3"));
+
+    // Switch session before extraction finishes, then resolve the old session's extraction
+    await app.press("id:i688-switch-session-btn");
+    await app.press("id:i688-resolve-extract-btn");
+    await new Promise((r) => setTimeout(r, 60));
+
+    // Stale extraction response must NOT hydrate the new session or leave extract disabled
+    expect(app.shows("id:inspector-research-ledger-empty")).toBe(true);
+    expect(app.shows("id:research-ledger-scope-banner")).toBe(false);
+  });
+
+  test("concurrent export + mutation never deadlocks buttons, and failed setScope keeps editor open", async () => {
+    const app = await open(HARNESS, { width: 640, height: 920, platform: "macos", host: { params: { mode: "race_concurrent", defaultTab: "ledger" } } });
+    await app.waitFor("id:research-ledger-export-btn");
+    await app.waitFor("id:research-ledger-review-data-F002");
+
+    // Start slow export AND concurrently click human review
+    await app.press("id:research-ledger-export-btn");
+    await app.press("id:research-ledger-review-data-F002");
+    await app.waitUntil(() => app.texts("id:i688-action-log").join("").includes("review:F002:true:"));
+
+    // Resolve export and verify subsequent mutations are NOT deadlocked
+    await app.press("id:i688-resolve-export-btn");
+    await app.waitUntil(() => app.texts("id:i688-action-log").join("").includes("exportBundle"));
+    await app.press("id:research-ledger-review-interp-F002");
+    await app.waitUntil(() => app.texts("id:i688-action-log").join("").includes("review:F002::true"));
+
+    // Failed setScope must preserve the open editor instead of discarding draft
+    await app.press("id:i688-fail-next-scope-btn");
+    await app.press("id:research-ledger-scope-edit-btn");
+    await app.waitFor("id:research-ledger-scope-editor");
+    await app.press("id:research-ledger-scope-save-btn");
+    await app.waitUntil(() => app.texts("id:i688-action-log").join("").includes("setScope:fail"));
+    expect(app.shows("id:research-ledger-scope-editor")).toBe(true);
+  });
 });

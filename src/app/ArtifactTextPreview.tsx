@@ -187,7 +187,7 @@ export function ArtifactTextPreview(props: ArtifactTextPreviewProps) {
       <ArtifactCommentSelectionBar
         selection={props.selection}
         containerHeight={props.maxHeight}
-        rightOffset={(props.comments ?? []).some((c) => c.status !== "outdated") || props.hasPendingDraft ? 42 : 14}
+        rightOffset={(props.comments ?? []).some((c) => c.status !== "outdated" && !c.archivedHistory) || props.hasPendingDraft ? 42 : 14}
         onAddComment={props.onAddSelectionComment}
         onQuoteSelection={props.onQuoteSelection}
         onDismiss={() => props.onSelectionChange(null)}
@@ -327,7 +327,7 @@ export function ArtifactMarkdownPreview(props: ArtifactMarkdownPreviewProps) {
       <ArtifactCommentSelectionBar
         selection={props.selection}
         containerHeight={props.maxHeight}
-        rightOffset={(props.comments ?? []).some((c) => c.status !== "outdated") || props.hasPendingDraft ? 42 : 14}
+        rightOffset={(props.comments ?? []).some((c) => c.status !== "outdated" && !c.archivedHistory) || props.hasPendingDraft ? 42 : 14}
         onAddComment={props.onAddSelectionComment}
         onQuoteSelection={props.onQuoteSelection}
         onDismiss={() => props.onSelectionChange(null)}

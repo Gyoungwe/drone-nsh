@@ -94,7 +94,7 @@ export function ResearchLedgerFactRow(props: ResearchLedgerFactRowProps) {
         </If>
       </View>
 
-      <If when={hasScopeDrift() || hasFileIssue()}>
+      <If when={hasScopeDrift() || (hasFileIssue() && Boolean(driftDetailText()))}>
         <View testID={`research-ledger-drift-strip-${f().id}`} style={{ backgroundColor: isMissingFile() ? palette().destructiveSurface : palette().warnSurface, borderRadius: RADIUS.tag, paddingHorizontal: SPACE.sm, paddingVertical: SPACE.smOptical, gap: SPACE.xs }}>
           <If when={Boolean(driftDetailText())}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: isMissingFile() ? palette().destructive : palette().warn }}>

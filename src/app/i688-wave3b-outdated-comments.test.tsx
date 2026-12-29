@@ -10,6 +10,8 @@ import {
   shortSha256,
 } from "./artifact-comments-version";
 import { resolveImageAnchorComments, resolveOutdatedGhostComments } from "./ArtifactImagePinOverlay";
+import { groupMarginCommentClusters } from "./ArtifactMarginCommentGutter";
+import { resolveCommentRangeInPlainText } from "./artifact-markdown-highlight";
 
 const HARNESS = "../../tests/harnesses/app/__i688_wave3_outdated_comments_harness__.tsx";
 
@@ -101,6 +103,28 @@ describe("Item #688 Wave 3B / #622: Outdated comments version helpers & anti-mis
     expect(savedCalls).toEqual([{ id: "o", body: "检查坐标轴字体", status: "draft" }]);
     await ctrl.archiveComment(list[1]!);
     expect(resolvedCalls).toEqual([{ id: "o", resolved: true, archiveHistory: true }]);
+
+    // Archived-history comments must NEVER resurrect in text highlights or margin gutters
+    const archivedQuote = makeImgComment({
+      id: "h-quote",
+      anchor: { kind: "quote", exact: "TP53 pathway" },
+      status: "resolved",
+      archivedHistory: true,
+    });
+    expect(resolveCommentRangeInPlainText("TP53 pathway activation", archivedQuote)).toBeNull();
+    expect(groupMarginCommentClusters([archivedQuote], "TP53 pathway activation", 1, 300)).toEqual([]);
+
+    // Re-anchoring RPC failure is caught cleanly without unhandled rejection
+    const failingCtrl = createOutdatedCommentsController({
+      getComments: () => list,
+      saveComment: async () => { throw new Error("save failed"); },
+      resolveComment: async () => {},
+      setAnnotateMode: () => {},
+      onStartNewAnchor: () => {},
+    });
+    failingCtrl.startReanchor(list[1]!);
+    await failingCtrl.handlePickedAnchor({ kind: "image_pin", x: 0.4, y: 0.4 });
+    expect(failingCtrl.reanchoringCommentId()).toBeNull();
   });
 });
 
@@ -148,5 +172,27 @@ describe("Item #688 Wave 3B / #622: Interactive outdated comments bar, ghost tog
     await app.press("id:artifact-outdated-archive-c-old-2");
     await app.waitUntil(() => !app.shows("id:artifact-outdated-comments-bar"));
     expect(app.texts("id:i688-outdated-log").join("")).toContain("resolve:c-old-2:archive=true");
+  });
+
+  test("cancelling annotate via header toggle or switching files clears reanchoringCommentId cleanly", async () => {
+    const app = await open(HARNESS, { width: 680, height: 860, platform: "macos" });
+    await app.waitFor("id:artifact-outdated-comments-bar");
+    await app.press("id:artifact-outdated-expand-btn");
+    await app.waitFor("id:artifact-outdated-reanchor-c-old-1");
+
+    // Start re-anchoring c-old-1, then exit annotate mode via header toggle button
+    await app.press("id:artifact-outdated-reanchor-c-old-1");
+    await app.waitFor("id:artifact-outdated-reanchoring-banner");
+    await app.press("id:artifact-comment-toggle-pin-btn");
+    await app.waitUntil(() => !app.shows("id:artifact-outdated-reanchoring-banner"));
+    expect(app.shows("id:artifact-image-annotate-hint")).toBe(false);
+
+    // Start re-anchoring again, then switch to File B -> reanchoring state must reset so File A comment cannot anchor onto File B
+    await app.press("id:artifact-outdated-reanchor-c-old-1");
+    await app.waitFor("id:artifact-outdated-reanchoring-banner");
+    await app.press("id:harness-switch-file-btn");
+    await app.waitUntil(() => !app.shows("id:artifact-outdated-comments-bar"));
+    expect(app.shows("id:artifact-outdated-reanchoring-banner")).toBe(false);
+    expect(app.shows("id:artifact-image-annotate-hint")).toBe(false);
   });
 });

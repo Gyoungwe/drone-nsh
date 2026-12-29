@@ -107,21 +107,29 @@ export default function Wave3OutdatedCommentsHarness() {
   applyHarnessTheme(params.theme === "dark" ? "dark" : "light");
 
   const imgPath = params.imagePath || FALLBACK_PNG;
-  const db = new Map<string, ArtifactComment>(initialComments(imgPath).map((c) => [c.id, c]));
+  const activeArtifactPath = signal(imgPath);
+  const activeArtifactId = signal("file:volcano_v2.png");
+  const dbByPath = new Map<string, Map<string, ArtifactComment>>([
+    [imgPath, new Map<string, ArtifactComment>(initialComments(imgPath).map((c) => [c.id, c]))],
+    ["results/heatmap_v2.png", new Map<string, ArtifactComment>()],
+  ]);
+  const getDb = (rel: string) => dbByPath.get(rel) ?? dbByPath.get(imgPath)!;
   const log = signal<string[]>([]);
-  const commentsSig = signal<readonly ArtifactComment[]>([...db.values()]);
+  const commentsSig = signal<readonly ArtifactComment[]>([...getDb(imgPath).values()]);
   const annotateSig = signal(false);
 
   const client = {
     events: { subscribe: () => () => {} },
     comments: {
-      list: async () => [...db.values()],
-      save: async (input: { id?: string; anchor: ArtifactCommentAnchor; body: string; status?: ArtifactComment["status"] }) => {
+      list: async (input?: { relativePath?: string }) => [...getDb(input?.relativePath || activeArtifactPath()).values()],
+      save: async (input: { id?: string; relativePath?: string; anchor: ArtifactCommentAnchor; body: string; status?: ArtifactComment["status"] }) => {
+        const rel = input.relativePath || activeArtifactPath();
+        const db = getDb(rel);
         const id = input.id ?? `c-${Date.now()}`;
         const saved: ArtifactComment = {
           id,
           projectCwd: "/Users/researcher/Projects/tcga-lihc-rnaseq",
-          relativePath: imgPath,
+          relativePath: rel,
           sessionId: "sess-i622",
           anchor: { ...input.anchor, fileSha256: NEW_SHA },
           body: input.body,
@@ -135,12 +143,14 @@ export default function Wave3OutdatedCommentsHarness() {
         log.update((prev) => [...prev, `save:${id}:${saved.status}`]);
         return saved;
       },
-      delete: async (input: { id: string }) => {
+      delete: async (input: { id: string; relativePath?: string }) => {
+        const db = getDb(input.relativePath || activeArtifactPath());
         db.delete(input.id);
         commentsSig.set([...db.values()]);
         return { deleted: true, id: input.id };
       },
-      resolve: async (input: { id: string; resolved?: boolean; archiveHistory?: boolean }) => {
+      resolve: async (input: { id: string; relativePath?: string; resolved?: boolean; archiveHistory?: boolean }) => {
+        const db = getDb(input.relativePath || activeArtifactPath());
         const prev = db.get(input.id)!;
         const next: ArtifactComment = {
           ...prev,
@@ -153,7 +163,7 @@ export default function Wave3OutdatedCommentsHarness() {
         log.update((prevLog) => [...prevLog, `resolve:${input.id}:archive=${Boolean(input.archiveHistory)}`]);
         return next;
       },
-      reanchor: async () => ({ comments: [...db.values()], reanchoredCount: 0, outdatedCount: 0 }),
+      reanchor: async (input?: { relativePath?: string }) => ({ comments: [...getDb(input?.relativePath || activeArtifactPath()).values()], reanchoredCount: 0, outdatedCount: 0 }),
     },
   } as unknown as DroneClient;
 
@@ -200,11 +210,22 @@ export default function Wave3OutdatedCommentsHarness() {
       <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm }}>
         <Text testID="i688-outdated-log">{log().join("|")}</Text>
         <V2Button
+          testID="harness-switch-file-btn"
+          size="xs"
+          variant="secondary"
+          onPress={() => {
+            activeArtifactId.set("file:heatmap_v2.png");
+            activeArtifactPath.set("results/heatmap_v2.png");
+          }}
+        >
+          Switch File
+        </V2Button>
+        <V2Button
           testID="harness-complete-reanchor-btn"
           size="xs"
           variant="secondary"
           onPress={() => {
-            const target = [...db.values()].find((c) => c.id === "c-old-1");
+            const target = [...getDb(activeArtifactPath()).values()].find((c) => c.id === "c-old-1");
             if (!target) return;
             void client.comments!.save({
               id: target.id,
@@ -221,11 +242,12 @@ export default function Wave3OutdatedCommentsHarness() {
       </View>
       <ArtifactPreviewSlot
         artifact={{
-          id: "file:volcano_v2.png",
-          title: "volcano_v2.png",
+          id: activeArtifactId(),
+          title: activeArtifactId() === "file:volcano_v2.png" ? "volcano_v2.png" : "heatmap_v2.png",
           kind: "PNG",
-          path: imgPath,
-          subtitle: "results/volcano_v2.png",
+          path: activeArtifactPath(),
+          dataUrl: FALLBACK_PNG,
+          subtitle: activeArtifactPath(),
           loading: false,
           error: null,
         }}

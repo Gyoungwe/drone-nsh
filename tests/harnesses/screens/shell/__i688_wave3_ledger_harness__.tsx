@@ -137,7 +137,7 @@ function makeReceiptHandoff(): SubagentHandoffSnapshot {
 
 export default function Wave3LedgerHarness() {
   const params = (host.params ?? {}) as {
-    mode?: "drift" | "empty" | "receipt" | "dual_pane_screenshot";
+    mode?: "drift" | "empty" | "receipt" | "dual_pane_screenshot" | "race_extract" | "race_concurrent";
     defaultTab?: InspectorTabId;
     theme?: "light" | "dark";
     screenshot?: boolean;
@@ -149,7 +149,12 @@ export default function Wave3LedgerHarness() {
   const listeners = new Set<(e: DroneEvent) => void>();
   const actionLog = signal<string[]>([]);
   const lastPrompt = signal("");
-  let ledgerState: ResearchLedgerSnapshot | null = mode === "empty" ? null : makeWhiteboxLedger();
+  const activeProjectDir = signal(PROJECT_DIR);
+  const activeSessionId = signal(SESSION_ID);
+  const failNextSetScope = signal(false);
+  let ledgerState: ResearchLedgerSnapshot | null = mode === "empty" || mode === "race_extract" ? null : makeWhiteboxLedger();
+  let resolveSlowExtract: (() => void) | null = null;
+  let resolveSlowExport: (() => void) | null = null;
 
   const log = (entry: string) => actionLog.update((prev) => [...prev, entry]);
 
@@ -172,20 +177,30 @@ export default function Wave3LedgerHarness() {
       revealInFolder: async () => ({ ok: true, path: PROJECT_DIR }),
     },
     researchLedger: {
-      get: async () => ledgerState,
-      exportBundle: async () => ({
-        zipPath: `${PROJECT_DIR}/exports/discovery-bundle.zip`,
-        sha256: "a".repeat(64),
-        bytes: 4096,
-        fileCount: 4,
-        skippedFiles: [],
-        redactedCount: 1,
-      }),
-      extractFromSession: async () => {
-        log("extractFromSession");
-        ledgerState = makeWhiteboxLedger();
+      get: async (input?: { projectDir?: string }) => (input?.projectDir === PROJECT_DIR ? ledgerState : null),
+      exportBundle: async () => {
+        if (mode === "race_concurrent") {
+          await new Promise<void>((r) => { resolveSlowExport = r; });
+        }
+        log("exportBundle");
         return {
-          snapshot: ledgerState,
+          zipPath: `${PROJECT_DIR}/exports/discovery-bundle.zip`,
+          sha256: "a".repeat(64),
+          bytes: 4096,
+          fileCount: 4,
+          skippedFiles: [],
+          redactedCount: 1,
+        };
+      },
+      extractFromSession: async (input: { sessionId: string }) => {
+        log(`extractFromSession:${input.sessionId}`);
+        if (mode === "race_extract" && input.sessionId === SESSION_ID) {
+          await new Promise<void>((r) => { resolveSlowExtract = r; });
+        }
+        const extracted = makeWhiteboxLedger();
+        if (mode !== "race_extract") ledgerState = extracted;
+        return {
+          snapshot: extracted,
           extractedCount: 2,
           extractedFindings: 2,
           extractedCitations: 1,
@@ -219,6 +234,11 @@ export default function Wave3LedgerHarness() {
         return ledgerState;
       },
       setScope: async (input: { cohortLabel: string; comparisonSpec?: string; updatedReason?: string }) => {
+        if (failNextSetScope()) {
+          failNextSetScope.set(false);
+          log("setScope:fail");
+          throw new Error("simulated scope save failure");
+        }
         log(`setScope:${input.cohortLabel}`);
         if (!ledgerState) ledgerState = makeWhiteboxLedger();
         const nextVer = (ledgerState.activeScope?.scopeVersion ?? 0) + 1;
@@ -314,16 +334,21 @@ export default function Wave3LedgerHarness() {
         <View style={{ flex: 1, padding: 12, gap: 8, backgroundColor: palette().canvas }}>
           <Text testID="i688-action-log">{actionLog().join("|")}</Text>
           <Text testID="i688-last-prompt">{lastPrompt()}</Text>
+          <View testID="i688-switch-session-btn" role="button" onPress={() => activeSessionId.set("sess-i688-w3-other")}><Text>Switch Session</Text></View>
+          <View testID="i688-switch-project-btn" role="button" onPress={() => activeProjectDir.set("/Users/researcher/Projects/other-project")}><Text>Switch Project</Text></View>
+          <View testID="i688-resolve-extract-btn" role="button" onPress={() => { resolveSlowExtract?.(); resolveSlowExtract = null; }}><Text>Resolve Extract</Text></View>
+          <View testID="i688-resolve-export-btn" role="button" onPress={() => { resolveSlowExport?.(); resolveSlowExport = null; }}><Text>Resolve Export</Text></View>
+          <View testID="i688-fail-next-scope-btn" role="button" onPress={() => failNextSetScope.set(true)}><Text>Fail Next Scope</Text></View>
         </View>
       </If>
       <RightInspectorPane
         mode="conversation"
         defaultTab={params.defaultTab ?? "overview"}
-        activeProjectCwd={PROJECT_DIR}
-        workspacePath={PROJECT_DIR}
-        workspaceFiles={[{ name: "results/volcano_v2.png", path: `${PROJECT_DIR}/results/volcano_v2.png`, kind: "file", size: 284000 }]}
+        activeProjectCwd={activeProjectDir()}
+        workspacePath={activeProjectDir()}
+        workspaceFiles={[{ name: "results/volcano_v2.png", path: `${activeProjectDir()}/results/volcano_v2.png`, kind: "file", size: 284000 }]}
         client={client}
-        sessionId={SESSION_ID}
+        sessionId={activeSessionId()}
         onLaunchSwarm={(prompt) => { lastPrompt.set(prompt); log(`prompt:${prompt.slice(0, 20)}`); }}
       />
       <ToastHost />

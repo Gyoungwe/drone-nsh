@@ -29,7 +29,7 @@ export function createInspectorResearchLedgerTracker(opts: {
   readonly getActive: () => boolean;
 }): InspectorResearchLedgerTracker {
   const snapshot = signal<ResearchLedgerSnapshot | null>(null);
-  let requestSeq = 0; let unmounted = false; let lastScopeKey = "";
+  let requestSeq = 0; let unmounted = false; let lastScopeKey = ""; let lastClient: DroneClient | undefined;
   effect(() => { cleanup(() => { unmounted = true; }); });
 
   effect(() => {
@@ -41,8 +41,8 @@ export function createInspectorResearchLedgerTracker(opts: {
     const scopeKey = `${activeScope ? "1" : "0"}|${client ? "1" : "0"}|${normDir}`;
     const seq = ++requestSeq;
     let receivedSnapshot = false;
-    const scopeChanged = Boolean(lastScopeKey && lastScopeKey !== scopeKey);
-    lastScopeKey = scopeKey;
+    const scopeChanged = Boolean(lastScopeKey && (lastScopeKey !== scopeKey || lastClient !== client));
+    lastScopeKey = scopeKey; lastClient = client;
 
     if (scopeChanged) {
       queueMicrotask(() => { if (!unmounted && seq === requestSeq && !receivedSnapshot) snapshot.set(null); });
@@ -100,44 +100,60 @@ export function InspectorResearchLedgerTab(props: {
   const expandedHypId = signal<string | null>(null); const expandedMismatchId = signal<string | null>(null);
   const exporting = signal(false); const extracting = signal(false); const mutating = signal(false);
   const exportResult = signal<ResearchLedgerExportBundleResult | null>(null); const exportError = signal<string | null>(null);
-  let actionSeq = 0; let unmounted = false; let lastScopeKey = "";
+  let projectGen = 0; let sessionGen = 0; let exportSeq = 0; let extractSeq = 0; let mutateSeq = 0;
+  let unmounted = false; let lastProjectKey = ""; let lastClient: DroneClient | undefined; let lastSessionKey = "";
 
-  effect(() => { cleanup(() => { unmounted = true; actionSeq++; }); });
+  effect(() => { cleanup(() => { unmounted = true; projectGen++; sessionGen++; }); });
 
   effect(() => {
+    const client = props.client;
     const dir = props.projectDir?.trim() ?? "";
-    const scopeKey = `${props.client ? "1" : "0"}|${normalizeResearchLedgerDir(dir)}`;
-    const curSeq = ++actionSeq;
-    const scopeChanged = Boolean(lastScopeKey && lastScopeKey !== scopeKey);
-    lastScopeKey = scopeKey;
-    if (scopeChanged) {
+    const projectKey = `${client ? "1" : "0"}|${normalizeResearchLedgerDir(dir)}`;
+    const curGen = ++projectGen;
+    const changed = Boolean(lastProjectKey && (lastProjectKey !== projectKey || lastClient !== client));
+    lastProjectKey = projectKey; lastClient = client;
+    if (changed) {
       queueMicrotask(() => {
         if (unmounted) return;
         showAllHypotheses.set(false); showAllFindings.set(false); expandedHypId.set(null); expandedMismatchId.set(null);
-        if (curSeq === actionSeq) { exportResult.set(null); exportError.set(null); exporting.set(false); extracting.set(false); mutating.set(false); }
+        if (curGen === projectGen) { exportResult.set(null); exportError.set(null); exporting.set(false); mutating.set(false); }
       });
     }
-    cleanup(() => { actionSeq++; });
+    cleanup(() => { projectGen++; });
+  });
+
+  effect(() => {
+    const client = props.client;
+    const dir = props.projectDir?.trim() ?? "";
+    const sid = props.sessionId?.trim() ?? "";
+    const sessionKey = `${client ? "1" : "0"}|${normalizeResearchLedgerDir(dir)}|${sid}`;
+    const curGen = ++sessionGen;
+    const changed = Boolean(lastSessionKey && lastSessionKey !== sessionKey);
+    lastSessionKey = sessionKey;
+    if (changed) {
+      queueMicrotask(() => { if (!unmounted && curGen === sessionGen) extracting.set(false); });
+    }
+    cleanup(() => { sessionGen++; });
   });
 
   const handleExport = () => {
     const client = props.client; const dir = props.projectDir?.trim() ?? "";
     if (!client?.researchLedger || !dir || exporting()) return;
-    const seq = ++actionSeq;
+    const pGen = projectGen; const seq = ++exportSeq;
     exporting.set(true); exportError.set(null);
     void Promise.resolve().then(() => client.researchLedger!.exportBundle({ projectDir: dir })).then(
-      (res) => { if (!unmounted && seq === actionSeq) { exportResult.set(res); exporting.set(false); } },
-      () => { if (!unmounted && seq === actionSeq) { exportError.set(shellStr("inspector.ledger.exportFailed")); exporting.set(false); } },
+      (res) => { if (!unmounted && pGen === projectGen && seq === exportSeq) { exportResult.set(res); exporting.set(false); } },
+      () => { if (!unmounted && pGen === projectGen && seq === exportSeq) { exportError.set(shellStr("inspector.ledger.exportFailed")); exporting.set(false); } },
     );
   };
 
   const handleOpenFolder = (zipPath: string) => {
     const reveal = props.client?.workspace.revealInFolder;
     if (!reveal) { exportError.set(shellStr("inspector.ledger.openFolderFailed")); return; }
-    const seq = actionSeq; const dir = props.projectDir?.trim() || undefined;
+    const pGen = projectGen; const dir = props.projectDir?.trim() || undefined;
     exportError.set(null);
     void Promise.resolve().then(() => reveal(zipPath, dir)).catch(() => {
-      if (!unmounted && seq === actionSeq) exportError.set(shellStr("inspector.ledger.openFolderFailed"));
+      if (!unmounted && pGen === projectGen) exportError.set(shellStr("inspector.ledger.openFolderFailed"));
     });
   };
 
@@ -146,11 +162,11 @@ export function InspectorResearchLedgerTab(props: {
     const dir = props.projectDir?.trim() ?? ""; const sid = props.sessionId?.trim() ?? "";
     if (!fn || !dir || extracting()) return;
     if (!sid) { droneToast.push({ title: ledgerStr("empty.noSession"), tone: "info", kind: "info" }); return; }
-    const seq = ++actionSeq;
+    const sGen = sessionGen; const seq = ++extractSeq;
     extracting.set(true);
     try {
       const res = await fn({ projectDir: dir, sessionId: sid });
-      if (unmounted || seq !== actionSeq) return;
+      if (unmounted || sGen !== sessionGen || seq !== extractSeq) return;
       props.onSnapshotChange?.(res.snapshot);
       const count = res.extractedCount ?? res.extractedFindings ?? 0;
       droneToast.push({
@@ -159,26 +175,30 @@ export function InspectorResearchLedgerTab(props: {
         kind: count > 0 ? "confirm" : "info",
       });
     } catch {
-      if (!unmounted && seq === actionSeq) droneToast.push({ title: ledgerStr("empty.extractFailed"), tone: "error", kind: "error" });
+      if (!unmounted && sGen === sessionGen && seq === extractSeq) droneToast.push({ title: ledgerStr("empty.extractFailed"), tone: "error", kind: "error" });
     } finally {
-      if (!unmounted && seq === actionSeq) extracting.set(false);
+      if (!unmounted && sGen === sessionGen && seq === extractSeq) extracting.set(false);
     }
   };
 
-  const runMutation = async (work: () => Promise<ResearchLedgerSnapshot>, toastTitle: string) => {
-    if (mutating()) return;
-    const seq = ++actionSeq;
+  const runMutation = async (work: (isCurrent: () => boolean) => Promise<ResearchLedgerSnapshot>, toastTitle: string): Promise<boolean> => {
+    if (mutating()) return false;
+    const pGen = projectGen; const seq = ++mutateSeq;
+    const isCurrent = () => !unmounted && pGen === projectGen && seq === mutateSeq;
     mutating.set(true);
     try {
-      const next = await work();
-      if (!unmounted && seq === actionSeq) {
+      const next = await work(isCurrent);
+      if (isCurrent()) {
         props.onSnapshotChange?.(next);
         droneToast.push({ title: toastTitle, tone: "success", kind: "confirm" });
+        return true;
       }
+      return false;
     } catch {
-      if (!unmounted && seq === actionSeq) droneToast.push({ title: ledgerStr("scope.actionFailed"), tone: "error", kind: "error" });
+      if (isCurrent()) droneToast.push({ title: ledgerStr("scope.actionFailed"), tone: "error", kind: "error" });
+      return false;
     } finally {
-      if (!unmounted && seq === actionSeq) mutating.set(false);
+      if (isCurrent()) mutating.set(false);
     }
   };
 
@@ -187,16 +207,18 @@ export function InspectorResearchLedgerTab(props: {
     if (fn && dir) void runMutation(() => fn({ projectDir: dir, findingId, ...patch }), ledgerStr("review.saved"));
   };
 
-  const handleSaveScope = async (input: { readonly cohortLabel: string; readonly comparisonSpec?: string; readonly updatedReason?: string }) => {
+  const handleSaveScope = async (input: { readonly cohortLabel: string; readonly comparisonSpec?: string; readonly updatedReason?: string }): Promise<boolean> => {
     const fn = props.client?.researchLedger?.setScope; const dir = props.projectDir?.trim() ?? "";
-    if (fn && dir) await runMutation(() => fn({ projectDir: dir, ...input }), ledgerStr("scope.scopeSaved"));
+    if (!fn || !dir) return false;
+    return runMutation(() => fn({ projectDir: dir, ...input }), ledgerStr("scope.scopeSaved"));
   };
 
   const handleWaiveOne = (findingId: string) => {
     const fn = props.client?.researchLedger?.waiveScopeDrift; const dir = props.projectDir?.trim() ?? "";
     if (!fn || !dir) return;
     const ver = props.snapshot?.activeScope?.scopeVersion;
-    void runMutation(() => fn({ projectDir: dir, findingId, reason: ledgerStr("scope.waivedDefaultReason"), ...(ver ? { forScopeVersion: ver } : {}) }), ledgerStr("scope.waiveDone"));
+    const verArg = typeof ver === "number" && ver >= 1 ? { forScopeVersion: ver } : {};
+    void runMutation(() => fn({ projectDir: dir, findingId, reason: ledgerStr("scope.waivedDefaultReason"), ...verArg }), ledgerStr("scope.waiveDone"));
   };
 
   const handleWaiveAllDrifted = async () => {
@@ -204,9 +226,13 @@ export function InspectorResearchLedgerTab(props: {
     const ids = listScopeDriftedFindingIds(props.snapshot);
     if (!fn || !dir || ids.length === 0) return;
     const ver = props.snapshot?.activeScope?.scopeVersion;
-    await runMutation(async () => {
+    const verArg = typeof ver === "number" && ver >= 1 ? { forScopeVersion: ver } : {};
+    await runMutation(async (isCurrent) => {
       let latest = props.snapshot!;
-      for (const id of ids) latest = await fn({ projectDir: dir, findingId: id, reason: ledgerStr("scope.waivedDefaultReason"), ...(ver ? { forScopeVersion: ver } : {}) });
+      for (const id of ids) {
+        if (!isCurrent()) return latest;
+        latest = await fn({ projectDir: dir, findingId: id, reason: ledgerStr("scope.waivedDefaultReason"), ...verArg });
+      }
       return latest;
     }, ledgerStr("scope.waiveDone"));
   };
@@ -249,7 +275,7 @@ export function InspectorResearchLedgerTab(props: {
 
       <If when={!isEmpty() && Boolean(props.snapshot)}>
         <If when={Boolean(props.snapshot?.activeScope || props.snapshot?.pendingScopeChange || driftedIds().length > 0 || props.client?.researchLedger?.setScope)}>
-          <ResearchLedgerScopeBanner activeScope={props.snapshot?.activeScope} pendingScopeChange={props.snapshot?.pendingScopeChange} driftedFindingIds={driftedIds()} busy={mutating()} onSaveScope={handleSaveScope} onWaiveDriftedAll={handleWaiveAllDrifted} onRecalculateScope={() => handleRecalculate(driftedIds())} />
+          <ResearchLedgerScopeBanner scopeResetKey={normalizeResearchLedgerDir(props.projectDir)} activeScope={props.snapshot?.activeScope} pendingScopeChange={props.snapshot?.pendingScopeChange} driftedFindingIds={driftedIds()} busy={mutating()} onSaveScope={handleSaveScope} onWaiveDriftedAll={handleWaiveAllDrifted} onRecalculateScope={() => handleRecalculate(driftedIds())} />
         </If>
 
         {(() => {

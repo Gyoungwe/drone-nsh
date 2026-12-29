@@ -1,4 +1,4 @@
-import { signal, Text, View } from "nsh";
+import { cleanup, effect, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { ActiveResearchScope, PendingScopeChange } from "../../client";
 import { CardFrame, fieldStyle, inputFocusStyle, MetaTag, UiIcon, V2Button } from "../../primitives";
@@ -6,11 +6,12 @@ import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { ledgerStr } from "./ledger-strings";
 
 export interface ResearchLedgerScopeBannerProps {
+  readonly scopeResetKey?: string;
   readonly activeScope?: ActiveResearchScope;
   readonly pendingScopeChange?: PendingScopeChange | null;
   readonly driftedFindingIds: readonly string[];
   readonly busy?: boolean;
-  readonly onSaveScope: (input: { readonly cohortLabel: string; readonly comparisonSpec?: string; readonly updatedReason?: string }) => Promise<void> | void;
+  readonly onSaveScope: (input: { readonly cohortLabel: string; readonly comparisonSpec?: string; readonly updatedReason?: string }) => Promise<boolean | void> | boolean | void;
   readonly onWaiveDriftedAll: () => Promise<void> | void;
   readonly onRecalculateScope: () => void;
 }
@@ -24,6 +25,16 @@ export function ResearchLedgerScopeBanner(props: ResearchLedgerScopeBannerProps)
   const cohortDraft = signal("");
   const comparisonDraft = signal("");
   const reasonDraft = signal("");
+  let lastResetKey = ""; let unmounted = false;
+  effect(() => { cleanup(() => { unmounted = true; }); });
+  effect(() => {
+    const key = props.scopeResetKey ?? "";
+    const changed = Boolean(lastResetKey && lastResetKey !== key);
+    lastResetKey = key;
+    if (changed) {
+      queueMicrotask(() => { if (!unmounted) { editing.set(false); cohortDraft.set(""); comparisonDraft.set(""); reasonDraft.set(""); } });
+    }
+  });
 
   const openEditor = () => {
     cohortDraft.set(props.activeScope?.cohortLabel ?? "");
@@ -35,12 +46,12 @@ export function ResearchLedgerScopeBanner(props: ResearchLedgerScopeBannerProps)
   const handleSave = async () => {
     const label = cohortDraft().trim();
     if (!label || props.busy) return;
-    await props.onSaveScope({
+    const saved = await props.onSaveScope({
       cohortLabel: label,
       comparisonSpec: comparisonDraft().trim() || undefined,
       updatedReason: reasonDraft().trim() || undefined,
     });
-    editing.set(false);
+    if (!unmounted && saved !== false) editing.set(false);
   };
 
   const scopeVersion = () => props.activeScope?.scopeVersion;

@@ -78,25 +78,36 @@ export function createOutdatedCommentsController(opts: {
 }): OutdatedCommentsController {
   const reanchoringId = signal<string | null>(null);
   const showGhost = signal(false);
+  let controllerGen = 0;
   const reanchoringComment = (): ArtifactComment | null => {
     const id = reanchoringId();
     return id ? (opts.getComments().find((c) => c.id === id) ?? null) : null;
   };
   const startReanchor = (comment: ArtifactComment) => { reanchoringId.set(comment.id); opts.setAnnotateMode(true); };
   const cancelReanchor = () => { reanchoringId.set(null); opts.setAnnotateMode(false); };
-  const reset = () => { reanchoringId.set(null); showGhost.set(false); };
+  const reset = () => { controllerGen += 1; reanchoringId.set(null); showGhost.set(false); };
   const archiveComment = async (comment: ArtifactComment) => {
+    const g = controllerGen;
     if (reanchoringId() === comment.id) cancelReanchor();
-    await opts.resolveComment(comment.id, true, { archiveHistory: true });
-    droneToast.push({ title: ledgerStr("outdated.archivedToast"), tone: "info", kind: "info" });
+    try {
+      await opts.resolveComment(comment.id, true, { archiveHistory: true });
+      if (g === controllerGen) droneToast.push({ title: ledgerStr("outdated.archivedToast"), tone: "info", kind: "info" });
+    } catch {
+      if (g === controllerGen) droneToast.push({ title: ledgerStr("scope.actionFailed"), tone: "error", kind: "error" });
+    }
   };
   const handlePickedAnchor = async (anchor: ArtifactCommentAnchor, topY?: number, anchorH?: number) => {
     const target = reanchoringComment();
     opts.setAnnotateMode(false);
     if (!target) { opts.onStartNewAnchor(anchor, topY, anchorH); return; }
+    const g = controllerGen;
     reanchoringId.set(null);
-    await opts.saveComment({ id: target.id, anchor, body: target.body, status: "draft" });
-    droneToast.push({ title: ledgerStr("outdated.reanchoredToast"), tone: "success", kind: "confirm" });
+    try {
+      const saved = await opts.saveComment({ id: target.id, anchor, body: target.body, status: "draft" });
+      if (g === controllerGen && saved) droneToast.push({ title: ledgerStr("outdated.reanchoredToast"), tone: "success", kind: "confirm" });
+    } catch {
+      if (g === controllerGen) droneToast.push({ title: ledgerStr("scope.actionFailed"), tone: "error", kind: "error" });
+    }
   };
   return {
     reanchoringCommentId: () => reanchoringId(),
