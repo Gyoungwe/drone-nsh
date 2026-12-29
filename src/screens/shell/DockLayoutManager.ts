@@ -28,6 +28,7 @@ export {
   type DockPanelId,
   type PersistedDockState,
 };
+export * from "./dock-layout-presets";
 
 export interface FreeWorkbenchPanelMeta {
   readonly id: DockPanelId;

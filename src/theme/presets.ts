@@ -1,5 +1,11 @@
 import { platform, setColorScheme, setTheme, signal, Storage, type Theme, type ViewStyle } from "nsh";
 import { hydrateMotionPreference } from "../motion/env";
+import {
+  applyAccentToPalette,
+  droneAccentPaletteOverride,
+  resetAccentAndDensityForTests,
+  setDroneAccentPaletteOverride,
+} from "./accent-palettes";
 import { hydrateBotAvatarPrefs } from "./bot-avatar-prefs";
 import {
   LIGHT_GLASS_PALETTE,
@@ -72,7 +78,8 @@ export function isValidThemePreset(value: unknown): value is DroneThemePreset {
 }
 
 export function getPaletteForPreset(preset: DroneThemePreset): SemanticPalette {
-  return preset === "light-glass" ? LIGHT_GLASS_PALETTE : WARM_ALABASTER_PALETTE;
+  const base = preset === "light-glass" ? LIGHT_GLASS_PALETTE : WARM_ALABASTER_PALETTE;
+  return applyAccentToPalette(base, droneAccentPaletteOverride());
 }
 
 /** Reactive or explicit low-glare terminal palette matching the active theme. */
@@ -206,6 +213,19 @@ export function applyDroneTheme(): void {
   }
 }
 
+/** Apply botanical accent palette live (0-restart) and sync NSH native theme CSS vars. */
+export function applyDroneAccentPalette(
+  accent: import("../client/protocol.generated").UiAccentPalette | null,
+): void {
+  setDroneAccentPaletteOverride(accent);
+  try {
+    setTheme(buildDroneNshTheme(activePreset()));
+    setColorScheme("light");
+  } catch {
+    // Allow pure unit-test environments without native theme runtime
+  }
+}
+
 /** Reset internal bootstrap state for deterministic unit tests. */
 export function resetThemeStateForTests(
   preset?: DroneThemePreset,
@@ -214,6 +234,7 @@ export function resetThemeStateForTests(
   themeBootstrapped = false;
   userHasChosenPreset = false;
   paletteOverride.set(null);
+  resetAccentAndDensityForTests();
   activePreset.set(preset ?? resolveDefaultThemePreset());
   resetFontSizeForTests(fontSize);
 }

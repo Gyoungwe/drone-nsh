@@ -1,10 +1,12 @@
 import { pageStyle, PAGE } from "../../theme/page";
 import { effect, signal, View } from "nsh";
 import { InsetScrollArea } from "../../primitives";
-import type { LiteratureRecord, ModelInfo, ProjectSpace, SessionSummary, SlashCommandInfo } from "../../client/types";
+import type { HomeShortcutCard, LiteratureRecord, ModelInfo, ProjectSpace, SessionSummary, SlashCommandInfo } from "../../client";
 import { language } from "../../i18n";
 import { MeadowLine } from "../../motion";
+import { droneToast } from "../../primitives/ToastHost";
 import type { InsectId } from "../../theme";
+import type { ShellRoute } from "../shell";
 import { withSwarmSlashCommand } from "../conversation/composer-slash-helpers";
 import { EditorialClock } from "./EditorialClock";
 import { HomeLaunchCards } from "./HomeLaunchCards";
@@ -41,6 +43,8 @@ export interface HomeScreenProps {
   onOpenKnowledge?: () => void;
   /** Quick jump to Literature screen. */
   onOpenLiterature?: () => void;
+  /** Optional navigation handler for L1 Home custom shortcut cards. */
+  onNavigateRoute?: (route: ShellRoute) => void;
   /** Whether this keep-alive screen is currently visible. */
   active?: boolean;
   /** Bumped whenever literature catalog mutates to immediately bypass the 30s SWR window. */
@@ -69,6 +73,8 @@ export function HomeScreen(props: HomeScreenProps) {
   const slashCommands = signal<readonly SlashCommandInfo[]>([]);
   const recentPaper = signal<LiteratureRecord | null>(null);
   const paperCount = signal<number>(0);
+  const localDraftPrefill = signal<{ readonly text: string; readonly seq: number } | null>(null);
+  let localDraftSeq = 10_000;
   let lastLitFetchAt = 0;
   let lastLitClient: import("../../client").DroneClient | undefined;
   let lastLitRevision: number | undefined;
@@ -130,6 +136,36 @@ export function HomeScreen(props: HomeScreenProps) {
     };
   });
 
+  const mergedDraftPrefill = () => {
+    const local = localDraftPrefill();
+    const ext = props.draftPrefill ?? null;
+    if (!local) return ext;
+    if (!ext) return local;
+    return local.seq >= ext.seq ? local : ext;
+  };
+
+  const handleTriggerCustomCard = (card: HomeShortcutCard) => {
+    const action = card.action;
+    if (action.kind === "open_route") {
+      if (action.route === "knowledge" && props.onOpenKnowledge) props.onOpenKnowledge();
+      else if (action.route === "literature" && props.onOpenLiterature) props.onOpenLiterature();
+      else props.onNavigateRoute?.(action.route as ShellRoute);
+      return;
+    }
+    if (action.kind === "prefill_prompt") {
+      localDraftPrefill.set({ text: action.prompt, seq: ++localDraftSeq });
+      return;
+    }
+    if (action.kind === "run_skill") {
+      localDraftPrefill.set({ text: `/skill:${action.skillSlug} `, seq: ++localDraftSeq });
+      return;
+    }
+    droneToast.push({
+      title: language() === "zh" ? `已准备面板：${card.title}` : `Prepared view: ${card.title}`,
+      tone: "info",
+    });
+  };
+
   return (
     <View
       testID={props.testID ?? "home-screen"}
@@ -158,7 +194,7 @@ export function HomeScreen(props: HomeScreenProps) {
           onSelectProject={props.onSelectProject}
           workspaceFiles={props.workspaceFiles}
           slashCommands={withSwarmSlashCommand(slashCommands(), language() === "zh")}
-          draftPrefill={props.draftPrefill}
+          draftPrefill={mergedDraftPrefill()}
           selectedBot={props.selectedBot}
           onSelectBot={props.onSelectBot}
           models={props.models}
@@ -177,6 +213,7 @@ export function HomeScreen(props: HomeScreenProps) {
           onOpenSession={props.onOpenSession}
           onOpenKnowledge={props.onOpenKnowledge}
           onOpenLiterature={props.onOpenLiterature}
+          onTriggerCustomCard={handleTriggerCustomCard}
           compact={props.compact}
           stageWidth={props.stageWidth}
         />

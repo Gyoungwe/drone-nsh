@@ -1143,6 +1143,17 @@ impl SystemOs {
         }
     }
 
+    /// Detects whether a Shift key is currently held (macOS CoreGraphics / Windows User32).
+    pub fn is_shift_key_held() -> bool {
+        crate::safe_mode::is_shift_key_held()
+    }
+
+    /// Returns the latched startup Safe Mode status JSON (`{"active":bool,"reason":...}`).
+    pub fn safe_mode_status() -> String {
+        let (active, reason) = crate::safe_mode::startup_safe_mode_status();
+        serde_json::json!({ "active": active, "reason": reason }).to_string()
+    }
+
     /// Resolves macOS system proxy configuration (`scutil --proxy`) and returns structured JSON.
     pub fn resolve_system_proxy(_target_url: String) -> String {
         let info = {

@@ -7,6 +7,8 @@ import { dispatchConversationLink } from "./artifact-path-resolver";
 import { KeepAliveSlot } from "./index";
 import { registerSlideStudioNavigator } from "./slide-studio-linkage";
 import { InterruptedRestartBanner } from "./InterruptedRestartBanner";
+import { SafeModeBanner } from "./SafeModeBanner";
+import { startBootHeartbeatGuard } from "./ui-overrides-store";
 import type { createDroneApp } from "./use-drone-app";
 import type { createWave2Linkage } from "./wave2-linkage";
 import { ActiveSwarmPill, ConversationScreen } from "../screens/conversation";
@@ -53,6 +55,7 @@ export function DroneAppStatusBanners(props: {
   const isZh = () => language() === "zh";
   const answeringTrust = signal(false);
   const trustFailed = signal(false);
+  effect(() => { const guard = startBootHeartbeatGuard(); cleanup(guard.dispose); });
   const handleOpenLogs = () => {
     try { void Promise.resolve(props.onOpenLogs ? props.onOpenLogs() : openDroneLogsDir()).catch(() => {}); } catch {}
   };
@@ -61,16 +64,13 @@ export function DroneAppStatusBanners(props: {
     if (!request || answeringTrust()) return;
     answeringTrust.set(true);
     trustFailed.set(false);
-    try {
-      await app.client().ops.approveAction(request.requestId, decision);
-    } catch {
-      if (request === app.trustRequests()[0]) trustFailed.set(true);
-    } finally {
-      answeringTrust.set(false);
-    }
+    try { await app.client().ops.approveAction(request.requestId, decision); }
+    catch { if (request === app.trustRequests()[0]) trustFailed.set(true); }
+    finally { answeringTrust.set(false); }
   };
   return (
     <View>
+      <SafeModeBanner client={app.client()} activeProjectCwd={app.activeCwd() || undefined} />
       <If when={app.backendIssue() !== null}>
         <View
           testID="backend-unavailable"
@@ -203,8 +203,7 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
           recentSessions={app.sessions()}
           onOpenSession={props.onRevealSession}
           pendingProposalsCount={props.pendingProposalsCount}
-          onOpenKnowledge={props.onRevealKnowledge}
-          onOpenLiterature={props.onRevealLiterature}
+          onOpenKnowledge={props.onRevealKnowledge} onOpenLiterature={props.onRevealLiterature} onNavigateRoute={app.setRoute}
           submitting={app.submittingHome()}
           draftPrefill={currentHomeDraft()}
           compact={isCompactWindow(windowSize().width) || props.stageWidth < 600}

@@ -7,7 +7,8 @@ import { ActivityRing, SlidingIndicator } from "../../motion";
 import { LabelTooltip, PressableRow, UiIcon } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { computeRailIndicatorY, RAIL_BUTTON_GAP, RAIL_BUTTON_SIZE, RAIL_INDICATOR_HEIGHT } from "./ShellMotion";
-import { NAV_ROUTES, type ShellRoute } from "./nav-routes";
+import type { ShellRoute } from "./nav-routes";
+import { resolveSidebarNavRoutes } from "./sidebar-nav-overrides";
 import { SidebarSettingsButton } from "./SidebarSettingsButton";
 
 export interface SidebarIconRailProps {
@@ -44,7 +45,8 @@ export function SidebarIconRail(props: SidebarIconRailProps) {
     activityTick();
     return resolvePriorityRailActivity(props.sessions);
   };
-  const activeIndicatorY = () => computeRailIndicatorY(props.route);
+  const visibleRoutes = () => resolveSidebarNavRoutes(false);
+  const activeIndicatorY = () => computeRailIndicatorY(props.route, visibleRoutes().map((r) => r.id));
 
   return (
     <View
@@ -123,7 +125,7 @@ export function SidebarIconRail(props: SidebarIconRailProps) {
             color={palette().primary}
           />
         </If>
-        <Each of={NAV_ROUTES} key={(r) => r.id}>
+        <Each of={visibleRoutes()} key={(r) => r.id}>
           {(item) => {
             const isSelected = () => props.route === item().id;
             return (

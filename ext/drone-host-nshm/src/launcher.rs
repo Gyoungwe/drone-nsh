@@ -612,24 +612,47 @@ fn configure_stdio(cmd: &mut Command) {
         .stderr(Stdio::null());
 }
 
-fn validate_packaged_args(cmd: &Command, entry: &Path) -> Result<(), String> {
-    if cmd
-        .get_args()
-        .eq([OsStr::new("--disable-sigusr1"), entry.as_os_str()])
-    {
+fn validate_packaged_args(cmd: &Command, entry: &Path, safe_mode: bool) -> Result<(), String> {
+    let ok = if safe_mode {
+        cmd.get_args().eq([
+            OsStr::new("--disable-sigusr1"),
+            entry.as_os_str(),
+            OsStr::new("--safe-mode"),
+        ])
+    } else {
+        cmd.get_args()
+            .eq([OsStr::new("--disable-sigusr1"), entry.as_os_str()])
+    };
+    if ok {
         Ok(())
     } else {
         Err("Unexpected packaged host arguments".into())
     }
 }
 
-fn validate_dev_args(cmd: &Command, preload: &str, cli: &Path) -> Result<(), String> {
-    if cmd.get_args().eq([
-        OsStr::new("--disable-sigusr1"),
-        OsStr::new("--import"),
-        OsStr::new(preload),
-        cli.as_os_str(),
-    ]) {
+fn validate_dev_args(
+    cmd: &Command,
+    preload: &str,
+    cli: &Path,
+    safe_mode: bool,
+) -> Result<(), String> {
+    let ok = if safe_mode {
+        cmd.get_args().eq([
+            OsStr::new("--disable-sigusr1"),
+            OsStr::new("--import"),
+            OsStr::new(preload),
+            cli.as_os_str(),
+            OsStr::new("--safe-mode"),
+        ])
+    } else {
+        cmd.get_args().eq([
+            OsStr::new("--disable-sigusr1"),
+            OsStr::new("--import"),
+            OsStr::new(preload),
+            cli.as_os_str(),
+        ])
+    };
+    if ok {
         Ok(())
     } else {
         Err("Unexpected host arguments".into())
@@ -827,6 +850,7 @@ fn build_packaged_command(
     app_exec_path: Option<&Path>,
     ui_dir: Option<&Path>,
     os: &str,
+    safe_mode: bool,
 ) -> Result<Command, String> {
     let mut cmd = Command::new(node);
     cmd.current_dir(cwd);
@@ -850,16 +874,20 @@ fn build_packaged_command(
         cmd.env("DRONE_INSTALL_METHOD", "windows-portable");
     }
     cmd.arg("--disable-sigusr1").arg(entry);
+    if safe_mode {
+        cmd.env("DRONE_SAFE_MODE", "1").arg("--safe-mode");
+    }
 
     #[cfg(unix)]
     detach_controlling_terminal(&mut cmd);
 
-    validate_packaged_args(&cmd, entry)?;
+    validate_packaged_args(&cmd, entry, safe_mode)?;
     Ok(cmd)
 }
 
 fn spawn_packaged(layout: PortableLayout) -> Result<SpawnedHost, String> {
     let os = std::env::consts::OS;
+    let safe_mode = crate::safe_mode::is_startup_safe_mode();
     let node = verify_packaged_node(&layout.node, os)?;
     let cwd = resolve_packaged_cwd_for_os(
         os,
@@ -885,6 +913,7 @@ fn spawn_packaged(layout: PortableLayout) -> Result<SpawnedHost, String> {
                     Some(&layout.app_exec_path),
                     layout.ui_dir.as_deref(),
                     os,
+                    safe_mode,
                 )
                 .and_then(|mut cmd| {
                     cmd.spawn()
@@ -925,6 +954,7 @@ fn spawn_packaged(layout: PortableLayout) -> Result<SpawnedHost, String> {
         Some(&layout.app_exec_path),
         layout.ui_dir.as_deref(),
         os,
+        safe_mode,
     )?;
     let child = cmd
         .spawn()
@@ -948,11 +978,15 @@ fn spawn_development() -> Result<SpawnedHost, String> {
     let root = dev_installation()?;
     let (preload, cli) = dev_paths(&root)?;
 
+    let safe_mode = crate::safe_mode::is_startup_safe_mode();
     let mut cmd = Command::new(node);
     cmd.current_dir(&root);
     configure_stdio(&mut cmd);
     cmd.args(["--disable-sigusr1", "--import", &preload])
         .arg(&cli);
+    if safe_mode {
+        cmd.env("DRONE_SAFE_MODE", "1").arg("--safe-mode");
+    }
 
     #[cfg(unix)]
     detach_controlling_terminal(&mut cmd);
@@ -965,7 +999,7 @@ fn spawn_development() -> Result<SpawnedHost, String> {
         cmd.env("DRONE_NSH_DEV_SKIP_HASH", "1")
             .env("NODE_ENV", "development");
     }
-    validate_dev_args(&cmd, &preload, &cli)?;
+    validate_dev_args(&cmd, &preload, &cli, safe_mode)?;
     let guards = verify_dev_manifest(&root, skip)?;
     let child = cmd
         .spawn()
@@ -1341,16 +1375,24 @@ mod tests {
         let entry = Path::new("/Applications/Drone.app/Contents/Resources/host/nsh-host.mjs");
         let mut ok_cmd = Command::new("node");
         ok_cmd.arg("--disable-sigusr1").arg(entry);
-        validate_packaged_args(&ok_cmd, entry).unwrap();
+        validate_packaged_args(&ok_cmd, entry, false).unwrap();
+
+        let mut safe_cmd = Command::new("node");
+        safe_cmd
+            .arg("--disable-sigusr1")
+            .arg(entry)
+            .arg("--safe-mode");
+        validate_packaged_args(&safe_cmd, entry, true).unwrap();
+        assert!(validate_packaged_args(&safe_cmd, entry, false).is_err());
 
         let mut jiti_cmd = Command::new("node");
         jiti_cmd
             .args(["--disable-sigusr1", "--import", "jiti/register"])
             .arg(entry);
-        assert!(validate_packaged_args(&jiti_cmd, entry).is_err());
+        assert!(validate_packaged_args(&jiti_cmd, entry, false).is_err());
 
         ok_cmd.arg("--extra");
-        assert!(validate_packaged_args(&ok_cmd, entry).is_err());
+        assert!(validate_packaged_args(&ok_cmd, entry, false).is_err());
     }
 
     #[test]
@@ -1557,9 +1599,13 @@ mod tests {
             !["NODE_OPTIONS", "EXTRA", "LC_INSPECT"].contains(&key.to_str().unwrap())
         }));
         cmd.args(["--disable-sigusr1", "--import", REGISTER, CLI]);
-        validate_dev_args(&cmd, REGISTER, Path::new(CLI)).unwrap();
+        validate_dev_args(&cmd, REGISTER, Path::new(CLI), false).unwrap();
+        let mut safe_dev = Command::new("fixture");
+        safe_dev.args(["--disable-sigusr1", "--import", REGISTER, CLI, "--safe-mode"]);
+        validate_dev_args(&safe_dev, REGISTER, Path::new(CLI), true).unwrap();
+        assert!(validate_dev_args(&safe_dev, REGISTER, Path::new(CLI), false).is_err());
         cmd.arg("extra");
-        assert!(validate_dev_args(&cmd, REGISTER, Path::new(CLI)).is_err());
+        assert!(validate_dev_args(&cmd, REGISTER, Path::new(CLI), false).is_err());
     }
 
     #[cfg(unix)]
@@ -1622,6 +1668,7 @@ mod tests {
             Some(Path::new(r"C:\Program Files\Drone\Drone.exe")),
             Some(Path::new(r"C:\Program Files\Drone\nsh")),
             "windows",
+            false,
         )
         .unwrap();
         let win_envs: HashMap<String, String> = cmd_win
@@ -1660,12 +1707,18 @@ mod tests {
             Some(Path::new("/Applications/Drone.app/Contents/MacOS/Drone")),
             None,
             "macos",
+            true,
         )
         .unwrap();
         let mac_envs: HashMap<String, String> = cmd_mac
             .get_envs()
             .filter_map(|(k, v)| Some((k.to_str()?.to_string(), v?.to_str()?.to_string())))
             .collect();
+        assert_eq!(
+            mac_envs.get("DRONE_SAFE_MODE").map(String::as_str),
+            Some("1")
+        );
+        assert!(cmd_mac.get_args().any(|a| a == OsStr::new("--safe-mode")));
         assert_eq!(
             mac_envs.get("DRONE_SHELL_VERSION").map(String::as_str),
             Some("0.40.2")

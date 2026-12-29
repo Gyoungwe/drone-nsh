@@ -1,9 +1,13 @@
 import { Text, View } from "nsh";
-import type { LiteratureRecord, SessionSummary } from "../../client/types";
+import { uiOverridesStore } from "../../app/ui-overrides-store";
+import type { HomeShortcutCard, LiteratureRecord, SessionSummary } from "../../client";
 import { language } from "../../i18n";
 import { formatBadgeCount, MetaTag, PressableRow, UiIcon } from "../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { sessionTitle } from "../conversation/layout";
+import { HomeCustomShortcutGrid } from "./HomeCustomShortcutGrid";
+
+export { HomeCustomShortcutGrid };
 
 export interface HomeLaunchCardsProps {
   readonly recentSessions?: readonly SessionSummary[];
@@ -13,6 +17,9 @@ export interface HomeLaunchCardsProps {
   readonly onOpenSession?: (sessionId: string) => void;
   readonly onOpenKnowledge?: () => void;
   readonly onOpenLiterature?: () => void;
+  readonly customCards?: readonly HomeShortcutCard[];
+  readonly safeMode?: boolean;
+  readonly onTriggerCustomCard?: (card: HomeShortcutCard) => void;
   readonly compact?: boolean;
   readonly stageWidth?: number;
 }
@@ -99,8 +106,11 @@ export function HomeLaunchCards(props: HomeLaunchCardsProps) {
   });
 
   const sessionEnabled = () => Boolean(latestSession() && props.onOpenSession);
+  const effectiveCustomCards = () => props.customCards ?? uiOverridesStore.effective().homeCards;
+  const effectiveSafeMode = () => props.safeMode ?? uiOverridesStore.safeMode();
 
   return (
+    <View style={{ width: "100%", maxWidth: 720, gap: SPACE.md }}>
     <View
       testID="home-launch-cards"
       style={{
@@ -291,6 +301,13 @@ export function HomeLaunchCards(props: HomeLaunchCardsProps) {
           </View>
         </View>
       </PressableRow>
+    </View>
+      <HomeCustomShortcutGrid
+        cards={effectiveCustomCards()}
+        safeMode={effectiveSafeMode()}
+        stacked={isStacked()}
+        onTriggerCard={props.onTriggerCustomCard}
+      />
     </View>
   );
 }

@@ -1,5 +1,6 @@
 import { computed, effect, signal, windowSize } from "nsh";
 import type { DockAreaLayout } from "nsh/base";
+import { uiOverridesStore } from "../../app/ui-overrides-store";
 import { language } from "../../i18n";
 import { droneToast } from "../../primitives/ToastHost";
 import {
@@ -11,6 +12,7 @@ import {
 import {
   addPanelToFreeLayout,
   buildDefaultFreeLayout,
+  buildDockPresetPlan,
   collectNodePanels,
   dockPanelBackIntoLayout,
   focusPanelInLayout,
@@ -323,6 +325,21 @@ export function useWorkbenchDock(opts: UseWorkbenchDockOptions) {
     persistCurrentDock(fresh.layout, fresh.locked);
     droneToast.push({ title: isZh() ? "已重置默认布局" : "Layout reset to default", tone: "success" });
   };
+
+  let lastAppliedPresetSeq = 0;
+  effect(() => {
+    const req = uiOverridesStore.dockPresetRequest();
+    if (!req || req.seq === lastAppliedPresetSeq || uiOverridesStore.safeMode()) return;
+    lastAppliedPresetSeq = req.seq;
+    userMutatedDock = true;
+    const plan = buildDockPresetPlan(req.presetId, uiOverridesStore.effective().dock.customPresets);
+    userDockLayout.set(plan.layout);
+    preferredActivePanel.set("stage");
+    syncTerminalOpen(plan.terminalOpen);
+    if (!plan.inspectorOpen && opts.desktopInspectorOpen()) opts.onCloseInspector();
+    else if (plan.inspectorOpen && !opts.desktopInspectorOpen()) opts.onToggleInspector();
+    persistCurrentDock(plan.layout, dockLocked());
+  });
 
   const hideDockTabBar = () => false;
 

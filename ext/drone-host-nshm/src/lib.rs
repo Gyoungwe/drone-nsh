@@ -9,6 +9,7 @@ mod hot_slot;
 mod launcher;
 mod pdf_native;
 mod pty_terminal;
+mod safe_mode;
 mod system_os;
 
 pub use host_pipe::HostPipe;

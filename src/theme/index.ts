@@ -1,6 +1,7 @@
 import { activeSemanticPalette } from "./presets";
 import type { SemanticPalette } from "./tokens";
 
+export * from "./accent-palettes";
 export * from "./activity-colors";
 export * from "./attachment-tones";
 export * from "./bot-avatar-prefs";

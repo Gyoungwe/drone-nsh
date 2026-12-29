@@ -311,6 +311,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
         <AppearanceSection
           client={props.client}
           active={props.active !== false && currentDomain() === "appearance"}
+          activeProjectCwd={props.activeProjectCwd}
           autoCompact={autoCompact()}
           compactionMaxTriggerTokens={compactionMaxTriggerTokens()}
           permissionMode={permissionMode()}
