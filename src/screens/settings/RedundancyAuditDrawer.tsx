@@ -7,10 +7,15 @@ import {
   classificationLabel,
   classificationTone,
   computeSelectedSavingsBytes,
+  extractRedundancyReloadError,
   formatConciseRedundancyReason,
+  formatPartialRestoreNotice,
   formatRedundancyBytes,
   formatRedundancyError,
+  formatRedundancyReloadSuffix,
   isBlockedByProtectedAsset,
+  isPartialRestoreError,
+  isRestoreConflictError,
   toggleArchivableSelection,
 } from "./redundancy-audit-helpers";
 import { RedundancyArchiveHistoryList, RedundancyReadOnlySections } from "./RedundancyArchiveSection";
@@ -43,7 +48,7 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
   const busyAction = signal<string | null>(null);
   const report = signal<RedundancyAuditResult | null>(null);
   const selectedIds = signal<ReadonlySet<string>>(new Set());
-  const notice = signal<{ readonly tone: "ok" | "err" | "info"; readonly text: string } | null>(null);
+  const notice = signal<{ readonly tone: "ok" | "warn" | "err" | "info"; readonly text: string } | null>(null);
   let loadEpoch = 0;
   let mutationEpoch = 0;
   let lastClient: DroneClient | undefined = props.client;
@@ -129,25 +134,27 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
       const archived = Array.isArray(res?.archived) ? res.archived : [];
       const archivedIdSet = new Set(archived.map((e) => e.id));
       const remainingSelected = ids.filter((id) => !archivedIdSet.has(id));
+      const reloadErr = extractRedundancyReloadError(res);
+      const reloadSuffix = formatRedundancyReloadSuffix(reloadErr, isZh());
       selectedIds.set(new Set(remainingSelected));
       if (archived.length === 0) {
         notice.set({
           tone: "err",
-          text: isZh() ? "未能归档所选项目，请重新扫描后再试。" : "No selected items were archived. Rescan and retry.",
+          text: (isZh() ? "未能归档所选项目，请重新扫描后再试。" : "No selected items were archived. Rescan and retry.") + reloadSuffix,
         });
       } else if (archived.length < ids.length) {
         notice.set({
-          tone: "info",
-          text: isZh()
-            ? `已安全归档 ${archived.length}/${ids.length} 项（移出活动目录 ${formatRedundancyBytes(res.totalBytes)}，可随时一键恢复），剩余 ${remainingSelected.length} 项未归档，请核查列表。`
-            : `Archived ${archived.length}/${ids.length} item(s) (moved ${formatRedundancyBytes(res.totalBytes)} out of active dir; reversible); ${remainingSelected.length} remained.`,
+          tone: reloadErr ? "warn" : "info",
+          text: (isZh()
+            ? `已安全归档 ${archived.length}/${ids.length} 项（移出活动目录 ${formatRedundancyBytes(res.totalBytes)}，可随时恢复），剩余 ${remainingSelected.length} 项未归档，请核查列表`
+            : `Archived ${archived.length}/${ids.length} item(s) (moved ${formatRedundancyBytes(res.totalBytes)} out of active dir; reversible); ${remainingSelected.length} remained`) + reloadSuffix,
         });
       } else {
         notice.set({
-          tone: "ok",
-          text: isZh()
-            ? `已安全归档 ${archived.length} 项（移出活动目录 ${formatRedundancyBytes(res.totalBytes)}，可随时一键恢复）。`
-            : `Archived ${archived.length} item(s) (moved ${formatRedundancyBytes(res.totalBytes)} out of active dir; reversible anytime).`,
+          tone: reloadErr ? "warn" : "ok",
+          text: (isZh()
+            ? `已安全归档 ${archived.length} 项（移出活动目录 ${formatRedundancyBytes(res.totalBytes)}，可随时恢复）`
+            : `Archived ${archived.length} item(s) (moved ${formatRedundancyBytes(res.totalBytes)} out of active dir; reversible)`) + reloadSuffix,
         });
       }
       const refreshed = await loadAudit({ preserveNotice: true });
@@ -168,34 +175,59 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
     const api = props.client?.settings.restoreRedundancyArchive;
     if (!api || isBusyOrLoading() || archive.remainingCount <= 0) return;
     const epoch = ++mutationEpoch;
+    const beforeRemaining = archive.remainingCount;
     busyAction.set(`restore:${archive.archiveId}`);
     notice.set(null);
     try {
       const res = await api({ archiveId: archive.archiveId });
       if (disposed || epoch !== mutationEpoch) return;
       const restored = Array.isArray(res?.restored) ? res.restored : [];
-      if (restored.length === 0) {
+      const reloadErr = extractRedundancyReloadError(res);
+      const reloadSuffix = formatRedundancyReloadSuffix(reloadErr, isZh());
+      const isPartial =
+        res?.code?.toUpperCase() === "PARTIAL_RESTORE" ||
+        res?.partialRestore === true ||
+        (restored.length > 0 && res.remainingCount > 0);
+      if (isPartial) {
+        notice.set({
+          tone: "warn",
+          text: formatPartialRestoreNotice(restored.length, res.remainingCount, reloadErr, isZh()),
+        });
+      } else if (restored.length === 0) {
         notice.set({
           tone: "err",
-          text: isZh() ? "未还原任何技能，请重新扫描检查归档状态。" : "No items were restored. Rescan to check archive state.",
-        });
-      } else if (res.remainingCount > 0) {
-        notice.set({
-          tone: "info",
-          text: isZh()
-            ? `已原位还原 ${restored.length} 项技能，仍有 ${res.remainingCount} 项留在归档中。`
-            : `Restored ${restored.length} item(s); ${res.remainingCount} item(s) still archived.`,
+          text: (isZh() ? "未还原任何技能，请重新扫描检查归档状态。" : "No items were restored. Rescan to check archive state.") + reloadSuffix,
         });
       } else {
         notice.set({
-          tone: "ok",
-          text: isZh() ? `已原位还原 ${restored.length} 项技能，原目录已恢复。` : `Restored ${restored.length} item(s) in place.`,
+          tone: reloadErr ? "warn" : "ok",
+          text: (isZh() ? `已原位还原 ${restored.length} 项技能，原目录已恢复` : `Restored ${restored.length} item(s) in place`) + reloadSuffix,
         });
       }
       await loadAudit({ preserveNotice: true });
-      if (!disposed && epoch === mutationEpoch && restored.length > 0) props.onChanged?.();
+      if (!disposed && epoch === mutationEpoch && (restored.length > 0 || isPartial)) props.onChanged?.();
     } catch (err) {
-      if (!disposed && epoch === mutationEpoch) {
+      if (disposed || epoch !== mutationEpoch) return;
+      if (isPartialRestoreError(err)) {
+        const refreshedOk = await loadAudit({ preserveNotice: true });
+        if (disposed || epoch !== mutationEpoch) return;
+        const refreshed = refreshedOk ? report()?.archives.find((a) => a.archiveId === archive.archiveId) : undefined;
+        const afterRemaining = refreshed ? refreshed.remainingCount : 0;
+        const restoredDelta = refreshed ? Math.max(0, beforeRemaining - afterRemaining) : 0;
+        notice.set({
+          tone: "warn",
+          text: formatPartialRestoreNotice(restoredDelta, afterRemaining, undefined, isZh()),
+        });
+        props.onChanged?.();
+      } else if (isRestoreConflictError(err)) {
+        notice.set({
+          tone: "warn",
+          text: isZh()
+            ? "目标目录已存在同名文件，已跳过冲突项并保留原归档记录。"
+            : "Target directory already has a same-name item; skipped conflict and kept archive.",
+        });
+        await loadAudit({ preserveNotice: true });
+      } else {
         notice.set({ tone: "err", text: formatRedundancyError(err, isZh() ? "原位还原失败，请检查目标目录是否冲突。" : "Restore failed.") });
       }
     } finally {
@@ -209,12 +241,14 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
   const footer = (
     <If when={tab() === "audit"}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm, paddingTop: SPACE.md, borderTopWidth: 1, borderTopColor: palette().border }}>
-        <Text testID="redundancy-selected-summary" style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+        <Text testID="redundancy-selected-summary" style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 16, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
           {selectedCount() > 0
             ? (isZh()
-              ? `已选 ${selectedCount()} 项 · 移出活动目录 ${formatRedundancyBytes(selectedBytes())}（可随时一键恢复）`
-              : `${selectedCount()} selected · Move ${formatRedundancyBytes(selectedBytes())} out of active dir (reversible)`)
-            : (isZh() ? "归档支持随时一键原位还原" : "Archival is reversible in one click")}
+              ? `已选 ${selectedCount()} 项 · 移出活动目录 ${formatRedundancyBytes(selectedBytes())}（可随时恢复；若目标位置已有同名文件将跳过冲突项并保留归档）`
+              : `${selectedCount()} selected · Move ${formatRedundancyBytes(selectedBytes())} out of active dir (reversible; conflicts skipped & kept in archive)`)
+            : (isZh()
+              ? "归档支持随时恢复；若目标位置已有同名文件将跳过冲突项并保留归档"
+              : "Archival is reversible; same-name conflicts are skipped and kept in archive")}
         </Text>
         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm }}>
           <If when={selectedCount() > 0}>

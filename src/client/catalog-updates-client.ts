@@ -3,6 +3,7 @@ import type {
   BioContextBrowseResult,
   BioContextServerToolsParams,
   BioContextServerToolsResult,
+  McpReloadReceipt,
   SkillsCheckUpdatesInput,
   SkillsCheckUpdatesResult,
   SkillsUpdateInput,
@@ -86,12 +87,18 @@ export interface RedundancyArchiveResult {
   readonly manifestPath: string;
   readonly archived: readonly RedundancyArchiveEntryDto[];
   readonly totalBytes: number;
+  readonly reloadReceipt?: McpReloadReceipt;
+  readonly reloadError?: string;
 }
 
 export interface RedundancyRestoreResult {
   readonly archiveId: string;
   readonly restored: readonly RedundancyArchiveEntryDto[];
   readonly remainingCount: number;
+  readonly code?: string;
+  readonly partialRestore?: boolean;
+  readonly reloadReceipt?: McpReloadReceipt;
+  readonly reloadError?: string;
 }
 
 export interface DroneCatalogUpdatesSettingsApi {

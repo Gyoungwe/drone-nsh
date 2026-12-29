@@ -15,18 +15,12 @@ import {
 } from "./proposal-reload-status";
 
 export {
-  extractProposalDigestSummary,
-  extractProposalMetadataSummary,
-  normalizeProposalLicense,
-  normalizeRuntimeBadge,
-  sanitizeProposalText,
+  extractProposalDigestSummary, extractProposalMetadataSummary,
+  normalizeProposalLicense, normalizeRuntimeBadge, sanitizeProposalText,
 };
 
 const VALID_PROPOSAL_TYPES = new Set<ResourceProposalType>([
-  "install_missing",
-  "enable_existing",
-  "update_upstream",
-  "dedup_archive",
+  "install_missing", "enable_existing", "update_upstream", "dedup_archive",
 ]);
 
 const ALLOWED_APPROVE_EFFECTS_BY_TYPE: Readonly<Record<ResourceProposalType, ReadonlySet<ContextualDecisionEffect>>> = {
@@ -144,6 +138,8 @@ export interface ValidatedResourceProposal {
   readonly reason: string;
   readonly targetId: string;
   readonly sourceLabel?: string;
+  readonly sourceOrigin?: string;
+  readonly currentlyDisabledGlobally?: boolean;
   readonly license?: string;
   readonly licenseUnverified?: boolean;
   readonly metadataSummary?: string;
@@ -280,12 +276,16 @@ export function validateResourceProposal(request: PermissionRequest, isZh: boole
     return fail(isZh ? "授权选项包含越权或不匹配的动作，已禁用一键授权。" : "Approval options contain disallowed or mismatched effects.");
   }
 
+  if (hasOwn(safeCtx, "sourceOrigin") && safeCtx.sourceOrigin !== undefined && typeof safeCtx.sourceOrigin !== "string") {
+    return fail(isZh ? "提案来源标识异常，已禁用一键授权。" : "Malformed proposal sourceOrigin; one-click approval is disabled.");
+  }
+  const rawOrigin = ownOptString(safeCtx, "sourceOrigin");
   const eyebrow = resolveEyebrow(ctx, proposalType, isZh);
   const archiveTargets = Array.isArray(ctx.archiveTargets)
     ? ctx.archiveTargets.map((t) => sanitizeProposalText(asOptString(t), isZh, 120)).filter(Boolean)
     : [];
   const normLicense = normalizeProposalLicense(ctx.license, isZh);
-  const metadataSummary = extractProposalMetadataSummary(ctx.metadata, isZh);
+  const metadataSummary = extractProposalMetadataSummary(ctx.metadata, isZh, rawOrigin);
   const digestSummary = extractProposalDigestSummary(ctx.metadata, isZh);
 
   return {
@@ -298,6 +298,8 @@ export function validateResourceProposal(request: PermissionRequest, isZh: boole
     reason: fallbackReason || (isZh ? "助手建议为当前科研任务补齐该能力，确认后将生效。" : "Assistant recommends enabling this capability for the current task."),
     targetId: sanitizeProposalText(rawTarget, isZh, 100),
     sourceLabel: sanitizeProposalText(rawRepo, isZh, 100) || undefined,
+    sourceOrigin: rawOrigin,
+    currentlyDisabledGlobally: safeCtx.currentlyDisabledGlobally === true,
     license: normLicense.label,
     licenseUnverified: normLicense.unverified,
     metadataSummary,

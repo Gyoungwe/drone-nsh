@@ -1,4 +1,5 @@
-import type { McpReloadReceipt } from "../../client";
+import type { McpReloadReceipt, ResourceSourceOrigin } from "../../client";
+import type { ResourceProposalType } from "../../client/protocol.generated";
 import { sanitizeErrorSnippet } from "./approval-mcp";
 
 const UNKNOWN_LICENSE_RE = /^(?:unknown|unspecified|unverified|none|null|undefined|n\/a|tbd|-+|—+|待核验|待确认|未知)$/i;
@@ -56,20 +57,36 @@ export function normalizeProposalLicense(raw: unknown, isZh: boolean): { readonl
   return { label: clean, unverified: false };
 }
 
+/** Maps the canonical shared `ResourceSourceOrigin` enum to honest scientific Chinese/English labels. */
+export function formatResourceSourceOrigin(raw: unknown, isZh: boolean): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  switch (raw.trim().toLowerCase()) {
+    case "drone_bundled":
+      return isZh ? "内置离线科研包" : "Bundled offline pack";
+    case "local_ag":
+      return isZh ? "本机 Antigravity" : "Local Antigravity";
+    case "cached_upstream":
+      return isZh ? "本地缓存源" : "Local cached source";
+    case "mixed":
+      return isZh ? "混合来源" : "Mixed sources";
+    default:
+      return undefined;
+  }
+}
+
 /** Extracts restrained, jargon-free single-line source origin & scope metadata (no raw hash in primary row). */
 export function extractProposalMetadataSummary(
   metadata: Readonly<Record<string, string>> | undefined,
   isZh: boolean,
+  overrideSourceOrigin?: string,
+  overrideScope?: string,
 ): string | undefined {
-  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return undefined;
+  const safeMeta = metadata && typeof metadata === "object" && !Array.isArray(metadata) ? metadata : undefined;
   const parts: string[] = [];
-  const origin = asOptStr(metadata.sourceOrigin)?.trim().toLowerCase();
-  if (origin === "bundled") parts.push(isZh ? "内置离线快照" : "Bundled snapshot");
-  else if (origin === "local_ag") parts.push(isZh ? "本机快照同步" : "Local snapshot");
-  else if (origin === "upstream") parts.push(isZh ? "锁定上游源" : "Pinned upstream");
-  else if (origin === "local_and_bundled") parts.push(isZh ? "本机与内置快照" : "Local + bundled");
+  const originLabel = formatResourceSourceOrigin(overrideSourceOrigin ?? safeMeta?.sourceOrigin, isZh);
+  if (originLabel) parts.push(originLabel);
 
-  const scope = asOptStr(metadata.scope)?.trim().toLowerCase();
+  const scope = (overrideScope ?? asOptStr(safeMeta?.scope))?.trim().toLowerCase();
   if (scope === "project") parts.push(isZh ? "作用域：当前项目" : "Scope: project");
   else if (scope === "global") parts.push(isZh ? "作用域：全部项目" : "Scope: global");
   return parts.length > 0 ? parts.join(" · ") : undefined;
@@ -79,12 +96,14 @@ export function extractProposalMetadataSummary(
 export function extractProposalDigestSummary(
   metadata: Readonly<Record<string, string>> | undefined,
   isZh: boolean,
+  overrideSha256?: string,
 ): string | undefined {
-  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return undefined;
+  const safeMeta = metadata && typeof metadata === "object" && !Array.isArray(metadata) ? metadata : undefined;
   const rawDigest =
-    asOptStr(metadata.effectiveConfigDigest) ??
-    asOptStr(metadata.bundleSha256) ??
-    asOptStr(metadata.upstreamCommit);
+    asOptStr(overrideSha256) ??
+    asOptStr(safeMeta?.effectiveConfigDigest) ??
+    asOptStr(safeMeta?.bundleSha256) ??
+    asOptStr(safeMeta?.upstreamCommit);
   const digestMatch = rawDigest ? SAFE_HEX_DIGEST_RE.exec(rawDigest.trim()) : null;
   if (!digestMatch?.[1]) return undefined;
   const shortHash = digestMatch[1].slice(0, 8).toLowerCase();
@@ -119,14 +138,24 @@ export interface ResourceProposalFailedItem {
 }
 
 export interface ResourceProposalApplyReceipt {
+  readonly requestId?: string;
+  readonly sessionId?: string;
+  readonly proposalId?: string;
+  readonly targetId?: string;
+  readonly proposalType?: ResourceProposalType;
   readonly applied?: boolean;
+  readonly effectiveScope?: "global" | "project";
   readonly reloaded?: boolean;
   readonly pendingReload?: boolean;
+  readonly matchedSessions?: number;
   readonly reloadError?: string;
+  readonly errorCode?: string;
   readonly error?: string;
   readonly message?: string;
   readonly cancelled?: boolean;
   readonly requiresRePreview?: boolean;
+  readonly sourceOrigin?: ResourceSourceOrigin;
+  readonly bundleSha256?: string;
   readonly failedItems?: readonly ResourceProposalFailedItem[];
   readonly mcpReloadReceipt?: McpReloadReceipt;
 }
@@ -135,6 +164,7 @@ export interface FormattedProposalReceipt {
   readonly tone: "ok" | "warn" | "err" | "info";
   readonly title: string;
   readonly detail?: string;
+  readonly eyebrow: string;
 }
 
 function formatFailedItemsList(items: readonly ResourceProposalFailedItem[] | undefined, isZh: boolean): string | undefined {
@@ -163,26 +193,37 @@ export function formatProposalApplyReceipt(
   isZh: boolean,
 ): FormattedProposalReceipt | null {
   if (!receipt || typeof receipt !== "object") return null;
-  const code = typeof receipt.error === "string" ? receipt.error.trim().toUpperCase() : "";
+  const rawCode = typeof receipt.errorCode === "string" ? receipt.errorCode : typeof receipt.error === "string" ? receipt.error : "";
+  const code = rawCode.trim().toUpperCase();
   const failedDetail = formatFailedItemsList(receipt.failedItems, isZh);
 
   if (code === "APPROVAL_BINDING_DRIFT" || receipt.requiresRePreview === true) {
     return {
       tone: "warn",
+      eyebrow: isZh ? "需重新确认" : "Re-confirmation needed",
       title: isZh ? "目标配置已变化，请重新预览后再确认" : "Target configuration changed; re-preview before confirming",
       detail: receipt.message ? sanitizeErrorSnippet(receipt.message).slice(0, 160) || undefined : undefined,
+    };
+  }
+  if (code === "ALREADY_UP_TO_DATE") {
+    return {
+      tone: "info",
+      eyebrow: isZh ? "无需变更" : "Up to date",
+      title: isZh ? "当前已是最新版本，无需变更" : "Already up to date; no changes needed",
     };
   }
   if (code === "CANCELLED" || receipt.cancelled === true) {
     return {
       tone: "info",
-      title: isZh ? "已取消本次变更，未修改配置" : "Change cancelled; no configuration was modified",
+      eyebrow: isZh ? "已取消" : "Cancelled",
+      title: isZh ? "已取消，未做任何改动" : "Cancelled; no changes were made",
     };
   }
   if (receipt.applied === false || Boolean(code)) {
     const rawDetail = failedDetail ?? (receipt.message ? sanitizeErrorSnippet(receipt.message).slice(0, 160) : undefined);
     return {
       tone: "err",
+      eyebrow: isZh ? "变更未完成" : "Change failed",
       title: isZh ? "变更未能生效，请检查失败项后重试" : "Change did not take effect; review failed items and retry",
       detail: rawDetail || undefined,
     };
@@ -199,6 +240,7 @@ export function formatProposalApplyReceipt(
       : undefined;
     return {
       tone: "err",
+      eyebrow: isZh ? "部分未生效" : "Partial failure",
       title: isZh ? "配置已写入，但部分项目或重载未生效" : "Configuration saved, but some items or reloads failed",
       detail: failedDetail ?? mcpDetail ?? (reloadErrorClean || undefined),
     };
@@ -207,29 +249,34 @@ export function formatProposalApplyReceipt(
   if (isDeferred) {
     return {
       tone: "info",
+      eyebrow: isZh ? "变更已保存" : "Saved",
       title: isZh ? "配置已保存，当前任务结束后自动重载生效" : "Configuration saved; will reload automatically after the current task",
       detail: reloadErrorClean || undefined,
     };
   }
 
-  if (receipt.reloaded === true) {
+  const reloadedCount = receipt.mcpReloadReceipt?.reloaded ?? 0;
+  if (receipt.reloaded === true || reloadedCount > 0) {
     return {
       tone: "ok",
+      eyebrow: isZh ? "已生效" : "Active",
       title: isZh ? "已热重载生效" : "Hot-reloaded and active",
     };
   }
 
-  const reloadedCount = receipt.mcpReloadReceipt?.reloaded ?? 0;
-  if (reloadedCount > 0) {
+  const matchedSessions = receipt.matchedSessions ?? receipt.mcpReloadReceipt?.matchedSessions;
+  if (receipt.applied === true && matchedSessions === 0) {
     return {
-      tone: "ok",
-      title: isZh ? "已热重载生效" : "Hot-reloaded and active",
+      tone: "info",
+      eyebrow: isZh ? "变更已保存" : "Saved",
+      title: isZh ? "配置已保存，下次启动会话生效" : "Configuration saved; takes effect on next session start",
     };
   }
 
   if (receipt.applied === true) {
     return {
       tone: "info",
+      eyebrow: isZh ? "变更已保存" : "Saved",
       title: isZh ? "配置已保存" : "Configuration saved",
     };
   }
@@ -260,5 +307,5 @@ export function formatPluginSyncReloadStatus(
       : { applied: true },
     isZh,
   );
-  return formatted ?? { tone: "info", title: isZh ? "配置已保存" : "Configuration saved" };
+  return formatted ?? { tone: "info", eyebrow: isZh ? "变更已保存" : "Saved", title: isZh ? "配置已保存" : "Configuration saved" };
 }
