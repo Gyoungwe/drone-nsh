@@ -1,7 +1,7 @@
 import { Text, View, type JSX, type ViewStyle } from "nsh";
 import { Button, Toggle, ToggleGroup } from "nsh/base";
 import { motionTransition } from "../motion";
-import { CONTROL_HEIGHT, focusRingStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../theme";
+import { accentSoft, CONTROL_HEIGHT, focusRingStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../theme";
 import { UiIcon } from "./UiIcon";
 
 export type StatusTone = "ok" | "idle" | "err" | "working" | "warn";
@@ -197,7 +197,7 @@ export function ActionChip(props: ActionChipProps) {
 
 export interface MetaTagProps {
   framed?: boolean;
-  tone?: "default" | "accent" | "warn" | "info" | "destructive";
+  tone?: "default" | "accent" | "primary" | "warn" | "info" | "destructive";
   truncate?: boolean;
   onPress?: () => void;
   testID?: string;
@@ -212,6 +212,7 @@ export function MetaTag(props: MetaTagProps) {
   const tone = () => props.tone ?? "default";
   const borderColor = () => {
     const p = palette();
+    if (tone() === "primary") return p.primary;
     if (tone() === "accent") return p.stream.mid;
     if (tone() === "warn") return p.warn;
     if (tone() === "info") return p.info;
@@ -220,6 +221,7 @@ export function MetaTag(props: MetaTagProps) {
   };
   const textColor = () => {
     const p = palette();
+    if (tone() === "primary") return p.primary;
     if (tone() === "accent") return p.ok;
     if (tone() === "warn") return p.warn;
     if (tone() === "info") return p.info;
@@ -229,6 +231,7 @@ export function MetaTag(props: MetaTagProps) {
   const backgroundColor = () => {
     const p = palette();
     if (tone() === "default") return "transparent";
+    if (tone() === "primary") return accentSoft();
     if (tone() === "info") return p.infoSurface;
     if (tone() === "destructive") return p.destructiveSurface;
     if (tone() === "warn") return p.warnSurface;

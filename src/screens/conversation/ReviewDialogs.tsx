@@ -1,72 +1,30 @@
 import { batch, signal, Text } from "nsh";
 import type { AskRequest, DroneClient, DroneEvent, PermissionRequest, SessionDetail } from "../../client";
 import { language } from "../../i18n";
-import { actionError } from "../../i18n/feedback";
 import { EditorialModal, V2Button } from "../../primitives";
-import { palette } from "../../theme";
+import { palette, TYPOGRAPHY } from "../../theme";
 import { isWideApprovalRequest } from "./approval-display";
-import { sanitizeErrorSnippet } from "./approval-mcp";
-import { createAnswerDraft, InlineAskCard } from "./InlineAskCard";
+import { sanitizeContextualOptions } from "./ContextualApprovalCard";
 import { PermissionApprovalCard } from "./PermissionApprovalCard";
+import {
+  formatReviewError,
+  isBlockingReviewRequest,
+  isStaleApprovalError,
+  type Review,
+  reviewKey as key,
+  shouldReconcileAfterDecision,
+} from "./review-errors";
 
-type Review = AskRequest | PermissionRequest;
-const key = (item: Review) => ("questions" in item ? "ask:" : "permission:") + item.requestId;
+export {
+  formatReviewError,
+  isBlockingReviewRequest,
+  isStaleApprovalError,
+  shouldReconcileAfterDecision,
+};
 
 export interface ReviewSubmitOptions {
   readonly client?: DroneClient;
   readonly reconcileAfter?: boolean;
-}
-
-const EXPLICIT_STALE_CODES = new Set([
-  "APPROVAL_EXPIRED",
-  "APPROVAL_NOT_FOUND",
-  "ASK_EXPIRED",
-  "ASK_NOT_FOUND",
-  "ALREADY_RESOLVED",
-]);
-
-const STALE_APPROVAL_MSG_RE =
-  /(?:^|[\s:(\[])(?:(?:approval|permission|ask)(?:\s+request)?\s+(?:(?:has|is)\s+)?(?:expired|not\s+found|already\s+(?:been\s+)?(?:resolved|handled|approved|denied|answered|settled))|(?:unknown|missing|expired|stale)\s+(?:permission|approval|ask)(?:\s+request)?)|(?:审批|授权|权限请求|确认请求|提问|询问)(?:请求)?(?:已失效|已过期|已处理|不存在)/i;
-
-export function isStaleApprovalError(err: unknown): boolean {
-  if (!err) return false;
-  const obj = typeof err === "object" ? (err as { code?: unknown; status?: unknown; statusCode?: unknown }) : null;
-  const status = typeof obj?.status === "number" ? obj.status : typeof obj?.statusCode === "number" ? obj.statusCode : undefined;
-  if (status !== undefined && (status === 401 || status === 403 || status === 408 || status === 429 || status >= 500)) return false;
-  const code = typeof obj?.code === "string" ? obj.code.trim().toUpperCase() : "";
-  if (EXPLICIT_STALE_CODES.has(code)) return true;
-  if (code && code !== "NOT_FOUND") return false;
-  const message = err instanceof Error ? err.message : typeof err === "string" ? err : "";
-  return Boolean(message && STALE_APPROVAL_MSG_RE.test(message));
-}
-
-export function formatReviewError(err: unknown, isZh = language() === "zh"): string {
-  const rawCode = (err as { code?: unknown } | null)?.code;
-  const code = typeof rawCode === "string" ? rawCode.trim().toUpperCase() : "";
-  if (code === "TIMEOUT") return isZh ? "等待时间过长，请稍后重试。" : "The request took too long. Try again shortly.";
-  if (code === "PERMISSION_DENIED" || code === "FORBIDDEN" || code === "UNAUTHORIZED") {
-    return isZh ? "没有操作权限，请检查访问权限。" : "Check your access permissions and try again.";
-  }
-  if (code === "BUSY") return isZh ? "当前任务较多，请稍后重试。" : "The workspace is busy. Try again shortly.";
-  if (code === "SERVICE_UNAVAILABLE") return isZh ? "后台服务暂不可用，请稍后重试。" : "Service temporarily unavailable. Try again shortly.";
-  if (code === "NOT_FOUND") return isZh ? "找不到所选内容，请刷新后再试。" : "This item is unavailable. Refresh and try again.";
-  if (isZh === (language() === "zh")) {
-    const known = actionError(err, "", "");
-    if (known) return known;
-  }
-  const rawMessage = err instanceof Error ? err.message : typeof err === "string" ? err : "";
-  if (/pipe disconnected|econnreset|econnrefused|socket hang up/i.test(rawMessage)) {
-    return isZh ? "与后台连接已断开，请重连后再试。" : "Disconnected from backend. Reconnect and try again.";
-  }
-  if (/timeout|timed out/i.test(rawMessage)) {
-    return isZh ? "等待时间过长，请稍后重试。" : "The request took too long. Try again shortly.";
-  }
-  const safe = sanitizeErrorSnippet(rawMessage);
-  if (safe) {
-    const snippet = safe.length > 140 ? `${safe.slice(0, 137)}...` : safe;
-    return isZh ? `操作未完成：${snippet}` : `Action failed: ${snippet}`;
-  }
-  return isZh ? "操作未完成，请重试。" : "Action did not complete. Please retry.";
 }
 
 interface ParsedSessionSnapshot {
@@ -310,36 +268,52 @@ export function createReviews() {
   return { pending, later, processed, busy, failed, errorMessage, reset, receive, restore, submit };
 }
 
-export function ReviewDialogs(props: { reviews: ReturnType<typeof createReviews>; client: DroneClient }) {
+export function ReviewDialogs(props: {
+  reviews: ReturnType<typeof createReviews>;
+  client: DroneClient;
+  projectCwd?: string;
+  active?: boolean;
+  focused?: boolean;
+}) {
   const reviews = props.reviews;
   const isZh = () => language() === "zh";
   const defer = () => { if (!reviews.busy()) reviews.later.set(true); };
+  const modalVisible = () => !reviews.later() && props.active !== false;
+  const shortcutsActive = () => modalVisible() && props.focused !== false;
   const position = () => {
     const len = reviews.pending().length;
-    if (len === 0) return "";
     const total = reviews.processed() + len;
+    if (len === 0 || total <= 1) return "";
     const cur = Math.min(reviews.processed() + 1, total);
     return isZh() ? `第 ${cur}/${total} 条` : `${cur} of ${total}`;
   };
+  const blockingItems = () =>
+    reviews.pending().slice(0, 1).filter((item): item is PermissionRequest => isBlockingReviewRequest(item));
   return (
-    <Each of={reviews.pending().slice(0, 1)} key={key}>
-      {entry => {
+    <Each of={blockingItems()} key={key}>
+      {(entry) => {
         const item = entry();
-        const ask = "questions" in item;
-        const draft = ask ? createAnswerDraft() : undefined;
-        const title = () => ask ? (isZh() ? "待确认问题" : "Questions to confirm") : (isZh() ? "操作审批" : "Action approval");
+        const opts = sanitizeContextualOptions(item);
+        const hasContextualEscape = opts.some((o) => o.effect === "deny" || o.shortcut?.toLowerCase() === "esc");
+        const title = () =>
+          item.scenario === "bash_irreversible"
+            ? (isZh() ? "高风险不可逆操作确认" : "Irreversible command confirmation")
+            : item.scenario === "protected_write"
+              ? (isZh() ? "受保护路径写入确认" : "Protected write confirmation")
+              : (isZh() ? "高风险操作审批" : "High-risk approval");
         return (
           <EditorialModal
-            open={!reviews.later()}
+            open={modalVisible()}
             testID="review-dialog"
             backdropTestID="review-backdrop"
             title={title()}
             badgeText={position()}
             badgeTestID="review-position"
-            tone={ask ? "default" : "danger"}
-            size={ask || isWideApprovalRequest(item) ? "lg" : "md"}
+            tone="danger"
+            size={isWideApprovalRequest(item) ? "lg" : "md"}
             closeOnBackdropClick={false}
-            closeOnEscape={!reviews.busy()}
+            closeOnEscape={!hasContextualEscape && !reviews.busy() && modalVisible()}
+            autoFocus={false}
             animation="none"
             onClose={defer}
             headerTrailing={
@@ -349,22 +323,24 @@ export function ReviewDialogs(props: { reviews: ReturnType<typeof createReviews>
             }
           >
             <If when={Boolean(reviews.errorMessage())}>
-              <Text testID="review-error" role="alert" style={{ color: palette().destructive, fontSize: 12 }}>
+              <Text testID="review-error" role="alert" style={{ color: palette().destructive, fontSize: TYPOGRAPHY.fontSize.xs }}>
                 {reviews.errorMessage() ?? ""}
               </Text>
             </If>
-            {ask ? (
-              <InlineAskCard request={item} draft={draft} busy={reviews.busy()}
-                onSubmit={(id, answers) =>
-                  reviews.submit(item, () => props.client.sessions.respondAsk(id, answers), { client: props.client })} />
-            ) : (
-              <PermissionApprovalCard request={item} busy={reviews.busy()}
-                onDecision={(id, decision) =>
-                  reviews.submit(item, () => props.client.ops.approveAction(id, decision), {
-                    client: props.client,
-                    reconcileAfter: decision === "session" || decision === "always",
-                  })} />
-            )}
+            <PermissionApprovalCard
+              request={item}
+              client={props.client}
+              projectCwd={props.projectCwd}
+              busy={reviews.busy()}
+              inline={false}
+              shortcutsEnabled={shortcutsActive()}
+              onDecision={(id, decision) =>
+                reviews.submit(item, () => props.client.ops.approveAction(id, decision), {
+                  client: props.client,
+                  reconcileAfter: shouldReconcileAfterDecision(item, decision),
+                })
+              }
+            />
           </EditorialModal>
         );
       }}

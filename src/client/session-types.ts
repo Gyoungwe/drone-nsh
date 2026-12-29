@@ -101,9 +101,21 @@ export interface BotSquadronMember
 }
 
 export type {
+  ApprovalScenario,
+  ApproveActionInput,
+  ApproveActionOptionPayload,
+  AskQuestionOption,
+  AskQuestionOptionObject,
+  AskQuestionRecommendation,
+  AskRequestSource,
   ConnectionState,
+  ContextualApprovalOption,
+  ContextualDecisionEffect,
   MobileAccessMode,
+  PermissionCredentialConsumer,
+  PermissionCredentialContext,
   PermissionDecision,
+  PermissionResourceProposalContext,
   SlashCommandInfo,
   ScientificVerdict,
   SubBotReceipt,

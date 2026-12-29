@@ -51,6 +51,7 @@ import { isSafeUsageKey, isValidUsageCategory } from "../../src/lib/usage-teleme
 import { buildDefaultProjectCwd } from "../../src/screens/projects/project-helpers";
 import { providerTitle } from "../../src/client/model-options";
 import type {
+  ApproveActionInput,
   AskRequest,
   LiteratureAnnotation,
   BotSquadronMember,
@@ -2297,17 +2298,27 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         if (idx >= 0) schedules.splice(idx, 1);
       },
 
-      async approveAction(requestId: string, decision: PermissionDecision) {
+      async approveAction(requestId: string, decision: ApproveActionInput) {
         for (const [sid, req] of pendingPerms.entries()) {
           if (req.requestId === requestId) pendingPerms.delete(sid);
         }
+        const resolvedDecision: PermissionDecision =
+          typeof decision === "string"
+            ? decision
+            : decision.optionId === "deny"
+              ? "deny"
+              : decision.optionId.includes("session")
+                ? "session"
+                : decision.optionId.includes("always") || decision.optionId.includes("global") || decision.optionId.includes("project")
+                  ? "always"
+                  : "once";
         const beetle = bots.find((b) => b.id === "beetle");
         if (beetle) {
-          beetle.status = decision === "deny" ? "idle" : "running";
+          beetle.status = resolvedDecision === "deny" ? "idle" : "running";
           beetle.progressText =
-            decision === "deny" ? "作业提交已拒绝" : "已获批准，正在 Slurm 4×A100 节点执行训练";
+            resolvedDecision === "deny" ? "作业提交已拒绝" : "已获批准，正在 Slurm 4×A100 节点执行训练";
         }
-        emit({ type: "permission_resolved", requestId, decision });
+        emit({ type: "permission_resolved", requestId, decision: resolvedDecision });
       },
     },
 

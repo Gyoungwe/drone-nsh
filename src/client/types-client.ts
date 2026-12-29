@@ -11,9 +11,9 @@ import type { DroneUpdatesClient } from "./rust-pipe-updates";
 export type { DroneUpdatesClient };
 import type { InsectId } from "../theme";
 import type {
-  AskRequest, BotSquadronMember, ContextUsageSnapshot, DriverKind, FileDiffPreview,
+  ApproveActionInput, AskRequest, BotSquadronMember, ContextUsageSnapshot, DriverKind, FileDiffPreview,
   InstitutionLoginStatus, KnowledgeDocument, KnowledgeNode, KnowledgeTidyReport, KnowledgeVaultInfo,
-  LiteratureRecord, MobileAccessMode, PermissionDecision, ProjectGoal, ProjectSpace,
+  LiteratureRecord, MobileAccessMode, ProjectGoal, ProjectSpace,
   SessionDetail, SessionSummary, SlashCommandInfo, SubagentHandoffSnapshot, WorkspaceEntry,
 } from "./session-types";
 import type {
@@ -250,7 +250,7 @@ export interface DroneClient {
     deleteSchedule(id: string): Promise<void>;
     listScheduleTemplates?: DroneScheduleTemplatesClient["listScheduleTemplates"];
     enableScheduleTemplate?: DroneScheduleTemplatesClient["enableScheduleTemplate"];
-    approveAction(requestId: string, decision: PermissionDecision): Promise<void>;
+    approveAction(requestId: string, decision: ApproveActionInput): Promise<void>;
   };
 
   readonly memory?: {
