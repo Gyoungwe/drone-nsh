@@ -80,49 +80,80 @@ export function classificationTone(
   }
 }
 
-function normalizeRelPath(p: string | undefined): string {
-  return typeof p === "string" ? p.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "") : "";
+const PROTECTED_ID_PREFIX_RE = /^(?:protected|symlink):/i;
+const PATH_CONTROL_RE = /[\u0000-\u001f\u007f-\u009f\p{Cf}]/u;
+
+function normalizeRelPath(p: string | undefined): string | null {
+  if (typeof p !== "string") return "";
+  const trimmed = p.trim();
+  if (!trimmed) return "";
+  if (PATH_CONTROL_RE.test(trimmed)) return null;
+  const rawSegs = trimmed.replace(/\\/g, "/").split("/");
+  const cleanSegs: string[] = [];
+  for (const seg of rawSegs) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") return null;
+    cleanSegs.push(seg);
+  }
+  return cleanSegs.join("/");
 }
 
 function pathsOverlap(a: string | undefined, b: string | undefined): boolean {
-  const na = normalizeRelPath(a);
-  const nb = normalizeRelPath(b);
+  const na = normalizeRelPath(a)?.toLowerCase();
+  const nb = normalizeRelPath(b)?.toLowerCase();
   if (!na || !nb) return false;
   return na === nb || na.startsWith(`${nb}/`) || nb.startsWith(`${na}/`);
 }
 
 /**
  * Blocks whole-pack or parent directory archival whenever any protected/user-authored
- * asset resides inside or matches `item.relativePath`. Only verified redundant leaf items pass.
+ * asset resides inside or matches `item.relativePath`, as well as children inside a
+ * protected skill/symlink or malformed traversal paths. Only verified redundant leaf items pass.
  */
 export function isBlockedByProtectedAsset(
   item: RedundancyAuditItemDto,
   protectedItems: readonly RedundancyAuditItemDto[],
 ): boolean {
-  if (item.classification === "user_authored_protected" || item.classification === "system_symlink_protected") {
+  if (
+    item.classification === "user_authored_protected" ||
+    item.classification === "system_symlink_protected" ||
+    PROTECTED_ID_PREFIX_RE.test(item.id)
+  ) {
     return true;
   }
-  const rel = normalizeRelPath(item.relativePath);
-  if (!rel) return false;
+  const relRaw = normalizeRelPath(item.relativePath);
+  if (relRaw === null) return true;
+  const rel = relRaw.toLowerCase();
+  const itemName = (item.name ?? "").trim().toLowerCase();
   for (const prot of protectedItems) {
-    const pRel = normalizeRelPath(prot.relativePath);
+    if (prot.id === item.id) return true;
+    const pRelRaw = normalizeRelPath(prot.relativePath);
+    if (pRelRaw === null) continue;
+    const pRel = pRelRaw.toLowerCase();
+    if (!rel) {
+      if (itemName && (prot.name ?? "").trim().toLowerCase() === itemName) return true;
+      continue;
+    }
     if (!pRel) continue;
     if (pRel === rel || pRel.startsWith(`${rel}/`)) return true;
+    if ((prot.kind !== "pack" || item.kind === "pack") && rel.startsWith(`${pRel}/`)) return true;
   }
   return false;
 }
 
 /**
  * Toggle selection for an archivable redundancy item while preventing overlapping
- * parent/child directory paths (which backend `skills.archiveRedundant` rejects).
+ * parent/child directory paths (which backend `skills.archiveRedundant` rejects)
+ * and refusing protected assets.
  */
 export function toggleArchivableSelection(
   current: ReadonlySet<string>,
   target: RedundancyAuditItemDto,
   allArchivable: readonly RedundancyAuditItemDto[],
+  protectedItems: readonly RedundancyAuditItemDto[] = [],
 ): Set<string> {
   const next = new Set(current);
-  if (!target.archivable) return next;
+  if (!target.archivable || isBlockedByProtectedAsset(target, protectedItems)) return next;
   if (next.has(target.id)) {
     next.delete(target.id);
     return next;

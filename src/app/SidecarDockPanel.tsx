@@ -1,4 +1,4 @@
-import { cleanup, effect, signal, Text, untracked, View } from "nsh";
+import { cleanup, effect, linkedSignal, signal, Text, untracked, View } from "nsh";
 import { language } from "../i18n";
 import { InlineBanner, MetaTag, StatusChip, UiIcon, V2Button } from "../primitives";
 import { LazyArtifactWebView } from "../screens/literature/LazyArtifactWebView";
@@ -25,16 +25,29 @@ export interface SidecarDockPanelProps {
 
 export function SidecarDockPanel(props: SidecarDockPanelProps) {
   const isZh = () => language() === "zh";
-  const blockedNotice = signal<string | null>(null);
-  const exportNotice = signal<SidecarExportNotice | null>(null);
-  const exportingFormat = signal<"csv" | "xlsx" | null>(null);
   const restarting = signal(false);
   const staleRestored = signal(false);
   let unmounted = false;
-  cleanup(() => { unmounted = true; });
+  let exportEpoch = 0;
+  cleanup(() => {
+    unmounted = true;
+    exportEpoch += 1;
+  });
   const isMcpApp = () => mcpAppsStore.isMcpAppInstance(props.instanceId);
   const record = () => getSidecarRecord(props.instanceId);
+  const currentCwd = () => (record()?.cwd || props.app.activeCwd() || "").trim();
+  const currentSessionId = () => (record()?.sessionId ?? props.app.activeSessionId() ?? "").trim();
+  const panelContextKey = () => `${props.instanceId}::${currentCwd()}::${currentSessionId()}`;
+  const blockedNotice = linkedSignal<string | null>(() => { void panelContextKey(); return null; });
+  const exportNotice = linkedSignal<(SidecarExportNotice & { readonly ownerCwd?: string; readonly ownerSessionId?: string }) | null>(() => { void panelContextKey(); return null; });
+  const exportingFormat = linkedSignal<"csv" | "xlsx" | null>(() => { void panelContextKey(); return null; });
   const themeMode = (): "warm" | "glass" => (droneThemePreset() === "light-glass" ? "glass" : "warm");
+
+  // Invalidate in-flight exports whenever instance, session, or workspace changes.
+  effect(() => {
+    void panelContextKey();
+    exportEpoch += 1;
+  });
 
   // Stop sidecar when closed via Dock tab `×` or window close (preserve during tear-off/re-dock).
   effect(() => {
@@ -80,6 +93,9 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
   const handleExport = async (format: "csv" | "xlsx", payload?: { readonly filename?: string }) => {
     if (!isDatasetView() || exportingFormat() || restarting() || unmounted) return;
     const targetId = props.instanceId;
+    const targetCwd = currentCwd();
+    const targetSessionId = currentSessionId();
+    const epoch = ++exportEpoch;
     exportingFormat.set(format);
     try {
       const notice = await runSidecarDatasetExport({
@@ -87,28 +103,42 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
         instanceId: targetId,
         format,
         filename: payload?.filename,
-        projectCwd: record()?.cwd || props.app.activeCwd(),
+        projectCwd: targetCwd || undefined,
         isZh: isZh(),
       });
-      if (!unmounted && props.instanceId === targetId) exportNotice.set(notice);
+      if (
+        !unmounted &&
+        epoch === exportEpoch &&
+        props.instanceId === targetId &&
+        currentCwd() === targetCwd &&
+        currentSessionId() === targetSessionId
+      ) {
+        exportNotice.set({ ...notice, ownerCwd: targetCwd, ownerSessionId: targetSessionId });
+      }
     } finally {
-      if (!unmounted) exportingFormat.set(null);
+      if (!unmounted && epoch === exportEpoch) exportingFormat.set(null);
     }
   };
 
   const handleOpenExported = () => {
     const notice = exportNotice();
-    if (!notice?.savedPath || !notice.filename) return;
-    openExportedDatasetFile(props.app, notice.savedPath, notice.filename, record()?.cwd || props.app.activeCwd());
+    if (!notice?.canOpen || !notice.savedPath || !notice.filename) return;
+    const activeCwd = currentCwd();
+    const activeSid = currentSessionId();
+    if (notice.ownerCwd && activeCwd !== notice.ownerCwd) return;
+    if (notice.ownerSessionId && activeSid !== notice.ownerSessionId) return;
+    openExportedDatasetFile(props.app, notice.savedPath, notice.filename, activeCwd || undefined);
   };
 
   const handleClose = () => {
+    exportEpoch += 1;
     void closeSidecarInDock({ registry: workbenchWindowRegistry, client: props.app.client(), instanceId: props.instanceId });
   };
 
   const handleRestart = async () => {
     const rec = record();
     if (!rec || restarting() || exportingFormat() || unmounted) return;
+    exportEpoch += 1;
     restarting.set(true);
     blockedNotice.set(null);
     exportNotice.set(null);
@@ -164,7 +194,7 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
             <V2Button
               variant="secondary"
               size="xs"
-              disabled={Boolean(exportingFormat())}
+              disabled={Boolean(exportingFormat()) || restarting()}
               busy={exportingFormat() === "xlsx"}
               testID="sidecar-export-xlsx-btn"
               icon="download"
@@ -175,7 +205,7 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
             <V2Button
               variant="ghost"
               size="xs"
-              disabled={Boolean(exportingFormat())}
+              disabled={Boolean(exportingFormat()) || restarting()}
               busy={exportingFormat() === "csv"}
               testID="sidecar-export-csv-btn"
               onPress={() => void handleExport("csv")}
@@ -188,7 +218,7 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
           </StatusChip>
           <View style={{ width: 1, height: 14, backgroundColor: palette().borderStrong }} />
           <If when={Boolean(record())}>
-            <V2Button variant="ghost" size="xs" disabled={restarting()} testID="sidecar-restart-btn" onPress={() => void handleRestart()}>
+            <V2Button variant="ghost" size="xs" disabled={restarting() || Boolean(exportingFormat())} testID="sidecar-restart-btn" onPress={() => void handleRestart()}>
               {copy("sidecarRestart")}
             </V2Button>
           </If>

@@ -4,13 +4,14 @@ import {
   extractArchiveEntryName,
   isBlockedByProtectedAsset,
   middleTruncateSkillPath,
+  toggleArchivableSelection,
 } from "../settings/redundancy-audit-helpers";
 import {
   formatPluginSyncReloadStatus,
   formatProposalApplyReceipt,
   normalizeProposalLicense,
 } from "./proposal-reload-status";
-import { validateResourceProposal } from "./resource-proposal-model";
+import { resolveResourceProposalOptions, validateResourceProposal } from "./resource-proposal-model";
 import { formatReviewError, isBlockingReviewRequest } from "./ReviewDialogs";
 
 const HARNESS = "../../../tests/harnesses/screens/i702-w3b-qa.harness.tsx";
@@ -236,11 +237,144 @@ describe("Item #702 R2-C: Real events-bridge-dispatch P0-1 contract & P1-1 hones
     expect(validateResourceProposal(escalatedOptId, true).trusted).toBe(false);
 
     // Honest license helper never defaults to MIT
-    for (const raw of [undefined, "", "unknown", "UNSPECIFIED", "none", "N/A"]) {
+    for (const raw of [undefined, "", "unknown", "UNSPECIFIED", "unverified", "none", "null", "N/A", "TBD", "未知", "—"]) {
       const lic = normalizeProposalLicense(raw, true);
       expect(lic.label).toBe("待核验");
       expect(lic.unverified).toBe(true);
     }
+
+    // Zero-width / control-char & underscore word-boundary securityBadge bypasses must fail closed
+    for (const bypassBadge of [
+      "bl\u200bocked",
+      "un\u200btrusted",
+      "未\u200b通过",
+      "failed\u0000",
+      "high_risk",
+      "security_blocked",
+      "untrusted_repo",
+      "check_failed",
+      "status:unverified_pack",
+      "待 核验",
+    ]) {
+      const req = buildRealBackendDispatchedProposal({
+        requestId: "r-badge-bypass",
+        proposalType: "install_missing",
+        resourceKind: "pack",
+        targetId: "pack:builtin:literature",
+        title: "Badge bypass",
+        securityBadge: bypassBadge,
+        risk: "low",
+      });
+      expect(validateResourceProposal(req, true).trusted).toBe(false);
+    }
+
+    // Case / whitespace bypasses on action and targetId must fail closed
+    for (const badAction of ["OTHER", "Other", " other ", "other\n"]) {
+      const req = {
+        ...buildRealBackendDispatchedProposal({
+          requestId: "r-act-bypass",
+          proposalType: "install_missing",
+          resourceKind: "pack",
+          targetId: "pack:builtin:literature",
+          title: "Action bypass",
+          securityBadge: "内置科研包 · 安全校验通过",
+          risk: "low",
+        }),
+        action: badAction,
+      };
+      expect(validateResourceProposal(req, true).trusted).toBe(false);
+    }
+    for (const [pType, badTarget] of [
+      ["install_missing", "  pack:builtin:literature  "],
+      ["install_missing", "\npack:builtin:literature"],
+      ["install_missing", "PACK:BUILTIN:literature"],
+      ["install_missing", "skill:a:b:credentials"],
+      ["install_missing", "skill:k-dense/credentials"],
+      ["dedup_archive", "DEDUP:old_skill"],
+      ["dedup_archive", "dedup:protected/ppt-master"],
+      ["dedup_archive", "dedup:a/symlink/b"],
+    ] as const) {
+      const req = buildRealBackendDispatchedProposal({
+        requestId: "r-target-bypass",
+        proposalType: pType,
+        resourceKind: "pack",
+        targetId: badTarget,
+        title: "Target bypass",
+        securityBadge: "内置科研包 · 安全校验通过",
+        risk: "low",
+      });
+      expect(validateResourceProposal(req, true).trusted).toBe(false);
+    }
+
+    // Prototype pollution & malformed nested metadata/archiveTargets/options must fail closed
+    const pollutedCtx = JSON.parse(
+      '{"__proto__":{"polluted":true},"proposalType":"install_missing","targetId":"pack:builtin:literature","title":"Polluted","securityBadge":"安全通过"}',
+    );
+    expect(
+      validateResourceProposal(
+        {
+          requestId: "r-proto",
+          sessionId: "s-proto",
+          action: "other",
+          subject: "resource_proposal",
+          risk: "low",
+          scenario: "resource_proposal",
+          resourceProposalContext: pollutedCtx,
+        },
+        true,
+      ).trusted,
+    ).toBe(false);
+
+    const inheritedCtx = Object.create({
+      proposalType: "install_missing",
+      targetId: "pack:builtin:literature",
+      securityBadge: "安全通过",
+    });
+    expect(
+      validateResourceProposal(
+        {
+          requestId: "r-inherit",
+          sessionId: "s-inherit",
+          action: "other",
+          subject: "resource_proposal",
+          risk: "low",
+          scenario: "resource_proposal",
+          resourceProposalContext: inheritedCtx,
+        },
+        true,
+      ).trusted,
+    ).toBe(false);
+
+    const nestedMetaReq = buildRealBackendDispatchedProposal({
+      requestId: "r-nested-meta",
+      proposalType: "install_missing",
+      resourceKind: "pack",
+      targetId: "pack:builtin:literature",
+      title: "Nested meta",
+      securityBadge: "安全通过",
+      metadata: { sourceOrigin: { nested: "bad" } as never },
+      risk: "low",
+    });
+    expect(validateResourceProposal(nestedMetaReq, true).trusted).toBe(false);
+
+    for (const badOptId of ["allow-always", "always", "session", "once", "allow_once", "__proto__", " install_global "]) {
+      const req = buildRealBackendDispatchedProposal({
+        requestId: "r-bad-opt",
+        proposalType: "install_missing",
+        resourceKind: "pack",
+        targetId: "pack:builtin:literature",
+        title: "Bad opt id",
+        securityBadge: "安全通过",
+        options: [{ id: badOptId, effect: "resource_install_global", label: "Approve", tone: "primary" }],
+        risk: "low",
+      });
+      expect(validateResourceProposal(req, true).trusted).toBe(false);
+    }
+
+    // Prototype key passed as proposalType to resolveResourceProposalOptions must not throw
+    expect(
+      resolveResourceProposalOptions(highRisk, "constructor" as never, true).approveOptions,
+    ).toEqual([]);
   });
 
   test("P1-1: honest reload status receipts, binding drift, failed items & protected mixed-pack guard", () => {
@@ -272,6 +406,20 @@ describe("Item #702 R2-C: Real events-bridge-dispatch P0-1 contract & P1-1 hones
       true,
     );
     expect(syncDeferred.title).toBe("配置已保存，当前任务结束后自动重载生效");
+
+    // Non-deferred reloadError & generic error codes must surface as errors (never swallowed)
+    const reloadErrReceipt = formatProposalApplyReceipt(
+      { applied: true, reloaded: false, reloadError: "MCP server restart timed out" },
+      true,
+    );
+    expect(reloadErrReceipt?.tone).toBe("err");
+    expect(reloadErrReceipt?.detail).toContain("timed out");
+    const genericErrReceipt = formatProposalApplyReceipt(
+      { error: "IO_ERROR", message: "disk full" },
+      true,
+    );
+    expect(genericErrReceipt?.tone).toBe("err");
+    expect(genericErrReceipt?.detail).toContain("disk full");
 
     expect(formatReviewError({ code: "APPROVAL_BINDING_DRIFT" }, true)).toContain("目标配置已变化，请重新预览后再确认");
     expect(formatReviewError({ code: "APPLY_FAILED" }, true)).toContain("未能生效");
@@ -312,6 +460,36 @@ describe("Item #702 R2-C: Real events-bridge-dispatch P0-1 contract & P1-1 hones
     };
     expect(isBlockedByProtectedAsset(wholePack, [protectedMixed])).toBe(true);
     expect(isBlockedByProtectedAsset(verifiedLeaf, [protectedMixed])).toBe(false);
+    // Normalization & traversal bypasses against protected assets must stay blocked
+    expect(isBlockedByProtectedAsset({ ...wholePack, relativePath: "./research-packs/bioskills" }, [protectedMixed])).toBe(true);
+    expect(isBlockedByProtectedAsset({ ...wholePack, relativePath: "research-packs//bioskills" }, [protectedMixed])).toBe(true);
+    expect(isBlockedByProtectedAsset({ ...wholePack, relativePath: "research-packs/BioSkills" }, [protectedMixed])).toBe(true);
+    expect(isBlockedByProtectedAsset({ ...wholePack, relativePath: "research-packs/foo/../bioskills" }, [protectedMixed])).toBe(true);
+    expect(isBlockedByProtectedAsset({ ...wholePack, id: "protected:bioskills", relativePath: undefined }, [protectedMixed])).toBe(true);
+    const protectedSkill: RedundancyAuditItemDto = {
+      id: "protected:ppt-master",
+      name: "ppt-master",
+      kind: "skill",
+      classification: "user_authored_protected",
+      archivable: false,
+      relativePath: "ppt-master",
+      sizeBytes: 5_000_000,
+      fileCount: 100,
+      reason: { zh: "用户自建技能", en: "User skill" },
+    };
+    expect(
+      isBlockedByProtectedAsset(
+        { ...verifiedLeaf, id: "skill:ppt-master/sub", name: "sub", relativePath: "ppt-master/sub" },
+        [protectedSkill],
+      ),
+    ).toBe(true);
+    // toggleArchivableSelection refuses protected/blocked items even if archivable: true is smuggled
+    expect(
+      toggleArchivableSelection(new Set(), { ...protectedMixed, archivable: true }, [wholePack, verifiedLeaf], [protectedMixed]).size,
+    ).toBe(0);
+    expect(
+      toggleArchivableSelection(new Set(), wholePack, [wholePack, verifiedLeaf], [protectedMixed]).size,
+    ).toBe(0);
 
     // Windows path + empty originalPath resilience
     expect(middleTruncateSkillPath("C:\\Users\\alice\\.pi\\agent\\skills\\research-packs\\scientific\\alphagenome", 36)).toContain("scientific\\alphagenome");

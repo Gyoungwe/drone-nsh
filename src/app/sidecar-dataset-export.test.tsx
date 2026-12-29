@@ -51,6 +51,28 @@ describe("Item #702 R2-C P0-4: Sidecar atomic disk .xlsx/.csv export", () => {
     expect(opened).toEqual([{ name: "curated-dataset-run1.xlsx", path: "exports/curated-dataset-run1.xlsx", kind: "file" }]);
     // Traversal path blocked
     expect(openExportedDatasetFile(fakeApp, "/research/../etc/passwd", "passwd", "/research")).toBe(false);
+    // Prefix confusion (/ws-evil vs /ws), absolute escape, schemes, UNC, percent-encoding, BiDi/null, missing cwd, non-dataset ext ALL blocked
+    for (const [badSaved, badName, cwd] of [
+      ["/ws-evil/secret.xlsx", "secret.xlsx", "/ws"],
+      ["/etc/hosts", "hosts", "/ws"],
+      ["/tmp/outside.csv", "outside.csv", "/ws"],
+      ["file:///ws/exports/out.xlsx", "out.xlsx", "/ws"],
+      ["javascript:alert(1)", "a.csv", "/ws"],
+      ["\\\\evil\\share\\out.xlsx", "out.xlsx", "/ws"],
+      ["//evil/share/out.xlsx", "out.xlsx", "/ws"],
+      ["/ws/%2e%2e/secret.xlsx", "secret.xlsx", "/ws"],
+      ["/ws/exports/out\u202e.xlsx", "out.xlsx", "/ws"],
+      ["/ws/exports/out\0.xlsx", "out.xlsx", "/ws"],
+      ["/ws/exports/out.xlsx", "out.xlsx", undefined],
+      ["/ws/exports/out.xlsx", "out.xlsx", "/"],
+      ["/ws/exports/evil.sh", "evil.sh", "/ws"],
+      ["C:\\ws-evil\\out.xlsx", "out.xlsx", "C:\\ws"],
+    ] as const) {
+      expect(openExportedDatasetFile(fakeApp, badSaved, badName, cwd)).toBe(false);
+    }
+    // Windows case-insensitive path inside workspace succeeds cleanly
+    expect(openExportedDatasetFile(fakeApp, "c:/ws/exports/data.csv", "data.csv", "C:\\ws")).toBe(true);
+    expect(opened.at(-1)).toEqual({ name: "data.csv", path: "exports/data.csv", kind: "file" });
   });
 
   test("honestly surfaces truncated:true with truncationNote (never swallows truncation)", async () => {
@@ -147,6 +169,48 @@ describe("Item #702 R2-C P0-4: Sidecar atomic disk .xlsx/.csv export", () => {
     });
     expect(called).toBe(false);
     expect(badFileRes.tone).toBe("err");
+
+    // Prefix-confused / out-of-workspace savedPath must NOT enable canOpen
+    const outsideApi = {
+      exportSidecarDataset: async () => ({
+        ok: true as const,
+        revision: 9,
+        format: "xlsx" as const,
+        savedPath: "/ws-evil/exports/out.xlsx",
+        filename: "out.xlsx",
+        bytes: 4096,
+        truncated: false,
+      }),
+    } as unknown as DronePluginsClient;
+    const outsideRes = await runSidecarDatasetExport({
+      api: outsideApi,
+      instanceId: "sc-ds-7",
+      format: "xlsx",
+      projectCwd: "/ws",
+      isZh: true,
+    });
+    expect(outsideRes.canOpen).toBe(false);
+
+    // Illegal savedPath (traversal / scheme / null) or mismatched format fails closed with zero fake success
+    for (const badReceipt of [
+      { ok: true, revision: 1, format: "xlsx", savedPath: "/ws/../etc/passwd", filename: "passwd", bytes: 100, truncated: false },
+      { ok: true, revision: 1, format: "xlsx", savedPath: "file:///ws/a.xlsx", filename: "a.xlsx", bytes: 100, truncated: false },
+      { ok: true, revision: 1, format: "csv", savedPath: "/ws/exports/a.csv", filename: "a.csv", bytes: 100, truncated: false },
+      { ok: false, revision: 1, format: "xlsx", savedPath: "/ws/exports/a.xlsx", filename: "a.xlsx", bytes: 100, truncated: false },
+    ]) {
+      const badReceiptApi = {
+        exportSidecarDataset: async () => badReceipt,
+      } as unknown as DronePluginsClient;
+      const res = await runSidecarDatasetExport({
+        api: badReceiptApi,
+        instanceId: "sc-ds-8",
+        format: "xlsx",
+        projectCwd: "/ws",
+        isZh: true,
+      });
+      expect(res.tone).toBe("err");
+      expect(res.canOpen).toBeUndefined();
+    }
   });
 
   test("SidecarDockPanel UI: clicking Export .xlsx & CSV displays real saved path and opens preview", async () => {

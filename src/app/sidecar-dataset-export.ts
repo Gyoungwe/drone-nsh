@@ -29,6 +29,12 @@ export interface RunSidecarDatasetExportInput {
 }
 
 const CANCELLED_RE = /\b(?:cancel(?:led|ed)?|aborted|user_cancelled)\b|已取消/i;
+const CONTROL_OR_BIDI_RE = /[\u0000-\u001f\u007f-\u009f\p{Cf}]/u;
+const PERCENT_TRAVERSAL_RE = /%(?:2e|2f|5c|00|25)/i;
+const WINDOWS_DRIVE_RE = /^[A-Za-z]:[\\/]/;
+const URI_SCHEME_RE = /^[A-Za-z][A-Za-z0-9+.-]*:/;
+const UNC_OR_MULTI_SLASH_RE = /^[\\/]{2}/;
+const EXPORT_EXT_RE = /\.(?:csv|xlsx)$/i;
 
 export function formatExportBytes(bytes: unknown): string {
   if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes <= 0) return "";
@@ -44,34 +50,62 @@ export function isCancelledExportError(err: unknown): boolean {
   return CANCELLED_RE.test(err instanceof Error ? err.message : typeof err === "string" ? err : "");
 }
 
+function isSafeDiskPath(raw: string): boolean {
+  if (!raw || raw !== raw.trim() || CONTROL_OR_BIDI_RE.test(raw) || PERCENT_TRAVERSAL_RE.test(raw)) return false;
+  if (UNC_OR_MULTI_SLASH_RE.test(raw)) return false;
+  const isWinDrive = WINDOWS_DRIVE_RE.test(raw);
+  if (!isWinDrive && URI_SCHEME_RE.test(raw)) return false;
+  const segments = raw.replace(/\\/g, "/").split("/");
+  if (segments.some((seg) => seg === ".." || seg === ".")) return false;
+  return true;
+}
+
 const normalizePathSlashes = (p: string) => p.trim().replace(/\\/g, "/").replace(/\/+/g, "/").replace(/\/+$/, "");
 const basenameOfExportPath = (rawPath: string) => normalizePathSlashes(rawPath).split("/").filter(Boolean).at(-1) || normalizePathSlashes(rawPath);
 
-/** Resolves a display path relative to `projectCwd` when inside workspace, preserving the actual saved path. */
+function isValidWorkspaceRoot(rawCwd: string | undefined): boolean {
+  if (typeof rawCwd !== "string") return false;
+  const trimmed = rawCwd.trim();
+  if (!trimmed || !isSafeDiskPath(trimmed)) return false;
+  const norm = normalizePathSlashes(trimmed);
+  if (!norm || norm === "/" || /^[A-Za-z]:$/i.test(norm)) return false;
+  return norm.startsWith("/") || WINDOWS_DRIVE_RE.test(trimmed);
+}
+
+/** Resolves a display path strictly inside `projectCwd` (blocking traversal, prefix confusion, schemes, and escapes). */
 export function resolveExportDisplayPath(savedPath: string, projectCwd?: string): {
   readonly displayPath: string;
   readonly workspaceRelativePath?: string;
 } {
-  const cleanSaved = savedPath.trim();
+  const cleanSaved = typeof savedPath === "string" ? savedPath.trim() : "";
+  if (!cleanSaved || !isSafeDiskPath(cleanSaved)) return { displayPath: "" };
   const normSaved = normalizePathSlashes(cleanSaved);
-  const normCwd = projectCwd ? normalizePathSlashes(projectCwd) : "";
-  if (normCwd && normSaved.startsWith(`${normCwd}/`)) {
-    const rel = normSaved.slice(normCwd.length + 1);
-    if (rel && !rel.split("/").some((s) => s === ".." || s === ".")) {
-      return { displayPath: rel, workspaceRelativePath: rel };
+  if (isValidWorkspaceRoot(projectCwd)) {
+    const normCwd = normalizePathSlashes(projectCwd!);
+    const caseInsensitive = WINDOWS_DRIVE_RE.test(normCwd) && WINDOWS_DRIVE_RE.test(normSaved);
+    const cmpSaved = caseInsensitive ? normSaved.toLowerCase() : normSaved;
+    const cmpCwd = caseInsensitive ? normCwd.toLowerCase() : normCwd;
+    if (cmpSaved.startsWith(`${cmpCwd}/`)) {
+      const rel = normSaved.slice(normCwd.length + 1);
+      if (rel && !rel.split("/").some((s) => !s || s === ".." || s === ".")) {
+        return { displayPath: rel, workspaceRelativePath: rel };
+      }
     }
   }
   return { displayPath: cleanSaved };
 }
 
-function parseValidatedDiskReceipt(raw: unknown): PluginsExportSidecarDatasetResult | null {
+function parseValidatedDiskReceipt(
+  raw: unknown,
+  expectedFormat: PluginsExportSidecarDatasetFormat,
+): PluginsExportSidecarDatasetResult | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const rec = raw as Record<string, unknown>;
   if (rec.ok !== true) return null;
   const savedPath = typeof rec.savedPath === "string" ? rec.savedPath.trim() : "";
   const bytes = typeof rec.bytes === "number" && Number.isFinite(rec.bytes) ? rec.bytes : -1;
   const format = rec.format === "csv" || rec.format === "xlsx" ? rec.format : undefined;
-  if (!savedPath || bytes <= 0 || !format) return null;
+  if (!savedPath || !isSafeDiskPath(savedPath) || bytes <= 0 || format !== expectedFormat) return null;
   const filename = typeof rec.filename === "string" && rec.filename.trim()
     ? rec.filename.trim()
     : basenameOfExportPath(savedPath);
@@ -125,13 +159,18 @@ export async function runSidecarDatasetExport(
         ...(safeFilename ? { payload: { filename: safeFilename } } : {}),
       });
       if (!actionRes.ok) {
+        if (isCancelledExportError(actionRes.error)) {
+          return { tone: "warn", title: isZh ? "已取消导出，未写入任何文件。" : "Export cancelled; no file was written." };
+        }
         return { tone: "err", title: sanitizePluginError(actionRes.error, fallbackErr) };
       }
-      const dataObj = actionRes.data && typeof actionRes.data === "object" ? (actionRes.data as Record<string, unknown>) : null;
+      const dataObj = actionRes.data && typeof actionRes.data === "object" && !Array.isArray(actionRes.data)
+        ? (actionRes.data as Record<string, unknown>)
+        : null;
       rawReceipt = dataObj ? { ok: true, revision: actionRes.revision ?? 0, format, ...dataObj } : null;
     }
 
-    const verified = parseValidatedDiskReceipt(rawReceipt);
+    const verified = parseValidatedDiskReceipt(rawReceipt, format);
     if (!verified) {
       return {
         tone: "err",
@@ -158,7 +197,7 @@ export async function runSidecarDatasetExport(
       sizeLabel,
       truncated: verified.truncated,
       truncationNote,
-      canOpen: Boolean(pathInfo.workspaceRelativePath || verified.savedPath),
+      canOpen: Boolean(pathInfo.workspaceRelativePath) && EXPORT_EXT_RE.test(pathInfo.workspaceRelativePath ?? ""),
     };
   } catch (err) {
     if (isCancelledExportError(err)) {
@@ -168,7 +207,7 @@ export async function runSidecarDatasetExport(
   }
 }
 
-/** Safely opens an exported dataset file via existing workspace preview routing. */
+/** Safely opens an exported dataset file strictly inside `projectCwd` via workspace preview routing. */
 export function openExportedDatasetFile(
   app: DroneAppController,
   savedPath: string,
@@ -176,12 +215,21 @@ export function openExportedDatasetFile(
   projectCwd?: string,
 ): boolean {
   if (typeof app.openFilePreview !== "function") return false;
-  const clean = savedPath.trim();
-  if (!clean || clean.includes("\0") || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(clean)) return false;
-  const pathInfo = resolveExportDisplayPath(clean, projectCwd);
+  if (typeof savedPath !== "string" || !isSafeDiskPath(savedPath)) return false;
+  const pathInfo = resolveExportDisplayPath(savedPath, projectCwd);
+  if (!pathInfo.workspaceRelativePath || !EXPORT_EXT_RE.test(pathInfo.workspaceRelativePath)) return false;
+  const rawName = typeof filename === "string" ? filename.trim() : "";
+  const safeName =
+    rawName &&
+    !CONTROL_OR_BIDI_RE.test(rawName) &&
+    !/[/\\]/.test(rawName) &&
+    !rawName.includes("..") &&
+    EXPORT_EXT_RE.test(rawName)
+      ? rawName
+      : basenameOfExportPath(pathInfo.workspaceRelativePath);
   app.openFilePreview({
-    name: filename.trim() || basenameOfExportPath(clean),
-    path: pathInfo.workspaceRelativePath ?? clean,
+    name: safeName,
+    path: pathInfo.workspaceRelativePath,
     kind: "file",
   });
   return true;

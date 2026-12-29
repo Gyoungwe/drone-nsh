@@ -1,7 +1,7 @@
 import type { McpReloadReceipt } from "../../client";
 import { sanitizeErrorSnippet } from "./approval-mcp";
 
-const UNKNOWN_LICENSE_RE = /^(?:unknown|unspecified|none|n\/a|待核验)$/i;
+const UNKNOWN_LICENSE_RE = /^(?:unknown|unspecified|unverified|none|null|undefined|n\/a|tbd|-+|—+|待核验|待确认|未知)$/i;
 const SAFE_HEX_DIGEST_RE = /^(?:sha256:)?([a-f0-9]{8,64})$/i;
 const JARGON_REPLACEMENTS: readonly (readonly [RegExp, string, string])[] = [
   [/\bstdio\b/gi, "本地运行", "local runtime"],
@@ -151,7 +151,7 @@ export function formatProposalApplyReceipt(
       title: isZh ? "已取消本次变更，未修改配置" : "Change cancelled; no configuration was modified",
     };
   }
-  if (receipt.applied === false || code === "APPLY_FAILED" || code === "NO_MATCHING_ITEMS" || code === "UNTRUSTED_PROPOSAL_TARGET") {
+  if (receipt.applied === false || Boolean(code)) {
     const rawDetail = failedDetail ?? (receipt.message ? sanitizeErrorSnippet(receipt.message).slice(0, 160) : undefined);
     return {
       tone: "err",
@@ -162,23 +162,25 @@ export function formatProposalApplyReceipt(
 
   const mcpFailed = receipt.mcpReloadReceipt?.failed ?? [];
   const hasMcpFailures = Array.isArray(mcpFailed) && mcpFailed.length > 0;
-  if (failedDetail || hasMcpFailures) {
+  const reloadErrorClean = receipt.reloadError ? sanitizeErrorSnippet(receipt.reloadError).slice(0, 160) : "";
+  const deferredCount = receipt.mcpReloadReceipt?.deferred ?? 0;
+  const isDeferred = receipt.pendingReload === true || deferredCount > 0;
+  if (failedDetail || hasMcpFailures || (!isDeferred && Boolean(reloadErrorClean))) {
     const mcpDetail = hasMcpFailures
       ? formatFailedItemsList(mcpFailed.map((f) => ({ name: f.sessionId, error: f.error })), isZh)
       : undefined;
     return {
       tone: "err",
       title: isZh ? "配置已写入，但部分项目或重载未生效" : "Configuration saved, but some items or reloads failed",
-      detail: failedDetail ?? mcpDetail ?? (receipt.reloadError ? sanitizeErrorSnippet(receipt.reloadError).slice(0, 160) : undefined),
+      detail: failedDetail ?? mcpDetail ?? (reloadErrorClean || undefined),
     };
   }
 
-  const deferredCount = receipt.mcpReloadReceipt?.deferred ?? 0;
-  if (receipt.pendingReload === true || deferredCount > 0) {
+  if (isDeferred) {
     return {
       tone: "info",
       title: isZh ? "配置已保存，当前任务结束后自动重载生效" : "Configuration saved; will reload automatically after the current task",
-      detail: receipt.reloadError ? sanitizeErrorSnippet(receipt.reloadError).slice(0, 160) || undefined : undefined,
+      detail: reloadErrorClean || undefined,
     };
   }
 

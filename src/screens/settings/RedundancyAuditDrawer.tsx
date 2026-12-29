@@ -46,6 +46,7 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
   const notice = signal<{ readonly tone: "ok" | "err" | "info"; readonly text: string } | null>(null);
   let loadEpoch = 0;
   let mutationEpoch = 0;
+  let lastClient: DroneClient | undefined = props.client;
   let disposed = false;
 
   cleanup(() => {
@@ -67,10 +68,12 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
     try {
       const next = await api();
       if (disposed || epoch !== loadEpoch) return false;
+      const nextArchivable = Array.isArray(next?.archivableItems) ? next.archivableItems : [];
+      const nextProtected = Array.isArray(next?.protectedItems) ? next.protectedItems : [];
       report.set(next);
       const validIds = new Set(
-        next.archivableItems
-          .filter((i) => isSafeArchivable(i, next.protectedItems))
+        nextArchivable
+          .filter((i) => isSafeArchivable(i, nextProtected))
           .map((i) => i.id),
       );
       selectedIds.update((prev) => new Set([...prev].filter((id) => validIds.has(id))));
@@ -86,14 +89,17 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
   };
 
   effect(() => {
-    if (!props.open) {
-      loadEpoch++;
-      mutationEpoch++;
-      loading.set(false);
-      busyAction.set(null);
-      return;
+    const client = props.client;
+    if (client !== lastClient) {
+      lastClient = client;
+      selectedIds.set(new Set());
+      report.set(null);
     }
+    loadEpoch++;
+    mutationEpoch++;
+    loading.set(false);
     busyAction.set(null);
+    if (!props.open) return;
     notice.set(null);
     void loadAudit();
   });
@@ -106,11 +112,12 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
   const isBusyOrLoading = () => loading() || Boolean(busyAction());
   const toggleItem = (item: RedundancyAuditItemDto) => {
     if (isBusyOrLoading()) return;
-    selectedIds.update((prev) => toggleArchivableSelection(prev, item, archivableItems()));
+    selectedIds.update((prev) => toggleArchivableSelection(prev, item, archivableItems(), protectedItems()));
   };
 
   const handleArchiveSelected = async () => {
-    const ids = [...selectedIds()];
+    const safeIdSet = new Set(archivableItems().map((i) => i.id));
+    const ids = [...selectedIds()].filter((id) => safeIdSet.has(id));
     const api = props.client?.settings.archiveRedundantSkills;
     if (!ids.length || !api || isBusyOrLoading()) return;
     const epoch = ++mutationEpoch;
