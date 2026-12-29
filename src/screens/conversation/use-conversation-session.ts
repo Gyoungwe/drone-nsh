@@ -28,6 +28,7 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
 
     rt.turnGen += 1;
     rt.abortGeneration += 1;
+    rt.abortedMessageIds.clear();
     rt.suppressAutoDequeue = false;
     rt.streamTerminated = false;
     rt.suppressUntilNextPrompt = false;
@@ -144,7 +145,7 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
         case "stream_delta": {
           if (event.sessionId !== sid) return;
           if (Array.isArray(event.todos)) receivedStreamTodos = true;
-          const action = shouldSuppressStreamDelta(rt, event, (id) => messages().some((m) => m.id === id));
+          const action = shouldSuppressStreamDelta(rt, event, (id) => messages().some((m) => m.id === id), streamingMessageId(), rt.pendingConnectStage);
           if (action === "drop") return;
           if (action === "aborted_terminal") {
             const abortGen = rt.abortGeneration;

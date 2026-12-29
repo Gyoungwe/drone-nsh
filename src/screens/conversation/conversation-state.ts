@@ -111,6 +111,7 @@ export function createConversationState(props: ConversationScreenProps) {
     streamTerminated: false,
     terminatedMessageId: null as string | null,
     abortGeneration: 0,
+    abortedMessageIds: new Set<string>(),
     suppressUntilNextPrompt: false,
     abortForceTimer: null as ReturnType<typeof setTimeout> | null,
     cancelAbortSettle: null as (() => void) | null,

@@ -62,6 +62,17 @@ test("#700 W2a: extractExtensionErrorName & formatExtensionErrorHeadline produce
       false,
     ),
   ).toBe("1 extension load issue · drone-harness");
+
+  // Null / undefined / empty / special-char defensive safety
+  expect(extractExtensionErrorName(undefined)).toBe("extension");
+  expect(extractExtensionErrorName("")).toBe("extension");
+  expect(extractExtensionErrorName("node_modules/@scope/pkg-name")).toBe("pkg-name");
+  expect(extractExtensionErrorName("C:\\Users\\a\\ext (beta) [1].ts")).toBe("ext (beta) [1].ts");
+  expect(formatExtensionErrorHeadline([], true)).toBe("");
+  expect(formatExtensionErrorHeadline(undefined, true)).toBe("");
+  expect(formatExtensionErrorHeadline([{ path: undefined, error: undefined }], true)).toBe(
+    "1 个扩展加载异常 · extension",
+  );
 });
 
 test("#544 r13: an older host or an empty result leaves no card behind", async () => {

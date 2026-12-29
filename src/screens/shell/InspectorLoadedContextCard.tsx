@@ -31,25 +31,26 @@ export function loadedContextRows(res: SessionLoadedResources | null | undefined
 }
 
 /** Extracts a concise package or filename from a raw extension path for human-readable summaries. */
-export function extractExtensionErrorName(rawPath: string): string {
-  const normalized = rawPath.replace(/\\/g, "/").trim();
-  const pkgMatch = normalized.match(/\/node_modules\/(?:@[^/]+\/)?([^/]+)\//);
+export function extractExtensionErrorName(rawPath: string | null | undefined): string {
+  const normalized = String(rawPath ?? "").replace(/\\/g, "/").trim();
+  const pkgMatch = normalized.match(/(?:^|\/)node_modules\/(?:@[^/]+\/)?([^/]+)(?:\/|$)/);
   if (pkgMatch?.[1]) return pkgMatch[1];
   return normalized.split("/").filter(Boolean).pop() || normalized || "extension";
 }
 
 /** Formats a calm single-line human summary for extension load errors (zero raw disk paths). */
 export function formatExtensionErrorHeadline(
-  errors: readonly { readonly path: string; readonly error: string }[],
+  errors: readonly { readonly path?: string | null; readonly error?: string | null }[] | null | undefined,
   zh: boolean,
 ): string {
-  if (errors.length === 0) return "";
-  const firstName = extractExtensionErrorName(errors[0]!.path);
+  if (!errors?.length) return "";
+  const firstName = extractExtensionErrorName(errors[0]?.path);
   if (errors.length === 1) return zh ? `1 个扩展加载异常 · ${firstName}` : `1 extension load issue · ${firstName}`;
   return zh ? `${errors.length} 个扩展加载异常 · ${firstName} 等` : `${errors.length} extension load issues · ${firstName} +${errors.length - 1}`;
 }
 
-const compactHomePath = (rawPath: string): string => rawPath.replace(/^\/(?:Users|home)\/[^/]+/, "~");
+const compactHomePath = (rawPath: string | null | undefined): string =>
+  String(rawPath ?? "").replace(/^\/(?:Users|home)\/[^/]+/, "~");
 
 const scopeLabel = (scope: LoadedResourceFile["scope"], zh: boolean): string =>
   scope === "global" ? (zh ? "全局" : "Global") : scope === "ancestor" ? (zh ? "祖先" : "Parent") : (zh ? "项目" : "Project");
@@ -156,7 +157,11 @@ export function InspectorLoadedContextCard(props: {
   const totalCount = () =>
     routeState().domains.length + routeState().unlockedSkills.length + routeState().otherCapabilities.length + rows().length;
   const copyErrorDetails = async (): Promise<boolean> => {
-    const payload = errors().map((e) => `${compactHomePath(e.path)}\n${e.error}`).join("\n\n");
+    const payload = errors()
+      .map((e) => [compactHomePath(e?.path).trim(), String(e?.error ?? "").trim()].filter(Boolean).join("\n"))
+      .filter(Boolean)
+      .join("\n\n");
+    if (!payload) return false;
     try { return (await Clipboard.writeText(payload)) !== "failed"; } catch { return false; }
   };
 
@@ -309,11 +314,11 @@ export function InspectorLoadedContextCard(props: {
                         onCopy={copyErrorDetails}
                       />
                     </View>
-                    <Each of={errors()} key={(e) => e.path}>
+                    <Each of={errors()} key={(e, idx) => `${e?.path ?? ""}|${idx}`}>
                       {(err) => (
                         <View style={{ gap: SPACE.xxs }}>
                           <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontFamily: "monospace", color: palette().ink }}>{compactHomePath(err().path)}</Text>
-                          <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, lineHeight: 16, fontFamily: "monospace", color: palette().inkMuted }}>{err().error}</Text>
+                          <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, lineHeight: 16, fontFamily: "monospace", color: palette().inkMuted }}>{err().error ?? ""}</Text>
                         </View>
                       )}
                     </Each>

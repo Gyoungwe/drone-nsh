@@ -235,6 +235,9 @@ test("ScrollFadeMask derives dual-theme gradients dynamically and toggles visibi
   expect(computeScrollFadeVisibility(500, 200, 297, "both")).toEqual({ showTop: true, showBottom: false });
   expect(computeScrollFadeVisibility(500, 200, 300, "bottom")).toEqual({ showTop: false, showBottom: false });
   expect(computeScrollFadeVisibility(500, 200, Number.NaN, "both")).toEqual({ showTop: false, showBottom: true });
+  // Dynamically shrunk / non-overflowing content with stale offsetY or rubber-band must hide both masks
+  expect(computeScrollFadeVisibility(150, 200, 120, "both")).toEqual({ showTop: false, showBottom: false });
+  expect(computeScrollFadeVisibility(204, 200, 10, "both")).toEqual({ showTop: false, showBottom: false });
 
   try {
     setDroneThemePreset("warm-alabaster", { persist: false });

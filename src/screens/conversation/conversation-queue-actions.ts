@@ -13,6 +13,7 @@ import type { ChatMessage } from "../../client";
 import { actionError } from "../../i18n/feedback";
 import {
   getSessionStoppingState,
+  recordAbortedMessageId,
   scheduleOncePerFrame,
   setSessionStoppingState,
 } from "./abort-suppression";
@@ -161,6 +162,7 @@ export function createQueueActions(props: ConversationScreenProps, state: Conver
       rt.suppressUntilNextPrompt = true;
       rt.streamTerminated = true;
       rt.suppressAutoDequeue = true;
+      recordAbortedMessageId(rt, streamingMessageId() ?? rt.terminatedMessageId);
       rt.activeBatcher?.dropPending();
       finalizeAbortLocal(targetSessionId);
       void targetClient.sessions.abort(targetSessionId).catch(() => {});
@@ -173,6 +175,7 @@ export function createQueueActions(props: ConversationScreenProps, state: Conver
     rt.streamTerminated = true;
     rt.suppressUntilNextPrompt = true;
     rt.terminatedMessageId = streamingMessageId();
+    recordAbortedMessageId(rt, rt.terminatedMessageId);
     rt.pendingConnectStage = false;
     rt.lastSentPrompt = null;
     rt.turnGen += 1;
@@ -270,6 +273,7 @@ export function createQueueActions(props: ConversationScreenProps, state: Conver
       rt.streamTerminated = true;
       rt.suppressUntilNextPrompt = true;
       rt.terminatedMessageId = streamingMessageId();
+      recordAbortedMessageId(rt, rt.terminatedMessageId);
       rt.pendingConnectStage = false;
       rt.turnGen += 1;
       rt.clearAbortTimers();

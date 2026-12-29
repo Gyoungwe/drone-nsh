@@ -268,4 +268,57 @@ describe("Item #700 / T-W1d: High-frequency 5ms bombardment instant abort (<16ms
       cleanup();
     }
   });
+
+  test("late aborted:true / done:true / delta / tool_stage from Turn 1 never kills an immediately dispatched Turn 2", async () => {
+    const sid = "sess-abort-immediate-reprompt";
+    const env = makeEventfulClient();
+    const { state, turn, actions, cleanup } = mountSession(sid, env.client);
+
+    try {
+      await wait(15);
+      await turn.dispatchPrompt("turn 1 prompt", []);
+      expect(state.streamingMessageId()).toBe("msg-1");
+      env.emit({ type: "stream_delta", sessionId: sid, messageId: "msg-1", delta: "Turn 1 partial" });
+      await wait(20);
+
+      // Stop Turn 1 and wait for local settle
+      await actions.handleAbort();
+      await wait(35);
+      expect(state.running()).toBe(false);
+      expect(state.stopping()).toBe(false);
+
+      // Immediately dispatch Turn 2 before backend finishes emitting Turn 1's delayed teardown frames
+      await turn.dispatchPrompt("turn 2 prompt", []);
+      expect(state.running()).toBe(true);
+      expect(state.streamingMessageId()).toBe("msg-2");
+
+      // Delayed Turn 1 frames arrive while Turn 2 is live
+      env.emit({ type: "stream_delta", sessionId: sid, messageId: "msg-1", delta: " stale tail" });
+      env.emit({
+        type: "stream_delta", sessionId: sid, messageId: "msg-1", delta: "", done: true, aborted: true,
+      } as DroneEvent);
+      env.emit({
+        type: "stream_delta", sessionId: sid, messageId: "msg-unseen-old", delta: "", done: true, aborted: true,
+      } as DroneEvent);
+      env.emit({
+        type: "tool_stage", sessionId: sid, messageId: "msg-1", stage: "bash", phase: "running",
+        steps: [{ id: "late-1", kind: "tool", label: "late-bash", status: "running" }],
+      });
+      await wait(30);
+
+      // Turn 2 must remain alive and uncorrupted
+      expect(state.running()).toBe(true);
+      expect(state.streamingMessageId()).toBe("msg-2");
+      expect(state.messages().some((m) => m.id === "msg-1" && m.content.includes("stale tail"))).toBe(false);
+      expect(state.messages().some((m) => m.id === "msg-1" && (m.processSteps?.length ?? 0) > 0)).toBe(false);
+
+      // Turn 2's own frames still flow normally and complete cleanly
+      env.emit({ type: "stream_delta", sessionId: sid, messageId: "msg-2", delta: "Turn 2 real answer", done: true });
+      await wait(30);
+      expect(state.running()).toBe(false);
+      expect(state.messages().some((m) => m.id === "msg-2" && m.content.includes("Turn 2 real answer"))).toBe(true);
+    } finally {
+      cleanup();
+    }
+  });
 });

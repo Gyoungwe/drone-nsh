@@ -6,6 +6,13 @@ export interface AbortSuppressionRuntime {
   streamTerminated: boolean;
   terminatedMessageId: string | null;
   abortGeneration: number;
+  abortedMessageIds?: Set<string>;
+}
+
+export function recordAbortedMessageId(rt: AbortSuppressionRuntime, messageId: string | null | undefined): void {
+  if (!messageId) return;
+  if (!rt.abortedMessageIds) rt.abortedMessageIds = new Set();
+  rt.abortedMessageIds.add(messageId);
 }
 
 export interface SessionStoppingSnapshot {
@@ -43,9 +50,20 @@ export function shouldSuppressStreamDelta(
   rt: AbortSuppressionRuntime,
   event: Extract<DroneEvent, { type: "stream_delta" }>,
   hasMessage: (id: string) => boolean,
+  activeStreamingMessageId?: string | null,
+  pendingConnectStage?: boolean,
 ): "drop" | "aborted_terminal" | "allow" {
   if (rt.suppressUntilNextPrompt) {
     return isAbortedStreamDelta(event) ? "aborted_terminal" : "drop";
+  }
+  if (event.messageId && rt.abortedMessageIds?.has(event.messageId)) {
+    return "drop";
+  }
+  if (
+    isAbortedStreamDelta(event) &&
+    (pendingConnectStage || (Boolean(activeStreamingMessageId) && event.messageId !== activeStreamingMessageId))
+  ) {
+    return "drop";
   }
   if (rt.streamTerminated && !event.done) {
     const isFreshWake =
@@ -63,6 +81,7 @@ export function shouldSuppressToolStage(
   event: Extract<DroneEvent, { type: "tool_stage" }>,
 ): boolean {
   if (rt.suppressUntilNextPrompt) return true;
+  if (event.messageId && rt.abortedMessageIds?.has(event.messageId)) return true;
   if (event.messageId && event.steps) {
     return Boolean(rt.streamTerminated && rt.terminatedMessageId !== null && event.messageId === rt.terminatedMessageId);
   }

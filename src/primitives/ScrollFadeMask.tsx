@@ -23,10 +23,14 @@ export function computeScrollFadeVisibility(
   if (edgeFade === "none" || viewportHeight <= 0 || contentHeight <= 0) {
     return { showTop: false, showBottom: false };
   }
-  const safeOffset = Number.isFinite(offsetY) ? Math.max(0, offsetY) : 0;
+  const maxOffset = contentHeight - viewportHeight;
+  if (maxOffset <= SCROLL_FADE_THRESHOLD) {
+    return { showTop: false, showBottom: false };
+  }
+  const safeOffset = Number.isFinite(offsetY) ? Math.min(maxOffset, Math.max(0, offsetY)) : 0;
   return {
     showTop: edgeFade === "both" && safeOffset > SCROLL_FADE_THRESHOLD,
-    showBottom: contentHeight - viewportHeight - safeOffset > SCROLL_FADE_THRESHOLD,
+    showBottom: maxOffset - safeOffset > SCROLL_FADE_THRESHOLD,
   };
 }
 
