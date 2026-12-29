@@ -1,0 +1,187 @@
+import { effect, type JSX, keymap, linkedSignal, Text, View } from "nsh";
+import type { ApproveActionInput, PermissionRequest } from "../../client";
+import { language } from "../../i18n";
+import { InlineBanner, MetaTag, PressableRow, UiIcon, V2Button } from "../../primitives";
+import { EDITORIAL_MONO_FONT, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import { ApprovalOptionList } from "./approval-option-list";
+import { resolveResourceProposalOptions, validateResourceProposal } from "./resource-proposal-model";
+
+export interface ResourceProposalInlineCardProps {
+  readonly request: PermissionRequest;
+  readonly busy?: boolean;
+  readonly shortcutsEnabled?: boolean;
+  readonly headerTrailing?: JSX.Element;
+  readonly onDecision: (requestId: string, decision: ApproveActionInput) => void;
+}
+
+/**
+ * Quiet Monochrome inline resource proposal card (`<= 200L`):
+ * - Non-blocking inline decision positioned above the composer
+ * - Covers pack install, local Antigravity sync, capability enable, update, and archive
+ * - Fail-safe when context is missing, high-risk, or untrusted (disables one-click approval)
+ */
+export function ResourceProposalInlineCard(props: ResourceProposalInlineCardProps) {
+  const isZh = () => language() === "zh";
+  const model = () => validateResourceProposal(props.request, isZh());
+  const resolved = () => resolveResourceProposalOptions(props.request, model().proposalType, isZh());
+  const approveOptions = () => resolved().approveOptions;
+  const pickedId = linkedSignal<string | null>(() => { void props.request.requestId; return null; });
+  const detailsOpen = linkedSignal(() => { void props.request.requestId; return false; });
+
+  const selectedApprove = () => {
+    const opts = approveOptions();
+    const cur = pickedId();
+    return (cur && opts.find((o) => o.id === cur)) || opts.find((o) => o.recommended) || opts[0];
+  };
+
+  const approvePrimaryLabel = () => {
+    if (model().proposalType === "dedup_archive") return isZh() ? "批准并归档旧项" : "Approve & archive";
+    if (model().proposalType === "update_upstream") return isZh() ? "批准并升级" : "Approve & update";
+    return isZh() ? "批准并立即生效" : "Approve & apply";
+  };
+
+  const submitApprove = () => {
+    const opt = selectedApprove();
+    if (!model().trusted || !opt || props.busy) return;
+    props.onDecision(props.request.requestId, { optionId: opt.id });
+  };
+  const submitDenyOnce = () => {
+    if (props.busy) return;
+    const denyOpt = resolved().denyOption;
+    props.onDecision(props.request.requestId, denyOpt ? { optionId: denyOpt.id } : "deny");
+  };
+  const submitMuteSession = () => {
+    if (props.busy) return;
+    props.onDecision(props.request.requestId, { optionId: resolved().dismissOption.id });
+  };
+
+  effect(() => {
+    if (props.busy || props.shortcutsEnabled === false) return;
+    const m = model();
+    const opts = approveOptions();
+    const bindings: Record<string, () => void> = {
+      escape: () => (m.trusted ? submitMuteSession() : submitDenyOnce()),
+    };
+    if (m.trusted && opts.length > 0) {
+      bindings.enter = submitApprove;
+      for (let i = 0; i < Math.min(2, opts.length); i++) {
+        const target = opts[i]!;
+        bindings[String(i + 1)] = () => pickedId.set(target.id);
+      }
+    }
+    return keymap.bind(bindings, { when: "notEditing" });
+  });
+
+  const hasDetails = () => Boolean(model().diffSummary || model().archiveTargets.length > 0);
+
+  return (
+    <View testID={"resource-proposal-card-" + props.request.requestId} style={{ gap: SPACE.md, minWidth: 0 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.smOptical, flexShrink: 1, minWidth: 0 }}>
+          <UiIcon name={model().icon} size={14} color={model().trusted ? palette().primary : palette().warn} />
+          <Text testID="resource-proposal-eyebrow" style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: model().trusted ? palette().primary : palette().warn }}>
+            {model().eyebrowLabel}
+          </Text>
+          <If when={Boolean(model().license)}>
+            <MetaTag testID="resource-proposal-license" framed tone="default">{model().license ?? ""}</MetaTag>
+          </If>
+          <If when={Boolean(model().securityLabel) && model().trusted}>
+            <MetaTag testID="resource-proposal-security" framed tone="primary">{model().securityLabel ?? ""}</MetaTag>
+          </If>
+        </View>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flexShrink: 0 }}>{props.headerTrailing}</View>
+      </View>
+
+      <View style={{ gap: SPACE.xs, minWidth: 0 }}>
+        <Text testID="resource-proposal-title" style={{ fontSize: TYPOGRAPHY.fontSize.md, lineHeight: 20, fontWeight: "600", color: palette().ink }}>
+          {model().title}
+        </Text>
+        <If when={Boolean(model().reason)}>
+          <Text testID="resource-proposal-reason" style={{ fontSize: TYPOGRAPHY.fontSize.sm, lineHeight: 19, color: palette().inkMuted }}>
+            {model().reason}
+          </Text>
+        </If>
+      </View>
+
+      <If when={model().trusted && (Boolean(model().sourceLabel) || Boolean(model().scopeSummary) || Boolean(model().runtimeLabel))}>
+        <View testID="resource-proposal-scope" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.sm }}>
+          <If when={Boolean(model().sourceLabel)}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: EDITORIAL_MONO_FONT, color: palette().inkMuted }}>
+              {isZh() ? `来源：${model().sourceLabel}` : `Source: ${model().sourceLabel}`}
+            </Text>
+          </If>
+          <If when={Boolean(model().scopeSummary)}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+              {model().scopeSummary ?? ""}
+            </Text>
+          </If>
+          <If when={Boolean(model().runtimeLabel)}>
+            <MetaTag tone={model().runtimeReady === false ? "warn" : "default"}>{model().runtimeLabel ?? ""}</MetaTag>
+          </If>
+        </View>
+      </If>
+
+      <If when={model().trusted && hasDetails()}>
+        <View style={{ gap: SPACE.xs }}>
+          <PressableRow
+            testID={"resource-proposal-details-toggle-" + props.request.requestId}
+            accessibilityLabel={detailsOpen() ? (isZh() ? "收起影响明细" : "Hide impact details") : (isZh() ? "查看影响明细" : "Show impact details")}
+            radius={RADIUS.tag}
+            onPress={() => detailsOpen.set(!detailsOpen())}
+            style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: SPACE.xs, paddingHorizontal: SPACE.xs, paddingVertical: SPACE.xxs }}
+          >
+            <UiIcon name={detailsOpen() ? "chevron-down" : "chevron-right"} size={12} color={palette().inkMuted} />
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().inkMuted }}>
+              {detailsOpen() ? (isZh() ? "收起明细" : "Hide details") : (isZh() ? "查看影响范围" : "Inspect impact")}
+            </Text>
+          </PressableRow>
+          <If when={detailsOpen()}>
+            <View testID="resource-proposal-details-body" style={{ gap: SPACE.xs, paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm, borderRadius: RADIUS.control, backgroundColor: palette().surfaceSubtle }}>
+              <If when={Boolean(model().diffSummary)}>
+                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 18, color: palette().ink }}>{model().diffSummary ?? ""}</Text>
+              </If>
+              <Each of={model().archiveTargets} key={(item) => item}>
+                {(item) => <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: EDITORIAL_MONO_FONT, color: palette().inkMuted }}>{item()}</Text>}
+              </Each>
+            </View>
+          </If>
+        </View>
+      </If>
+
+      <If when={!model().trusted}>
+        <InlineBanner tone="warn" testID="resource-proposal-failsafe-banner" title={isZh() ? "已启用安全回退保护" : "Safe fallback active"}>
+          {model().failReason ?? ""}
+        </InlineBanner>
+      </If>
+
+      <If when={model().trusted && approveOptions().length > 1}>
+        <ApprovalOptionList
+          testID={"resource-proposal-scopes-" + props.request.requestId}
+          optionTestPrefix="resource-proposal-scope-"
+          options={approveOptions()}
+          selectedId={selectedApprove()?.id ?? ""}
+          isZh={isZh()}
+          busy={props.busy}
+          onSelect={(id) => pickedId.set(id)}
+        />
+      </If>
+
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.sm, paddingTop: SPACE.sm, borderTopWidth: 1, borderTopColor: palette().border }}>
+        <V2Button testID={"resource-proposal-deny-" + props.request.requestId} variant="ghost" size="sm" disabled={props.busy} onPress={submitDenyOnce}>
+          {isZh() ? "本次拒绝" : "Decline once"}
+        </V2Button>
+        <If when={model().trusted}>
+          <V2Button testID={"resource-proposal-mute-" + props.request.requestId} variant="secondary" size="sm" disabled={props.busy} onPress={submitMuteSession}>
+            {isZh() ? "本会话不再提醒" : "Mute for session"}
+          </V2Button>
+        </If>
+        <View style={{ flex: 1 }} />
+        <If when={model().trusted && Boolean(selectedApprove())}>
+          <V2Button testID={"resource-proposal-approve-" + props.request.requestId} variant="primary" size="sm" disabled={props.busy || !selectedApprove()} busy={props.busy} onPress={submitApprove}>
+            {approvePrimaryLabel()}
+          </V2Button>
+        </If>
+      </View>
+    </View>
+  );
+}

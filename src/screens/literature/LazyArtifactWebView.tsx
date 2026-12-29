@@ -25,6 +25,7 @@ export interface SidecarWebViewConfig {
   readonly themeMode: "warm" | "glass";
   readonly onReviewSnippet?: (payload: { readonly text: string; readonly locator?: string }) => void;
   readonly onExportCsv?: (payload?: { readonly filename?: string }) => void;
+  readonly onExportXlsx?: (payload?: { readonly filename?: string }) => void;
   readonly onBlockedNavigation?: (detail: string) => void;
   readonly onBootstrapConsumed?: () => void;
 }
@@ -224,6 +225,8 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
       sc.onReviewSnippet?.({ text: msg.text, locator: msg.locator });
     } else if (msg.type === "sidecar:export_csv") {
       sc.onExportCsv?.(msg.filename ? { filename: msg.filename } : undefined);
+    } else if (msg.type === "sidecar:export_xlsx") {
+      sc.onExportXlsx?.(msg.filename ? { filename: msg.filename } : undefined);
     }
   };
 

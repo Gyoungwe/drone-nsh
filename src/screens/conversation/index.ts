@@ -40,6 +40,10 @@ export {
   type PermissionApprovalCardProps,
 } from "./PermissionApprovalCard";
 export {
+  ResourceProposalInlineCard,
+  type ResourceProposalInlineCardProps,
+} from "./ResourceProposalInlineCard";
+export {
   StageProgressCard,
   type StageProgressCardProps,
   type StageSnapshot,

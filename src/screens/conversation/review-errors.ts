@@ -43,6 +43,7 @@ export function isBlockingReviewRequest(item: Review): boolean {
   if (item.scenario !== undefined) {
     if (BLOCKING_APPROVAL_SCENARIOS.has(item.scenario)) return true;
     if (!INLINE_APPROVAL_SCENARIOS.has(item.scenario)) return true;
+    if (item.scenario === "resource_proposal" && risk === "high") return true;
     if (item.scenario === "other" && risk === "high" && item.explicit) return true;
     return false;
   }
@@ -52,8 +53,8 @@ export function isBlockingReviewRequest(item: Review): boolean {
 export function shouldReconcileAfterDecision(request: PermissionRequest, decision: ApproveActionInput): boolean {
   if (typeof decision === "string") return decision === "session" || decision === "always";
   const matched = request.options?.find((o) => o.id === decision.optionId);
-  if (matched) return matched.effect !== "deny" && matched.effect !== "allow_once";
-  return decision.optionId !== "deny" && decision.optionId !== "allow_once";
+  if (matched) return matched.effect !== "deny" && matched.effect !== "allow_once" && matched.effect !== "resource_dismiss_session";
+  return decision.optionId !== "deny" && decision.optionId !== "allow_once" && decision.optionId !== "dismiss";
 }
 
 const EXPLICIT_STALE_CODES = new Set([
