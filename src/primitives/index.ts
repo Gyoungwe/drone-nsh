@@ -157,4 +157,26 @@ export {
   type InsetScrollAreaProps,
   type InsetThumbMetrics,
 } from "./InsetScrollArea";
+export {
+  computeDotMatrix,
+  DotMatrixSparkline,
+  resolveDotMatrixColors,
+  type DotMatrixColors,
+  type DotMatrixColumn,
+  type DotMatrixHighlightMode,
+  type DotMatrixModel,
+  type DotMatrixSparklineProps,
+} from "./DotMatrixSparkline";
+export {
+  formatInlineCount,
+  InlineCount,
+  type InlineCountProps,
+} from "./InlineCount";
+export {
+  TRAY_CARD_GEOMETRY,
+  TrayCard,
+  trayCardInnerStyle,
+  trayCardOuterStyle,
+  type TrayCardProps,
+} from "./TrayCard";
 export { TreeConnector, treeBranches, TREE_PITCH, TREE_INDENT } from "./TreeConnector";

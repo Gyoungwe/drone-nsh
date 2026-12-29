@@ -292,7 +292,11 @@ export interface CountBadgeProps {
 }
 
 /**
- * Pill numeric badge (`999px` radius + `tabular-nums`).
+ * Pill numeric alert badge (`999px` radius + `tabular-nums`).
+ *
+ * Tightened Anti-Slop scope (`DESIGN.md` §6.4, enforced by `countBadgeRatchet`):
+ * strictly reserved for actionable alerts, pending reviews, and unread counts.
+ * For static list totals or passive counts, use `<InlineCount>` instead.
  */
 export function formatBadgeCount(count: number): { display: string; full: string } {
   const safe = typeof count === "number" && Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;

@@ -13,7 +13,7 @@ import {
   menuSeparatorStyle,
   SCROLL_AREA_BAR,
 } from "../../primitives";
-import { getPaletteForPreset, palette, RADIUS, setDroneThemePreset } from "../../theme";
+import { getPaletteForPreset, palette, RADIUS, setDroneThemePreset, SPACE } from "../../theme";
 
 const HARNESS = "../../../tests/harnesses/screens/shell/__test_harness.tsx";
 
@@ -54,8 +54,8 @@ test("a drawn right-click menu hugs its labels: no empty band on the right", asy
   await app.waitFor(itemId);
   const item = app.layout(itemId)!;
   const label = app.layout("text:重命名会话")!;
-  // Short labels: the card sits at its 156pt floor (popup padding 5 + 1px hairline each side), never wider.
-  expect(item.width).toBeLessThanOrEqual(MENU_WIDTH.min - 12);
+  // Short labels: the card sits at its 156pt floor (popup padding SPACE.xs=4 + 1px hairline each side), never wider.
+  expect(item.width).toBeLessThanOrEqual(MENU_WIDTH.min - (SPACE.xs + 1) * 2);
   // Label starts one balanced inset in and is not stretched across the row (no reserved right column).
   expect(Math.abs(label.x - item.x - MENU_ITEM_PADDING_X)).toBeLessThanOrEqual(1);
   expect(label.width).toBeLessThan(item.width - MENU_ITEM_PADDING_X * 2);

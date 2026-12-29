@@ -241,3 +241,46 @@ Do **not** perform destructive redesigns on these 6 mature modules (only allowed
 4. **Desktop 3-Pane Floating Cards & Seamless Splitters** (`WorkbenchShell.tsx`, `workbench-dock-styles.ts`, `adaptive-dock-layout.ts`) — `14px` floating cards, zero gray bar at rest, 5-level anti-squeeze.
 5. **Native Knowledge Graph** (`KnowledgeGraphView.tsx`) — zero-WebView `nsh-graph` force-directed layout with hysteresis label clipping.
 6. **Academic Conversation Streaming Column** (`ConversationScreen.tsx`, `ConversationMessageStream.tsx`) — edge-anchored scrollbar, centered reading measure, frameless 1-line process bar, `HorizonStreamBar`.
+
+---
+
+## 6. 去 AI 味（Anti-Slop）工艺与层级细则
+
+为消除模板化 AI 生成界面常见的视觉噪点（盒套盒、全大写标签、破折号套话、过度胶囊计数、多余火花装饰），所有新增与改造界面必须严格遵守以下 5 条工艺细则（其中 4 条由 `scripts/check-design-ratchets.mjs` 静态门禁强制防回退）。
+
+### 6.1 间距阶梯与侧边栏四层轴线对齐
+
+- **严格 `SPACE.*` 4px 网格**：所有 `padding*` / `gap` / `margin*` 必须使用 `src/theme/space.ts` 中的 `SPACE.*` 阶梯（`0/4/8/12/16/20/24/32/40`）及 3 个受控光学微调值（`xxs: 2`、`smOptical: 6`、`mdOptical: 10`）；严禁 `1, 3, 5, 7, 9, 11, 13, 14, 15, 17, 18, 19` 等奇数/离格魔法像素。
+- **几何具名常量**：层级树连线与浮动卡片间距必须复用具名常量（`TreeConnector` 的 `TREE_PITCH = 34` / `TREE_INDENT = 18`，以及 `workbench-dock-styles.ts` 的 `CARD_HALF_GAP = (DOCK_GAP - 1) / 2`），禁止在屏幕组件中内联临时偏移算式。
+- **侧边栏四层垂直轴线对齐**：左侧边栏顶部品牌栏高度严格对齐中间停靠区标签栏高度 `DOCK_TAB_BAR_HEIGHT = 36`，使「品牌顶栏 → 快捷导航 → 项目分组 → 树形会话行」四层结构保持统一基线与干净的垂直对齐轴。
+
+### 6.2 同心圆角与零阴影 `TrayCard`
+
+- **锁定既有 8 级圆角表，零新增圆角 Token**：严格保持 `RADIUS.*`（`dialog: 18 / panel: 14 / avatar: 12 / overlay: 10 / control: 8 / tag: 6 / swatch: 2 / none: 0 / pill: 999`），通过数学同心公式 $R_{\text{outer}} = R_{\text{inner}} + \text{padding}$ 组合层级：
+  - **托盘卡片（`TrayCard`）**：外层 `RADIUS.panel (14)` + 内边距 `SPACE.smOptical (6)` → 内层纸面卡片 `RADIUS.control (8)`（$14 = 8 + 6$）。
+  - **菜单浮层（`menuPopupStyle` / `menuItemStyle`）**：外层 `RADIUS.overlay (10)` + 内边距 `SPACE.xs (4)` → 内层菜单项高亮 `RADIUS.tag (6)`（$10 = 6 + 4$）。
+- **零「盒套盒」（`boxInBoxLint` 静态防回退）**：严禁在带边框的 `<CardFrame>` 内再嵌套 `borderWidth: 1` 盒子或嵌套 `<CardFrame>`。当区域需要外托盘与内纸面层次时，统一使用 `src/primitives/TrayCard.tsx`（柔和 `surfaceSubtle` 外托盘 + 高对比哑光 `canvas` 内纸卡，**零内联阴影**）。
+
+### 6.3 图标克制、树形连线与标签页层级
+
+- **拒绝成对 `sparkles` 模板图标**：品牌标识与主 CTA 按钮禁止成对使用通用 `sparkles` 星火图标，保持科研工作台的克制气质。
+- **低噪点项目实体色标**：项目区分色标使用低饱和度植物/矿物色微标记，避免高饱和彩色大徽章干扰阅读。
+- **侧栏折叠按钮静止态微边框**：`SidebarToggleButton` 在静止态保留克制的 `1px` 边框以提供清晰可点击提示，同时不破坏玻璃/哑光静谧感。
+- **统一单层标签页层级**：逐步淘汰 `UnderlineTabs`，统一采用支持图标的 `SlidingTabBar` 或 `Segmented`（支持可选 `icon?: UiIconName`，13–14px `UiIcon` 与标签自然对齐），严禁多层标签栏堆叠。
+
+### 6.4 反 AI 味排版与微组件降噪
+
+- **禁止全大写英文小节标题与大字距（`noAllCapsHeading` 静态防回退）**：禁止使用 `"GOAL"`、`"PROJECTS & SESSIONS"`、`"OFFICIAL PACKS"` 等全大写英文标题，禁止 `letterSpacing >= 0.4`；一律采用自然句首大写（Sentence Case）或自然科研中文（`API`、`MCP`、`PDF`、`DOI`、`CPU`、`MEM` 等真实技术缩略语豁免）。
+- **禁止长破折号 `—` 套话文案（`noEmDashCopy` 静态防回退）**：禁止在用户可见提示与引导句子中使用 AI 模板式 `—`（`\u2014`）连接句（如 `"Welcome — start here"`）；表格与指标中的独立空值占位符 `"—"` 允许保留。
+- **静态计数与警示徽章严格分流（`countBadgeRatchet` 静态防回退）**：
+  - 静态列表数量、总数、分类计数统一使用 `<InlineCount>`（右对齐柔和 `TYPOGRAPHY.tabularNums` 纯数字，**零胶囊背景与边框**）。
+  - `<CountBadge>` 仅限**警示、待审核与未读提醒**使用；全仓 `<CountBadge>` 总数只减不增。
+- **标签圆角与字号底线**：状态与元数据标签统一使用 `MetaTag`（`RADIUS.tag = 6`），不滥用 `RADIUS.pill (999)`；严禁 `< 11px` 或半像素 `fontSize` 字面量。
+
+### 6.5 数据卡片减法与三段式内容卡片
+
+- **数据卡片减法**：单张指标卡片仅承载 **1 个核心 KPI** + 可选右上角变化量 `MetaTag` + 底部 `<DotMatrixSparkline>`（中性灰点阵轨道与常规点，仅峰值或今日列使用主色 `palette().accent` 高亮，并严格遵守 `reduceMotion`）。
+- **统一三段式内容卡片**：
+  1. **顶栏**：类别 `<UiIcon>` + 简短类别标签（左）｜`MetaTag`（`RADIUS.tag = 6`，右）。
+  2. **主体**：清晰标题 + 最多 2 行克制摘要。
+  3. **底栏**：`1px` 发丝分隔线 + `tabular-nums` 元数据（左）｜单个安静操作按钮（右）。
