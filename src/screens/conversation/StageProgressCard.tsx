@@ -68,15 +68,26 @@ export function StageProgressCard(props: StageProgressCardProps) {
       <If when={phase() === "running"}>
         <View
           testID={`stage-phase-${phaseKind()}`}
-          style={{
-            borderRadius: RADIUS.overlay,
-            borderWidth: 1,
-            borderColor: visual().borderColor,
-            backgroundColor: visual().surfaceColor,
-            paddingHorizontal: props.compact ? SPACE.mdOptical : SPACE.md,
-            paddingVertical: SPACE.sm,
-            gap: SPACE.sm,
-          }}
+          style={
+            streamActive()
+              ? {
+                  borderLeftWidth: 1.5,
+                  borderLeftColor: palette().border,
+                  marginLeft: SPACE.xs,
+                  paddingLeft: SPACE.mdOptical,
+                  paddingVertical: SPACE.xs,
+                  gap: SPACE.smOptical,
+                }
+              : {
+                  borderRadius: RADIUS.overlay,
+                  borderWidth: 1,
+                  borderColor: visual().borderColor,
+                  backgroundColor: visual().surfaceColor,
+                  paddingHorizontal: props.compact ? SPACE.mdOptical : SPACE.md,
+                  paddingVertical: SPACE.sm,
+                  gap: SPACE.sm,
+                }
+          }
         >
           <View
             style={{

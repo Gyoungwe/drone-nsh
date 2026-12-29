@@ -351,7 +351,8 @@ test("large font size (16px), dark/light color schemes, and running/error states
     },
   });
   await app.waitFor("id:process-header-m-theme");
-  expect(app.texts("id:process-status-chip-m-theme").join("")).toContain("执行中");
+  expect(app.shows("id:process-status-dot-m-theme")).toBe(true);
+  expect(app.texts("id:process-status-chip-m-theme").join("")).not.toContain("执行中");
   inspectHeaderGeometry(app, "m-theme", total);
 
   // Switch to dark scheme and widen to 720px: badge tones adapt without layout regressions

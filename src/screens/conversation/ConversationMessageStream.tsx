@@ -11,6 +11,7 @@ import type { ConversationScreenProps } from "./conversation-screen-types";
 import { classifyAttachmentKind, openLocalAttachment } from "./files";
 import { MAX_READING_WIDTH } from "./layout";
 import { MessageRow } from "./MessageRow";
+import { shouldSuppressFooterStage } from "./process-stream-model";
 import { isPureReceiptRow } from "./receipt-reducer";
 import { StageProgressCard, type StageSnapshot } from "./StageProgressCard";
 import { ct } from "./strings";
@@ -66,6 +67,7 @@ export function ConversationMessageStream(p: ConversationMessageStreamProps) {
       cwd: meta?.cwd,
     });
   });
+  const turnTimerKey = () => `${props.sessionId}:${rt.turnGen}`;
   let prevLiveStage: StageSnapshot | null = null;
   const liveStage = computed(() => {
     const isRunning = running();
@@ -77,11 +79,12 @@ export function ConversationMessageStream(p: ConversationMessageStreamProps) {
       activeSubagents: activeChildren(),
       activeMessage: activeMsg,
       zh: language() === "zh",
-      timerKey: `${props.sessionId}:${rt.turnGen}`,
+      timerKey: turnTimerKey(),
     });
-    if (sameStageSnapshot(prevLiveStage, next)) return prevLiveStage;
-    prevLiveStage = next;
-    return next;
+    const gated = shouldSuppressFooterStage(next, activeMsg) ? null : next;
+    if (sameStageSnapshot(prevLiveStage, gated)) return prevLiveStage;
+    prevLiveStage = gated;
+    return gated;
   });
   effect(() => {
     if (props.active === false) return;
@@ -147,6 +150,8 @@ export function ConversationMessageStream(p: ConversationMessageStreamProps) {
               turnDeliverables={turnDeliverablesById().get(item().id) ?? []}
               isTurnTail={turnDeliverablesById().has(item().id)}
               isLatestAssistant={latestAssistantId() === item().id}
+              isLastVisible={visibleMessages().at(-1)?.id === item().id}
+              turnTimerKey={turnTimerKey()}
               knownFileContext={knownFileContext()}
               onCopy={actions.handleCopyMessage}
               onResend={actions.handleResendMessage}

@@ -309,17 +309,24 @@ test("I573-T4 UI: early tool_stage race binds streamingMessageId, live heartbeat
   await app.waitFor("id:msg-process-bar-msg-race-1");
   await wait(60);
 
-  // streamingMessageId MUST be bound: stop button stays active, process card stays open with lab-engineering + 执行中
+  // streamingMessageId MUST be bound: stop button stays active, single-track process rail stays compact (no duplicate footer stage & no redundant "执行中")
   expect(app.shows("id:composer-stop-btn")).toBe(true);
-  expect(app.shows("id:msg-process-steps-msg-race-1")).toBe(true);
+  expect(app.shows("id:conv-active-stage")).toBe(false);
+  expect(app.shows("id:msg-process-steps-msg-race-1")).toBe(false);
+  expect(app.shows("id:msg-process-stream-bar-msg-race-1")).toBe(true);
   const raceTexts = app.texts().join("\n");
   expect(raceTexts).toContain("实验平台与工程");
-  expect(raceTexts).toContain("执行中");
+  expect(raceTexts).not.toContain("执行中");
   expect(raceTexts).not.toContain("已完成任务路由");
 
   // Wait > 1.1s for live 1s heartbeat ticker to show elapsed waiting seconds (`等待模型响应 · 1s`)
   await wait(1150);
   expect(app.texts().join("\n")).toContain("等待模型响应 ·");
+
+  // Clicking the header expands step timeline in-place with human-readable route summary
+  await app.press("id:msg-process-fold-msg-race-1");
+  await app.waitFor("id:msg-process-steps-msg-race-1");
+  expect(app.texts().join("\n")).toContain("命中「实验平台与工程」域");
 
   // Finish the race turn cleanly
   await app.press("id:harness-finish-race");
