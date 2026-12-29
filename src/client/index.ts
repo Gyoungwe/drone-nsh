@@ -56,6 +56,10 @@ export {
   type LocalEmbedModelId,
 } from "./local-embed-client";
 export {
+  createCatalogUpdatesSettingsRpcApi,
+  type DroneCatalogUpdatesSettingsApi,
+} from "./catalog-updates-client";
+export {
   createComputerUseSettingsRpcApi,
   isComputerUseProgressEvent,
   type ComputerUseOpenPermissionOptions,

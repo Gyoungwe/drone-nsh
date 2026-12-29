@@ -1571,6 +1571,99 @@ export type ResearchLedgerCitationMatchedSource =
 	| "literature_vault_abstract"
 	| "literature_vault_pdf";
 
+export type ResearchLedgerFileDigestMode = "full_sha256" | "bounded_header";
+export type ResearchLedgerTrackedFileRole =
+	| "input_data"
+	| "metadata_table"
+	| "script"
+	| "figure"
+	| "table_output"
+	| "report";
+
+export interface TrackedFileDigest {
+	readonly path: string;
+	readonly role: ResearchLedgerTrackedFileRole;
+	readonly mode: ResearchLedgerFileDigestMode;
+	readonly digest: string;
+	readonly sizeBytes: number;
+	readonly mtimeMs: number;
+	readonly capturedAt: string;
+}
+
+export interface ActiveResearchScope {
+	readonly scopeVersion: number;
+	readonly cohortLabel: string;
+	readonly comparisonSpec?: string;
+	readonly inclusionCriteria?: string;
+	readonly manifestFiles: readonly TrackedFileDigest[];
+	readonly manifestHash: string;
+	readonly updatedAt: string;
+	readonly updatedReason?: string;
+}
+
+export interface FindingScopeStamp {
+	readonly scopeVersion: number;
+	readonly cohortLabel: string;
+	readonly manifestHash: string;
+	readonly stampedAt: string;
+}
+
+export interface FindingScopeWaiver {
+	readonly forScopeVersion: number;
+	readonly reason: string;
+	readonly waivedAt: string;
+	readonly waivedBy: "human";
+}
+
+export type FileFreshnessStatus = "fresh" | "stale_file" | "missing_file" | "untracked";
+export type ScopeAlignmentStatus = "aligned" | "scope_drift" | "waived" | "unscoped";
+
+export interface FindingFreshnessEval {
+	readonly fileFreshness: FileFreshnessStatus;
+	readonly changedFiles: readonly string[];
+	readonly missingFiles: readonly string[];
+	readonly scopeStatus: ScopeAlignmentStatus;
+	readonly scopeDiffSummary?: string;
+}
+
+export type ExecutionFactStatus = "passed" | "failed" | "unknown" | "not_run";
+export type ArtifactFactStatus = "verified" | "stale" | "missing" | "unverified";
+export type DomainCheckFactStatus = "signal" | "null_or_negative" | "untested" | "failed";
+export type ExplanationFactStatus = "draft" | "caveated" | "deferred";
+
+export interface EvidenceFourFacts {
+	readonly execution: ExecutionFactStatus;
+	readonly artifact: ArtifactFactStatus;
+	readonly domainCheck: DomainCheckFactStatus;
+	readonly explanation: ExplanationFactStatus;
+}
+
+export interface FindingHumanReview {
+	readonly dataVerified?: boolean;
+	readonly dataVerifiedAt?: string;
+	readonly interpretationEndorsed?: boolean;
+	readonly interpretationEndorsedAt?: string;
+	readonly reviewedAtFileHash?: string;
+	readonly reviewedAtScopeVersion?: number;
+	readonly note?: string;
+}
+
+export type HumanReviewValidity =
+	| "current"
+	| "needs_recheck_file"
+	| "needs_recheck_scope"
+	| "needs_recheck_both";
+
+export type ResearchLedgerFindingOrigin = "agent" | "auto_capture" | "session_extract";
+
+export interface PendingScopeChange {
+	readonly detectedAt: string;
+	readonly changedFiles: readonly string[];
+	readonly addedFiles: readonly string[];
+	readonly removedFiles: readonly string[];
+	readonly currentManifestFiles: readonly TrackedFileDigest[];
+}
+
 export interface ResearchLedgerHypothesis {
 	readonly id: string;
 	readonly statement: string;
@@ -1603,6 +1696,13 @@ export interface ResearchLedgerFinding {
 	readonly figurePaths?: readonly string[];
 	readonly citations: readonly ResearchLedgerFindingCitation[];
 	readonly createdAt: string;
+	readonly origin?: ResearchLedgerFindingOrigin;
+	readonly autoCaptureKey?: string;
+	readonly trackedFiles?: readonly TrackedFileDigest[];
+	readonly scopeStamp?: FindingScopeStamp;
+	readonly scopeWaiver?: FindingScopeWaiver;
+	readonly facts?: EvidenceFourFacts;
+	readonly humanReview?: FindingHumanReview;
 }
 
 export interface ResearchLedgerNullCheck {
@@ -1627,20 +1727,63 @@ export interface ResearchLedgerAuditMeta {
 }
 
 export interface ResearchLedgerSnapshot {
-	readonly schemaVersion: 1;
+	readonly schemaVersion: 1 | 2;
 	readonly projectDir: string;
 	readonly currentVerdict: ResearchLedgerVerdict;
 	readonly verdictRationale?: string;
 	readonly linkedPlanId?: string;
+	readonly activeScope?: ActiveResearchScope;
 	readonly hypotheses: readonly ResearchLedgerHypothesis[];
 	readonly findings: readonly ResearchLedgerFinding[];
 	readonly nullChecks: readonly ResearchLedgerNullCheck[];
 	readonly auditMeta: ResearchLedgerAuditMeta;
+	readonly freshnessByFindingId?: Readonly<Record<string, FindingFreshnessEval>>;
+	readonly humanReviewValidityByFindingId?: Readonly<Record<string, HumanReviewValidity>>;
+	readonly pendingScopeChange?: PendingScopeChange | null;
+	readonly driftWarnings?: readonly string[];
 }
 
 export interface ResearchLedgerGetParams {
 	readonly projectDir: string;
 	readonly sessionId?: string;
+}
+
+export interface ResearchLedgerUpdateHumanReviewParams {
+	readonly projectDir: string;
+	readonly findingId: string;
+	readonly dataVerified?: boolean;
+	readonly interpretationEndorsed?: boolean;
+	readonly note?: string;
+}
+
+export interface ResearchLedgerSetScopeParams {
+	readonly projectDir: string;
+	readonly cohortLabel: string;
+	readonly comparisonSpec?: string;
+	readonly inclusionCriteria?: string;
+	readonly manifestPaths?: readonly string[];
+	readonly updatedReason?: string;
+}
+
+export interface ResearchLedgerWaiveScopeDriftParams {
+	readonly projectDir: string;
+	readonly findingId: string;
+	readonly reason: string;
+	readonly forScopeVersion?: number;
+}
+
+export interface ResearchLedgerExtractFromSessionParams {
+	readonly projectDir: string;
+	readonly sessionId: string;
+}
+
+export interface ResearchLedgerExtractFromSessionResult {
+	readonly snapshot: ResearchLedgerSnapshot;
+	readonly extractedCount: number;
+	readonly extractedFindings: number;
+	readonly extractedCitations: number;
+	readonly scannedEntries: number;
+	readonly truncated: boolean;
 }
 
 export interface ResearchLedgerExportBundleParams {
@@ -1676,6 +1819,16 @@ export interface NshResearchLedgerRpcMethods {
 	"researchLedger.exportBundle": (
 		input: ResearchLedgerExportBundleParams,
 	) => Promise<ResearchLedgerExportBundleResult>;
+	"researchLedger.updateHumanReview": (
+		input: ResearchLedgerUpdateHumanReviewParams,
+	) => Promise<ResearchLedgerSnapshot>;
+	"researchLedger.setScope": (input: ResearchLedgerSetScopeParams) => Promise<ResearchLedgerSnapshot>;
+	"researchLedger.waiveScopeDrift": (
+		input: ResearchLedgerWaiveScopeDriftParams,
+	) => Promise<ResearchLedgerSnapshot>;
+	"researchLedger.extractFromSession": (
+		input: ResearchLedgerExtractFromSessionParams,
+	) => Promise<ResearchLedgerExtractFromSessionResult>;
 }
 
 // --- types-knowledge.ts ---
@@ -2598,12 +2751,33 @@ export type PluginsPreviewInput = {
 	readonly subPackage?: string;
 	readonly scope?: PluginScope;
 	readonly projectCwd?: string;
+	readonly targetCommit?: string;
 };
 export type PluginsInstallInput = PluginsPreviewInput & { readonly previewDigest: string };
 export type PluginsUpdateInput = {
 	readonly installId: string;
 	readonly previewDigest: string;
 	readonly source?: string;
+	readonly targetCommit?: string;
+};
+export type PluginsCheckUpdatesInput = {
+	readonly force?: boolean;
+	readonly installId?: string;
+};
+export interface PluginUpdateCheckItemDto {
+	readonly installId: string;
+	readonly pluginKey: string;
+	readonly repo: string;
+	readonly currentCommit: string | null;
+	readonly latestCommit: string | null;
+	readonly updateAvailable: boolean;
+	readonly commitMessage?: string;
+	readonly error?: string;
+}
+export type PluginsCheckUpdatesResult = {
+	readonly checkedAt: string;
+	readonly rateLimited?: boolean;
+	readonly items: readonly PluginUpdateCheckItemDto[];
 };
 export type PluginsRemoveInput = { readonly installId: string; readonly removeUserArtifacts?: boolean };
 export type PluginsToggleInput = {
@@ -2648,6 +2822,9 @@ export type PluginsInstallResult = {
 	readonly revision: string;
 	readonly registryRevision: number;
 	readonly summary: PluginInstalledSummaryDto;
+	readonly previousCommit?: string;
+	readonly newCommit?: string;
+	readonly driftedGrantsFrozen?: number;
 };
 export type PluginsRemoveResult = {
 	readonly ok: true;
@@ -2705,6 +2882,7 @@ export interface NshPluginsRpcMethods {
 	"plugins.getDetail": (input: PluginsGetDetailInput) => Promise<PluginDetailDto>;
 	"plugins.preview": (input: PluginsPreviewInput) => Promise<PluginPreviewResult>;
 	"plugins.install": (input: PluginsInstallInput) => Promise<PluginsInstallResult>;
+	"plugins.checkUpdates": (input?: PluginsCheckUpdatesInput) => Promise<PluginsCheckUpdatesResult>;
 	"plugins.update": (input: PluginsUpdateInput) => Promise<PluginsInstallResult>;
 	"plugins.remove": (input: PluginsRemoveInput) => Promise<PluginsRemoveResult>;
 	"plugins.toggle": (input: PluginsToggleInput) => Promise<PluginsToggleResult>;
@@ -3006,6 +3184,7 @@ export interface NshRpcV0403Methods
 		NshPluginsRpcMethods,
 		NshRemoteRpcMethods,
 		NshResearchLedgerRpcMethods,
+		NshSkillsRpcMethods,
 		NshSlidesRpcMethods,
 		NshUpdatesRpcMethods {
 	"ops.deleteJob": (input: OpsDeleteJobInput | string) => Promise<OpsDeleteJobResult>;
@@ -3017,6 +3196,10 @@ export interface NshRpcV0403Methods
 	"settings.refreshMcpServer": (input: { name: string } | string) => Promise<McpServerRefreshResult>;
 	"settings.checkLocalLayaUpdate": () => Promise<LocalLayaUpdateCheckResult>;
 	"settings.updateLocalLaya": () => Promise<LocalLayaStatusView>;
+	"settings.browseBioContextCatalog": (params?: BioContextBrowseParams) => Promise<BioContextBrowseResult>;
+	"settings.getBioContextServerTools": (
+		params: BioContextServerToolsParams | string,
+	) => Promise<BioContextServerToolsResult>;
 }
 
 export type HostCallInvoker = (method: string, args: unknown[], timeoutMs?: number) => Promise<unknown>;
@@ -3195,12 +3378,14 @@ export interface ConnectorCatalogBrowseResult {
 export interface InstallCatalogConnectorInput {
 	readonly id: string;
 	readonly name: string;
+	readonly sourceId?: ConnectorCatalogSourceId;
 	readonly transport: ConnectorTransport;
 	readonly url?: string;
 	readonly command?: string;
 	readonly args?: readonly string[];
 	readonly env?: Record<string, string>;
 	readonly exposure?: ConnectorCatalogExposure;
+	readonly toolCount?: number;
 	readonly scope?: McpConfigScope;
 	readonly cwd?: string;
 	readonly projectCwd?: string;
@@ -3214,20 +3399,106 @@ export interface InstallCatalogConnectorResult {
 	readonly reload?: McpReloadReceipt;
 }
 
+export type BioContextDirectionId =
+	| "genomics"
+	| "single-cell"
+	| "literature-clinical"
+	| "protein-drug"
+	| "pathway-kg"
+	| "imaging-workflow";
+
+export type BioContextInstallability = "installable" | "metadata-only" | "manual-review";
+export type BioContextInstallMode = "cloud-https" | "local-stdio" | "metadata-only" | "manual-review";
+
+export interface BioContextDirectionMeta {
+	readonly id: BioContextDirectionId;
+	readonly labelZh: string;
+	readonly labelEn: string;
+	readonly count: number;
+}
+
+export interface BioContextRuntimeAvailability {
+	readonly uvx: boolean;
+	readonly uv: boolean;
+	readonly npx: boolean;
+}
+
+export interface BioContextToolSummary {
+	readonly name: string;
+	readonly description: string;
+}
+
+export interface BioContextCatalogItem {
+	readonly id: string;
+	readonly serverName: string;
+	readonly name: string;
+	readonly description: string;
+	readonly direction: BioContextDirectionId;
+	readonly installability: BioContextInstallability;
+	readonly installMode: BioContextInstallMode;
+	readonly manualReviewReason?: string | null;
+	readonly transport?: ConnectorTransport | null;
+	readonly url?: string | null;
+	readonly command?: string | null;
+	readonly args?: readonly string[];
+	readonly envHints?: readonly string[];
+	readonly requiredSecretEnvKeys?: readonly string[];
+	readonly benignEnvDefaults?: Readonly<Record<string, string>>;
+	readonly defaultExposure: ConnectorCatalogExposure;
+	readonly authKind: ConnectorAuthKind;
+	readonly license: string;
+	readonly homepage: string;
+	readonly codeRepository?: string | null;
+	readonly keywords?: readonly string[];
+	readonly toolCount: number;
+	readonly unwrappedFromMcpRemote?: boolean;
+	readonly installed: boolean;
+	readonly installedServerName?: string | null;
+}
+
+export interface BioContextBrowseParams {
+	readonly direction?: BioContextDirectionId | "all";
+	readonly query?: string;
+	readonly cloudOnly?: boolean;
+	readonly includeMetadataOnly?: boolean;
+	readonly refresh?: boolean;
+	readonly cwd?: string;
+	readonly projectCwd?: string;
+}
+
+export interface BioContextBrowseResult {
+	readonly items: readonly BioContextCatalogItem[];
+	readonly directions: readonly BioContextDirectionMeta[];
+	readonly totalCount: number;
+	readonly installableCount: number;
+	readonly cloudCount: number;
+	readonly cached: boolean;
+	readonly offlineFallback: boolean;
+	readonly fetchedAt: string | null;
+	readonly warning?: string | null;
+	readonly runtimeAvailability: BioContextRuntimeAvailability;
+}
+
+export interface BioContextServerToolsParams {
+	readonly id: string;
+}
+
+export interface BioContextServerToolsResult {
+	readonly id: string;
+	readonly toolCount: number;
+	readonly tools: readonly BioContextToolSummary[];
+	readonly truncated: boolean;
+}
+
 // --- types-skills.ts ---
 export type SkillCatalogSourceId =
 	| "k-dense-scientific"
-	| "tooluniverse-skills"
 	| "deepmind-science-skills"
-	| "anthropic-knowledge-work"
+	| "gptomics-bioskills"
+	| "nvidia-bionemo"
 	| "posit-skills"
 	| "ai-research-skills"
-	| "huggingface-skills"
-	| "clawbio-skills"
-	| "anthropic-life-sciences"
-	| "anthropic-skills"
-	| "openai-skills"
-	| "pi-packages"
+	| "k-dense-writer"
 	| "skills-sh"
 	| "custom";
 
@@ -3239,6 +3510,10 @@ export interface SkillCatalogSourceInfo {
 	readonly license: string;
 	readonly kind: "agentskills" | "claude-marketplace" | "pi-packages" | "skills-sh";
 	readonly homepage: string;
+	readonly direction: string;
+	readonly tier?: "primary" | "fallback";
+	readonly rootPrefix?: string;
+	readonly archived?: boolean;
 }
 
 export interface RemoteSkillCatalogItem {
@@ -3377,6 +3652,9 @@ export interface DroneSourceLockV1 {
 	installedAt: string;
 	importedAt: string;
 	scannedAt: string;
+	updatedAt?: string;
+	lastCheckedAt?: string;
+	etag?: string;
 	hasScripts: boolean;
 	requiresScriptApproval: true;
 	license?: string;
@@ -3421,6 +3699,63 @@ export interface SkillTranslateResult {
 	readonly modelRef: string | null;
 	readonly error?: string;
 	readonly updatedSkills: readonly SkillCatalogEntry[];
+}
+
+export interface SkillsCheckUpdatesInput {
+	readonly force?: boolean;
+	readonly skillId?: string;
+	readonly repo?: string;
+}
+
+export interface SkillUpdateCheckItem {
+	readonly id: string;
+	readonly scope: "global" | "project";
+	readonly repo: string;
+	readonly currentCommit: string | null;
+	readonly latestCommit: string | null;
+	readonly updateAvailable: boolean;
+	readonly commitMessage?: string;
+	readonly error?: string;
+}
+
+export interface SkillsCheckUpdatesResult {
+	readonly checkedAt: string;
+	readonly rateLimited?: boolean;
+	readonly skills: readonly SkillUpdateCheckItem[];
+	readonly repos: readonly SkillRepoUpdateCheckItem[];
+}
+
+export interface SkillsUpdateInput {
+	readonly ids?: readonly string[];
+	readonly repo?: string;
+	readonly previewOnly?: boolean;
+	readonly targetCommit?: string;
+}
+
+export interface SkillUpdateDiffItem {
+	readonly id: string;
+	readonly repo: string;
+	readonly oldCommit: string | null;
+	readonly newCommit: string;
+	readonly filesAdded: number;
+	readonly filesModified: number;
+	readonly filesRemoved: number;
+	readonly newScripts: readonly InstallSkillScriptFile[];
+	readonly securityFindings: readonly InstallSkillFinding[];
+	readonly blocked: boolean;
+}
+
+export interface SkillsUpdateResult {
+	readonly previewOnly: boolean;
+	readonly diffs: readonly SkillUpdateDiffItem[];
+	readonly updated: readonly string[];
+	readonly skipped: readonly string[];
+	readonly failed: ReadonlyArray<{ readonly name: string; readonly error: string }>;
+}
+
+export interface NshSkillsRpcMethods {
+	"skills.checkUpdates": (input?: SkillsCheckUpdatesInput) => Promise<SkillsCheckUpdatesResult>;
+	"skills.update": (input?: SkillsUpdateInput) => Promise<SkillsUpdateResult>;
 }
 
 // --- types-telemetry.ts ---
@@ -4760,6 +5095,14 @@ export type ArtifactCommentAnchorKind =
 
 export type ArtifactCommentStatus = "draft" | "submitted" | "resolved" | "outdated";
 
+export interface ArtifactCommentDigest {
+	readonly sha256: string;
+	readonly bytes: number;
+	readonly imageWidth?: number;
+	readonly imageHeight?: number;
+	readonly capturedAt: number;
+}
+
 export interface ArtifactCommentAnchor {
 	readonly kind: ArtifactCommentAnchorKind;
 	readonly startLine?: number;
@@ -4772,6 +5115,7 @@ export interface ArtifactCommentAnchor {
 	readonly prefix?: string;
 	readonly suffix?: string;
 	readonly fileSha256?: string;
+	readonly artifactDigest?: ArtifactCommentDigest;
 	/** Normalized [0, 1] coordinates relative to natural image or rendered viewport */
 	readonly x?: number;
 	readonly y?: number;
@@ -4794,6 +5138,9 @@ export interface ArtifactComment {
 	readonly anchor: ArtifactCommentAnchor;
 	readonly body: string;
 	readonly status: ArtifactCommentStatus;
+	readonly outdatedReason?: "artifact_digest_changed" | "text_anchor_lost";
+	readonly outdatedDetectedSha256?: string;
+	readonly archivedHistory?: boolean;
 	readonly reanchored?: boolean;
 	readonly submittedMessageId?: string;
 	readonly createdAt: number;
@@ -4843,6 +5190,7 @@ export interface ArtifactCommentResolveInput {
 	readonly relativePath: string;
 	readonly id: string;
 	readonly resolved?: boolean;
+	readonly archiveHistory?: boolean;
 }
 
 export interface ArtifactCommentReanchorInput {
@@ -4853,6 +5201,7 @@ export interface ArtifactCommentReanchorInput {
 export interface ArtifactCommentReanchorResult {
 	readonly comments: readonly ArtifactComment[];
 	readonly fileSha256?: string;
+	readonly artifactDigest?: ArtifactCommentDigest;
 	readonly reanchoredCount: number;
 	readonly outdatedCount: number;
 }

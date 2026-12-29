@@ -3,7 +3,6 @@ import type { DroneClient, McpStatusSnapshot, ScopedIntegrationEntry } from "../
 import { language } from "../../i18n";
 import { V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
-import { ConnectorCatalogModal } from "./ConnectorCatalogModal";
 import { canMutateMcpServer } from "./mcp-edit-helpers";
 import { createMcpShelfActions, type McpConnectorItem } from "./mcp-shelf-actions";
 import { McpBuiltinBanner } from "./McpBuiltinBanner";
@@ -11,9 +10,10 @@ import { resolveServerEndpointSubtitle, resolveServerTransport } from "./McpServ
 import { McpServerEditModal } from "./McpServerEditModal";
 import { ResourceIndexRow } from "./ResourceIndexRow";
 import { ResourceMasterDetailShell, useSyncedSelection } from "./ResourceMasterDetailShell";
-import { ShelfListHeader } from "./ShelfListHeader";
 import { ResourceMcpInspector } from "./ResourceMcpInspector";
+import { ShelfListHeader } from "./ShelfListHeader";
 import { settingsT } from "./strings";
+import { bioT } from "./strings-biocontext";
 
 export interface ResourceMcpMasterDetailProps {
   readonly client: DroneClient;
@@ -25,21 +25,17 @@ export interface ResourceMcpMasterDetailProps {
   readonly addModalNonce: number;
   readonly onIntegrationsChange: (next: ScopedIntegrationEntry[]) => void;
   readonly onConnectorsChange: (next: McpConnectorItem[]) => void;
+  readonly onOpenDiscovery?: () => void;
   readonly activeProjectCwd?: string;
   readonly mcpStatus?: McpStatusSnapshot | null;
   readonly onMcpStatusChange?: (next: McpStatusSnapshot) => void;
-  readonly initialCatalogOpen?: boolean;
-  readonly initialCatalogConfirmId?: string;
 }
 
 /**
- * 资源库 › MCP (Plan A Master-Detail):
- * 36px compact server index + compact OAuth connector rows on the left;
- * right ~300px inspector holds endpoint KV, test strip, tools list & actions.
+ * 资源库 › MCP (Slim local shelf: Drone built-in + user connected/custom MCP servers only).
  */
 export function ResourceMcpMasterDetail(props: ResourceMcpMasterDetailProps) {
   const zh = () => language() === "zh";
-  const catalogOpen = signal(Boolean(props.initialCatalogOpen));
   const modalOpen = signal(false);
   const editingServer = signal<ScopedIntegrationEntry | null>(null);
   let lastNonce = props.addModalNonce;
@@ -125,15 +121,8 @@ export function ResourceMcpMasterDetail(props: ResourceMcpMasterDetailProps) {
           <View
             testID="settings-connector-oauth-prompt"
             style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              flexWrap: "wrap",
-              gap: 8,
-              paddingHorizontal: 12,
-              paddingVertical: 8,
-              borderRadius: RADIUS.overlay,
-              backgroundColor: palette().infoSurface,
+              flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap",
+              gap: 8, paddingHorizontal: 12, paddingVertical: 8, borderRadius: RADIUS.overlay, backgroundColor: palette().infoSurface,
             }}
           >
             <Text style={{ flex: 1, minWidth: 160, fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().ink }}>
@@ -150,7 +139,20 @@ export function ResourceMcpMasterDetail(props: ResourceMcpMasterDetailProps) {
           </View>
         </If>
       }
-      header={<ShelfListHeader testID="resources-mcp-header" label={zh() ? "MCP 服务器" : "MCP SERVERS"} count={servers().length} />}
+      header={
+        <ShelfListHeader
+          testID="resources-mcp-header"
+          label={zh() ? "MCP 服务器" : "MCP SERVERS"}
+          count={servers().length}
+          trailing={
+            props.onOpenDiscovery ? (
+              <V2Button testID="resources-mcp-go-discovery" variant="link" size="xs" onPress={() => props.onOpenDiscovery?.()}>
+                {bioT("goDiscoveryBioContextLink")}
+              </V2Button>
+            ) : undefined
+          }
+        />
+      }
       isEmpty={servers().length === 0}
       emptyText={settingsT("integrationsEmpty")}
       inspector={
@@ -165,97 +167,79 @@ export function ResourceMcpMasterDetail(props: ResourceMcpMasterDetailProps) {
         />
       }
       modals={
-        <>
-          <McpServerEditModal
-            client={props.client}
-            open={modalOpen()}
-            editing={editingServer()}
-            activeProjectCwd={props.activeProjectCwd}
-            projectTrusted={props.mcpStatus?.projectTrusted}
-            onClose={() => modalOpen.set(false)}
-            onSaved={(entry, created, reload) => a.recordServerSaved(entry, created, reload)}
-          />
-          <ConnectorCatalogModal
-            open={catalogOpen()}
-            client={props.client}
-            initialConfirmId={props.initialCatalogConfirmId}
-            onClose={() => catalogOpen.set(false)}
-            onInstalled={(item, result) => a.catalogInstalled(item, result)}
-          />
-        </>
+        <McpServerEditModal
+          client={props.client}
+          open={modalOpen()}
+          editing={editingServer()}
+          activeProjectCwd={props.activeProjectCwd}
+          projectTrusted={props.mcpStatus?.projectTrusted}
+          onClose={() => modalOpen.set(false)}
+          onSaved={(entry, created, reload) => a.recordServerSaved(entry, created, reload)}
+        />
       }
     >
+      <View style={{ gap: 2 }}>
+        <Each of={servers()} key={(s) => s.id}>
+          {(server) => {
+            const m = () => serverRowMeta(server());
+            return (
+              <ResourceIndexRow
+                testID={`settings-integration-row-${server().id}`}
+                selectTestID={`settings-mcp-select-${server().id}`}
+                name={server().name}
+                brief={resolveServerEndpointSubtitle(server())}
+                dotTone={serverDotTone(server())}
+                selected={selectedServerId() === server().id}
+                meta={m().text}
+                metaTone={m().tone}
+                switchChecked={server().enabled}
+                switchTestID={`settings-integration-switch-${server().id}`}
+                switchLabel={server().name}
+                onToggleSwitch={(checked) => void a.toggleServer(server(), checked)}
+                onSelect={() => selectedServerId.set(server().id)}
+              />
+            );
+          }}
+        </Each>
+      </View>
 
-          <View style={{ gap: 2 }}>
-            <Each of={servers()} key={(s) => s.id}>
-              {(server) => {
-                const m = () => serverRowMeta(server());
-                return (
-                  <ResourceIndexRow
-                    testID={`settings-integration-row-${server().id}`}
-                    selectTestID={`settings-mcp-select-${server().id}`}
-                    name={server().name}
-                    brief={resolveServerEndpointSubtitle(server())}
-                    dotTone={serverDotTone(server())}
-                    selected={selectedServerId() === server().id}
-                    meta={m().text}
-                    metaTone={m().tone}
-                    switchChecked={server().enabled}
-                    switchTestID={`settings-integration-switch-${server().id}`}
-                    switchLabel={server().name}
-                    onToggleSwitch={(checked) => void a.toggleServer(server(), checked)}
-                    onSelect={() => selectedServerId.set(server().id)}
-                  />
-                );
-              }}
-            </Each>
-          </View>
-
-          <View testID="settings-tab-connections" style={{ paddingTop: 4, gap: 2 }}>
-            <ShelfListHeader
-              testID="resources-mcp-connectors-header"
-              label={zh() ? "连接器" : "CONNECTORS"}
-              count={connectors().length}
-              topGap={true}
-              trailing={
-                <V2Button testID="settings-connectors-discover-btn" variant="ghost" size="xs" onPress={() => catalogOpen.set(true)}>
-                  {settingsT("connectorDiscoverBtn")}
-                </V2Button>
-              }
-            />
-            <If when={connectors().length === 0}>
-              <Text style={{ paddingHorizontal: 10, paddingVertical: 8, fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
-                {settingsT("connectorsEmpty")}
-              </Text>
-            </If>
-            <Each of={connectors()} key={(c) => c.id}>
-              {(conn) => (
-                <View
-                  testID={`settings-connector-row-${conn().id}`}
-                  style={{ height: 36, paddingHorizontal: 10, borderRadius: RADIUS.control, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}
-                >
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
-                    <View style={{ width: 6, height: 6, borderRadius: RADIUS.pill, backgroundColor: conn().connected ? palette().ok : palette().idle, flexShrink: 0 }} />
-                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
-                      {conn().name}
-                    </Text>
-                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, flexShrink: 0 }}>
-                      {conn().connected ? settingsT("connectorConnected") : settingsT("authDisconnected")}
-                    </Text>
-                  </View>
-                  <V2Button
-                    testID={`settings-connector-auth-${conn().id}`}
-                    variant={conn().connected ? "ghost" : "secondary"}
-                    size="xs"
-                    disabled={a.authConnectorId() === conn().id}
-                    onPress={() => void a.authorizeConnector(conn())}
-                  >
-                    {conn().connected ? settingsT("providerRelogin") : settingsT("connectorConnect")}
-                  </V2Button>
+      <If when={connectors().length > 0}>
+        <View testID="settings-tab-connections" style={{ paddingTop: 4, gap: 2 }}>
+          <ShelfListHeader
+            testID="resources-mcp-connectors-header"
+            label={zh() ? "已配置连接器" : "CONFIGURED CONNECTORS"}
+            count={connectors().length}
+            topGap={true}
+          />
+          <Each of={connectors()} key={(c) => c.id}>
+            {(conn) => (
+              <View
+                testID={`settings-connector-row-${conn().id}`}
+                style={{ height: 36, paddingHorizontal: 10, borderRadius: RADIUS.control, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
+                  <View style={{ width: 6, height: 6, borderRadius: RADIUS.pill, backgroundColor: conn().connected ? palette().ok : palette().idle, flexShrink: 0 }} />
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                    {conn().name}
+                  </Text>
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, flexShrink: 0 }}>
+                    {conn().connected ? settingsT("connectorConnected") : settingsT("authDisconnected")}
+                  </Text>
                 </View>
-              )}
-            </Each>
-          </View>
+                <V2Button
+                  testID={`settings-connector-auth-${conn().id}`}
+                  variant={conn().connected ? "ghost" : "secondary"}
+                  size="xs"
+                  disabled={a.authConnectorId() === conn().id}
+                  onPress={() => void a.authorizeConnector(conn())}
+                >
+                  {conn().connected ? settingsT("providerRelogin") : settingsT("connectorConnect")}
+                </V2Button>
+              </View>
+            )}
+          </Each>
+        </View>
+      </If>
     </ResourceMasterDetailShell>
   );
 }

@@ -1,19 +1,27 @@
 import { cleanup, effect, Text, untracked, View } from "nsh";
 import { EditorialModal, InlineBanner, V2Button } from "../../../primitives";
 import { palette, SPACE } from "../../../theme";
-import { pendingPluginTarget } from "../resource-route";
+import { pendingDiscoverySection, pendingPluginTarget } from "../resource-route";
 import { UnifiedAccountsView } from "./Accounts";
 import { DiscoveryGrid } from "./DiscoveryGrid";
 import { HubHeader } from "./HubHeader";
 import { grow, note, stats, type } from "./HubParts";
 import { ImportPluginModal } from "./ImportPluginModal";
 import { InstalledSplit } from "./InstalledSplit";
+import { PluginUpdatePreviewModal } from "./PluginUpdatePreviewModal";
 import { copy, local } from "./strings-plugins";
 import type { HubView, PluginHubDataSource } from "./types";
 import { usePluginHubState, type Hub } from "./use-plugin-hub-state";
 
 export function ResourceHubScreen(props: { hub?: Hub; initialHubView?: HubView; source?: PluginHubDataSource }) {
   const hub = props.hub ?? usePluginHubState(props.initialHubView, props.source);
+  effect(() => {
+    const nextSection = pendingDiscoverySection();
+    if (!nextSection) return;
+    pendingDiscoverySection.set(null);
+    hub.discoverySection.set(nextSection);
+    if (hub.view() !== "discover") hub.go("discover");
+  });
   effect(() => {
     const target = pendingPluginTarget();
     if (!target) return;
@@ -73,6 +81,7 @@ export function ResourceHubScreen(props: { hub?: Hub; initialHubView?: HubView; 
     <If when={hub.view() === "installed"}><InstalledSplit hub={hub} /></If>
     <If when={hub.view() === "accounts"}><UnifiedAccountsView hub={hub} /></If>
     <ImportPluginModal hub={hub} />
+    <PluginUpdatePreviewModal hub={hub} />
     <EditorialModal
       open={Boolean(hub.uninstallTarget())}
       size="sm"

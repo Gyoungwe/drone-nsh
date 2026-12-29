@@ -85,10 +85,14 @@ export function ResourceSkillInspector(props: ResourceSkillInspectorProps) {
           const origin = () => skillOrigin(sk(), removable());
           const repo = () => normalizeSkillRepo(sk().repo);
           const repoUrl = () => resolveSkillRepoUrl(repo());
+          const hasUpdateBadge = () => {
+            const info = a.skillUpdateInfo?.(sk().id);
+            return info ? Boolean(info.updateAvailable) : Boolean(sk().updatable);
+          };
           const meta = () => [
             { text: skillOriginLabel(origin(), sk().source, zh()), tone: sk().source === "project" ? "accent" as const : "default" as const },
             ...(sk().version ? [{ text: `v${sk().version}` }] : []),
-            ...(sk().updatable ? [{ text: zh() ? "有更新" : "Update", tone: "warn" as const }] : []),
+            ...(hasUpdateBadge() ? [{ text: zh() ? "有更新" : "Update", tone: "warn" as const }] : []),
           ];
           return (
             <>
@@ -135,26 +139,32 @@ export function ResourceSkillInspector(props: ResourceSkillInspectorProps) {
               </If>
 
               <InspectorActionsFooter>
-                <If when={Boolean(sk().updatable)}>
+                <If when={Boolean(sk().updatable || a.skillUpdateInfo?.(sk().id)?.updateAvailable)}>
                   <V2Button
                     testID={`settings-skill-update-${sk().id}`}
                     variant="primary"
                     size="xs"
                     busy={a.updatingSkillId() === sk().id}
                     disabled={a.updatingSkillId() === sk().id}
-                    onPress={() => void a.updateSkill(sk())}
+                    onPress={() => {
+                      if (props.client.settings.updateSkills) void a.previewSkillUpdate({ ids: [sk().id] });
+                      else void a.updateSkill(sk());
+                    }}
                   >
                     {a.updatingSkillId() === sk().id ? settingsT("updatingButton") : settingsT("updateButton")}
                   </V2Button>
                 </If>
-                <If when={Boolean(props.client.settings.updateSkillRepo && repoUrl())}>
+                <If when={Boolean((props.client.settings.updateSkills || props.client.settings.updateSkillRepo) && repoUrl())}>
                   <V2Button
                     testID={`settings-repo-update-${repo()}`}
                     variant={props.repoUpdate?.updateAvailable ? "primary" : "secondary"}
                     size="xs"
                     busy={a.updatingRepo() === repo()}
                     disabled={Boolean(a.updatingRepo())}
-                    onPress={() => void a.updateRepo(repo())}
+                    onPress={() => {
+                      if (props.client.settings.updateSkills) void a.previewSkillUpdate({ repo: repo() });
+                      else void a.updateRepo(repo());
+                    }}
                   >
                     {a.updatingRepo() === repo() ? settingsT("updatingButton") : (zh() ? "更新仓库" : "Update repo")}
                   </V2Button>

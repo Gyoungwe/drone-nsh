@@ -1,6 +1,8 @@
 import { signal, windowSize } from "nsh";
 import { resolveWindowSizeClass, SPACE } from "../../../theme";
+import type { DiscoverySection } from "../resource-route";
 import { EMPTY_HUB_STATE } from "./rpc-hub-mappers";
+import { copy } from "./strings-plugins";
 import type {
   ConnectAccountInput,
   ConnectAccountOutcome,
@@ -53,6 +55,7 @@ export function usePluginHubState(
   const split = () => size() >= 256 + 480;
   const inset = () => compact() ? SPACE.md : split() ? SPACE.xl : SPACE.lg;
   const query = signal("");
+  const discoverySection = signal<DiscoverySection>("all");
   const category = signal("");
   const free = signal(false);
   const interactive = signal(false);
@@ -63,6 +66,7 @@ export function usePluginHubState(
   const importMode = signal<"github" | "local" | null>(null);
   const notice = signal<string | null>(null);
   const uninstallTarget = signal<SciencePackDetail | null>(null);
+  const updatePreviewTarget = signal<SciencePackDetail | null>(null);
   const installed = () => data().packs.filter(p => p.installed);
   const matches = (p: SciencePackDetail) => [
     ...p.name, ...p.category, ...p.description, p.sources, ...p.commands.flatMap(c => [c.name, ...c.task]),
@@ -102,6 +106,7 @@ export function usePluginHubState(
     menu.set(null);
     importMode.set(null);
     uninstallTarget.set(null);
+    updatePreviewTarget.set(null);
     notice.set(null);
     query.set("");
     detail.set(false);
@@ -162,12 +167,45 @@ export function usePluginHubState(
   };
   const projectName = () => launchOptions?.activeProjectName?.();
   const projectKey = () => launchOptions?.activeProjectKey?.() ?? "";
+  const updates = () => source.updates?.() ?? {};
+  const checkingUpdates = () => source.checkingUpdates?.() ?? false;
+  const updateInfoFor = (pack: SciencePackDetail) =>
+    updates()[pack.id] ?? (pack.pluginKey ? updates()[pack.pluginKey] : undefined);
+  const availableUpdateCount = () =>
+    installed().filter((p) => Boolean(updateInfoFor(p)?.updateAvailable)).length;
+  const checkUpdates = async (force = true) => {
+    if (!source.checkUpdates) return;
+    notice.set(null);
+    try {
+      const res = await source.checkUpdates(force);
+      if (!res) return;
+      if (res.rateLimited) {
+        notice.set(copy("updateRateLimited"));
+        return;
+      }
+      const count = res.items.filter((i) => i.updateAvailable).length;
+      if (count > 0) {
+        notice.set(`${copy("updateFoundCountPrefix")}${count}`);
+        return;
+      }
+      const failed = res.items.find((i) => Boolean(i.error));
+      notice.set(failed?.error ? `${copy("updateCheckFailed")} ${failed.error}` : copy("updateUpToDate"));
+    } catch {
+      notice.set(copy("updateCheckFailed"));
+    }
+  };
   return {
-    data, view, width, size, compact, split, inset, query, category, free, interactive, selected,
-    detail, tab, menu, importMode, notice, uninstallTarget, loading, error, errorTitle, isBusy,
+    data, view, width, size, compact, split, inset, query, discoverySection, category, free, interactive, selected,
+    detail, tab, menu, importMode, notice, uninstallTarget, updatePreviewTarget, loading, error, errorTitle, isBusy,
     disconnected, refresh, projectName, projectKey,
+    updates, checkingUpdates, updateInfoFor, availableUpdateCount, checkUpdates,
     installed, results, index, current, grant, paused, missingRequiredAccount, go, open, act, connectAccount, launch, openView,
     requestUninstall, confirmUninstall,
+    client: source.client,
+    activeProjectCwd: source.activeProjectCwd,
+    canCheckUpdates: Boolean(source.checkUpdates),
+    previewUpdate: source.previewUpdate,
+    applyUpdate: source.applyUpdate,
     disconnect: source.disconnect,
     readSkillDoc: source.readSkillDoc,
     previewImport: source.previewImport,

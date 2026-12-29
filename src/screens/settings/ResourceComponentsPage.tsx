@@ -21,8 +21,9 @@ import { ResourceLibraryHeader } from "./ResourceLibraryHeader";
 import { ResourceMcpMasterDetail } from "./ResourceMcpMasterDetail";
 import { ResourceSkillMasterDetail } from "./ResourceSkillMasterDetail";
 
-import { pendingPluginTarget, resourceLibraryTab, RESOURCE_NARROW_BREAKPOINT, type ResourceLibraryScreenProps, type ResourceLibraryTab } from "./resource-route";
+import { pendingPluginTarget, requestOpenDiscoverySection, resourceLibraryTab, RESOURCE_NARROW_BREAKPOINT, type ResourceLibraryScreenProps, type ResourceLibraryTab } from "./resource-route";
 import { copy } from "./plugins/strings-plugins";
+import { SkillCatalogModal } from "./SkillCatalogModal";
 
 export function ResourceComponentsPage(props: ResourceLibraryScreenProps & { onBack: () => void }) {
   const zh = () => language() === "zh";
@@ -179,10 +180,16 @@ export function ResourceComponentsPage(props: ResourceLibraryScreenProps & { onB
     props.onTabChange?.(next);
   };
 
+  const goDiscovery = (section: "skills" | "biocontext") => {
+    requestOpenDiscoverySection(section);
+    props.onBack();
+  };
+
   const handlePrimaryAction = () => {
     switch (resourceLibraryTab()) {
       case "skill":
-        skillCatalogOpen.set(true);
+        if (props.client.plugins && !props.initialSkillCatalogOpen) goDiscovery("skills");
+        else skillCatalogOpen.set(true);
         break;
       case "mcp":
         mcpAddNonce.update((n) => n + 1);
@@ -238,14 +245,22 @@ export function ResourceComponentsPage(props: ResourceLibraryScreenProps & { onB
             searchQuery={searchQuery()}
             onlyActive={onlyActive()}
             narrow={isNarrow()}
-            catalogOpen={skillCatalogOpen()}
-            onCatalogOpenChange={(open) => skillCatalogOpen.set(open)}
             onSkillsChange={(next) => skills.set(next)}
+            onOpenDiscovery={() => goDiscovery("skills")}
             onPreviewSkill={props.onPreviewSkill}
             onOpenUsageStats={props.onOpenUsageStats}
             activeProjectCwd={props.activeProjectCwd}
             initialExpandedRepos={props.initialSkillsExpandedRepos}
-            initialCatalogPreviewSpec={props.initialSkillCatalogPreviewSpec}
+          />
+          <SkillCatalogModal
+            open={skillCatalogOpen()}
+            client={props.client}
+            activeProjectCwd={props.activeProjectCwd}
+            initialPreviewSpec={props.initialSkillCatalogPreviewSpec}
+            onClose={() => skillCatalogOpen.set(false)}
+            onInstalled={async () => {
+              try { skills.set(await props.client.settings.listSkills(cwd())); } catch { /* keep current */ }
+            }}
           />
         </If>
         <If when={resourceLibraryTab() === "mcp"}>
@@ -259,11 +274,10 @@ export function ResourceComponentsPage(props: ResourceLibraryScreenProps & { onB
             addModalNonce={mcpAddNonce()}
             onIntegrationsChange={(next) => integrations.set(next)}
             onConnectorsChange={(next) => connectors.set(next)}
+            onOpenDiscovery={() => goDiscovery("biocontext")}
             activeProjectCwd={cwd()}
             mcpStatus={mcpStatus()}
             onMcpStatusChange={(next) => mcpStatus.set(next)}
-            initialCatalogOpen={props.initialConnectorCatalogOpen}
-            initialCatalogConfirmId={props.initialConnectorCatalogConfirmId}
           />
         </If>
         <If when={resourceLibraryTab() === "extensions"}>

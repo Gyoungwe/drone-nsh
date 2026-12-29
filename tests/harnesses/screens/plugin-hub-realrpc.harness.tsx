@@ -1,5 +1,13 @@
-import { mount } from "nsh";
+import { host, mount } from "nsh";
 import type { DroneClient, DroneEvent } from "../../../src/client";
+import {
+  MOCK_BIOCONTEXT_DIRECTIONS,
+  MOCK_BIOCONTEXT_ITEMS,
+  MOCK_BIOCONTEXT_RUNTIME,
+  MOCK_BIOCONTEXT_TOOLS_BY_ID,
+} from "../../mocks/mock-biocontext-catalog";
+import { MOCK_SKILL_CATALOG_BLUEPRINTS, MOCK_SKILL_CATALOG_SOURCES } from "../../mocks/mock-skill-catalog";
+import { INITIAL_INTEGRATIONS, INITIAL_SKILLS } from "../../mocks/mock-fixtures";
 import type {
   AccountSummaryDto,
   GrantSummaryDto,
@@ -10,8 +18,9 @@ import type {
   PluginsCatalogResult,
   PluginsListResult,
 } from "../../../src/client/protocol.generated";
-import { ResourceLibraryScreen } from "../../../src/screens/settings/ResourceLibraryScreen";
+import { ResourceLibraryScreen, requestOpenDiscoverySection, resourceLibraryTab } from "../../../src/screens/settings/ResourceLibraryScreen";
 import { setDroneThemePreset } from "../../../src/theme";
+import { applyHarnessTheme } from "../shared/dark-palette";
 
 const listeners = new Set<(e: DroneEvent) => void>();
 
@@ -137,6 +146,10 @@ let grants: GrantSummaryDto[] = [
 ];
 
 const installedSet = new Set(["builtin:literature", "builtin:genomics"]);
+const installedBioContext = new Set<string>();
+const skillsState = INITIAL_SKILLS.map((s) => ({ ...s }));
+const integrationsState = INITIAL_INTEGRATIONS.map((i) => ({ ...i }));
+let pluginUpdateAvailable = true;
 
 function buildDetail(pluginKey: string): PluginDetailDto {
   if (pluginKey === "builtin:genomics") {
@@ -291,6 +304,35 @@ const rpcClient = {
       viewIds: ["citations"],
     }),
     install: async () => ({ ok: true as const, installId: "inst-gh-1", pluginKey: "builtin:literature", revision: "r2", registryRevision: 2, summary: {} as never }),
+    checkUpdates: async () => ({
+      checkedAt: "2026-12-29T11:00:00.000Z",
+      rateLimited: Boolean((host.params as { rateLimited?: boolean } | undefined)?.rateLimited),
+      items: [
+        {
+          installId: "inst-literature",
+          pluginKey: "builtin:literature",
+          repo: "google-deepmind/science-skills",
+          currentCommit: "370f8f33aa11223344556677889900aabbccddee",
+          latestCommit: pluginUpdateAvailable ? "91e4c8d2ff00112233445566778899aabbccddee" : "370f8f33aa11223344556677889900aabbccddee",
+          updateAvailable: pluginUpdateAvailable,
+          commitMessage: "feat(literature): add CrossRef retry & Europe PMC XML parser fixes",
+        },
+      ],
+    }),
+    update: async () => {
+      pluginUpdateAvailable = false;
+      return {
+        ok: true as const,
+        installId: "inst-literature",
+        pluginKey: "builtin:literature",
+        revision: "91e4c8d2ff00",
+        registryRevision: 4,
+        previousCommit: "370f8f33aa11223344556677889900aabbccddee",
+        newCommit: "91e4c8d2ff00112233445566778899aabbccddee",
+        driftedGrantsFrozen: 1,
+        summary: {} as never,
+      };
+    },
     remove: async (input: { installId: string }) => {
       for (const p of catalogPacks) if (p.installId === input.installId) installedSet.delete(p.pluginKey);
       return { ok: true as const, installId: input.installId, removedComponents: [], retainedSharedComponents: [], registryRevision: 3 };
@@ -333,8 +375,81 @@ const rpcClient = {
     sidecarAction: async () => ({ ok: true }),
   },
   settings: {
-    listIntegrations: async () => [],
+    listSkills: async () => [...skillsState],
+    listIntegrations: async () => [...integrationsState],
+    listConnectors: async () => [],
     refreshMcpServer: async () => ({}) as never,
+    browseSkillCatalog: async (params?: { source?: string; query?: string }) => {
+      const src = params?.source?.trim() || "k-dense-scientific";
+      const q = params?.query?.trim().toLowerCase() ?? "";
+      const items = MOCK_SKILL_CATALOG_BLUEPRINTS
+        .filter((b) => src === "all" || b.item.sourceId === src)
+        .filter((b) => !q || `${b.item.name} ${b.item.description}`.toLowerCase().includes(q))
+        .map((b) => ({ ...b.item, installed: false, installedScope: null }));
+      return { sources: MOCK_SKILL_CATALOG_SOURCES, activeSource: src, items, totalCount: items.length, cached: true, warning: null };
+    },
+    installSkill: async (params: { source: string; slug?: string; previewOnly?: boolean }) => ({
+      ok: true, previewOnly: Boolean(params.previewOnly), blocked: false,
+      slug: params.slug ?? "bulk-rnaseq", name: params.slug ?? "bulk-rnaseq", scope: "global" as const,
+      targetPath: "~/.pi/agent/skills/bulk-rnaseq", sourceUrl: params.source, sourceRepo: "K-Dense-AI/scientific-agent-skills",
+      commitSha: "9f3c2a1b8e4d07c5a1b2c3d4e5f6a7b8c9d0e1f2", license: "MIT", fileCount: 3, totalBytes: 8400,
+      hasScripts: false, requiresScriptApproval: false as const, scriptsReview: [], securityFindings: [], skippedUnsupported: [],
+      installedSkill: null,
+    }),
+    browseBioContextCatalog: async (params?: { direction?: string; query?: string; cloudOnly?: boolean; refresh?: boolean }) => {
+      const missingRuntime = Boolean((host.params as { missingRuntime?: boolean } | undefined)?.missingRuntime);
+      const q = params?.query?.trim().toLowerCase() ?? "";
+      const all = MOCK_BIOCONTEXT_ITEMS.map((it) => ({
+        ...it,
+        installed: installedBioContext.has(it.serverName),
+        installedServerName: installedBioContext.has(it.serverName) ? it.serverName : null,
+      }));
+      const filtered = all.filter((it) => {
+        if (params?.direction && params.direction !== "all" && it.direction !== params.direction) return false;
+        if (params?.cloudOnly && it.installMode !== "cloud-https") return false;
+        if (!q) return true;
+        return `${it.name} ${it.serverName} ${it.description} ${it.license}`.toLowerCase().includes(q);
+      });
+      return {
+        items: filtered, directions: MOCK_BIOCONTEXT_DIRECTIONS, totalCount: all.length,
+        installableCount: all.filter((i) => i.installability === "installable").length,
+        cloudCount: all.filter((i) => i.installMode === "cloud-https").length,
+        cached: !params?.refresh, offlineFallback: false, fetchedAt: "2026-12-29T10:30:00.000Z", warning: null,
+        runtimeAvailability: missingRuntime ? { uvx: false, uv: false, npx: false } : MOCK_BIOCONTEXT_RUNTIME,
+      };
+    },
+    getBioContextServerTools: async (params: { id: string } | string) => {
+      const id = typeof params === "string" ? params : params.id;
+      const item = MOCK_BIOCONTEXT_ITEMS.find((i) => i.id === id || i.serverName === id);
+      const tools = MOCK_BIOCONTEXT_TOOLS_BY_ID[item?.id ?? id] ?? [];
+      return { id: item?.id ?? id, toolCount: item?.toolCount ?? tools.length, tools, truncated: (item?.toolCount ?? 0) > tools.length };
+    },
+    installCatalogConnector: async (params: { name: string; exposure?: "deferred" | "codemode" }) => {
+      installedBioContext.add(params.name);
+      return {
+        ok: true as const, serverName: params.name, exposure: params.exposure ?? "deferred",
+        entry: { id: `mcp-${params.name}`, kind: "mcp" as const, name: params.name, detail: "https", enabled: true },
+      };
+    },
+    checkSkillUpdates: async () => ({
+      checkedAt: "2026-12-29T11:05:00.000Z",
+      rateLimited: false,
+      skills: skillsState.filter((s) => s.updatable).map((s) => ({
+        id: s.id, scope: "global" as const, repo: s.repo,
+        currentCommit: "7c9e2b4a11223344", latestCommit: "9f3d1c8b99887766", updateAvailable: true,
+      })),
+      repos: [{ repo: "Gyoungwe/drone-plugins", installedCommit: "7c9e2b4a", latestCommit: "9f3d1c8b", updateAvailable: true, skillNames: ["scvi-batch-qc"] }],
+    }),
+    updateSkills: async (input?: { ids?: readonly string[]; previewOnly?: boolean }) => ({
+      previewOnly: Boolean(input?.previewOnly),
+      diffs: [{
+        id: input?.ids?.[0] ?? "skill-drone-scvi-qc", repo: "Gyoungwe/drone-plugins",
+        oldCommit: "7c9e2b4a11223344", newCommit: "9f3d1c8b99887766",
+        filesAdded: 1, filesModified: 2, filesRemoved: 0, newScripts: [], securityFindings: [], blocked: false,
+      }],
+      updated: input?.previewOnly ? [] : [input?.ids?.[0] ?? "skill-drone-scvi-qc"],
+      skipped: [], failed: [],
+    }),
   },
   workspace: {
     pickProjectFolder: async () => "/Users/researcher/plugins/deepmind-science-skills",
@@ -347,12 +462,22 @@ const rpcClient = {
   },
 } as unknown as DroneClient;
 
-const initialTheme = (globalThis as { __DRONE_TEST_THEME__?: string }).__DRONE_TEST_THEME__;
-if (initialTheme === "light-glass") setDroneThemePreset("light-glass");
-else setDroneThemePreset("warm-alabaster");
+const harnessParams = (host.params ?? {}) as {
+  theme?: "light" | "dark" | "light-glass";
+  initialHubView?: "discover" | "installed" | "accounts" | "components";
+  initialDiscoverySection?: "all" | "packs" | "skills" | "biocontext";
+  initialShelf?: "skill" | "mcp" | "extensions" | "acp";
+};
+const initialTheme = harnessParams.theme ?? (globalThis as { __DRONE_TEST_THEME__?: string }).__DRONE_TEST_THEME__;
+if (initialTheme === "light-glass") { setDroneThemePreset("light-glass"); applyHarnessTheme("light"); }
+else if (initialTheme === "dark") { setDroneThemePreset("warm-alabaster"); applyHarnessTheme("dark"); }
+else { setDroneThemePreset("warm-alabaster"); applyHarnessTheme("light"); }
+if (harnessParams.initialDiscoverySection) requestOpenDiscoverySection(harnessParams.initialDiscoverySection);
+if (harnessParams.initialShelf) resourceLibraryTab.set(harnessParams.initialShelf);
 
 mount(() =>
   ResourceLibraryScreen({
+    initialHubView: harnessParams.initialHubView,
     client: rpcClient,
     connectionState: "connected",
     activeProjectCwd: "/Users/researcher/single-cell-atlas",

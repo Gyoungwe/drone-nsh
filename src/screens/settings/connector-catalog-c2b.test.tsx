@@ -207,15 +207,15 @@ test("C2b-connector-catalog: mock-driver & RustPipeDriver align with browse/inst
   ]);
 });
 
-test("C2b-connector-catalog UI: 3-source browse, 5 security badges, deferred/codemode only, Zotero envHints, BioMCP/ToolUniverse install & OAuth quick-auth", async () => {
-  const app = await open("../../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", {
+test("C2b-connector-catalog UI: slim MCP shelf + ConnectorCatalogModal 3-source browse, 5 security badges & deferred/codemode install", async () => {
+  const app = await open("../../../tests/harnesses/screens/settings/__connector_catalog_modal_harness__.tsx", {
     width: 1440,
     height: 900,
     platform: "macos",
-    host: { params: { initialTab: "mcp" } },
   });
 
   await app.waitFor("id:settings-tab-mcp");
+  await app.waitFor("id:resources-mcp-go-discovery");
   await app.waitFor("id:settings-connectors-discover-btn");
 
   // Open Discover Research Connectors modal
@@ -286,7 +286,6 @@ test("C2b-connector-catalog UI: 3-source browse, 5 security badges, deferred/cod
   await app.type("id:connector-confirm-env-ZOTERO_API_KEY", "zot-demo-key");
   await app.type("id:connector-confirm-env-ZOTERO_LIBRARY_ID", "987654");
   await app.press("id:connector-confirm-submit-btn");
-  await app.waitFor("id:settings-integrations-notice");
   await app.waitFor("id:settings-integration-row-mcp-zotero-mcp");
 
   // Re-open catalog -> clear search -> verify Benchling placeholder URL validation blocks submit
@@ -316,19 +315,12 @@ test("C2b-connector-catalog UI: 3-source browse, 5 security badges, deferred/cod
   await app.press("id:connector-confirm-submit-btn");
   await app.waitFor("id:settings-integration-row-mcp-tooluniverse");
 
-  // Re-open catalog -> install BioRender (OAuth) -> triggers one-click OAuth loopback authorize prompt
+  // Re-open catalog -> install BioRender (OAuth)
   await app.press("id:settings-connectors-discover-btn");
   await app.waitFor("id:connector-catalog-modal");
   await app.waitFor("id:connector-catalog-card-biorender");
   await app.press("id:connector-catalog-install-btn-biorender");
   await app.waitFor("id:connector-confirm-oauth-hint");
   await app.press("id:connector-confirm-submit-btn");
-  await app.waitFor("id:settings-connector-oauth-prompt");
-  await app.waitFor("id:settings-connector-oauth-quick-btn");
-
-  // Click one-click OAuth quick-authorize button
-  await app.press("id:settings-connector-oauth-quick-btn");
-  await app.waitFor("id:settings-integrations-notice");
-  expect(app.shows("id:settings-connector-oauth-prompt")).toBe(false);
-  expect(app.texts().join("\n")).toContain("OAuth 2.1");
+  await app.waitFor("id:settings-integration-row-mcp-biorender");
 });

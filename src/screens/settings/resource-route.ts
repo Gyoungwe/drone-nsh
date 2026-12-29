@@ -13,6 +13,11 @@ export const RESOURCE_NARROW_BREAKPOINT = 480 + 300;
 /** Which shelf the 资源库 shows; old settings entry points (`skills`, `mcp`…) land here too. */
 const shelf = signal<ResourceLibraryTab>("skill");
 export const pendingShelf = signal(false);
+export type DiscoverySection = "all" | "packs" | "skills" | "biocontext";
+export const pendingDiscoverySection = signal<DiscoverySection | null>(null);
+export function requestOpenDiscoverySection(section: DiscoverySection) {
+  pendingDiscoverySection.set(section);
+}
 export interface PendingPluginTarget {
   readonly pluginKey: string;
   readonly tab?: DetailTab;
