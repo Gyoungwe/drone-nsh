@@ -9,6 +9,7 @@ import type { MentionReference } from "../../app/use-global-asset-index";
 import type { ArtifactCommentRef, ChatMessage, ContextUsageSnapshot, SessionSummary, SlashCommandInfo, SubagentHandoffSnapshot } from "../../client";
 import { DEFAULT_CONTEXT_WINDOW, resolveModelContextWindow, withContextWindow } from "../../client/model-options";
 import type { AttachmentChipItem } from "./ConversationComposer";
+import { setSessionStoppingState } from "./abort-suppression";
 import { type ConversationScreenProps, isActiveHandoff } from "./conversation-screen-types";
 import { useFiles } from "./files";
 import type { PendingQueueItem } from "./PendingQueueBar";
@@ -33,6 +34,7 @@ export function createConversationState(props: ConversationScreenProps) {
     ratio: 0,
   });
   const running = signal(false);
+  const stopping = signal(false);
   const streamingMessageId = signal<string | null>(null);
   const activeStage = signal<StageSnapshot | null>(null);
   const reviews = createReviews();
@@ -61,6 +63,7 @@ export function createConversationState(props: ConversationScreenProps) {
     const sid = props.sessionId;
     return props.client.events.subscribe((event) => {
       if (event.type === "stream_delta" && event.sessionId === sid) return;
+      if (rt.suppressUntilNextPrompt) return;
       if (event.type === "connection_state" || !("sessionId" in event) || event.sessionId === sid) {
         activeBatcher?.flushNow();
       }
@@ -74,6 +77,7 @@ export function createConversationState(props: ConversationScreenProps) {
     maxBatchSize: 0,
     pendingBuffers: 0,
   });
+  let pendingConnectStage = false;
   const rt = {
     lastQuoteSeq: 0,
     lastDirectCommentSeq: 0,
@@ -90,11 +94,36 @@ export function createConversationState(props: ConversationScreenProps) {
       if (props.flushIntervalMs === undefined) value?.useFrames();
     },
     stageStartedAt: null as number | null,
-    pendingConnectStage: false,
+    get pendingConnectStage() {
+      return pendingConnectStage;
+    },
+    set pendingConnectStage(value: boolean) {
+      pendingConnectStage = value;
+      if (value) {
+        rt.suppressUntilNextPrompt = false;
+        rt.clearAbortTimers();
+        stopping.set(false);
+        setSessionStoppingState(props.sessionId, null);
+      }
+    },
     lastSentPrompt: null as { text: string; attachments: readonly AttachmentChipItem[]; commentRefs?: readonly ArtifactCommentRef[] } | null,
     suppressAutoDequeue: false,
     streamTerminated: false,
     terminatedMessageId: null as string | null,
+    abortGeneration: 0,
+    suppressUntilNextPrompt: false,
+    abortForceTimer: null as ReturnType<typeof setTimeout> | null,
+    cancelAbortSettle: null as (() => void) | null,
+    clearAbortTimers() {
+      if (rt.abortForceTimer !== null) {
+        clearTimeout(rt.abortForceTimer);
+        rt.abortForceTimer = null;
+      }
+      if (rt.cancelAbortSettle) {
+        rt.cancelAbortSettle();
+        rt.cancelAbortSettle = null;
+      }
+    },
     turnGen: 0,
     copyResetTimer: null as ReturnType<typeof setTimeout> | null,
     queueSeq: 0,
@@ -225,7 +254,7 @@ export function createConversationState(props: ConversationScreenProps) {
     });
   };
 
-  return { sessionMeta, messages, initialMaxTokens, contextUsage, running, streamingMessageId, activeStage, reviews, draft, mentions, stagedCommentRefs, slashCommands, thinking, modelChoice, pendingQueue, queueLimitNotice, errorMessage, files, attachments, awayFromBottom, failedPrompt, copiedMessageId, stressBadge, activeChildren, visibleMessages, activeSubagent, batchMetrics, rt, resolveActiveModelRef, resolveFallbackContextWindow, normalizeUsage, handleModelChange, notifyMetrics };
+  return { sessionMeta, messages, initialMaxTokens, contextUsage, running, stopping, streamingMessageId, activeStage, reviews, draft, mentions, stagedCommentRefs, slashCommands, thinking, modelChoice, pendingQueue, queueLimitNotice, errorMessage, files, attachments, awayFromBottom, failedPrompt, copiedMessageId, stressBadge, activeChildren, visibleMessages, activeSubagent, batchMetrics, rt, resolveActiveModelRef, resolveFallbackContextWindow, normalizeUsage, handleModelChange, notifyMetrics };
 }
 
 export type ConversationState = ReturnType<typeof createConversationState>;

@@ -3,6 +3,7 @@ import { buildOptimisticMessages, isOptimisticSessionId } from "../../app/optimi
 import { getSessionMessageLru, mergeSessionMessages } from "../../app/session-message-lru";
 import { isPluginsChangedEvent, type ChatMessage, type DroneEvent } from "../../client";
 import { actionError, taskLabel } from "../../i18n/feedback";
+import { scheduleOncePerFrame, setSessionStoppingState, shouldSuppressStreamDelta, shouldSuppressToolStage } from "./abort-suppression";
 import type { ConversationState } from "./conversation-state";
 import type { TurnActions } from "./conversation-turn-actions";
 import type { ConversationScreenProps } from "./conversation-screen-types";
@@ -14,7 +15,7 @@ import { hydrateChild, updateChildren, upsertHandoff, upsertTrace } from "./turn
 
 /** Session lifecycle effects: load + subscribe per session, optimistic placeholder rows, slash commands. */
 export function useConversationSession(props: ConversationScreenProps, state: ConversationState, turn: TurnActions) {
-  const { sessionMeta, messages, initialMaxTokens, contextUsage, running, streamingMessageId, activeStage, reviews, mentions, slashCommands, thinking, modelChoice, pendingQueue, queueLimitNotice, errorMessage, files, attachments, awayFromBottom, failedPrompt, stressBadge, activeSubagent, batchMetrics, rt, normalizeUsage, notifyMetrics } = state;
+  const { sessionMeta, messages, initialMaxTokens, contextUsage, running, stopping, streamingMessageId, activeStage, reviews, mentions, slashCommands, thinking, modelChoice, pendingQueue, queueLimitNotice, errorMessage, files, attachments, awayFromBottom, failedPrompt, stressBadge, activeSubagent, batchMetrics, rt, normalizeUsage, notifyMetrics } = state;
   const { applyFlushedBatch, dispatchPrompt } = turn;
   const pluginsRev = signal(0);
 
@@ -26,9 +27,12 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
     let cancelled = false;
 
     rt.turnGen += 1;
+    rt.abortGeneration += 1;
     rt.suppressAutoDequeue = false;
     rt.streamTerminated = false;
+    rt.suppressUntilNextPrompt = false;
     rt.terminatedMessageId = null;
+    rt.clearAbortTimers();
     rt.stageStartedAt = null;
     rt.pendingConnectStage = false;
     rt.lastSentPrompt = null;
@@ -49,6 +53,8 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
           messages.set(cachedSession?.messages ?? []);
           running.set(Boolean(cachedSession?.meta?.running));
         }
+        stopping.set(false);
+        setSessionStoppingState(sid, null);
         contextUsage.set(cachedSession?.context ?? { usedTokens: 0, maxTokens: initialMaxTokens, ratio: 0 });
         mentions.set([]);
         files.recovery.set(false);
@@ -102,7 +108,7 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
           messages.set(mergedMessages);
           for (const message of mergedMessages) hydrate(message);
           contextUsage.set(normalizedContext);
-          if (!hasLocalTurn) {
+          if (!hasLocalTurn && !rt.suppressUntilNextPrompt) {
             running.set(detail.meta.running);
             activeStage.set(null);
             errorMessage.set(null);
@@ -135,37 +141,35 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
         return;
       }
       switch (event.type) {
-        case "stream_delta":
+        case "stream_delta": {
           if (event.sessionId !== sid) return;
-          if (Array.isArray(event.todos)) {
-            receivedStreamTodos = true;
+          if (Array.isArray(event.todos)) receivedStreamTodos = true;
+          const action = shouldSuppressStreamDelta(rt, event, (id) => messages().some((m) => m.id === id));
+          if (action === "drop") return;
+          if (action === "aborted_terminal") {
+            const abortGen = rt.abortGeneration;
+            rt.cancelAbortSettle?.();
+            rt.cancelAbortSettle = scheduleOncePerFrame(() => {
+              if (cancelled || rt.abortGeneration !== abortGen || !rt.suppressUntilNextPrompt) return;
+              rt.clearAbortTimers();
+              batch(() => { running.set(false); stopping.set(false); streamingMessageId.set(null); activeStage.set(null); });
+              setSessionStoppingState(sid, null);
+            });
+            return;
           }
-          if (rt.streamTerminated && !event.done) {
-            const isFreshWakeMessage =
-              Boolean(event.messageId) &&
-              event.messageId !== rt.terminatedMessageId &&
-              !messages().some((m) => m.id === event.messageId) &&
-              Boolean(event.delta);
-            if (!isFreshWakeMessage) return;
-            rt.streamTerminated = false;
-            rt.terminatedMessageId = null;
-            activeStage.set(null);
-          }
-          if (rt.pendingConnectStage || event.done) {
-            rt.pendingConnectStage = false;
-            activeStage.set(null);
-          }
+          if (rt.streamTerminated && !event.done) { rt.streamTerminated = false; rt.terminatedMessageId = null; activeStage.set(null); }
+          if (rt.pendingConnectStage || event.done) { rt.pendingConnectStage = false; activeStage.set(null); }
           batcher.push(event);
           if (event.done) {
             void activeClient.sessions.contextUsage(sid).then((u) => {
-              if (!cancelled) {
-                const normalized = normalizeUsage(u);
-                contextUsage.set(normalized);
-                props.onContextUsageChange?.(normalized);
-              }
+              if (cancelled) return;
+              const normalized = normalizeUsage(u);
+              contextUsage.set(normalized);
+              props.onContextUsageChange?.(normalized);
             }).catch(() => {});
           }
           break;
+        }
 
         case "subagent_handoff": {
           if (event.sessionId !== sid) return;
@@ -190,37 +194,18 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
         }
 
         case "tool_stage": {
-          if (event.sessionId !== sid) return;
+          if (event.sessionId !== sid || shouldSuppressToolStage(rt, event)) return;
           if (event.messageId && event.steps) {
-            const isStaleTerminated =
-              rt.streamTerminated &&
-              rt.terminatedMessageId !== null &&
-              event.messageId === rt.terminatedMessageId;
-            if (isStaleTerminated) break;
             const hasParentSteps = !event.handoff || event.steps.length > 0;
-            const shouldClearStage =
-              rt.pendingConnectStage || (hasParentSteps && activeStage()?.phase === "running");
+            const shouldClearStage = rt.pendingConnectStage || (hasParentSteps && activeStage()?.phase === "running");
             if (rt.pendingConnectStage) rt.pendingConnectStage = false;
             const updated = upsertTrace(messages(), event);
-            const shouldWake =
-              !event.handoff &&
-              event.steps.some((s) => s.status === "running") &&
-              !running() &&
-              event.messageId !== rt.terminatedMessageId;
-            const shouldBindStream =
-              !event.handoff &&
-              running() &&
-              !streamingMessageId() &&
-              event.messageId !== rt.terminatedMessageId;
+            const shouldWake = !event.handoff && event.steps.some((s) => s.status === "running") && !running() && event.messageId !== rt.terminatedMessageId;
+            const shouldBindStream = !event.handoff && running() && !streamingMessageId() && event.messageId !== rt.terminatedMessageId;
             if (shouldWake) {
               rt.streamTerminated = false;
               rt.terminatedMessageId = null;
-              batch(() => {
-                activeStage.set(null);
-                messages.set(updated);
-                running.set(true);
-                streamingMessageId.set(event.messageId!);
-              });
+              batch(() => { activeStage.set(null); messages.set(updated); running.set(true); streamingMessageId.set(event.messageId!); });
             } else if (shouldBindStream || shouldClearStage) {
               batch(() => {
                 if (shouldClearStage) activeStage.set(null);
@@ -277,25 +262,22 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
 
         case "connection_state": {
           reviews.receive(event, sid, activeClient);
-          if (event.state === "disconnected" && running()) {
+          if (event.state === "disconnected" && (running() || stopping())) {
             rt.streamTerminated = true;
             rt.terminatedMessageId = streamingMessageId();
             rt.pendingConnectStage = false;
             rt.suppressAutoDequeue = true;
-            batcher.flushNow();
+            rt.clearAbortTimers();
+            if (rt.suppressUntilNextPrompt) batcher.dropPending();
+            else batcher.flushNow();
             const detail = event.detail?.trim();
-            const disconnectMsg = detail
-              ? `${ct("conv.disconnectedError")} (${detail})`
-              : ct("conv.disconnectedError");
+            const disconnectMsg = detail ? `${ct("conv.disconnectedError")} (${detail})` : ct("conv.disconnectedError");
             batch(() => {
-              running.set(false);
-              streamingMessageId.set(null);
-              activeStage.set({ phase: "error", label: disconnectMsg });
-              errorMessage.set(disconnectMsg);
-              if (rt.lastSentPrompt) {
-                failedPrompt.set(rt.lastSentPrompt);
-              }
+              running.set(false); stopping.set(false); streamingMessageId.set(null);
+              activeStage.set({ phase: "error", label: disconnectMsg }); errorMessage.set(disconnectMsg);
+              if (rt.lastSentPrompt) failedPrompt.set(rt.lastSentPrompt);
             });
+            setSessionStoppingState(sid, null);
           }
           break;
         }
@@ -307,7 +289,10 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
     });
 
     return () => {
-      batcher.flushNow();
+      if (rt.suppressUntilNextPrompt) batcher.dropPending();
+      else batcher.flushNow();
+      rt.clearAbortTimers();
+      setSessionStoppingState(sid, null);
       if (!isOptimisticSessionId(sid)) {
         const persisted = messages().filter((m) => !m.id.startsWith("local-u-")).slice();
         for (const flushed of cleanupBatches) {

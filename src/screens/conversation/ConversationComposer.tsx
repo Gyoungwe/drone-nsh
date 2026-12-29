@@ -14,6 +14,7 @@ import { BotSelect } from "../home/BotSelect";
 import { fieldStyle, inputFocusStyle, InlineBanner, Select, V2Button } from "../../primitives";
 import { isCompactWindow, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { AttachmentCardTray } from "./AttachmentCardTray";
+import { getSessionStoppingState } from "./abort-suppression";
 import { CommentRefChip } from "./CommentRefChip";
 import { ComposerModelSelect } from "./ComposerModelSelect";
 import { classifyAttachmentKind } from "./files";
@@ -25,7 +26,12 @@ import { ct } from "./strings";
 import { createComposerState, type ConversationComposerProps } from "./composer-state";
 export type { AttachmentChipItem, ConversationComposerProps } from "./composer-state";
 
-export function ConversationComposer(props: ConversationComposerProps) {
+type ComposerProps = ConversationComposerProps & {
+  readonly stopping?: boolean;
+  readonly stoppingTimedOut?: boolean;
+};
+
+export function ConversationComposer(props: ComposerProps) {
   const {
     setInputRef, slashSourceBadge, DEFAULT_PROJECT_VALUE,
     isComposing, drop, home, child,
@@ -36,11 +42,19 @@ export function ConversationComposer(props: ConversationComposerProps) {
     enqueueLabel, handleDraftInput, handleAttachmentPress, activeProjects,
     showProjectPicker, projectOptions, effectiveProjectValue,
   } = createComposerState(props);
+  const stopSnapshot = () => getSessionStoppingState(props.sessionId);
+  const isStopping = () => props.stopping ?? Boolean(stopSnapshot()?.stopping);
+  const canForceStop = () => props.stoppingTimedOut ?? Boolean(stopSnapshot()?.timedOut);
+  const stopButtonLabel = () => {
+    if (!isStopping()) return ct("conv.stop");
+    if (canForceStop()) return language() === "zh" ? "强制重置" : "Force reset";
+    return language() === "zh" ? "正在停止…" : "Stopping…";
+  };
   const activeCommentRefs = () =>
     home() || child() ? [] : getStagedCommentRefsForSession(props.sessionId);
   const compactHomeFooter = () => home() && isCompactWindow(windowSize().width);
   const effectiveCanSubmit = () =>
-    canSubmit() || (!props.blocked && !isComposing() && activeCommentRefs().length > 0);
+    !isStopping() && (canSubmit() || (!props.blocked && !isComposing() && activeCommentRefs().length > 0));
   const showChipsRow = () => (props.mentions?.length ?? 0) > 0 || activeCommentRefs().length > 0;
   return (
     <View style={{ gap: 6 }} {...drop.viewProps}>
@@ -321,9 +335,16 @@ export function ConversationComposer(props: ConversationComposerProps) {
                 ＋
               </V2Button>
             </If>
-            <If when={props.running}>
-              <V2Button variant="destructive" size="sm" height={30} testID="composer-stop-btn" onPress={props.onAbort}>
-                {ct("conv.stop")}
+            <If when={props.running || isStopping()}>
+              <V2Button
+                variant={isStopping() && !canForceStop() ? "secondary" : "destructive"}
+                size="sm"
+                height={30}
+                disabled={isStopping() && !canForceStop()}
+                testID="composer-stop-btn"
+                onPress={props.onAbort}
+              >
+                {stopButtonLabel()}
               </V2Button>
             </If>
             <V2Button variant={isQueueFull() ? "secondary" : "primary"} size="sm" height={30} testID={home() ? "composer-submit-btn" : child() ? "subagent-send-btn" : "composer-send-btn"} disabled={!effectiveCanSubmit()} onPress={props.onSend}>
