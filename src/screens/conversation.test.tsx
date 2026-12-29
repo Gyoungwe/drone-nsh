@@ -668,12 +668,12 @@ test("idle conversation seamlessly takes over backend-initiated wake-up tool_sta
   expect(app.shows("id:composer-stop-btn")).toBe(false);
 });
 
-test("backend wake-up after user abort is not swallowed while stale tail of aborted message stays ignored", async () => {
+test("user abort enforces zero-resurrection suppression until the next user prompt", async () => {
   const app = await open("../../tests/harnesses/screens/conversation/__test_harness__.tsx", { width: 1280, height: 900 });
   await app.press("id:review-later");
   await wait(40);
 
-  // Start a slow stream and abort it so streamTerminated = true and terminatedMessageId is recorded
+  // Start a slow stream and abort it so suppressUntilNextPrompt is armed
   await app.press("id:harness-toggle-slow");
   await app.type("id:conversation-input", "触发可中止的长任务");
   await app.press("id:composer-send-btn");
@@ -681,42 +681,37 @@ test("backend wake-up after user abort is not swallowed while stale tail of abor
   expect(app.shows("id:composer-stop-btn")).toBe(true);
 
   await app.press("id:composer-stop-btn");
-  await wait(40);
+  await wait(60);
   expect(app.shows("id:composer-stop-btn")).toBe(false);
 
-  // Stale tail chunk for the aborted messageId must be ignored
+  // 1. Stale tail chunk for the aborted messageId must be dropped
   await app.press("id:harness-emit-stale-tail");
   await wait(80);
   expect(app.texts().join("\n")).not.toContain("旧流残余尾包不应出现");
   expect(app.shows("id:composer-stop-btn")).toBe(false);
 
-  // Backend wakes up with a different messageId (a-wake-2) via tool_stage + stream_delta
+  // 2. Late tool_stage + stream_delta with a new messageId (a-wake-2) must stay suppressed (zero resurrection)
   await app.press("id:harness-wake-after-abort");
-  await app.waitFor("id:msg-row-a-wake-2");
-  await app.waitUntil(() => app.texts().join("\n").includes("子助手结果已完整送达。"));
-  await app.waitUntil(() => !app.shows("id:composer-stop-btn"));
-
-  const afterWake2 = app.texts().join("\n");
-  expect(afterWake2).toContain("中止后新唤醒回复：子助手结果已完整送达。");
-  expect(afterWake2).not.toContain("旧流残余尾包不应出现");
-
-  // Also verify direct stream_delta-only wake-up after a second abort (a-wake-3)
-  await app.press("id:harness-toggle-slow");
-  await app.type("id:conversation-input", "第二次中止测试");
-  await app.press("id:composer-send-btn");
-  await wait(70);
-  await app.press("id:composer-stop-btn");
-  await wait(40);
+  await wait(120);
+  expect(app.shows("id:msg-row-a-wake-2")).toBe(false);
   expect(app.shows("id:composer-stop-btn")).toBe(false);
+  const afterSuppressedWake = app.texts().join("\n");
+  expect(afterSuppressedWake).not.toContain("中止后新唤醒回复");
+  expect(afterSuppressedWake).not.toContain("旧流残余尾包不应出现");
 
-  await app.press("id:harness-emit-stale-tail");
-  await wait(80);
-  expect(app.texts().join("\n")).not.toContain("旧流残余尾包不应出现");
-
+  // 3. Direct stream_delta-only late frames (a-wake-3) must also stay suppressed until the next user prompt
   await app.press("id:harness-wake-delta-only");
-  await app.waitUntil(() => app.texts().join("\n").includes("未经 tool_stage 也正常接管。"));
+  await wait(120);
+  expect(app.shows("id:msg-row-a-wake-3")).toBe(false);
+  expect(app.shows("id:composer-stop-btn")).toBe(false);
+  expect(app.texts().join("\n")).not.toContain("纯流式唤醒正文");
+
+  // 4. Dispatching a brand-new user prompt lifts suppression and resumes normal streaming
+  await app.type("id:conversation-input", "中止后发起新一轮提问");
+  await app.press("id:composer-send-btn");
+  await app.waitUntil(() => app.texts().join("\n").includes("中止后发起新一轮提问"));
   await app.waitUntil(() => !app.shows("id:composer-stop-btn"));
-  expect(app.texts().join("\n")).toContain("纯流式唤醒正文：未经 tool_stage 也正常接管。");
+  expect(app.texts().join("\n")).not.toContain("旧流残余尾包不应出现");
 });
 
 test("system wake-up notice in history renders as centered system MetaTag rather than a user bubble", async () => {

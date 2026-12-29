@@ -159,8 +159,8 @@ test("本轮记忆可由右栏打开原文",async()=>{
   await app.press("id:review-later");
  await app.waitFor("id:turn-memory");
  await app.wait(80);
- expect(app.texts().join("|")).toContain("本轮记忆 · 1 条");
- expect(app.texts()).toContain("知识库 · 1 篇");
+ expect(app.texts("id:turn-sources-header-memory-header").join("")).toBe("本轮记忆1");
+ expect(app.texts("id:turn-sources-header-knowledge-header").join("")).toBe("本轮知识库1");
  await app.press("id:turn-memory >> text:scVI 跨组织整合标准参数");
  await app.waitFor("id:source-original");
  await app.press("← 返回本轮来源");

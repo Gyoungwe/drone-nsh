@@ -161,6 +161,11 @@ test("UI E2E: Single Source of Truth, zero floating caret & running divider, and
   const expandedRailWidths = app.viewStyle("id:msg-process-steps-m-live-1")?.borderWidths;
   expect(expandedRailWidths?.slice(0, 3)).toEqual([0, 0, 0]);
   expect((expandedRailWidths?.[3] ?? 0) >= 1).toBe(true);
+  // Expanded thinking stream uses ScrollArea(maxHeight: 240, edgeFade: "bottom", fadeTone: "canvas")
+  await app.waitFor("id:msg-thinking-scroll-m-live-1-think-1-fade-bottom");
+  const thinkScrollFrame = app.layout("id:msg-thinking-scroll-m-live-1-think-1-frame")!;
+  expect(thinkScrollFrame.height).toBeLessThanOrEqual(240);
+  expect(app.viewStyle("id:msg-thinking-scroll-m-live-1-think-1-fade-bottom")?.opacity).toBe(1);
 
   await app.press("id:st-tool");
   await app.wait(40);

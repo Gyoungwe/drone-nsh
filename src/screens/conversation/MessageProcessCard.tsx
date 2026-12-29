@@ -1,8 +1,8 @@
-import { computed, Scroll, Text, View } from "nsh";
+import { computed, Text, View } from "nsh";
 import type { ContextRecallSummary, DroneClient, ProcessTraceStep } from "../../client";
 import { language } from "../../i18n";
 import { HorizonStreamBar } from "../../motion";
-import { PressableRow } from "../../primitives";
+import { PressableRow, SCROLL_FADE_HEIGHT, ScrollArea } from "../../primitives";
 import { formatDurationCompact } from "../../text";
 import { CONTROL_HEIGHT, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { stripComputerUseBannerMarkers } from "./computer-use-banner-parser";
@@ -22,7 +22,6 @@ import { ct } from "./strings";
 
 const GENERIC_JEV_LABELS = new Set(["任务分配", "路由", "task assignment", "route"]);
 const THINKING_SCROLL_MAX_HEIGHT = 240;
-const THINKING_FADE_THRESHOLD = 220;
 
 function stepDotColor(step: ProcessTraceStep): string {
   if (step.status === "error") return palette().destructive;
@@ -202,7 +201,7 @@ export function MessageProcessCard(props: MessageProcessCardProps) {
             <BadgeStrip items={items()} testID={`process-all-badges-${props.messageId}`} />
           </If>
           <Each of={props.steps} key={(step, idx) => step.id ?? `${step.kind}-${idx}`}>
-            {(step) => {
+            {(step, idx) => {
               const thinkingTitle = () => (step().kind === "thinking" ? formatThinkingStepTitle(step()) : null);
               const toolDetail = () =>
                 step().kind === "tool" ? stripComputerUseBannerMarkers(step().detail ?? "", Boolean(step().computerUseAction)) : "";
@@ -226,24 +225,16 @@ export function MessageProcessCard(props: MessageProcessCardProps) {
                           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink }}>{thinkingTitle() ?? ""}</Text>
                         </If>
                         <If when={Boolean(step().detail)}>
-                          <View style={{ position: "relative", maxHeight: THINKING_SCROLL_MAX_HEIGHT }}>
-                            <Scroll style={{ maxHeight: THINKING_SCROLL_MAX_HEIGHT }} contentStyle={{ paddingBottom: SPACE.sm }}>
-                              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 18, color: palette().inkMuted }}>{step().detail ?? ""}</Text>
-                            </Scroll>
-                            <If when={(step().detail?.length ?? 0) > THINKING_FADE_THRESHOLD}>
-                              <View
-                                style={{
-                                  position: "absolute",
-                                  left: 0,
-                                  right: 0,
-                                  bottom: 0,
-                                  height: 20,
-                                  pointerEvents: "none",
-                                  backgroundImage: `linear-gradient(180deg, transparent 0%, ${palette().canvas} 100%)`,
-                                }}
-                              />
-                            </If>
-                          </View>
+                          <ScrollArea
+                            testID={`msg-thinking-scroll-${props.messageId}-${step().id ?? idx()}`}
+                            edgeFade="bottom"
+                            fadeTone="canvas"
+                            bottomFadeHeight={SCROLL_FADE_HEIGHT.listBottom}
+                            style={{ maxHeight: THINKING_SCROLL_MAX_HEIGHT }}
+                            contentStyle={{ paddingBottom: SPACE.sm, paddingRight: SPACE.mdOptical }}
+                          >
+                            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 18, color: palette().inkMuted }}>{step().detail ?? ""}</Text>
+                          </ScrollArea>
                         </If>
                       </If>
                       <If when={step().kind !== "thinking"}>
