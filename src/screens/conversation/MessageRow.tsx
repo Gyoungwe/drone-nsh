@@ -277,7 +277,7 @@ export function MessageRow(props: MessageRowProps) {
           </If>
 
           <If when={hasContent()}>
-            <View testID={`msg-markdown-${m().id}`} style={{ minWidth: 0, alignSelf: "stretch" }}>
+            <View testID={`msg-markdown-${m().id}`} style={{ minWidth: 0, alignSelf: "stretch", paddingTop: hasProcessSteps() ? SPACE.xs : SPACE.none }}>
               <AssistantMarkdown
                 markdown={parsedContent().cleanedText}
                 streaming={isStreaming()}

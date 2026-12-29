@@ -157,9 +157,9 @@ export function MessageProcessCard(props: MessageProcessCardProps) {
         accessibilityState={{ expanded: props.open }}
         radius={RADIUS.tag}
         disablePressOffset={true}
-        hoverBackground={palette().surfaceHover}
+        hoverBackground={props.open ? palette().surface : palette().surfaceSubtle}
         onPress={() => props.onToggle(!props.open)}
-        style={{ width: "100%", minHeight: CONTROL_HEIGHT.xs, paddingHorizontal: SPACE.xs, paddingVertical: SPACE.xxs, justifyContent: "center" }}
+        style={{ width: "100%", minHeight: CONTROL_HEIGHT.xs, paddingHorizontal: SPACE.xs, paddingVertical: SPACE.xxs, justifyContent: "center", backgroundColor: "transparent" }}
       >
         <ProcessHeader
           messageId={props.messageId}

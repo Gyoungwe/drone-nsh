@@ -85,8 +85,9 @@ export function InspectorSectionShell(props: InspectorSectionShellProps) {
           accessibilityLabel={props.toggleAccessibilityLabel ?? props.title}
           accessibilityState={{ expanded: isOpen() }}
           radius={RADIUS.control}
+          hoverBackground={palette().surfaceSubtle}
           onPress={() => props.onToggle?.()}
-          style={{ minHeight: INSPECTOR_SECTION_HEADER_HEIGHT, paddingHorizontal: SPACE.xs, paddingVertical: SPACE.xxs, gap: SPACE.xxs }}
+          style={{ minHeight: INSPECTOR_SECTION_HEADER_HEIGHT, paddingHorizontal: SPACE.xs, paddingVertical: SPACE.xxs, gap: SPACE.xxs, backgroundColor: "transparent" }}
         >
           {headerRow()}
           <If when={Boolean(props.summary)}>

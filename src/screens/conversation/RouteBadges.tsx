@@ -3,7 +3,7 @@ import { isBuiltinInsectBot } from "../../app/bot-avatar-store";
 import type { ProcessTraceStep } from "../../client";
 import { language } from "../../i18n";
 import { BloubInsectAvatar, LabelTooltip, UiIcon } from "../../primitives";
-import { assistantInsect, assistantName, assistantTheme, avatarBackgrounds, palette, RADIUS, SPACE, TYPOGRAPHY, type InsectId } from "../../theme";
+import { accentSoft, assistantInsect, assistantName, assistantTheme, avatarBackgrounds, palette, RADIUS, SPACE, TYPOGRAPHY, type InsectId } from "../../theme";
 
 const MAX_VISIBLE_BADGES = 5;
 export const COMPACT_BADGE_MAX_WIDTH = 164;
@@ -31,7 +31,14 @@ export function badgeTone(id: string, dark = isDarkScheme()): BadgeTone {
     return {
       fill: hasDarkPalette ? p.surfaceSubtle : p.ink,
       border: hasDarkPalette ? p.borderStrong : p.inkMuted,
-      stroke: pair.fill,
+      stroke: insect === "dragonfly" ? p.accent : pair.fill,
+    };
+  }
+  if (insect === "dragonfly") {
+    return {
+      fill: accentSoft(),
+      border: p.border,
+      stroke: p.accent,
     };
   }
   return {
@@ -39,6 +46,15 @@ export function badgeTone(id: string, dark = isDarkScheme()): BadgeTone {
     border: p.border,
     stroke: pair.stroke,
   };
+}
+
+/** Quiet monochrome domain-tag tone aligned 1:1 with Right Inspector `匹配学科域` chips (zero cold blue). */
+export function domainBadgeTone(dark = isDarkScheme()): BadgeTone {
+  const p = palette();
+  if (dark && (p.scheme as string) !== "dark") {
+    return { fill: p.ink, border: p.inkMuted, stroke: p.accent };
+  }
+  return { fill: p.surfaceSubtle, border: p.border, stroke: p.primary };
 }
 
 const domains = new Map<string, [InsectId, string, string]>([
@@ -132,12 +148,15 @@ export function badges(steps: readonly ProcessTraceStep[], zh = language() === "
   }
   if (hasToolSearchCapability) items.delete(searchToolLabel);
   const dark = isDarkScheme();
-  return Array.from(items, ([label, id]) => ({
-    label,
-    id,
-    priority: priorities.get(label) ?? 2,
-    colors: badgeTone(id, dark),
-  }));
+  return Array.from(items, ([label, id]) => {
+    const priority = priorities.get(label) ?? 2;
+    return {
+      label,
+      id,
+      priority,
+      colors: priority === 0 ? domainBadgeTone(dark) : badgeTone(id, dark),
+    };
+  });
 }
 
 /** Stable priority sort for compact headers: domains first, key skills next, then other badges. */
@@ -163,7 +182,7 @@ export function BadgePill(props: {
   readonly maxWidth?: number;
   readonly testID?: string;
 }) {
-  const tone = () => badgeTone(props.item.id);
+  const tone = () => (props.item.priority === 0 ? domainBadgeTone() : badgeTone(props.item.id));
   return (
     <View
       testID={props.testID}

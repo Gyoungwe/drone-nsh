@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import { countPendingLedgerReviews, isResearchLedgerEmpty, type ResearchLedgerSnapshot } from "../../client";
 import { PressableRow, UiIcon } from "../../primitives";
-import { CARBON_DENSITY, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import { accentSoft, CARBON_DENSITY, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { InspectorSectionShell } from "./InspectorSectionShell";
 import { ledgerStr } from "./ledger-strings";
 
@@ -69,14 +69,14 @@ export function InspectorLedgerOverviewCard(props: InspectorLedgerOverviewCardPr
                 paddingHorizontal: SPACE.smOptical,
                 paddingVertical: SPACE.xxs,
                 borderRadius: RADIUS.tag,
-                backgroundColor: hasAlert() ? palette().warnSurface : empty() ? palette().surfaceSubtle : palette().okSurface,
+                backgroundColor: hasAlert() ? palette().warnSurface : empty() ? palette().surfaceSubtle : accentSoft(),
               }}
             >
               <Text
                 style={{
                   fontSize: TYPOGRAPHY.fontSize.dense,
                   fontWeight: "600",
-                  color: hasAlert() ? palette().warn : empty() ? palette().inkMuted : palette().ok,
+                  color: hasAlert() ? palette().warn : empty() ? palette().inkMuted : palette().accent,
                   fontVariant: [...TYPOGRAPHY.tabularNums],
                   numberOfLines: 1,
                   textOverflow: "ellipsis",
