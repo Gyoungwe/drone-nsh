@@ -2988,6 +2988,7 @@ export type DroneEvent =
 	| SlideDeckUpdatedEvent
 	| SlideRuntimeProgressEvent
 	| MemoryLedgerChangedEvent
+	| MemoryGroomSuggestedEvent
 	| KnowledgeActivityEvent
 	| RemoteBindingUpdatedEvent
 	| PluginsChangedEvent
@@ -4642,6 +4643,13 @@ export interface MemoryLedgerChangedEvent {
 	readonly projectCwd?: string;
 	readonly deltaSummary: string;
 	readonly activityId?: string;
+}
+
+export interface MemoryGroomSuggestedEvent {
+	readonly type: "memory_groom_suggested";
+	readonly projectCwd: string;
+	readonly applicableCount: number;
+	readonly suggestedAt: number;
 }
 
 export interface ListCoreProfileInput {

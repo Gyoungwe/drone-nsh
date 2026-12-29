@@ -1,5 +1,6 @@
 import type { Signal } from "nsh";
 import { botAvatarOverrides, setLocalBotAvatarOverride } from "../../app/bot-avatar-store";
+import { upsertComputeJob } from "../../app/live-compute-sync";
 import { normalizeInsectId, type CanonicalInsectId } from "../../assets/insects/registry";
 import { isMethodMissingError, type AddComputeHostInput, type BotSquadronMember, type ComputeHost, type ComputeJob, type DroneClient, type ScheduleEntry, type UpdateComputeHostPatch } from "../../client";
 import type {
@@ -17,9 +18,7 @@ import { canonicalBotId } from "./schedule-format";
 export { pushScheduleRunToast } from "./rsi-audit-helpers";
 
 export function mergeJob(rows: ComputeJob[], job: ComputeJob) {
-  return rows.some(row => row.id === job.id)
-    ? rows.map(row => row.id === job.id ? { ...row, ...job } : row)
-    : [job, ...rows];
+  return upsertComputeJob(rows, job);
 }
 
 type Rows<Item> = Signal<Item[]>;

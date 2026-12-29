@@ -7,6 +7,7 @@ import { stripInlineMarkdown } from "../lib/strip-markdown";
 import { classifyFailure, mapSessionTodos, type DroneAppState } from "./app-helpers";
 import { createAuthAndModelSync } from "./auth-sync";
 import { hydrateAppClient } from "./hydrate-app-client";
+import { mergeRefreshedComputeJobs, shouldRefreshComputeHostsForJob, upsertComputeJob } from "./live-compute-sync";
 import { isOptimisticSessionId } from "./optimistic-session";
 import { beginSessionActivityRefresh, hydrateSessionActivities, ingestDroneActivityEvent, resetSessionActivities } from "./session-activity-store";
 import {
@@ -165,11 +166,11 @@ export function createAppClientSync(state: DroneAppState) {
     refreshSessionsListWithToken(activeClient, runningTracker.beginRefresh());
 
   const refreshKnowledgeProposals = (activeClient: DroneClient) =>
-    refreshIfCurrent(
-      activeClient,
-      () => activeClient.knowledge.listProposals(),
-      (list) => state.knowledgeProposals.set(list),
-    );
+    refreshIfCurrent(activeClient, () => activeClient.knowledge.listProposals(), (list) => state.knowledgeProposals.set(list));
+  const refreshComputeHosts = (activeClient: DroneClient) =>
+    refreshIfCurrent(activeClient, () => activeClient.ops.listHosts(), (hosts) => state.hosts.set(hosts));
+  const refreshComputeJobs = (activeClient: DroneClient) =>
+    refreshIfCurrent(activeClient, () => activeClient.ops.listJobs(), (jobs) => state.jobs.update((cur) => mergeRefreshedComputeJobs(jobs, cur)));
 
   const refreshMemoryProposals = (activeClient: DroneClient) => {
     if (!activeClient.memory) return Promise.resolve();
@@ -251,13 +252,8 @@ export function createAppClientSync(state: DroneAppState) {
         break;
       }
       case "job_updated": {
-        const updated = event.job;
-        state.jobs.update((list) => {
-          const exists = list.some((j) => j.id === updated.id);
-          return exists
-            ? list.map((j) => (j.id === updated.id ? { ...j, ...updated } : j))
-            : [updated, ...list];
-        });
+        state.jobs.update((list) => upsertComputeJob(list, event.job));
+        if (shouldRefreshComputeHostsForJob(state.hosts(), event.job)) void refreshComputeHosts(activeClient);
         break;
       }
       case "auth_changed":
@@ -379,6 +375,7 @@ export function createAppClientSync(state: DroneAppState) {
     refreshSessionsList,
     refreshKnowledgeProposals,
     refreshMemoryProposals,
+    refreshCompute: () => { const c = state.client(); void refreshComputeHosts(c); void refreshComputeJobs(c); },
     refreshModels: authSync.refreshModels,
     refreshQuota: authSync.refreshQuota,
     setAccountQuota: authSync.setAccountQuota,

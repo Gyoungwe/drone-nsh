@@ -2,6 +2,7 @@ import type { ViewRef } from "nsh";
 import { Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { language } from "../../i18n";
+import { s3 } from "../../lib/stage3-strings";
 import {
   CountBadge,
   fieldStyle,
@@ -28,6 +29,8 @@ export interface LiteratureHeaderBarProps {
   readonly checkedCount: number;
   readonly onToggleBatch: () => void;
   readonly onOpenImport: () => void;
+  readonly onOpenCitationsViewer?: () => void;
+  readonly citationsOpening?: boolean;
   readonly importButtonRef: (node: ViewRef) => void;
   readonly categoryItems: readonly FilterPillItem[];
   readonly onToggleCategory: (id: string) => void;
@@ -118,6 +121,20 @@ export function LiteratureHeaderBar(props: LiteratureHeaderBarProps) {
                 ? lt("lit.batchSelectedCount", { count: props.checkedCount })
                 : lt("lit.batchToggle")}
             </V2Button>
+
+            <If when={Boolean(props.onOpenCitationsViewer)}>
+              <V2Button
+                variant="secondary"
+                size="sm"
+                icon="check-circle"
+                busy={Boolean(props.citationsOpening)}
+                disabled={Boolean(props.citationsOpening)}
+                testID="lit-citations-viewer-btn"
+                onPress={() => props.onOpenCitationsViewer?.()}
+              >
+                {props.citationsOpening ? s3(isZh()).citationsOpening : s3(isZh()).citationsViewer}
+              </V2Button>
+            </If>
 
             <V2Button
               variant="primary"

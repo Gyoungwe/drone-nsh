@@ -5,6 +5,7 @@ import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
 import type { FilterPillItem } from "../../primitives";
 import { hasValidPaperYear, type FormattedImportError } from "./bibtex";
+import { openCitationsViewerFromLiterature } from "./citations-shortcut";
 import { isLocalPdf } from "./LazyArtifactWebView";
 import type { AbstractViewMode, AskDronePaperContext, LiteratureNotice } from "./LiteratureDetailPane";
 import type { PaperQaTurn, ReaderRightTab } from "./LiteratureReaderView";
@@ -30,6 +31,9 @@ export interface LiteratureScreenProps {
   onAskDroneAboutPaper?: (paper: LiteratureRecord, context?: AskDronePaperContext) => void;
   onOpenInKnowledge?: (notePath: string) => void;
   onNotify?: (notice: LiteratureNotice) => void;
+  projectCwd?: string;
+  sessionId?: string | null;
+  onOpenCitationsViewer?: () => Promise<void> | void;
   active?: boolean;
   onCatalogChanged?: () => void;
   testID?: string;
@@ -68,6 +72,7 @@ export function createLiteratureState(props: LiteratureScreenProps) {
   const importQuery = signal<string>("");
   const importCategory = signal<string>("");
   const importSubmitting = signal<boolean>(false);
+  const citationsOpening = signal<boolean>(false);
   const importMessage = signal<ViewRef | null>(null);
   const importError = signal<FormattedImportError | null>(null);
 
@@ -346,6 +351,20 @@ export function createLiteratureState(props: LiteratureScreenProps) {
     })();
   };
 
+  const handleOpenCitationsViewer = () => {
+    if (citationsOpening()) return;
+    citationsOpening.set(true);
+    const task = props.onOpenCitationsViewer
+      ? Promise.resolve(props.onOpenCitationsViewer())
+      : openCitationsViewerFromLiterature({
+          client: props.client,
+          cwd: props.projectCwd,
+          sessionId: props.sessionId,
+          onNotify: props.onNotify,
+        });
+    void task.catch(() => {}).finally(() => citationsOpening.set(false));
+  };
+
   const effectiveStageWidth = () => props.stageWidth ?? windowSize().width;
   const isWide = () => effectiveStageWidth() >= 760;
   const tableCompact = () => effectiveStageWidth() < 1040;
@@ -362,7 +381,8 @@ export function createLiteratureState(props: LiteratureScreenProps) {
     selectedId, inspectedPaper, loadingDetail, abstractMode, loadError,
     batchMode, checkedIds, batchCategoryDraft, batchFeedback,
     pdfPage, previewLoading, previewError, readerInitialTab, inlineAskOpen, annotationsRefreshSeq,
-    importOpen, paths, importQuery, importCategory, importSubmitting, importMessage, importError,
+    importOpen, paths, importQuery, importCategory, importSubmitting, citationsOpening, importMessage, importError,
+    handleOpenCitationsViewer,
     setImportButton: (node: ViewRef) => { importButton = node; },
     restoreImportFocus: () => importButton?.focus(),
     visibleRecords, syncSelection, inspectRecord, closePreview, handlePersistLastPage, handleSearchChange, clearAllFilters,

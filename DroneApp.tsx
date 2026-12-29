@@ -259,7 +259,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           compactingContext={compactingContext()} linkedNotes={linkage.linkedNotes()}
           matchedMemories={app.memoryItems()} memoryItems={app.memoryItems()} linkedPapers={linkage.linkedPapers()}
           onSelectLink={windowRouting.revealInspectorLink}
-          computeHosts={app.hosts()} computeJobs={app.jobs()} onOpenGlobalCompute={() => app.openSquadron("compute")}
+          computeHosts={app.hosts()} computeJobs={app.jobs()} onOpenGlobalCompute={() => app.openSquadron("compute")} onRefreshCompute={app.refreshCompute}
           onSendJobToAssistant={linkage.handleSendJobToAssistant} showLegacyMemory={false}
           noteContext={knowledgeInspector()} knowledgeDiffText={app.knowledgeDiffText()}
           memoryProposals={app.memoryProposals()} onResolveMemoryProposal={app.memoryInspector.resolveMemoryProposal}
@@ -286,7 +286,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
               testID="dock-screen-literature" active={dockHasLiterature()}
               onCatalogChanged={() => literatureRevision.update((n) => n + 1)}
               stageWidth={dockPanelWidths().literature ?? Math.max(520, Math.round(stageWidth() * 0.55))}
-              client={app.client()} onAskDroneAboutPaper={linkage.handleAskDroneAboutPaper}
+              client={app.client()} projectCwd={app.activeCwd()} sessionId={app.activeSessionId()} onAskDroneAboutPaper={linkage.handleAskDroneAboutPaper}
               onOpenInKnowledge={(p) => { windowRouting.revealNote(p); }} onNotify={linkage.handleLiteratureNotify}
             />
           ) : undefined}

@@ -26,6 +26,7 @@ import { createAppSwarmActions, type PendingHomeDraft } from "./inspector-routin
 import type { createMemoryLifecycleWiring } from "./memory-lifecycle-wiring";
 import { launchPluginPrompt } from "./plugin-launch";
 import { openSidecarInDock } from "./sidecar-layout";
+import { WorkspaceContextBanners } from "./WorkspaceContextBanners";
 
 function isSessionActiveInDock(sid: string | null): boolean {
   if (!sid || !hasPanelRenderer()) return false;
@@ -181,6 +182,7 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
         connectionState={app.connectionState()}
         onOpenSession={props.onRevealSession}
       />
+      <WorkspaceContextBanners app={app} />
       <KeepAliveSlot testID="keepalive-home" active={app.route() === "home"}>
         <HomeScreen
           client={app.client()}
@@ -301,6 +303,7 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
           onCatalogChanged={props.onBumpLiteratureRevision}
           stageWidth={props.stageWidth}
           client={app.client()}
+          projectCwd={app.activeCwd()} sessionId={app.activeSessionId()}
           onAskDroneAboutPaper={linkage.handleAskDroneAboutPaper}
           onOpenInKnowledge={props.onOpenNoteInKnowledge}
           onNotify={linkage.handleLiteratureNotify}

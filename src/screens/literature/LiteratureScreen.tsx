@@ -135,6 +135,8 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
               if (!next) { s.checkedIds.set(new Set()); s.batchFeedback.set(null); }
             }}
             onOpenImport={() => s.openImportModal()}
+            onOpenCitationsViewer={s.handleOpenCitationsViewer}
+            citationsOpening={s.citationsOpening()}
             importButtonRef={s.setImportButton}
             categoryItems={s.categoryFilterItems()}
             onToggleCategory={(id) => { s.categoryFilter.set(id); s.syncSelection(s.visibleRecords()); }}

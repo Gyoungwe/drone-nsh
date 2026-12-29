@@ -19,6 +19,7 @@ import type {
   MemoryArchiveEntry as ProtocolMemoryArchiveEntry,
   MemoryConflictDecision,
   MemoryConflictItem as ProtocolMemoryConflictItem,
+  MemoryGroomSuggestedEvent,
   MemoryLedgerChangedEvent,
   MemoryPolicyMode,
   MemoryPolicySettings as ProtocolMemoryPolicySettings,
@@ -47,6 +48,7 @@ export type {
   MemoryActivityAction,
   MemoryActivityOrigin,
   MemoryConflictDecision,
+  MemoryGroomSuggestedEvent,
   MemoryLedgerChangedEvent,
   MemoryPolicyMode,
   MemoryRiskTier,
@@ -179,6 +181,18 @@ export function isMemoryLedgerChangedEvent(event: unknown): event is MemoryLedge
   if (!event || typeof event !== "object") return false;
   const r = event as Record<string, unknown>;
   return r.type === "memory_ledger_changed" && typeof r.version === "number" && typeof r.deltaSummary === "string";
+}
+
+export function isMemoryGroomSuggestedEvent(event: unknown): event is MemoryGroomSuggestedEvent {
+  if (!event || typeof event !== "object") return false;
+  const r = event as Record<string, unknown>;
+  return (
+    r.type === "memory_groom_suggested" &&
+    typeof r.projectCwd === "string" &&
+    typeof r.applicableCount === "number" &&
+    Number.isFinite(r.applicableCount) &&
+    typeof r.suggestedAt === "number"
+  );
 }
 
 export function isPendingMemoryConflict(c: MemoryConflictItem): boolean {

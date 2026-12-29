@@ -1,8 +1,21 @@
-import { effect, signal, Text, View } from "nsh";
+import { cleanup, effect, signal, Text, untracked, View } from "nsh";
+import { getSessionMessageLru } from "../../app/session-message-lru";
 import type { DroneClient, LoadedResourceFile, SessionLoadedResources } from "../../client";
 import { language } from "../../i18n";
-import { CardFrame, MetaTag, V2Button } from "../../primitives";
-import { palette, TYPOGRAPHY } from "../../theme";
+import { s3 } from "../../lib/stage3-strings";
+import { MetaTag, PressableRow, UiIcon, V2Button } from "../../primitives";
+import { CARBON_DENSITY, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import {
+  EMPTY_TURN_ROUTE_STATE,
+  extractLatestTurnRouteFromMessages,
+  formatCapabilityChipLabel,
+  formatDiagnosticSummary,
+  formatDomainLabel,
+  hasRouteDiagnosticContent,
+  mergeTurnRouteFromStageEvent,
+  type LoadedCapabilityEntry,
+  type TurnRouteDiagnosticState,
+} from "./inspector-route-context";
 
 const PREVIEW_LIMIT = 4;
 
@@ -27,70 +40,308 @@ function scopeLabel(scope: LoadedResourceFile["scope"], zh: boolean): string {
   return zh ? "项目" : "Project";
 }
 
+function capabilityChipColors(status: LoadedCapabilityEntry["status"]) {
+  const p = palette();
+  if (status === "error") return { bg: p.destructiveSurface, fg: p.destructive };
+  if (status === "running") return { bg: p.warnSurface, fg: p.warn };
+  return { bg: p.okSurface, fg: p.ok };
+}
+
 /**
- * 「已加载指令与上下文」: the AGENTS.md / SYSTEM.md / APPEND_SYSTEM.md files the active session
- * really loaded. Takes no space when there is nothing to show or the host is too old to say.
+ * Collapsible 「路由与已加载能力」 diagnostic card in Right Inspector Overview:
+ * Surfaces current-turn matched scientific domains & unlocked skills alongside loaded
+ * AGENTS.md / SYSTEM.md files and extension load errors (Zero Box-in-Box).
  */
-export function InspectorLoadedContextCard(props: { readonly client?: DroneClient; readonly sessionId?: string | null }) {
+export function InspectorLoadedContextCard(props: {
+  readonly client?: DroneClient;
+  readonly sessionId?: string | null;
+  readonly defaultOpen?: boolean;
+}) {
   const zh = () => language() === "zh";
+  const strings = () => s3(zh());
   const resources = signal<SessionLoadedResources | null>(null);
-  const expanded = signal(false);
+  const routeState = signal<TurnRouteDiagnosticState>(EMPTY_TURN_ROUTE_STATE);
+  const panelOpen = signal(props.defaultOpen ?? true);
+  const filesExpanded = signal(false);
+
+  let lastSessionKey = "";
 
   effect(() => {
     const client = props.client;
     const sid = props.sessionId;
-    resources.set(null);
-    expanded.set(false);
-    const load = client?.sessions.loadedResources;
-    if (!client || !sid || !load) return;
+    const sessionKey = `${sid ?? ""}`;
+    const changed = sessionKey !== lastSessionKey;
+    lastSessionKey = sessionKey;
+    if (changed) {
+      queueMicrotask(() => {
+        if (lastSessionKey !== sessionKey) return;
+        if (untracked(() => resources() !== null)) resources.set(null);
+        if (untracked(() => hasRouteDiagnosticContent(routeState()))) routeState.set(EMPTY_TURN_ROUTE_STATE);
+        if (untracked(() => filesExpanded())) filesExpanded.set(false);
+      });
+    }
+    if (!client || !sid) return;
+
     let cancelled = false;
-    void Promise.resolve()
-      .then(() => client.sessions.loadedResources!(sid))
-      .then(
-        (res) => { if (!cancelled && res && res.sessionId === sid) resources.set(res); },
-        () => { /* Older host or unloaded session: show nothing. */ },
-      );
-    return () => { cancelled = true; };
+    const loadResources = client.sessions?.loadedResources;
+    if (loadResources) {
+      void Promise.resolve()
+        .then(() => loadResources(sid))
+        .then(
+          (res) => { if (!cancelled && res && res.sessionId === sid) resources.set(res); },
+          () => { /* Older host or unloaded session: show nothing for static files. */ },
+        );
+    }
+
+    const cached = getSessionMessageLru(client).get(sid);
+    if (cached?.messages?.length) {
+      const fromCache = extractLatestTurnRouteFromMessages(cached.messages);
+      if (hasRouteDiagnosticContent(fromCache)) {
+        queueMicrotask(() => {
+          if (!cancelled && !hasRouteDiagnosticContent(untracked(() => routeState()))) {
+            routeState.set(fromCache);
+          }
+        });
+      }
+    } else if (typeof client.sessions?.get === "function") {
+      void Promise.resolve()
+        .then(() => client.sessions.get(sid))
+        .then(
+          (detail) => {
+            if (cancelled || !detail?.messages?.length) return;
+            const extracted = extractLatestTurnRouteFromMessages(detail.messages);
+            if (hasRouteDiagnosticContent(extracted) && !hasRouteDiagnosticContent(routeState())) {
+              routeState.set(extracted);
+            }
+          },
+          () => { /* Minimal mock or unloaded session: rely on live events. */ },
+        );
+    }
+
+    const unsubscribe = client.events?.subscribe?.((event) => {
+      if (cancelled || event.type !== "tool_stage" || event.sessionId !== sid) return;
+      routeState.update((prev) => mergeTurnRouteFromStageEvent(prev, event));
+    });
+
+    cleanup(() => {
+      cancelled = true;
+      unsubscribe?.();
+    });
   });
 
   const rows = () => loadedContextRows(resources());
   const errors = () => resources()?.extensionErrors ?? [];
-  const visibleRows = () => (expanded() ? rows() : rows().slice(0, PREVIEW_LIMIT));
+  const visibleRows = () => (filesExpanded() ? rows() : rows().slice(0, PREVIEW_LIMIT));
+  const hasRoute = () => hasRouteDiagnosticContent(routeState());
+  const hasStatic = () => rows().length > 0 || errors().length > 0;
+  const hasAny = () => hasRoute() || hasStatic();
   const fileName = (row: LoadedRow) => row.file.displayPath || row.file.path;
+  const summaryText = () =>
+    formatDiagnosticSummary({
+      domainCount: routeState().domains.length,
+      skillCount: routeState().unlockedSkills.length,
+      toolCount: routeState().otherCapabilities.length,
+      contextCount: rows().length,
+      errorCount: errors().length,
+      zh: zh(),
+    });
+
+  const totalBadgeCount = () =>
+    routeState().domains.length +
+    routeState().unlockedSkills.length +
+    routeState().otherCapabilities.length +
+    rows().length;
 
   return (
-    <If when={rows().length > 0 || errors().length > 0}>
-      <CardFrame
-        density="compact"
+    <If when={hasAny()}>
+      <View
         testID="inspector-loaded-context"
-        title={zh() ? "已加载指令与上下文" : "Loaded instructions & context"}
-        trailing={<MetaTag>{String(rows().length)}</MetaTag>}
+        style={{
+          borderTopWidth: 1,
+          borderTopColor: palette().border,
+          paddingTop: SPACE.sm,
+          gap: SPACE.sm,
+        }}
       >
-        <View style={{ gap: 5 }}>
-          <Each of={visibleRows()} key={(r) => r.key}>
-            {(row) => (
-              <View testID={`inspector-loaded-context-row-${row().key}`} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: "monospace", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
-                  {fileName(row())}
-                </Text>
-                <MetaTag>{scopeLabel(row().file.scope, zh())}</MetaTag>
-              </View>
-            )}
-          </Each>
-          <If when={rows().length > PREVIEW_LIMIT}>
-            <V2Button testID="inspector-loaded-context-more" variant="ghost" size="xs" onPress={() => expanded.set(!expanded())}>
-              {expanded() ? (zh() ? "收起" : "Show less") : (zh() ? `展开其余 ${rows().length - PREVIEW_LIMIT} 个` : `Show ${rows().length - PREVIEW_LIMIT} more`)}
-            </V2Button>
-          </If>
-          <Each of={errors()} key={(e) => e.path}>
-            {(err) => (
-              <Text testID="inspector-loaded-context-error" style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 16, color: palette().warn }}>
-                {(zh() ? "扩展未能加载：" : "Extension failed to load: ") + `${err().path.replace(/^\/(?:Users|home)\/[^/]+/, "~")} · ${err().error}`}
+        <PressableRow
+          testID="inspector-loaded-context-toggle"
+          accessibilityLabel={panelOpen() ? strings().routingCollapseLabel : strings().routingExpandLabel}
+          radius={RADIUS.control}
+          onPress={() => panelOpen.set(!panelOpen())}
+          style={{
+            minHeight: CARBON_DENSITY.compact.row,
+            paddingHorizontal: SPACE.xs,
+            paddingVertical: SPACE.xs,
+            gap: SPACE.xxs,
+          }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.smOptical }}>
+            <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
+              <UiIcon
+                name={panelOpen() ? "chevron-down" : "chevron-right"}
+                size={13}
+                color={palette().inkMuted}
+                strokeWidth={1.7}
+              />
+              <Text
+                style={{
+                  fontSize: TYPOGRAPHY.fontSize.dense,
+                  fontWeight: "600",
+                  color: palette().inkMuted,
+                  numberOfLines: 1,
+                  textOverflow: "ellipsis",
+                }}
+              >
+                {strings().routingCardTitle}
               </Text>
-            )}
-          </Each>
-        </View>
-      </CardFrame>
+            </View>
+            <If when={totalBadgeCount() > 0}>
+              <MetaTag>{String(totalBadgeCount())}</MetaTag>
+            </If>
+          </View>
+          <If when={Boolean(summaryText())}>
+            <Text
+              testID="inspector-loaded-context-summary"
+              style={{
+                paddingLeft: SPACE.lg,
+                fontSize: TYPOGRAPHY.fontSize.dense,
+                color: palette().inkSubtle,
+                fontVariant: [...TYPOGRAPHY.tabularNums],
+                numberOfLines: 1,
+                textOverflow: "ellipsis",
+              }}
+            >
+              {summaryText()}
+            </Text>
+          </If>
+        </PressableRow>
+
+        <If when={panelOpen()}>
+          <View testID="inspector-loaded-context-body" style={{ paddingHorizontal: SPACE.xs, gap: SPACE.sm }}>
+            <If when={hasRoute()}>
+              <View testID="inspector-route-section" style={{ gap: SPACE.smOptical }}>
+                <If when={routeState().domains.length > 0}>
+                  <View style={{ gap: SPACE.xs }}>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>
+                      {strings().routingSectionDomains}
+                    </Text>
+                    <View testID="inspector-route-domains" style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.xs }}>
+                      <Each of={routeState().domains} key={(d) => d}>
+                        {(domainId) => (
+                          <View
+                            testID={`inspector-route-domain-${domainId()}`}
+                            style={{
+                              backgroundColor: palette().surfaceSubtle,
+                              borderWidth: 1,
+                              borderColor: palette().border,
+                              paddingHorizontal: SPACE.smOptical,
+                              paddingVertical: SPACE.xxs,
+                              borderRadius: RADIUS.tag,
+                            }}
+                          >
+                            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().primary }}>
+                              {formatDomainLabel(domainId(), zh())}
+                            </Text>
+                          </View>
+                        )}
+                      </Each>
+                    </View>
+                  </View>
+                </If>
+
+                <If when={routeState().unlockedSkills.length > 0}>
+                  <View style={{ gap: SPACE.xs }}>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>
+                      {strings().routingSectionSkills}
+                    </Text>
+                    <View testID="inspector-route-skills" style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.xs }}>
+                      <Each of={routeState().unlockedSkills} key={(s) => s.key}>
+                        {(skill) => {
+                          const colors = () => capabilityChipColors(skill().status);
+                          return (
+                            <View
+                              testID={`inspector-route-skill-${skill().name}`}
+                              style={{
+                                backgroundColor: colors().bg,
+                                paddingHorizontal: SPACE.smOptical,
+                                paddingVertical: SPACE.xxs,
+                                borderRadius: RADIUS.tag,
+                              }}
+                            >
+                              <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "500", color: colors().fg, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                                {formatCapabilityChipLabel(skill())}
+                              </Text>
+                            </View>
+                          );
+                        }}
+                      </Each>
+                    </View>
+                  </View>
+                </If>
+
+                <If when={routeState().otherCapabilities.length > 0}>
+                  <View style={{ gap: SPACE.xs }}>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>
+                      {strings().routingSectionTools}
+                    </Text>
+                    <View testID="inspector-route-tools" style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.xs }}>
+                      <Each of={routeState().otherCapabilities} key={(c) => c.key}>
+                        {(cap) => (
+                          <MetaTag testID={`inspector-route-tool-${cap().name}`}>
+                            {formatCapabilityChipLabel(cap())}
+                          </MetaTag>
+                        )}
+                      </Each>
+                    </View>
+                  </View>
+                </If>
+              </View>
+            </If>
+
+            <If when={hasStatic()}>
+              <View
+                testID="inspector-loaded-files-section"
+                style={{
+                  gap: SPACE.smOptical,
+                  ...(hasRoute() ? { borderTopWidth: 1, borderTopColor: palette().border, paddingTop: SPACE.sm } : {}),
+                }}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.smOptical }}>
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "500", color: palette().inkSubtle }}>
+                    {strings().routingSectionContextFiles}
+                  </Text>
+                  <MetaTag>{String(rows().length)}</MetaTag>
+                </View>
+
+                <Each of={visibleRows()} key={(r) => r.key}>
+                  {(row) => (
+                    <View testID={`inspector-loaded-context-row-${row().key}`} style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
+                      <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: "monospace", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                        {fileName(row())}
+                      </Text>
+                      <MetaTag>{scopeLabel(row().file.scope, zh())}</MetaTag>
+                    </View>
+                  )}
+                </Each>
+
+                <If when={rows().length > PREVIEW_LIMIT}>
+                  <V2Button testID="inspector-loaded-context-more" variant="ghost" size="xs" onPress={() => filesExpanded.set(!filesExpanded())}>
+                    {filesExpanded() ? (zh() ? "收起" : "Show less") : (zh() ? `展开其余 ${rows().length - PREVIEW_LIMIT} 个` : `Show ${rows().length - PREVIEW_LIMIT} more`)}
+                  </V2Button>
+                </If>
+
+                <Each of={errors()} key={(e) => e.path}>
+                  {(err) => (
+                    <Text testID="inspector-loaded-context-error" style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 16, color: palette().warn }}>
+                      {(zh() ? "扩展未能加载：" : "Extension failed to load: ") + `${err().path.replace(/^\/(?:Users|home)\/[^/]+/, "~")} · ${err().error}`}
+                    </Text>
+                  )}
+                </Each>
+              </View>
+            </If>
+          </View>
+        </If>
+      </View>
     </If>
   );
 }

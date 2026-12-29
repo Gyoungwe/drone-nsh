@@ -376,7 +376,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     memoryInspector,
     previewKnowledgeProposal: knowledgeInspector.previewKnowledgeProposal,
     resolveKnowledgeProposal: knowledgeInspector.resolveKnowledgeProposal,
-    refreshKnowledgeProposals: () => sync.refreshKnowledgeProposals(client()),
+    refreshKnowledgeProposals: () => sync.refreshKnowledgeProposals(client()), refreshCompute: sync.refreshCompute,
     openFilePreview: knowledgeInspector.openFilePreview,
     listWorkspaceSubdir: sessionActions.listWorkspaceSubdir,
     openAttachmentPreview: knowledgeInspector.openAttachmentPreview,
