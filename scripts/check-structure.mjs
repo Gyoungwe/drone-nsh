@@ -331,7 +331,7 @@ function extractButtonElements(codeOnly, noComments, tagName) {
 
 export function analyzeSourceFile(rel, content) {
   const violations = [];
-  const { noComments, codeOnly } = lexSource(content);
+  const { noComments, codeOnly, stringTokens } = lexSource(content);
 
   // Guard 2b: Production src/ must never import from tests/
   if (/(?:from|import\s*\()\s*["'](?:\.\.\/)+tests\//.test(noComments)) {
@@ -421,7 +421,7 @@ export function analyzeSourceFile(rel, content) {
     }
   }
 
-  const designRatchets = analyzeDesignRatchets(rel, codeOnly);
+  const designRatchets = analyzeDesignRatchets(rel, codeOnly, noComments, stringTokens);
 
   return {
     violations,
@@ -444,8 +444,12 @@ function runCli() {
   const currentForbiddenSpacing = {};
   const currentInputMissingFocus = {};
   const currentRawBreakpoints = {};
+  const currentNoAllCapsHeading = {};
+  const currentNoEmDashCopy = {};
+  const currentBoxInBox = {};
   let rawButtonCount = 0;
   let hardcodedFontSizeCount = 0;
+  let countBadgeTotal = 0;
 
   for (const absPath of allSrcFiles) {
     const rel = toPosix(path.relative(ROOT, absPath));
@@ -483,6 +487,16 @@ function runCli() {
     if (res.rawBreakpointCount > 0) {
       currentRawBreakpoints[rel] = res.rawBreakpointCount;
     }
+    if (res.noAllCapsHeadingCount > 0) {
+      currentNoAllCapsHeading[rel] = res.noAllCapsHeadingCount;
+    }
+    if (res.noEmDashCopyCount > 0) {
+      currentNoEmDashCopy[rel] = res.noEmDashCopyCount;
+    }
+    if (res.boxInBoxCount > 0) {
+      currentBoxInBox[rel] = res.boxInBoxCount;
+    }
+    countBadgeTotal += res.countBadgeCount;
   }
 
   if (UPDATE_MODE) {
@@ -495,10 +509,14 @@ function runCli() {
       forbiddenSpacingFiles: sortRecord(currentForbiddenSpacing),
       inputMissingFocusFiles: sortRecord(currentInputMissingFocus),
       rawBreakpointFiles: sortRecord(currentRawBreakpoints),
+      noAllCapsHeadingFiles: sortRecord(currentNoAllCapsHeading),
+      noEmDashCopyFiles: sortRecord(currentNoEmDashCopy),
+      countBadgeMax: countBadgeTotal,
+      boxInBoxFiles: sortRecord(currentBoxInBox),
     };
     fs.writeFileSync(BASELINE_PATH, JSON.stringify(payload, null, 2) + "\n", "utf8");
     console.log(
-      `Updated ${toPosix(path.relative(ROOT, BASELINE_PATH))} (${Object.keys(sortedFiles).length} files > ${MAX_NEW_FILE_LINES}L, ${Object.keys(currentHalfPixelFontSizes).length} half-px fontSize files, ${Object.keys(currentSub11FontSizes).length} <11px fontSize files, ${Object.keys(currentForbiddenSpacing).length} spacing files, ${Object.keys(currentInputMissingFocus).length} input-focus files, ${Object.keys(currentRawBreakpoints).length} raw-breakpoint files).`,
+      `Updated ${toPosix(path.relative(ROOT, BASELINE_PATH))} (${Object.keys(sortedFiles).length} files > ${MAX_NEW_FILE_LINES}L, ${Object.keys(currentHalfPixelFontSizes).length} half-px fontSize files, ${Object.keys(currentSub11FontSizes).length} <11px fontSize files, ${Object.keys(currentForbiddenSpacing).length} spacing files, ${Object.keys(currentInputMissingFocus).length} input-focus files, ${Object.keys(currentRawBreakpoints).length} raw-breakpoint files, ${Object.keys(currentNoAllCapsHeading).length} all-caps files, ${Object.keys(currentNoEmDashCopy).length} em-dash files, ${countBadgeTotal} CountBadges, ${Object.keys(currentBoxInBox).length} box-in-box files).`,
     );
     process.exit(0);
   }
@@ -558,6 +576,10 @@ function runCli() {
         forbiddenSpacingFiles: currentForbiddenSpacing,
         inputMissingFocusFiles: currentInputMissingFocus,
         rawBreakpointFiles: currentRawBreakpoints,
+        noAllCapsHeadingFiles: currentNoAllCapsHeading,
+        noEmDashCopyFiles: currentNoEmDashCopy,
+        countBadgeTotal,
+        boxInBoxFiles: currentBoxInBox,
       },
       baseline,
     ),

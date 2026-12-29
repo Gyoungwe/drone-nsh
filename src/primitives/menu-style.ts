@@ -1,7 +1,7 @@
 import { popupTransition } from "../motion/popup";
 import { popupPaper } from "../theme/overlay";
 import type { TextStyle, ViewStyle } from "nsh";
-import { palette, RADIUS } from "../theme";
+import { palette, RADIUS, SPACE } from "../theme";
 
 /**
  * One look for every drawn menu (right-click menus, the terminal SSH picker): a solid
@@ -13,7 +13,7 @@ import { palette, RADIUS } from "../theme";
 export const MENU_WIDTH = { min: 156, max: 260 } as const;
 
 /** Horizontal padding of an item: equal on both sides so the label sits centred in its capsule. */
-export const MENU_ITEM_PADDING_X = 10;
+export const MENU_ITEM_PADDING_X = SPACE.mdOptical;
 
 export function menuPopupStyle(): ViewStyle {
   const p = palette();
@@ -22,7 +22,7 @@ export function menuPopupStyle(): ViewStyle {
     borderColor: p.border,
     borderWidth: 1,
     borderRadius: RADIUS.overlay,
-    padding: 5,
+    padding: SPACE.xs,
     minWidth: MENU_WIDTH.min,
     maxWidth: MENU_WIDTH.max,
     alignItems: "stretch",
@@ -34,10 +34,10 @@ export function menuItemStyle(disabled?: boolean): ViewStyle {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 14,
+    gap: SPACE.md,
     minHeight: 28,
     paddingHorizontal: MENU_ITEM_PADDING_X,
-    paddingVertical: 5,
+    paddingVertical: SPACE.xs,
     borderRadius: RADIUS.tag,
     opacity: disabled ? 0.45 : 1,
   };
@@ -49,7 +49,12 @@ export function menuItemHoverStyle(): ViewStyle {
 }
 
 export function menuSeparatorStyle(): ViewStyle {
-  return { height: 1, backgroundColor: palette().border, marginVertical: 4, marginHorizontal: 6 };
+  return {
+    height: 1,
+    backgroundColor: palette().border,
+    marginVertical: SPACE.xs,
+    marginHorizontal: SPACE.smOptical,
+  };
 }
 
 export function menuLabelStyle(danger?: boolean, fontSize = 12): TextStyle {

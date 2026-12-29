@@ -3,10 +3,12 @@ import { Tab, Tabs } from "nsh/base";
 import { createCadenceGate, createSpringMotion, DURATION, motionFadeAllowed, motionTransition } from "../motion";
 import { CONTROL_HEIGHT, focusRingStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../theme";
 import { formatBadgeCount } from "./Indicators";
+import { UiIcon, type UiIconName } from "./UiIcon";
 
 export interface SlidingTabItem<T extends string = string> {
   readonly id: T;
   readonly label: string;
+  readonly icon?: UiIconName;
   readonly count?: number;
   readonly disabled?: boolean;
   readonly testID?: string;
@@ -30,7 +32,8 @@ export interface SlidingTabBarProps<T extends string = string> {
  * while preserving full WAI-ARIA tablist keyboard navigation and accessibility labels.
  */
 export function SlidingTabBar<T extends string = string>(props: SlidingTabBarProps<T>) {
-  const height = (props.size ?? "sm") === "sm" ? CONTROL_HEIGHT.xs : CONTROL_HEIGHT.sm;
+  const height = () => ((props.size ?? "sm") === "sm" ? CONTROL_HEIGHT.xs : CONTROL_HEIGHT.sm);
+  const iconSize = () => ((props.size ?? "sm") === "sm" ? 13 : 14);
   const denseFullWidth = () => Boolean(props.fullWidth && props.tabs.length >= 6);
 
   return (
@@ -75,7 +78,7 @@ export function SlidingTabBar<T extends string = string>(props: SlidingTabBarPro
               style={{
                 flex: props.fullWidth ? 1 : undefined,
                 minWidth: 0,
-                minHeight: height - 4,
+                minHeight: height() - 4,
                 paddingHorizontal: denseFullWidth() ? SPACE.xs : props.fullWidth ? SPACE.smOptical : SPACE.mdOptical,
                 borderRadius: RADIUS.pill,
                 flexDirection: "row",
@@ -86,6 +89,14 @@ export function SlidingTabBar<T extends string = string>(props: SlidingTabBarPro
                 ...motionTransition("colors, transform", "micro"),
               }}
             >
+              <If when={Boolean(tab().icon)}>
+                <UiIcon
+                  name={tab().icon!}
+                  size={iconSize()}
+                  color={isSelected() ? palette().ink : palette().inkMuted}
+                  strokeWidth={1.7}
+                />
+              </If>
               <Text
                 style={{
                   flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis",

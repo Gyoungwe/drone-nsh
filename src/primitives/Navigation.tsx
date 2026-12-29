@@ -2,6 +2,7 @@ import { signal, Text, View } from "nsh";
 import { Tab, Tabs, Toggle, ToggleGroup } from "nsh/base";
 import { motionTransition, SlidingIndicator } from "../motion";
 import { formatBadgeCount } from "./Indicators";
+import { UiIcon, type UiIconName } from "./UiIcon";
 import { CONTROL_HEIGHT, focusRingStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../theme";
 
 /** Container border: `onLayout` frames include it, absolute offsets do not. */
@@ -17,6 +18,7 @@ interface SegmentFrame {
 export interface SegmentedOption<T extends string = string> {
   value: T;
   label: string;
+  icon?: UiIconName;
   count?: number;
   disabled?: boolean;
   testID?: string;
@@ -42,7 +44,9 @@ export interface SegmentedProps<T extends string = string> {
  * frame); until a segment is measured it paints its own background.
  */
 export function Segmented<T extends string = string>(props: SegmentedProps<T>) {
-  const height = (props.size ?? "md") === "sm" ? CONTROL_HEIGHT.xs : CONTROL_HEIGHT.sm;
+  const height = () => ((props.size ?? "md") === "sm" ? CONTROL_HEIGHT.xs : CONTROL_HEIGHT.sm);
+  const iconSize = () => ((props.size ?? "md") === "sm" ? 13 : 14);
+  const denseFullWidth = () => Boolean(props.fullWidth && props.options.length >= 6);
   const frames = signal<Record<string, SegmentFrame>>({});
   const activeFrame = () => frames()[props.value];
 
@@ -95,13 +99,14 @@ export function Segmented<T extends string = string>(props: SegmentedProps<T>) {
               }}
               style={{
                 flex: props.fullWidth ? 1 : undefined,
-                minHeight: height - 4,
-                paddingHorizontal: SPACE.mdOptical,
+                minWidth: 0,
+                minHeight: height() - 4,
+                paddingHorizontal: denseFullWidth() ? SPACE.xs : props.fullWidth ? SPACE.smOptical : SPACE.mdOptical,
                 borderRadius: RADIUS.pill,
                 flexDirection: "row",
                 alignItems: "center",
                 justifyContent: "center",
-                gap: SPACE.xs,
+                gap: denseFullWidth() ? SPACE.xxs : SPACE.xs,
                 borderWidth: 1,
                 borderColor: isSelected() ? palette().borderStrong : "transparent",
                 backgroundColor: isSelected() && !activeFrame() ? palette().popover : "transparent",
@@ -109,8 +114,20 @@ export function Segmented<T extends string = string>(props: SegmentedProps<T>) {
                 ...motionTransition("colors, transform", "micro"),
               }}
             >
+              <If when={Boolean(opt().icon)}>
+                <UiIcon
+                  name={opt().icon!}
+                  size={iconSize()}
+                  color={isSelected() ? palette().ink : palette().inkMuted}
+                  strokeWidth={1.7}
+                />
+              </If>
               <Text
                 style={{
+                  flexShrink: 1,
+                  minWidth: 0,
+                  numberOfLines: 1,
+                  textOverflow: "ellipsis",
                   fontSize: TYPOGRAPHY.fontSize.xs,
                   fontWeight: isSelected() ? "600" : "500",
                   color: isSelected() ? palette().ink : palette().inkMuted,
@@ -122,6 +139,7 @@ export function Segmented<T extends string = string>(props: SegmentedProps<T>) {
               <If when={opt().count !== undefined}>
                 <Text
                   style={{
+                    flexShrink: 0,
                     fontSize: TYPOGRAPHY.fontSize.dense,
                     fontVariant: [...TYPOGRAPHY.tabularNums],
                     color: isSelected() ? palette().primary : palette().inkSubtle,
@@ -158,6 +176,8 @@ export interface UnderlineTabsProps<T extends string = string> {
 /**
  * Page-level subview navigation built on `nsh/base` `<Tabs>` + `<Tab>`.
  * Uses NSH native 120fps spring indicator (`1.5px` underline), never stacked with `Segmented`.
+ *
+ * @deprecated Prefer icon-capable `SlidingTabBar` or `Segmented` (`DESIGN.md` §6.3).
  */
 export function UnderlineTabs<T extends string = string>(props: UnderlineTabsProps<T>) {
   return (
