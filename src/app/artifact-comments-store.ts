@@ -244,9 +244,9 @@ export function createArtifactCommentsStore(opts: ArtifactCommentsStoreOptions) 
   const isSameScope = (client: DroneClient | null, cwd: string, rel: string) =>
     opts.client() === client && opts.projectCwd() === cwd && opts.relativePath() === rel;
 
-  const activeComments = () => comments().filter((c) => c.status !== "outdated");
-  const draftComments = () => comments().filter((c) => c.status === "draft");
-  const outdatedComments = () => comments().filter((c) => c.status === "outdated");
+  const activeComments = () => comments().filter((c) => c.status !== "outdated" && !c.archivedHistory);
+  const draftComments = () => comments().filter((c) => c.status === "draft" && !c.archivedHistory);
+  const outdatedComments = () => comments().filter((c) => c.status === "outdated" && !c.archivedHistory);
 
   const load = async (reanchor = true) => {
     const rel = opts.relativePath();
@@ -292,7 +292,7 @@ export function createArtifactCommentsStore(opts: ArtifactCommentsStoreOptions) 
     writeGen += 1;
     const saved: ArtifactComment = client?.comments && cwd
       ? await client.comments.save({ id: input.id, projectCwd: cwd, relativePath: rel, sessionId: sid, anchor: input.anchor, body, status: input.status ?? "draft" })
-      : { id: input.id ?? `cmt-${now}-${Math.random().toString(36).slice(2, 7)}`, projectCwd: cwd || ".", relativePath: rel, sessionId: sid, anchor: input.anchor, body, status: input.status ?? "draft", createdAt: now, updatedAt: now };
+      : { id: input.id ?? `cmt-${now}-${Math.random().toString(36).slice(2, 7)}`, projectCwd: cwd || ".", relativePath: rel, sessionId: sid, anchor: input.anchor, body, status: input.status ?? "draft", reanchored: Boolean(input.id), createdAt: now, updatedAt: now };
     if (!isSameScope(client, cwd, rel)) return saved;
     const prev = comments();
     const idx = prev.findIndex((c) => c.id === saved.id);
@@ -316,18 +316,19 @@ export function createArtifactCommentsStore(opts: ArtifactCommentsStoreOptions) 
     }
   };
 
-  const resolveComment = async (id: string, resolved: boolean) => {
+  const resolveComment = async (id: string, resolved: boolean, options?: { readonly archiveHistory?: boolean }) => {
     const rel = opts.relativePath();
     const cwd = opts.projectCwd();
     const targetSid = opts.sessionId()?.trim() ?? "";
     const client = opts.client();
     const nextStatus = resolved ? "resolved" : "draft";
+    const archiveHistory = options?.archiveHistory;
     writeGen += 1;
-    comments.set(comments().map((c) => (c.id === id ? { ...c, status: nextStatus, updatedAt: Date.now() } : c)));
+    comments.set(comments().map((c) => (c.id === id ? { ...c, status: nextStatus, ...(archiveHistory ? { archivedHistory: true } : {}), updatedAt: Date.now() } : c)));
     if (resolved) removeStagedCommentRef(id, targetSid);
     else if (targetSid) { const reopened = comments().find((c) => c.id === id); if (reopened) stageCommentRefsInMap([toArtifactCommentRef(reopened)], targetSid, null); }
     if (client?.comments && cwd && rel) {
-      const updated = await client.comments.resolve({ projectCwd: cwd, relativePath: rel, id, resolved }).catch(() => null);
+      const updated = await client.comments.resolve({ projectCwd: cwd, relativePath: rel, id, resolved, ...(archiveHistory ? { archiveHistory } : {}) }).catch(() => null);
       if (updated && isSameScope(client, cwd, rel)) comments.set(comments().map((c) => (c.id === id ? updated : c)));
     }
   };

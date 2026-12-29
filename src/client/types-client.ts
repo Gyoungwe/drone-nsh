@@ -33,7 +33,6 @@ import type {
   MemoryItem, MemoryProposal, MobileLinkStatus, RecordUsageEventResult, RemoveMcpServerInput,
   RemoveMcpServerResult, RemoveSkillInput, RemoveSkillRepoInput, RemoveSkillRepoResult, RemoveSkillResult,
   RemoveSkillScopedInput, ResolveKnowledgeProposalOptions, ResolveProposalOptions, SessionLoadedResources,
-  SkillCatalogBrowseParams, SkillCatalogBrowseResult,
   UsageStatsQuery, UsageStatsReport, WorkspaceSearchFileEntry,
 } from "./protocol.generated";
 export type {
@@ -59,7 +58,7 @@ import type {
   LiteratureAskResult, LiteratureSaveExcerptPayload, LiteratureSaveExcerptResult, LiteratureTranslateResult,
   LocalExtensionEntry, LogoutProviderResult, ModelInfo, PickedAttachment, ProviderAuthInfo,
   RecordUsageEventInput, ResetUsageStatsInput, SaveLiteratureAnnotationInput, ScheduleEntry,
-  SkillCatalogEntry, SkillTranslateResult, StatusBarItem, WebdavCredentialsInput,
+  SkillCatalogBrowseParams, SkillCatalogBrowseResult, SkillCatalogEntry, SkillTranslateResult, StatusBarItem, WebdavCredentialsInput,
   WebdavCredentialsResult, WebdavSyncResult, WebdavTestResult,
 } from "./types";
 

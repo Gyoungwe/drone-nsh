@@ -51,7 +51,7 @@ export function groupMarginCommentClusters(
   totalLines: number,
   containerHeight: number,
 ): MarginCommentCluster[] {
-  const active = comments.filter((c) => c.status !== "outdated");
+  const active = comments.filter((c) => c.status !== "outdated" && !c.archivedHistory);
   if (active.length === 0) return [];
   const usableHeight = Math.max(0, containerHeight - BUBBLE_SIZE - 16);
   const maxTop = usableHeight + 8;
@@ -255,7 +255,7 @@ export interface ArtifactCornerCommentBadgesProps {
  */
 export function ArtifactCornerCommentBadges(props: ArtifactCornerCommentBadgesProps) {
   const zh = () => language() === "zh";
-  const active = () => props.comments.filter((c) => c.status !== "outdated");
+  const active = () => props.comments.filter((c) => c.status !== "outdated" && !c.archivedHistory);
 
   return (
     <If when={active().length > 0}>

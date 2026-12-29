@@ -88,11 +88,38 @@ export {
   type SlideStructuredErrorCode,
 } from "./slides-client";
 export {
+  countPendingLedgerReviews,
   createResearchLedgerRpcApi,
   isResearchLedgerEmpty,
   isResearchLedgerUpdatedEvent,
+  listScopeDriftedFindingIds,
   normalizeResearchLedgerDir,
   type ResearchLedgerRpcApi,
+} from "./research-ledger-client";
+export type {
+  ActiveResearchScope,
+  ArtifactFactStatus,
+  DomainCheckFactStatus,
+  EvidenceFourFacts,
+  ExecutionFactStatus,
+  ExplanationFactStatus,
+  FileFreshnessStatus,
+  FindingFreshnessEval,
+  FindingHumanReview,
+  FindingScopeStamp,
+  FindingScopeWaiver,
+  HumanReviewValidity,
+  PendingScopeChange,
+  ResearchLedgerExtractFromSessionParams,
+  ResearchLedgerExtractFromSessionResult,
+  ResearchLedgerFileDigestMode,
+  ResearchLedgerFindingOrigin,
+  ResearchLedgerSetScopeParams,
+  ResearchLedgerTrackedFileRole,
+  ResearchLedgerUpdateHumanReviewParams,
+  ResearchLedgerWaiveScopeDriftParams,
+  ScopeAlignmentStatus,
+  TrackedFileDigest,
 } from "./research-ledger-client";
 export {
   applyRemoteBindingUpdatedEvent,

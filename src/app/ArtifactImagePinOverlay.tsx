@@ -18,6 +18,7 @@ export interface ArtifactImagePinOverlayProps {
   readonly naturalDims: Size2D | null;
   readonly zoomScale?: number;
   readonly annotateMode?: boolean;
+  readonly showOutdatedGhost?: boolean;
   readonly activeCommentId?: string | null;
   readonly pulseCommentId?: string | null;
   readonly draftDragRect?: Rect2D | null;
@@ -41,7 +42,27 @@ export function resolveImageAnchorComments(
   const out: IndexedImageAnchorComment[] = [];
   let idx = 0;
   for (const comment of comments) {
-    if (comment.status === "outdated") continue;
+    if (comment.status === "outdated" || comment.archivedHistory) continue;
+    const kind = comment.anchor.kind;
+    if (kind !== "image_pin" && kind !== "image_region") continue;
+    const rect = normalizedImageToStageRect(comment.anchor, stageSize, naturalDims);
+    if (!rect) continue;
+    idx += 1;
+    out.push({ index: idx, comment, rect });
+  }
+  return out;
+}
+
+/** Collects non-archived outdated image anchors for opt-in low-opacity dashed ghost preview (off by default). */
+export function resolveOutdatedGhostComments(
+  comments: readonly ArtifactComment[],
+  stageSize: Size2D,
+  naturalDims: Size2D | null,
+): IndexedImageAnchorComment[] {
+  const out: IndexedImageAnchorComment[] = [];
+  let idx = 0;
+  for (const comment of comments) {
+    if (comment.status !== "outdated" || comment.archivedHistory) continue;
     const kind = comment.anchor.kind;
     if (kind !== "image_pin" && kind !== "image_region") continue;
     const rect = normalizedImageToStageRect(comment.anchor, stageSize, naturalDims);
@@ -62,6 +83,10 @@ export function ArtifactImagePinOverlay(props: ArtifactImagePinOverlayProps) {
   const isZh = () => language() === "zh";
   const items = () =>
     resolveImageAnchorComments(props.comments, props.stageSize, props.naturalDims);
+  const ghostItems = () =>
+    props.showOutdatedGhost
+      ? resolveOutdatedGhostComments(props.comments, props.stageSize, props.naturalDims)
+      : [];
   const invScale = () => computeOverlayInverseScale(props.zoomScale ?? 1);
   const borderW = (base: number) => computeOverlayBorderWidth(base, props.zoomScale ?? 1);
   const invTransform = () => {
@@ -200,6 +225,56 @@ export function ArtifactImagePinOverlay(props: ArtifactImagePinOverlayProps) {
           );
         }}
       </Each>
+
+      <If when={Boolean(props.showOutdatedGhost) && ghostItems().length > 0}>
+        <Each of={ghostItems()} key={(entry) => `ghost-${entry.comment.id}`}>
+          {(entry) => {
+            const isRegion = () => entry().comment.anchor.kind === "image_region";
+            return (
+              <If
+                when={isRegion()}
+                else={
+                  <View
+                    testID={`artifact-image-ghost-${entry().comment.id}`}
+                    style={{
+                      position: "absolute",
+                      pointerEvents: "none",
+                      left: Math.round(entry().rect.x - PIN_SIZE / 2),
+                      top: Math.round(entry().rect.y - PIN_SIZE / 2),
+                      width: PIN_SIZE,
+                      height: PIN_SIZE,
+                      borderRadius: RADIUS.pill,
+                      borderWidth: borderW(1.5),
+                      borderStyle: "dashed",
+                      borderColor: palette().warn,
+                      backgroundColor: palette().warnSurface,
+                      opacity: 0.45,
+                    }}
+                  />
+                }
+              >
+                <View
+                  testID={`artifact-image-ghost-${entry().comment.id}`}
+                  style={{
+                    position: "absolute",
+                    pointerEvents: "none",
+                    left: Math.round(entry().rect.x),
+                    top: Math.round(entry().rect.y),
+                    width: Math.max(16, Math.round(entry().rect.width)),
+                    height: Math.max(16, Math.round(entry().rect.height)),
+                    borderRadius: borderW(RADIUS.tag),
+                    borderWidth: borderW(1.5),
+                    borderStyle: "dashed",
+                    borderColor: palette().warn,
+                    backgroundColor: palette().warnSurface,
+                    opacity: 0.45,
+                  }}
+                />
+              </If>
+            );
+          }}
+        </Each>
+      </If>
 
       <If when={Boolean(props.draftDragRect && props.draftDragRect.width >= 2 && props.draftDragRect.height >= 2)}>
         <View

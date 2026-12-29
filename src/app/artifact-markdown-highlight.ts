@@ -110,7 +110,7 @@ export function resolveCommentRangeInPlainText(
   plainText: string,
   comment: ArtifactComment,
 ): TextViewRange | null {
-  if (!plainText || comment.status === "outdated") return null;
+  if (!plainText || comment.status === "outdated" || comment.archivedHistory) return null;
   const { startOffset, endOffset, exact, prefix, suffix } = comment.anchor;
 
   if (

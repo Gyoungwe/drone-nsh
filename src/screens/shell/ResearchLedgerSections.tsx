@@ -1,5 +1,7 @@
 import { Text, View } from "nsh";
 import type {
+  FindingFreshnessEval,
+  HumanReviewValidity,
   ResearchLedgerFinding,
   ResearchLedgerHypothesis,
   ResearchLedgerHypothesisStatus,
@@ -12,12 +14,12 @@ import {
   MetaTag,
   PressableRow,
   StatusChip,
-  UiIcon,
   V2Button,
   type StatusTone,
   type UiIconName,
 } from "../../primitives";
-import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import { palette, SPACE, TYPOGRAPHY } from "../../theme";
+import { ResearchLedgerFactRow } from "./ResearchLedgerFactRow";
 import { shellStr } from "./strings";
 
 export const LEDGER_PREVIEW_LIMIT = 4;
@@ -193,8 +195,14 @@ export function ResearchLedgerFindingsSection(props: {
   readonly items: readonly ResearchLedgerFinding[];
   readonly showAll: boolean;
   readonly expandedMismatchId: string | null;
+  readonly freshnessByFindingId?: Readonly<Record<string, FindingFreshnessEval>>;
+  readonly humanReviewValidityByFindingId?: Readonly<Record<string, HumanReviewValidity>>;
+  readonly busy?: boolean;
   readonly onToggleShowAll: () => void;
   readonly onToggleMismatch: (id: string) => void;
+  readonly onUpdateHumanReview?: (findingId: string, patch: { readonly dataVerified?: boolean; readonly interpretationEndorsed?: boolean }) => void;
+  readonly onWaiveScopeDrift?: (findingId: string) => void;
+  readonly onRecalculateFinding?: (finding: ResearchLedgerFinding) => void;
 }) {
   const visible = () =>
     (props.showAll ? props.items : props.items.slice(0, LEDGER_PREVIEW_LIMIT)).map((finding, idx) => ({ finding, idx }));
@@ -208,116 +216,21 @@ export function ResearchLedgerFindingsSection(props: {
     >
       <View style={{ gap: SPACE.sm }}>
         <Each of={visible()} key={(entry) => entry.finding.id}>
-          {(entry) => {
-            const finding = () => entry().finding;
-            const badge = () => summarizeFindingCitations(finding());
-            const isMismatch = () => badge()?.kind === "mismatch";
-            const showMismatch = () => props.expandedMismatchId === finding().id;
-            const mismatched = () => finding().citations.filter((c) => c.validationStatus === "mismatch");
-            const badgeText = () => (badge()?.ratio ? `${badge()!.label} ${badge()!.ratio}` : badge()?.label ?? "");
-            return (
-              <View
-                testID={`research-ledger-finding-${finding().id}`}
-                style={{
-                  borderTopWidth: entry().idx > 0 ? 1 : 0,
-                  borderTopColor: palette().border,
-                  paddingTop: entry().idx > 0 ? SPACE.sm : 0,
-                  gap: SPACE.xs,
-                }}
-              >
-                <View style={{ flexDirection: "row", alignItems: "flex-start", gap: SPACE.smOptical }}>
-                  <Text
-                    style={{
-                      fontSize: TYPOGRAPHY.fontSize.xs,
-                      fontFamily: "monospace",
-                      fontWeight: "600",
-                      color: palette().inkSubtle,
-                    }}
-                  >
-                    {finding().id}
-                  </Text>
-                  <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink }}>
-                    {finding().claim}
-                  </Text>
-                </View>
-                <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.smOptical }}>
-                  <MetaTag tone={finding().verdictClass === "supported" ? "accent" : "default"}>
-                    {finding().verdictClass === "supported"
-                      ? shellStr("inspector.ledger.classSupported")
-                      : shellStr("inspector.ledger.classExploratory")}
-                  </MetaTag>
-                  <If when={Boolean(badge()) && isMismatch()}>
-                    <PressableRow
-                      testID={`research-ledger-cite-chip-${finding().id}`}
-                      accessibilityLabel={`${finding().id} ${badge()?.label ?? ""}`}
-                      onPress={() => props.onToggleMismatch(finding().id)}
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: SPACE.xs,
-                        paddingHorizontal: SPACE.smOptical,
-                        paddingVertical: SPACE.xxs,
-                        borderRadius: RADIUS.tag,
-                      }}
-                    >
-                      <UiIcon name={badge()!.icon} size={12} color={badge()!.color} />
-                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: badge()!.color, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                        {badgeText()}
-                      </Text>
-                    </PressableRow>
-                  </If>
-                  <If when={Boolean(badge()) && !isMismatch()}>
-                    <View
-                      testID={`research-ledger-cite-chip-${finding().id}`}
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: SPACE.xs,
-                        paddingHorizontal: SPACE.smOptical,
-                        paddingVertical: SPACE.xxs,
-                      }}
-                    >
-                      <UiIcon name={badge()!.icon} size={12} color={badge()!.color} />
-                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: badge()!.color, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                        {badgeText()}
-                      </Text>
-                    </View>
-                  </If>
-                </View>
-                <If when={isMismatch() && showMismatch()}>
-                  <View
-                    testID={`research-ledger-mismatch-detail-${finding().id}`}
-                    style={{
-                      backgroundColor: palette().destructiveSurface,
-                      borderRadius: RADIUS.tag,
-                      paddingHorizontal: SPACE.sm,
-                      paddingVertical: SPACE.smOptical,
-                      gap: SPACE.xs,
-                    }}
-                  >
-                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().destructive }}>
-                      {shellStr("inspector.ledger.citeMismatchWarn")}
-                    </Text>
-                    <Each
-                      of={mismatched().map((cite, idx) => ({ key: `${cite.refId}:${cite.checkedAt}:${idx}`, cite }))}
-                      key={(item) => item.key}
-                    >
-                      {(item) => (
-                        <View style={{ gap: SPACE.xxs }}>
-                          <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontFamily: "monospace", color: palette().inkMuted }}>
-                            {item().cite.refId}
-                          </Text>
-                          <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().ink }}>
-                            {item().cite.snippet}
-                          </Text>
-                        </View>
-                      )}
-                    </Each>
-                  </View>
-                </If>
-              </View>
-            );
-          }}
+          {(entry) => (
+            <ResearchLedgerFactRow
+              finding={entry().finding}
+              index={entry().idx}
+              badge={summarizeFindingCitations(entry().finding)}
+              showMismatch={props.expandedMismatchId === entry().finding.id}
+              freshness={props.freshnessByFindingId?.[entry().finding.id]}
+              humanReviewValidity={props.humanReviewValidityByFindingId?.[entry().finding.id]}
+              busy={props.busy}
+              onToggleMismatch={props.onToggleMismatch}
+              onUpdateHumanReview={props.onUpdateHumanReview}
+              onWaiveScopeDrift={props.onWaiveScopeDrift}
+              onRecalculateFinding={props.onRecalculateFinding}
+            />
+          )}
         </Each>
         <If when={props.items.length > LEDGER_PREVIEW_LIMIT}>
           <View style={{ borderTopWidth: 1, borderTopColor: palette().border, paddingTop: SPACE.xs, alignItems: "flex-start" }}>

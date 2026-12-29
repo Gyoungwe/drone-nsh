@@ -10,6 +10,7 @@ import { InspectorComputeTab, type ComputeJobTroubleshootPayload } from "./Inspe
 import { countInspectorLinks, InspectorLinksTab, linkTargetToPreview, type InspectorLinkedNote, type InspectorLinkedPaper, type InspectorLinkTarget } from "./InspectorLinksTab";
 import { InspectorLoadedContextCard } from "./InspectorLoadedContextCard";
 import { InspectorLoadedSciencePacksRow } from "./InspectorLoadedSciencePacksRow";
+import { InspectorLedgerOverviewCard } from "./InspectorLedgerOverviewCard";
 import { createInspectorResearchLedgerTracker, InspectorResearchLedgerTab } from "./InspectorResearchLedgerTab";
 import type { RecentAcceptedMemoryItem, RecentAcceptedScope } from "./memory-proposal-scope";
 import { InspectorProposalsPanel } from "./InspectorProposalsPanel";
@@ -158,7 +159,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
   const isProjectsMode = () => !hasCustomSlot() && props.mode === "projects";
   const isConversationMode = () => !hasCustomSlot() && !isKnowledgeMode() && !isProjectsMode();
   const swarm = createInspectorSwarmTracker({ getClient: () => props.client, getProjectDir: () => effectiveProjectCwd() || undefined, getSessionId: () => props.sessionId ?? undefined, getActive: () => isConversationMode() && !activePreview() });
-  const ledger = createInspectorResearchLedgerTracker({ getClient: () => props.client, getProjectDir: () => effectiveProjectCwd() || undefined, getActive: () => isConversationMode() && !activePreview() });
+  const ledger = createInspectorResearchLedgerTracker({ getClient: () => props.client, getProjectDir: () => effectiveProjectCwd() || undefined, getSessionId: () => props.sessionId ?? undefined, getActive: () => isConversationMode() && !activePreview() });
   const handleClosePreview = () => { remotePreviewSeq += 1; localLinkPreview.set(null); localRemotePreview.set(null); props.onCloseArtifactPreview?.(); };
   const handleOpenRemoteFile = (req: RemotePreviewRequest) => {
     const seq = ++remotePreviewSeq;
@@ -317,6 +318,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                 <InspectorContextCard contextUsage={props.contextUsage} onCompactContext={props.onCompactContext} compactingContext={props.compactingContext} />
                 <InspectorLoadedContextCard client={props.client} sessionId={props.sessionId} />
                 <InspectorLoadedSciencePacksRow client={props.client} projectCwd={effectiveProjectCwd() || undefined} onOpenPlugin={props.onOpenPlugin} />
+                <InspectorLedgerOverviewCard projectDir={effectiveProjectCwd() || undefined} snapshot={ledger.snapshot()} onOpenLedger={() => selectTab("ledger")} />
                 <If when={(props.subagents?.length ?? 0) > 0}>
                   <CardFrame density="compact" testID="inspector-subagents-panel" title={zh() ? "子助手状态" : "Subagents"} trailing={<MetaTag>{String(props.subagents?.length ?? 0)}</MetaTag>}>
                     <View style={{ gap: 6 }}>
@@ -384,7 +386,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
               </If>
 
               <If when={currentTab() === "ledger"}>
-                <InspectorResearchLedgerTab client={props.client} projectDir={effectiveProjectCwd()} snapshot={ledger.snapshot()} />
+                <InspectorResearchLedgerTab client={props.client} projectDir={effectiveProjectCwd()} sessionId={props.sessionId} snapshot={ledger.snapshot()} onSnapshotChange={ledger.setSnapshot} onSendPrompt={props.onLaunchSwarm} />
               </If>
             </InsetScrollArea>
           </If>
