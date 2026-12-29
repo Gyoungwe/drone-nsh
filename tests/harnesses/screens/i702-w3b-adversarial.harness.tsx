@@ -22,6 +22,7 @@ type AdvScene =
   | "proposal-race-recover"
   | "redundancy-scan-fail"
   | "redundancy-partial-archive"
+  | "redundancy-close-reopen-inflight"
   | "ag-sync-adversarial"
   | "sidecar-xlsx-error-redact";
 
@@ -191,6 +192,85 @@ export default function I702W3bAdversarialHarness() {
     return (
       <View style={{ flex: 1, backgroundColor: palette().canvas }}>
         <RedundancyAuditDrawer open={true} client={client} onClose={() => {}} />
+        <Text testID="adv-log">{log().join("\n")}</Text>
+      </View>
+    );
+  }
+
+  if (scene === "redundancy-close-reopen-inflight") {
+    const drawerOpen = signal(true);
+    let archiveCalls = 0;
+    const item = {
+      id: "skill:dup-reopen",
+      name: "dup-reopen",
+      kind: "skill" as const,
+      classification: "duplicate_capability" as const,
+      archivable: true,
+      relativePath: "dup-reopen",
+      sizeBytes: 12_288,
+      fileCount: 2,
+      reason: { zh: "重复技能", en: "Duplicate skill" },
+    };
+    const report: RedundancyAuditResult = {
+      auditedAt: "2026-12-30T01:55:00.000Z",
+      skillsRoot: "~/.pi/agent/skills",
+      items: [item],
+      archivableItems: [item],
+      protectedItems: [],
+      mcpAdvisories: [],
+      summary: {
+        totalItems: 1,
+        archivableCount: 1,
+        protectedCount: 0,
+        mcpAdvisoryCount: 0,
+        estimatedSavingsBytes: 12_288,
+        byClassification: {
+          superseded_by_builtin: 0,
+          duplicate_capability: 1,
+          legacy_pack_bloat: 0,
+          redundant_mcp: 0,
+          user_authored_protected: 0,
+          system_symlink_protected: 0,
+        },
+      },
+      archives: [],
+    };
+    const client: DroneClient = {
+      ...baseClient,
+      settings: {
+        ...baseClient.settings,
+        auditSkillRedundancy: async () => report,
+        archiveRedundantSkills: async ({ itemIds }) => {
+          archiveCalls += 1;
+          const callNo = archiveCalls;
+          pushLog({ kind: "reopenArchiveCall", call: callNo, itemIds });
+          await new Promise((r) => setTimeout(r, callNo === 1 ? 350 : 20));
+          return {
+            archiveId: `dedup-20261230-01550${callNo}`,
+            archiveDir: `~/.pi/agent/drone/archive/dedup-20261230-01550${callNo}`,
+            manifestPath: "manifest.json",
+            archived: [{
+              id: item.id,
+              classification: item.classification,
+              originalPath: "~/.pi/agent/skills/dup-reopen",
+              archivedRelativePath: "items/dup-reopen",
+              sha256: "c".repeat(64),
+              sizeBytes: item.sizeBytes,
+              timestamp: "2026-12-30T01:55:00.000Z",
+              reason: item.reason,
+            }],
+            totalBytes: item.sizeBytes,
+          };
+        },
+      },
+    };
+    return (
+      <View style={{ flex: 1, padding: 16, gap: 12, backgroundColor: palette().canvas }}>
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          <Text testID="adv-close-drawer" role="button" onPress={() => drawerOpen.set(false)}>关闭抽屉</Text>
+          <Text testID="adv-open-drawer" role="button" onPress={() => drawerOpen.set(true)}>重新打开抽屉</Text>
+        </View>
+        <RedundancyAuditDrawer open={drawerOpen()} client={client} onClose={() => drawerOpen.set(false)} />
         <Text testID="adv-log">{log().join("\n")}</Text>
       </View>
     );

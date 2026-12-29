@@ -22,7 +22,7 @@ const ALLOWED_APPROVE_EFFECTS_BY_TYPE: Readonly<Record<ResourceProposalType, Rea
   dedup_archive: new Set(["resource_dedup_archive"]),
 };
 
-const ALLOWED_ACTIONS = new Set(["", "other"]);
+const ALLOWED_ACTIONS = new Set(["other"]);
 const ALLOWED_ASCII_TARGET_RE = /^[A-Za-z0-9._:/-]+$/;
 const PROTOTYPE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const UNSAFE_TARGET_RE =
@@ -219,8 +219,9 @@ export function validateResourceProposal(request: PermissionRequest, isZh: boole
   if (request.scenario !== "resource_proposal" || !ctx) {
     return fail(isZh ? "缺少受信任的资源提案上下文，已禁用一键授权。" : "Missing trusted resource proposal context; one-click approval is disabled.");
   }
-  const action = (asOptString(request.action) ?? "").trim().toLowerCase();
-  if (!ALLOWED_ACTIONS.has(action)) {
+  const rawAction = asOptString(request.action);
+  const action = rawAction !== undefined ? rawAction.trim().toLowerCase() : "";
+  if (!rawAction || !ALLOWED_ACTIONS.has(action)) {
     return fail(isZh ? "请求操作类型与资源提案不匹配，已禁用一键授权。" : "Request action does not match a safe resource proposal.");
   }
   if (request.risk !== "low" && request.risk !== "medium") {

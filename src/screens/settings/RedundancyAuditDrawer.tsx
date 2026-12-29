@@ -76,7 +76,14 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
   };
 
   effect(() => {
-    if (!props.open) { loadEpoch++; mutationEpoch++; return; }
+    if (!props.open) {
+      loadEpoch++;
+      mutationEpoch++;
+      loading.set(false);
+      busyAction.set(null);
+      return;
+    }
+    busyAction.set(null);
     notice.set(null);
     void loadAudit();
   });

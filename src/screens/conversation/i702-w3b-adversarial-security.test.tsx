@@ -40,11 +40,14 @@ describe("Item #702 Wave 3B Adversarial Security & Concurrency Regressions", () 
       ).trusted,
     ).toBe(false);
 
-    // Action spoofing (e.g., project_trust / bash / write disguised as resource_proposal) fails safe
-    for (const badAction of ["project_trust", "bash", "command", "write", "delete", "ssh"]) {
+    // Action spoofing + missing/empty/whitespace/non-string request.action must ALL fail safe
+    for (const badAction of [
+      "project_trust", "bash", "command", "write", "delete", "ssh",
+      "", "   ", undefined, null, 123, {}, [],
+    ] as unknown[]) {
       const res = validateResourceProposal(
         base({
-          action: badAction,
+          action: badAction as never,
           resourceProposalContext: {
             proposalType: "install_missing",
             targetId: "pack:builtin:literature",
@@ -254,6 +257,22 @@ describe("Item #702 Wave 3B Adversarial Security & Concurrency Regressions", () 
     const partialText = appPartial.texts().join("\n");
     expect(partialText).toContain("1/2");
     expect((partialText.match(/"kind":"archiveCall"/g) ?? []).length).toBe(1);
+
+    // 3b. Closing and reopening RedundancyAuditDrawer while archive is in-flight must reset busyAction/loading (no permanent lockup)
+    const appReopen = await open(ADV_HARNESS, { width: 1000, height: 760, host: { params: { scene: "redundancy-close-reopen-inflight" } } });
+    await appReopen.waitFor("id:redundancy-item-skill:dup-reopen");
+    await appReopen.press("id:redundancy-item-skill:dup-reopen");
+    await appReopen.press("id:redundancy-archive-submit");
+    // Close drawer via its real Close button while first archive RPC (350ms) is still in-flight, then reopen
+    await appReopen.press("Close");
+    await appReopen.waitUntil(() => !appReopen.shows("id:redundancy-audit-drawer"));
+    await appReopen.press("id:adv-open-drawer");
+    await appReopen.waitFor("id:redundancy-item-skill:dup-reopen");
+    // Must NOT be permanently locked: archiving a second time succeeds cleanly
+    await appReopen.press("id:redundancy-archive-submit");
+    await appReopen.waitFor("id:redundancy-notice-banner");
+    const reopenLog = appReopen.texts().join("\n");
+    expect((reopenLog.match(/"kind":"reopenArchiveCall"/g) ?? []).length).toBe(2);
 
     // 4. LocalAntigravitySyncStrip blocks traversal dirPath, locks double-click, and preserves strip on post-sync discover error
     const appAg = await open(ADV_HARNESS, { width: 1000, height: 760, host: { params: { scene: "ag-sync-adversarial" } } });
