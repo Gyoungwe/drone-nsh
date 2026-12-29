@@ -2,7 +2,7 @@ import { signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { language } from "../../i18n";
 import { fieldStyle, inputFocusStyle, UiIcon, V2Button } from "../../primitives";
-import { palette, RADIUS, SPACE, surfaceProps } from "../../theme";
+import { palette, RADIUS, SPACE } from "../../theme";
 import { buildSwarmPrompt, SWARM_TEMPLATES, type SwarmTemplateSpec } from "./swarm-strings";
 
 export interface SwarmQuickLaunchCardProps {
@@ -38,7 +38,9 @@ export function SwarmQuickLaunchCard(props: SwarmQuickLaunchCardProps) {
     <View
       testID={props.testID ?? "swarm-quick-launch-card"}
       style={{
-        ...surfaceProps("card"),
+        backgroundColor: p().surfaceSubtle,
+        borderWidth: 1,
+        borderColor: p().border,
         borderRadius: RADIUS.panel,
         padding: props.compact ? SPACE.md : SPACE.lg,
         gap: SPACE.md,
@@ -52,7 +54,7 @@ export function SwarmQuickLaunchCard(props: SwarmQuickLaunchCardProps) {
               width: 26,
               height: 26,
               borderRadius: RADIUS.tag,
-              backgroundColor: p().surfaceSubtle,
+              backgroundColor: p().canvas,
               borderWidth: 1,
               borderColor: p().border,
               alignItems: "center",
@@ -142,12 +144,13 @@ export function SwarmQuickLaunchCard(props: SwarmQuickLaunchCardProps) {
                   paddingHorizontal: SPACE.md,
                   paddingVertical: SPACE.sm,
                   borderRadius: RADIUS.control,
-                  backgroundColor: p().surfaceSubtle,
+                  backgroundColor: p().canvas,
                   borderWidth: 1,
                   borderColor: p().border,
                   gap: SPACE.xs,
                   alignItems: "flex-start",
                 }}
+                hoverStyle={{ backgroundColor: p().surfaceHover }}
               >
                 <Text style={{ fontSize: 12, fontWeight: "600", color: p().ink }}>
                   {isZh() ? tpl().titleZh : tpl().titleEn}

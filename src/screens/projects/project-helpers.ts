@@ -1,6 +1,6 @@
 import type { ProjectRunBatch, ProjectSpace, SessionSummary } from "../../client";
 import { actionError } from "../../i18n/feedback";
-import { palette } from "../../theme";
+import { palette, resolveProjectEntityColor } from "../../theme";
 
 /** Tightened left project list width on wide screens (replaces 280px). */
 export const PROJECT_LIST_WIDTH = 236;
@@ -95,14 +95,15 @@ export function activeSessionCountForProject(
   return sessions.filter((s) => !s.archived && s.cwd === project.cwd).length;
 }
 
-/** Deterministic low-glare botanical/mineral swatch color for a project entity (dual-theme safe). */
-export function projectEntityColor(projectId: string): string {
-  const series = palette().chartSeries;
-  let hash = 0;
-  for (let i = 0; i < projectId.length; i++) {
-    hash = ((hash * 31) + projectId.charCodeAt(i)) >>> 0;
-  }
-  return series[hash % series.length] ?? palette().primary;
+/** Deterministic low-glare botanical/mineral swatch color for a project entity (shared with Sidebar). */
+export function projectEntityColor(
+  projectOrKey: Pick<ProjectSpace, "cwd" | "id" | "name"> | string,
+): string {
+  const key =
+    typeof projectOrKey === "string"
+      ? projectOrKey
+      : projectOrKey.cwd?.trim() || projectOrKey.id || projectOrKey.name;
+  return resolveProjectEntityColor(key);
 }
 
 export function batchDotColor(status: ProjectRunBatch["status"]): string {

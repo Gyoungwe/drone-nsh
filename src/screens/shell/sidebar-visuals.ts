@@ -1,6 +1,6 @@
 import type { SessionSummary } from "../../client/types";
 import type { UiIconName } from "../../primitives";
-import { palette } from "../../theme";
+import { resolveProjectEntityColor } from "../../theme";
 
 /**
  * Deterministically map a project group key to one of the active theme's
@@ -8,16 +8,7 @@ import { palette } from "../../theme";
  * Daily Space uses a quiet neutral ink token.
  */
 export function resolveProjectSwatchColor(key: string, daily: boolean): string {
-  const p = palette();
-  if (daily) return p.inkSubtle;
-  const series = p.chartSeries;
-  let hash = 2166136261;
-  for (let i = 0; i < key.length; i += 1) {
-    hash ^= key.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  const index = (hash >>> 0) % series.length;
-  return series[index] ?? p.accent;
+  return resolveProjectEntityColor(key, { daily });
 }
 
 const SLIDE_RE = /(?:幻灯片|演示|slide|deck|ppt)/i;

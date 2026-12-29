@@ -19,7 +19,7 @@ export interface UsageKpiCardModel {
   readonly label: string;
   readonly numericValue: number;
   readonly formattedValue: string;
-  readonly deltaLabel: string;
+  readonly deltaLabel: string | null;
   readonly deltaTone: "default" | "accent" | "info";
   readonly sparklineValues: readonly number[];
   readonly highlightMode: DotMatrixHighlightMode;
@@ -241,7 +241,7 @@ export function buildUsageKpiCards(
       numericValue: hitPct,
       formattedValue: `${hitPct}%`,
       deltaLabel: cacheReadTokens > 0 ? t("deltaCacheRead", { value: formatCompactTokens(cacheReadTokens) }) : t("deltaCacheIdle"),
-      deltaTone: hitPct >= 30 ? "accent" : "default",
+      deltaTone: "default",
       sparklineValues: requestSeries,
       highlightMode: "last",
       sparklineAriaLabel: t("sparklineCacheAria"),
@@ -259,11 +259,14 @@ export function buildUsageKpiCards(
       label: t("kpiSessionsLabel"),
       numericValue: totalSess,
       formattedValue: totalSess.toLocaleString("en-US"),
-      deltaLabel: sessionDelta.pct !== null
-        ? formatDeltaBadge(sessionDelta, String(Math.round(sessionDelta.currentSum)), zh)
-        : activeMs > 0
-          ? t("deltaActive", { value: formatElapsedDuration(activeMs) })
-          : t("deltaNoChange"),
+      deltaLabel:
+        totalSess === 0
+          ? null
+          : sessionDelta.pct !== null
+            ? formatDeltaBadge(sessionDelta, String(Math.round(sessionDelta.currentSum)), zh)
+            : activeMs > 0
+              ? t("deltaActive", { value: formatElapsedDuration(activeMs) })
+              : t("deltaNoChange"),
       deltaTone: "default",
       sparklineValues: sessionSeries,
       highlightMode: "last",

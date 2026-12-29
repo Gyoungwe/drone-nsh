@@ -315,7 +315,7 @@ describe("Wave 3 Usage Bento Dashboard", () => {
     // Cache card: accent delta tone at >= 30% hit rate & tok/s preserved
     const cacheCard = cards[2]!;
     expect(cacheCard.formattedValue).toBe("40%");
-    expect(cacheCard.deltaTone).toBe("accent");
+    expect(cacheCard.deltaTone).toBe("default");
     expect(cacheCard.highlightMode).toBe("last");
     expect(cacheCard.auditRows.find((r) => r.id === "speed")?.value).toBe("65 tok/s");
 
@@ -329,16 +329,28 @@ describe("Wave 3 Usage Bento Dashboard", () => {
     expect(sessCard.auditRows.find((r) => r.id === "tool-err")?.value).toBe("2");
     expect(sessCard.auditRows.find((r) => r.id === "active")?.value).toBe("1h 30m");
 
-    // Empty report (null) degrades cleanly without NaN/Infinity
+    // Empty report (null) degrades cleanly without NaN/Infinity and suppresses sessions delta when total === 0
     const emptyCards = buildUsageKpiCards(null, "USD", false);
     expect(emptyCards.length).toBe(4);
     expect(emptyCards.map((c) => c.formattedValue)).toEqual(["0", "$0.00", "0%", "0"]);
+    expect(emptyCards[3]!.deltaLabel).toBeNull();
     for (const c of emptyCards) {
       expect(c.sparklineValues).toEqual([]);
       const m = computeDotMatrix(c.sparklineValues, { highlightMode: c.highlightMode });
       expect(m.columns).toEqual([]);
       expect(m.maxValue).toBe(0);
     }
+
+    // Sessions card suppresses delta badge when sessions.total === 0 even if heatmap has positive tool activity
+    const zeroSessWithTools = buildUsageKpiCards(
+      makeBaseReport({
+        sessions: { total: 0, archived: 0, turns: 0, pricedSessions: 0 },
+      }),
+      "USD",
+      true,
+    );
+    expect(zeroSessWithTools[3]!.formattedValue).toBe("0");
+    expect(zeroSessWithTools[3]!.deltaLabel).toBeNull();
 
     // All-zero heatmap degrades cleanly to zero-lit dot-matrix columns
     const zeroHeatmap = Array.from({ length: 14 }, (_, i) => mkPoint(i + 1, 0, 0, 0, 0));
@@ -413,8 +425,10 @@ describe("Wave 3 Usage Bento Dashboard", () => {
       expect(Number.isFinite(c.numericValue)).toBe(true);
       expect(c.formattedValue).not.toContain("NaN");
       expect(c.formattedValue).not.toContain("Infinity");
-      expect(c.deltaLabel).not.toContain("NaN");
-      expect(c.deltaLabel).not.toContain("Infinity");
+      if (c.deltaLabel !== null) {
+        expect(c.deltaLabel).not.toContain("NaN");
+        expect(c.deltaLabel).not.toContain("Infinity");
+      }
       for (const row of c.auditRows) {
         expect(row.value).not.toContain("NaN");
         expect(row.value).not.toContain("Infinity");

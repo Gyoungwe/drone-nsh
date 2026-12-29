@@ -342,7 +342,7 @@ export function SidebarPane(props: SidebarPaneProps) {
         />
       </View>
 
-      <ScrollArea testID="sidebar-session-list" scrollbarInsetRight={2} contentStyle={{ paddingLeft: SPACE.sm, paddingRight: SPACE.md, paddingVertical: SPACE.sm, gap: SPACE.mdOptical }}>
+      <ScrollArea testID="sidebar-session-list" scrollbarInsetRight={2} contentStyle={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.sm, gap: SPACE.mdOptical }}>
         <SidebarProjectList
           route={props.route}
           activeSessionId={props.activeSessionId}

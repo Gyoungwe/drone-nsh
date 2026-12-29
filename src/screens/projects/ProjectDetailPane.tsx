@@ -4,7 +4,7 @@ import { openSlideStudioWithDraft } from "../../app/slide-studio-linkage";
 import type { ProjectSpace, SessionSummary } from "../../client";
 import { language } from "../../i18n";
 import { EmptyState, fieldStyle, InlineBanner, inputFocusStyle, Switch, V2Button } from "../../primitives";
-import { editorialTitleStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import { editorialTitleStyle, palette, PROJECT_SWATCH_RADIUS, PROJECT_SWATCH_SIZE, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { PAGE } from "../../theme/page";
 import { projectEntityColor } from "./project-helpers";
 import { ProjectDetailSections } from "./ProjectDetailSections";
@@ -119,10 +119,10 @@ export function ProjectDetailPane(props: ProjectDetailPaneProps) {
               <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.sm }}>
                 <View
                   style={{
-                    width: 10,
-                    height: 10,
-                    borderRadius: RADIUS.swatch,
-                    backgroundColor: projectEntityColor(props.project?.id ?? ""),
+                    width: PROJECT_SWATCH_SIZE,
+                    height: PROJECT_SWATCH_SIZE,
+                    borderRadius: PROJECT_SWATCH_RADIUS,
+                    backgroundColor: projectEntityColor(props.project ?? ""),
                     flexShrink: 0,
                   }}
                 />

@@ -1,7 +1,7 @@
 import { signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { InlineCount, UiIcon, V2Button } from "../../primitives";
-import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import { palette, PROJECT_SWATCH_RADIUS, PROJECT_SWATCH_SIZE, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { shellStr } from "./strings";
 
 export interface SidebarProjectHeaderProps {
@@ -63,9 +63,9 @@ export function SidebarProjectHeader(props: SidebarProjectHeaderProps) {
             <View
               testID={`sidebar-project-swatch-${props.groupIndex}`}
               style={{
-                width: 7,
-                height: 7,
-                borderRadius: RADIUS.pill,
+                width: PROJECT_SWATCH_SIZE,
+                height: PROJECT_SWATCH_SIZE,
+                borderRadius: PROJECT_SWATCH_RADIUS,
                 backgroundColor: props.swatchColor ?? palette().accent,
                 flexShrink: 0,
               }}

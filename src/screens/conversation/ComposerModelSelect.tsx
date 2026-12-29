@@ -13,6 +13,7 @@ export interface ComposerModelSelectProps {
   readonly home: boolean;
   readonly value: string;
   readonly options: readonly ComposerModelOption[];
+  readonly maxTriggerWidth?: number;
   readonly onChange: (value: string) => void;
 }
 
@@ -23,7 +24,7 @@ export function ComposerModelSelect(props: ComposerModelSelectProps) {
       label={ct("conv.modelLabel")}
       size="sm"
       fitContent={true}
-      maxTriggerWidth={260}
+      maxTriggerWidth={props.maxTriggerWidth ?? 260}
       triggerHeight={30}
       value={props.value}
       placeholder="暂无可用模型"

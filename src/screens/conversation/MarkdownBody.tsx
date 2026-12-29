@@ -7,23 +7,28 @@ import { WideTable } from "./WideTable";
 export interface MarkdownBodyProps extends TextViewProps {
   markdown: string;
   streaming?: boolean;
+  /** Wrap all code blocks (including multi-line) instead of horizontal scrolling (ideal for compact 390px mobile viewports). */
+  wrapAllCodeBlocks?: boolean;
 }
 
 const SINGLE_LINE_WRAP_THRESHOLD = 40;
 
-function wrapCodeBlockTree(blocks: readonly TextViewBlock[]): TextViewBlock[] {
+function wrapCodeBlockTree(blocks: readonly TextViewBlock[], wrapAll = false): TextViewBlock[] {
   let changed = false;
   const next = blocks.map((block): TextViewBlock => {
     if (block.type === "codeBlock") {
       const code = block.code ?? "";
-      if (block.wrap === undefined && !code.includes("\n") && code.trim().length >= SINGLE_LINE_WRAP_THRESHOLD) {
+      if (
+        block.wrap === undefined &&
+        (wrapAll || (!code.includes("\n") && code.trim().length >= SINGLE_LINE_WRAP_THRESHOLD))
+      ) {
         changed = true;
         return { ...block, wrap: true };
       }
       return block;
     }
     if (block.type === "blockquote" || block.type === "details") {
-      const children = wrapCodeBlockTree(block.children);
+      const children = wrapCodeBlockTree(block.children, wrapAll);
       if (children !== block.children) {
         changed = true;
         return { ...block, children };
@@ -33,7 +38,7 @@ function wrapCodeBlockTree(blocks: readonly TextViewBlock[]): TextViewBlock[] {
     if (block.type === "list") {
       let listChanged = false;
       const items = block.items.map((item) => {
-        const children = wrapCodeBlockTree(item.children);
+        const children = wrapCodeBlockTree(item.children, wrapAll);
         if (children !== item.children) {
           listChanged = true;
           return { ...item, children };
@@ -51,9 +56,9 @@ function wrapCodeBlockTree(blocks: readonly TextViewBlock[]): TextViewBlock[] {
   return changed ? next : (blocks as TextViewBlock[]);
 }
 
-/** Enable natural wrapping for single-line long code blocks (e.g. file paths) while keeping multi-line blocks horizontally scrollable. */
-export function wrapLongSingleLineCodeBlocks(doc: TextViewDocument): TextViewDocument {
-  const blocks = wrapCodeBlockTree(doc.blocks);
+/** Enable natural wrapping for long single-line code blocks (or all code blocks when `wrapAll` is true). */
+export function wrapLongSingleLineCodeBlocks(doc: TextViewDocument, wrapAll = false): TextViewDocument {
+  const blocks = wrapCodeBlockTree(doc.blocks, wrapAll);
   return blocks === doc.blocks ? doc : { ...doc, blocks };
 }
 
@@ -61,12 +66,13 @@ function parseWrappedDocument(
   rawMarkdown: string,
   options: MarkdownOptions,
   extensions: TextViewProps["extensions"],
+  wrapAll = false,
 ): TextViewDocument | null {
   if (!rawMarkdown.includes("```") && !rawMarkdown.includes("~~~")) return null;
   if (typeof TextView.parse !== "function") return null;
   try {
     const parsed = TextView.parse(rawMarkdown, options, extensions ?? null);
-    const wrapped = wrapLongSingleLineCodeBlocks(parsed);
+    const wrapped = wrapLongSingleLineCodeBlocks(parsed, wrapAll);
     return wrapped === parsed ? null : wrapped;
   } catch {
     return null;
@@ -99,7 +105,9 @@ export function MarkdownBody(props: MarkdownBodyProps) {
             streaming: isTail() && streaming(),
           });
           const wrappedDoc = computed(() =>
-            block().kind === "table" ? null : parseWrappedDocument(block().rawMarkdown, mdOptions(), props.extensions),
+            block().kind === "table"
+              ? null
+              : parseWrappedDocument(block().rawMarkdown, mdOptions(), props.extensions, Boolean(props.wrapAllCodeBlocks)),
           );
           return (
             <If

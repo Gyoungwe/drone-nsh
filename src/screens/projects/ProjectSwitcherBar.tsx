@@ -12,7 +12,7 @@ import {
   UiIcon,
   V2Button,
 } from "../../primitives";
-import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import { palette, PROJECT_SWATCH_RADIUS, PROJECT_SWATCH_SIZE, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { activeSessionCountForProject, projectEntityColor } from "./project-helpers";
 
 export interface ProjectSwitcherBarProps {
@@ -79,10 +79,10 @@ export function ProjectSwitcherBar(props: ProjectSwitcherBarProps) {
                 <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
                   <View
                     style={{
-                      width: 8,
-                      height: 8,
-                      borderRadius: RADIUS.swatch,
-                      backgroundColor: projectEntityColor(proj().id),
+                      width: PROJECT_SWATCH_SIZE,
+                      height: PROJECT_SWATCH_SIZE,
+                      borderRadius: PROJECT_SWATCH_RADIUS,
+                      backgroundColor: projectEntityColor(proj()),
                       flexShrink: 0,
                     }}
                   />

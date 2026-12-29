@@ -3,7 +3,7 @@ import type { ProjectSpace, SessionSummary } from "../../client";
 import { language } from "../../i18n";
 import { InlineCount, InsetScrollArea, MetaTag, PressableRow, UiIcon, V2Button } from "../../primitives";
 import { SectionActions } from "../../primitives/Frames";
-import { editorialTitleStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import { editorialTitleStyle, palette, PROJECT_SWATCH_RADIUS, PROJECT_SWATCH_SIZE, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { PAGE } from "../../theme/page";
 import { activeSessionCountForProject, PROJECT_LIST_WIDTH, projectEntityColor } from "./project-helpers";
 
@@ -85,10 +85,10 @@ export function ProjectListPane(props: ProjectListPaneProps) {
                   <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flex: 1, minWidth: 0 }}>
                     <View
                       style={{
-                        width: 8,
-                        height: 8,
-                        borderRadius: RADIUS.swatch,
-                        backgroundColor: projectEntityColor(proj().id),
+                        width: PROJECT_SWATCH_SIZE,
+                        height: PROJECT_SWATCH_SIZE,
+                        borderRadius: PROJECT_SWATCH_RADIUS,
+                        backgroundColor: projectEntityColor(proj()),
                         flexShrink: 0,
                       }}
                     />
@@ -192,10 +192,10 @@ export function ProjectListPane(props: ProjectListPaneProps) {
                         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flex: 1, minWidth: 0 }}>
                           <View
                             style={{
-                              width: 6,
-                              height: 6,
-                              borderRadius: RADIUS.swatch,
-                              backgroundColor: projectEntityColor(proj().id),
+                              width: PROJECT_SWATCH_SIZE,
+                              height: PROJECT_SWATCH_SIZE,
+                              borderRadius: PROJECT_SWATCH_RADIUS,
+                              backgroundColor: projectEntityColor(proj()),
                               opacity: 0.65,
                               flexShrink: 0,
                             }}

@@ -78,13 +78,16 @@ export function UsageKpiCards(props: UsageKpiCardsProps) {
           >
             {card().label}
           </Text>
-          <MetaTag
-            testID={`${card().cardTestID}-delta`}
-            tone={card().deltaTone}
-            framed={card().deltaTone === "default"}
-          >
-            {card().deltaLabel}
-          </MetaTag>
+          <If when={Boolean(card().deltaLabel)}>
+            <MetaTag
+              testID={`${card().cardTestID}-delta`}
+              tone="default"
+              framed={false}
+              style={{ backgroundColor: palette().surfaceSubtle }}
+            >
+              {card().deltaLabel!}
+            </MetaTag>
+          </If>
         </View>
 
         <UsageMetric

@@ -2,6 +2,7 @@ import { expect, test } from "nsh/test";
 import { getPaletteForPreset, resetThemeStateForTests } from "../../theme";
 import { resolveLoadBarColor } from "./InspectorComputeTab";
 import { buildInspectorTabItems, INSPECTOR_ICON_TABS_MIN_WIDTH } from "./inspector-tabs";
+import { projectEntityColor } from "../projects/project-helpers";
 import { resolveProjectSwatchColor, resolveSessionTypeIcon } from "./sidebar-visuals";
 
 test("resolveProjectSwatchColor maps projects deterministically to active botanical-mineral chartSeries without cold blue", () => {
@@ -14,6 +15,7 @@ test("resolveProjectSwatchColor maps projects deterministically to active botani
     const a1 = resolveProjectSwatchColor("/research/sc-rna", false);
     const a2 = resolveProjectSwatchColor("/research/sc-rna", false);
     expect(a1).toBe(a2);
+    expect(a1).toBe(projectEntityColor({ id: "proj-sc-rna", cwd: "/research/sc-rna/", name: "Single-Cell" }));
     expect(p.chartSeries).toContain(a1);
     expect(a1).not.toBe("#2563EB");
     expect(a1).not.toBe("#007AFF");
