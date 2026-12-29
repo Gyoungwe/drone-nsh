@@ -4,7 +4,7 @@ import type { SessionActivityKind } from "../client";
 import { UiIcon } from "../primitives";
 import { palette } from "../theme";
 import { defaultActivityLabel, resolveActivityGlyph } from "./activity-icons";
-import { motionAllowed, motionReduced } from "./env";
+import { motionAllowed } from "./env";
 import { IconSwap } from "./IconSwap";
 import { createSpringMotion, springTo } from "./springs";
 import { DURATION } from "./tokens";
@@ -88,7 +88,7 @@ export function ActivityRing(props: ActivityRingProps) {
 
   effect(() => {
     const scale = expanded() ? ACTIVITY_RING_EXPANDED_SCALE : ACTIVITY_RING_COMPACT_SCALE;
-    void springTo(shellMotion, { scale }, "snap", { instant: motionReduced() });
+    void springTo(shellMotion, { scale }, "snap", { instant: !motionAllowed() });
   });
 
   effect(() => {
@@ -103,7 +103,7 @@ export function ActivityRing(props: ActivityRingProps) {
       cleanup(() => breatheMotion.stop());
       return;
     }
-    void springTo(breatheMotion, { opacity: 1 }, "snap", { instant: motionReduced() });
+    void springTo(breatheMotion, { opacity: 1 }, "snap", { instant: !motionAllowed() });
   });
 
   effect(() => {

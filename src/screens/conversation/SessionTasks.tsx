@@ -3,7 +3,7 @@ import { shouldHideBotTextLabel } from "../../app/bot-avatar-store";
 import type { ComputeJob, DroneClient, SubagentHandoffSnapshot } from "../../client";
 import { language } from "../../i18n";
 import { stripInlineMarkdown } from "../../lib/strip-markdown";
-import { ActivityRing, BreathingPulse, IconSwap, RevealCard } from "../../motion";
+import { ActivityRing, BreathingPulse, IconSwap, isSurfaceActive, isWindowActive, RevealCard } from "../../motion";
 import { ActionChip, BloubInsectAvatar, Fold } from "../../primitives";
 import { assistantName, CONTROL_HEIGHT, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { TaskCard } from "../ops/TaskCard";
@@ -149,10 +149,10 @@ export function SessionTasks(props: SessionTasksProps) {
     if (!active && trayOpen()) trayOpen.set(false);
   });
 
-  // Live 1s elapsed timer only while at least one subagent is actively running
+  // Live 1s elapsed timer only while visible, foregrounded, and at least one subagent is actively running
   effect(() => {
     const hasRunningBot = runningBots().some((b) => b.status === "running");
-    if (!hasRunningBot) return;
+    if (!hasRunningBot || props.active === false || !isWindowActive() || !isSurfaceActive()) return;
     now.set(Date.now());
     const timer = setInterval(() => {
       if (mounted) now.set(Date.now());
@@ -344,7 +344,7 @@ export function SessionTasks(props: SessionTasksProps) {
           }}
           icon={
             <BreathingPulse
-              active={hasActive() && !hasBlockedBot()}
+              active={props.active !== false && hasActive() && !hasBlockedBot()}
               color={hasBlockedBot() ? palette().warn : palette().ok}
               size={7}
             />

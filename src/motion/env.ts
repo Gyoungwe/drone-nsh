@@ -1,4 +1,4 @@
-import { lifecycle, reduceMotion, signal, Storage, type ViewStyle } from "nsh";
+import { context, lifecycle, reduceMotion, signal, Storage, type ViewStyle } from "nsh";
 import { isAvailable as isDesktopAvailable, windowState } from "nsh/desktop";
 import { DURATION, SPRING } from "./tokens";
 
@@ -16,6 +16,26 @@ const userMotionPref = signal<MotionPreference | null>(null);
 const reducedOverride = signal<boolean | null>(null);
 const windowActiveOverride = signal<boolean | null>(null);
 let userHasChosenMotionPref = false;
+
+/**
+ * Reactive visibility context for keep-alive slots and inactive DockArea tabs.
+ * Defaults to `() => true` outside a `MotionSurfaceScope` so top-level chrome
+ * and standalone unit tests remain unaffected.
+ */
+export const MotionSurfaceActiveContext = context<() => boolean>(() => true);
+
+/**
+ * Reactive "is the enclosing keep-alive/dock surface currently visible?" check.
+ * Safe outside component trees and in headless tests (returns `true`).
+ */
+export function isSurfaceActive(): boolean {
+  try {
+    const getter = MotionSurfaceActiveContext();
+    return typeof getter === "function" ? Boolean(getter()) : true;
+  } catch {
+    return true;
+  }
+}
 
 function readAppLifecycle(): "active" | "inactive" | "background" {
   try {
@@ -53,9 +73,9 @@ export function isWindowActive(): boolean {
   return readDesktopWindowVisible();
 }
 
-/** Reactive "should continuous motion loops be paused right now?" (`!isWindowActive() || motionReduced()`). */
+/** Reactive "should continuous motion loops be paused right now?" (`!isWindowActive() || !isSurfaceActive() || motionReduced()`). */
 export function isMotionPaused(): boolean {
-  return !isWindowActive() || motionReduced();
+  return !isWindowActive() || !isSurfaceActive() || motionReduced();
 }
 
 /** Reactive effective motion tier (respects OS `reduceMotion()` when no explicit user choice). */
@@ -116,10 +136,11 @@ export function motionReduced(): boolean {
 
 /**
  * Reactive "may this surface run spatial/spring motion?"
- * True only when user/OS motion preference is `"full"` AND the app window is active/visible.
+ * True only when user/OS motion preference is `"full"`, the app window is active/visible,
+ * AND any enclosing `MotionSurfaceScope` (`KeepAliveSlot` / `DockArea` panel) is active.
  */
 export function motionAllowed(): boolean {
-  return motionPreference() === "full" && isWindowActive();
+  return motionPreference() === "full" && isWindowActive() && isSurfaceActive();
 }
 
 /** Reactive "may opacity/color fades run?" (true for `"full"` and `"reduced"`, false for `"instant"`). */

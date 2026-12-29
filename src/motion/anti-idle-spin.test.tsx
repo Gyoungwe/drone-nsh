@@ -106,15 +106,15 @@ test("BloubLiveEyes runs 0 loops in idle/done, animates in thinking/working, and
   expect(app.shows("id:direct-eyes")).toBe(true);
   expect(app.shows("id:avatar-eyes-live-eyes")).toBe(true);
 
-  // Switch to active thinking mood -> 2 loops per active BloubLiveEyes (blink + gaze)
+  // Switch to active thinking mood -> 2 loops per active BloubLiveEyes (direct + avatar + keepalive probe = 6)
   await app.press("id:btn-mood-thinking");
   await app.clock!.runFor(50);
-  expect(app.texts("id:telemetry").join("")).toBe("loops=4;window=true;paused=false;allowed=true");
+  expect(app.texts("id:telemetry").join("")).toBe("loops=6;window=true;paused=false;allowed=true");
 
-  // Switch to working mood -> keeps 4 active 24Hz loops
+  // Switch to working mood -> keeps 6 active 24Hz loops
   await app.press("id:btn-mood-working");
   await app.clock!.runFor(50);
-  expect(app.texts("id:telemetry").join("")).toBe("loops=4;window=true;paused=false;allowed=true");
+  expect(app.texts("id:telemetry").join("")).toBe("loops=6;window=true;paused=false;allowed=true");
 
   // Switch to done -> drops back to 0 loops (static happy arc)
   await app.press("id:btn-mood-done");
@@ -124,50 +124,61 @@ test("BloubLiveEyes runs 0 loops in idle/done, animates in thinking/working, and
   // Back to thinking, then hide KeepAlive slot (active=false) -> stops all loops & unmounts Canvas
   await app.press("id:btn-mood-thinking");
   await app.clock!.runFor(50);
-  expect(app.texts("id:telemetry").join("")).toBe("loops=4;window=true;paused=false;allowed=true");
+  expect(app.texts("id:telemetry").join("")).toBe("loops=6;window=true;paused=false;allowed=true");
 
   await app.press("id:btn-slot-off");
   await app.clock!.runFor(50);
-  expect(app.texts("id:telemetry").join("")).toBe("loops=0;window=true;paused=false;allowed=true");
+  expect(app.texts("id:telemetry").join("")).toBe("loops=2;window=true;paused=false;allowed=true");
   expect(app.shows("id:direct-eyes")).toBe(false);
   expect(app.shows("id:avatar-eyes-live-eyes")).toBe(false);
   expect(app.shows("id:avatar-eyes-static")).toBe(true);
 
-  // Re-activating KeepAlive slot resumes cleanly
+  // Hiding the KeepAliveSlot stops un-prop-drilled subtree loops & unmounts its Canvas via MotionSurfaceScope
+  await app.press("id:btn-keepalive-off");
+  await app.clock!.runFor(50);
+  expect(app.texts("id:telemetry").join("")).toBe("loops=0;window=true;paused=false;allowed=true");
+  expect(app.shows("id:keepalive-unpropdrilled-eyes")).toBe(false);
+
+  // Re-activating both slots resumes cleanly without duplicating loops
+  await app.press("id:btn-keepalive-on");
   await app.press("id:btn-slot-on");
   await app.clock!.runFor(50);
-  expect(app.texts("id:telemetry").join("")).toBe("loops=4;window=true;paused=false;allowed=true");
+  expect(app.texts("id:telemetry").join("")).toBe("loops=6;window=true;paused=false;allowed=true");
+  expect(app.texts("id:keepalive-probe").join("")).toBe("surface=true;allowed=true");
   expect(app.shows("id:direct-eyes")).toBe(true);
   expect(app.shows("id:avatar-eyes-live-eyes")).toBe(true);
+  expect(app.shows("id:keepalive-unpropdrilled-eyes")).toBe(true);
 });
 
-test("app lifecycle inactive/background immediately stops all loops & unmounts Canvas, and active resumes cleanly", async () => {
+test("app lifecycle inactive/background immediately stops all loops & unmounts Canvas, and repeated blur/focus cycles resume cleanly without duplicate loops", async () => {
   const app = await open(HARNESS, opts(false));
 
   await app.press("id:btn-mood-thinking");
   await app.clock!.runFor(50);
-  expect(app.texts("id:telemetry").join("")).toBe("loops=4;window=true;paused=false;allowed=true");
+  expect(app.texts("id:telemetry").join("")).toBe("loops=6;window=true;paused=false;allowed=true");
   expect(app.shows("id:direct-eyes")).toBe(true);
   expect(app.shows("id:avatar-eyes-live-eyes")).toBe(true);
 
-  // Window blur ("inactive") immediately pauses motion, stops loops, and unmounts Canvas
-  await app.setLifecycle("inactive");
-  await app.clock!.runFor(50);
-  expect(app.texts("id:telemetry").join("")).toBe("loops=0;window=false;paused=true;allowed=false");
-  expect(app.shows("id:direct-eyes")).toBe(false);
-  expect(app.shows("id:avatar-eyes-live-eyes")).toBe(false);
-  expect(app.shows("id:avatar-eyes-static")).toBe(true);
+  for (let round = 0; round < 3; round++) {
+    // Window blur ("inactive") immediately pauses motion, stops loops, and unmounts Canvas
+    await app.setLifecycle("inactive");
+    await app.clock!.runFor(50);
+    expect(app.texts("id:telemetry").join("")).toBe("loops=0;window=false;paused=true;allowed=false");
+    expect(app.shows("id:direct-eyes")).toBe(false);
+    expect(app.shows("id:avatar-eyes-live-eyes")).toBe(false);
+    expect(app.shows("id:avatar-eyes-static")).toBe(true);
 
-  // App hidden/minimized ("background") remains at 0 loops & 0 Canvas
-  await app.setLifecycle("background");
-  await app.clock!.runFor(50);
-  expect(app.texts("id:telemetry").join("")).toBe("loops=0;window=false;paused=true;allowed=false");
-  expect(app.shows("id:direct-eyes")).toBe(false);
+    // App hidden/minimized ("background") remains at 0 loops & 0 Canvas
+    await app.setLifecycle("background");
+    await app.clock!.runFor(50);
+    expect(app.texts("id:telemetry").join("")).toBe("loops=0;window=false;paused=true;allowed=false");
+    expect(app.shows("id:direct-eyes")).toBe(false);
 
-  // Returning to foreground ("active") resumes loops & live eyes cleanly
-  await app.setLifecycle("active");
-  await app.clock!.runFor(50);
-  expect(app.texts("id:telemetry").join("")).toBe("loops=4;window=true;paused=false;allowed=true");
-  expect(app.shows("id:direct-eyes")).toBe(true);
-  expect(app.shows("id:avatar-eyes-live-eyes")).toBe(true);
+    // Returning to foreground ("active") resumes exact loop count with zero stacking/freeze
+    await app.setLifecycle("active");
+    await app.clock!.runFor(50);
+    expect(app.texts("id:telemetry").join("")).toBe("loops=6;window=true;paused=false;allowed=true");
+    expect(app.shows("id:direct-eyes")).toBe(true);
+    expect(app.shows("id:avatar-eyes-live-eyes")).toBe(true);
+  }
 });

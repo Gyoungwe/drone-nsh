@@ -35,6 +35,7 @@ export function BreathingPulse(props: BreathingPulseProps) {
         easing: "easeInOut",
         frameRate: FRAME_RATE,
       });
+      cleanup(() => m.stop());
       return;
     }
     m.stop();

@@ -1,7 +1,7 @@
 import { effect, signal, Text, View } from "nsh";
 import { language } from "../../i18n";
 import { pad2 } from "../../lib/format";
-import { motionAllowed } from "../../motion";
+import { isSurfaceActive, isWindowActive, motionAllowed } from "../../motion";
 import { BloubInsectAvatar } from "../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY, type InsectId } from "../../theme";
 import { homeStr, type HomeStringKey } from "./strings";
@@ -52,7 +52,7 @@ export function EditorialClock(props: EditorialClockProps) {
   const tick = signal<Date>(props.now ?? new Date());
 
   effect(() => {
-    if (props.now || props.active === false) return;
+    if (props.now || props.active === false || !isWindowActive() || !isSurfaceActive()) return;
     tick.set(new Date());
     const timer = setInterval(() => {
       tick.set(new Date());

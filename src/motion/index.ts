@@ -53,6 +53,7 @@ export {
   createCadenceGate,
   hydrateMotionPreference,
   isMotionPaused,
+  isSurfaceActive,
   isValidMotionPreference,
   isWindowActive,
   MOTION_PREF_STORAGE_KEY,
@@ -61,6 +62,7 @@ export {
   motionFadeAllowed,
   motionPreference,
   motionReduced,
+  MotionSurfaceActiveContext,
   motionTransition,
   resetMotionPreferenceForTests,
   setMotionPreference,
@@ -69,6 +71,7 @@ export {
   type MotionPreference,
   type MotionTransitionProperty,
 } from "./env";
+export { MotionSurfaceScope, type MotionSurfaceScopeProps } from "./MotionSurfaceScope";
 export {
   animateLocalLayout,
   createSpringMotion,

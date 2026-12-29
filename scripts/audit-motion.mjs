@@ -162,6 +162,107 @@ function extractBalancedParens(src, openParenIdx) {
 }
 
 /**
+ * Split top-level comma-separated arguments inside a balanced `(...)` slice
+ * (expects `codeOnly` so strings/comments cannot distort delimiter depth).
+ */
+function splitTopLevelArgs(parenBlock) {
+  if (!parenBlock.startsWith("(") || !parenBlock.endsWith(")")) return [];
+  const inner = parenBlock.slice(1, -1);
+  const args = [];
+  let start = 0;
+  let paren = 0;
+  let brace = 0;
+  let bracket = 0;
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if (ch === "(") paren++;
+    else if (ch === ")") { if (paren > 0) paren--; }
+    else if (ch === "{") brace++;
+    else if (ch === "}") { if (brace > 0) brace--; }
+    else if (ch === "[") bracket++;
+    else if (ch === "]") { if (bracket > 0) bracket--; }
+    else if (ch === "," && paren === 0 && brace === 0 && bracket === 0) {
+      args.push(inner.slice(start, i));
+      start = i + 1;
+    }
+  }
+  const tail = inner.slice(start);
+  if (tail.trim().length > 0) args.push(tail);
+  return args;
+}
+
+/**
+ * Find the value expression of a top-level property `propName` inside a balanced `{ ... }`
+ * object literal (ignoring nested `{ ... }` / `[ ... ]` / `( ... )` sub-expressions).
+ */
+function extractTopLevelObjectPropValue(objBlock, propName) {
+  if (!objBlock.startsWith("{") || !objBlock.endsWith("}")) return null;
+  const inner = objBlock.slice(1, -1);
+  let i = 0;
+  let paren = 0;
+  let brace = 0;
+  let bracket = 0;
+  let atEntryStart = true;
+
+  while (i < inner.length) {
+    const ch = inner[i];
+    if (paren === 0 && brace === 0 && bracket === 0) {
+      if (/\s/.test(ch)) {
+        i++;
+        continue;
+      }
+      if (ch === ",") {
+        atEntryStart = true;
+        i++;
+        continue;
+      }
+      if (atEntryStart) {
+        if (inner.slice(i, i + 3) === "...") {
+          atEntryStart = false;
+          i += 3;
+          continue;
+        }
+        const keyMatch = inner.slice(i).match(/^([A-Za-z_$][\w$]*)\s*:/);
+        if (keyMatch) {
+          const key = keyMatch[1];
+          const valStart = i + keyMatch[0].length;
+          let j = valStart;
+          let vp = 0;
+          let vb = 0;
+          let vk = 0;
+          while (j < inner.length) {
+            const c = inner[j];
+            if (c === "(") vp++;
+            else if (c === ")") { if (vp > 0) vp--; }
+            else if (c === "{") vb++;
+            else if (c === "}") { if (vb > 0) vb--; }
+            else if (c === "[") vk++;
+            else if (c === "]") { if (vk > 0) vk--; }
+            else if (c === "," && vp === 0 && vb === 0 && vk === 0) break;
+            j++;
+          }
+          if (key === propName) {
+            return inner.slice(valStart, j).trim();
+          }
+          i = j;
+          atEntryStart = false;
+          continue;
+        }
+        atEntryStart = false;
+      }
+    }
+    if (ch === "(") paren++;
+    else if (ch === ")") { if (paren > 0) paren--; }
+    else if (ch === "{") brace++;
+    else if (ch === "}") { if (brace > 0) brace--; }
+    else if (ch === "[") bracket++;
+    else if (ch === "]") { if (bracket > 0) bracket--; }
+    i++;
+  }
+  return null;
+}
+
+/**
  * Scan top-level JSX attributes on an opening tag (`<Comp a={1} b c="x">`).
  * Returns `{ name, valueStart, valueEnd, offset }` where `valueStart === -1` for boolean shorthand.
  */
@@ -1205,14 +1306,20 @@ export function auditSource(relPath, content, options = {}) {
     for (const cm of noComments.matchAll(
       /\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(\d+(?:\.\d+)?)\b/g,
     )) {
-      numConsts.set(cm[1], Number(cm[2]));
+      const val = Number(cm[2]);
+      if (numConsts.has(cm[1]) && numConsts.get(cm[1]) !== val) {
+        numConsts.set(cm[1], Number.NaN);
+      } else {
+        numConsts.set(cm[1], val);
+      }
     }
 
     const resolveStaticFps = (rawExpr) => {
       const expr = rawExpr.trim();
       if (/^\d+(?:\.\d+)?$/.test(expr)) return Number(expr);
       if (/^[A-Za-z_$][\w$]*$/.test(expr) && numConsts.has(expr)) {
-        return numConsts.get(expr);
+        const val = numConsts.get(expr);
+        return Number.isFinite(val) ? val : null;
       }
       return null;
     };
@@ -1224,9 +1331,10 @@ export function auditSource(relPath, content, options = {}) {
     const auditAnimStepCall = (sourceSlice, baseOffset, match) => {
       const openParen = match.index + match[0].length - 1;
       const callArgs = extractBalancedParens(sourceSlice, openParen);
-      const braceIdx = callArgs.indexOf("{");
+      const args = splitTopLevelArgs(callArgs);
+      const configArg = (args[1] ?? "").trim();
       const lineNum = indexToLine(content, baseOffset + match.index);
-      if (braceIdx === -1) {
+      if (!configArg.startsWith("{")) {
         add(
           "canvas-loop-framerate-cap",
           lineNum,
@@ -1234,9 +1342,9 @@ export function auditSource(relPath, content, options = {}) {
         );
         return false;
       }
-      const cfg = extractBalancedBraces(callArgs, braceIdx);
-      const frMatch = cfg.match(/\bframeRate\s*:\s*([^,}\n]+)/);
-      if (!frMatch) {
+      const cfg = extractBalancedBraces(configArg, 0);
+      const rawFrameRate = extractTopLevelObjectPropValue(cfg, "frameRate");
+      if (rawFrameRate === null) {
         add(
           "canvas-loop-framerate-cap",
           lineNum,
@@ -1244,12 +1352,12 @@ export function auditSource(relPath, content, options = {}) {
         );
         return false;
       }
-      const fps = resolveStaticFps(frMatch[1]);
+      const fps = resolveStaticFps(rawFrameRate);
       if (fps === null) {
         add(
           "canvas-loop-framerate-cap",
           lineNum,
-          `<Canvas> Animated.loop \`frameRate: ${frMatch[1].trim()}\` must be a static numeric literal or local const <= ${MAX_CANVAS_LOOP_FPS}`,
+          `<Canvas> Animated.loop \`frameRate: ${rawFrameRate}\` must be a static numeric literal or local const <= ${MAX_CANVAS_LOOP_FPS}`,
         );
         return false;
       }
@@ -1293,9 +1401,10 @@ export function auditSource(relPath, content, options = {}) {
   // ---------------------------------------------------------------------------
   // Rule 13: Performance gate `keepalive-unguarded-live-eyes` (Item #709 P1-3)
   // Forbid hardcoded `liveEyes={true}`, boolean shorthand `liveEyes`, or
-  // unguarded `liveEyes={expr}` (missing active/visibility gate) in `src/screens/**`.
+  // unguarded `liveEyes={expr}` (missing active/visibility gate) in `src/screens/**`
+  // and `src/app/**`.
   // ---------------------------------------------------------------------------
-  if (rel.startsWith("src/screens/") || rel === "src/app/DroneAppMainStage.tsx") {
+  if (rel.startsWith("src/screens/") || rel.startsWith("src/app/")) {
     const trueConsts = new Set();
     for (const bm of noComments.matchAll(/\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*true\b/g)) {
       trueConsts.add(bm[1]);
@@ -1317,10 +1426,17 @@ export function auditSource(relPath, content, options = {}) {
           continue;
         }
         const rawVal = openTagRaw.slice(attr.valueStart, attr.valueEnd).trim();
+        const maskedVal = openTagMasked.slice(attr.valueStart, attr.valueEnd).trim();
         if (!rawVal.startsWith("{") || !rawVal.endsWith("}")) continue;
         const expr = rawVal.slice(1, -1).trim();
-        if (expr === "false") continue;
-        if (expr === "true" || trueConsts.has(expr) || /^!+\s*false$/.test(expr)) {
+        const exprMasked = maskedVal.slice(1, -1).trim();
+        if (exprMasked === "false") continue;
+        if (
+          exprMasked === "true" ||
+          trueConsts.has(exprMasked) ||
+          /^!+\s*false$/.test(exprMasked) ||
+          /\|\|\s*(?:true|!+\s*false)\b/.test(exprMasked)
+        ) {
           add(
             "keepalive-unguarded-live-eyes",
             lineNum,
@@ -1328,7 +1444,7 @@ export function auditSource(relPath, content, options = {}) {
           );
           continue;
         }
-        if (!LIVE_EYES_GUARD_RE.test(expr)) {
+        if (!LIVE_EYES_GUARD_RE.test(exprMasked)) {
           add(
             "keepalive-unguarded-live-eyes",
             lineNum,

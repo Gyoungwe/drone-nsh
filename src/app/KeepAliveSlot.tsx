@@ -1,4 +1,5 @@
 import { effect, signal, View, type JSX } from "nsh";
+import { MotionSurfaceScope } from "../motion";
 
 export interface KeepAliveSlotProps {
   /** Whether this slot is currently visible/active. */
@@ -38,7 +39,9 @@ export function KeepAliveSlot(props: KeepAliveSlotProps) {
           display: props.active ? undefined : "none",
         }}
       >
-        {props.children}
+        <MotionSurfaceScope active={props.active}>
+          {props.children}
+        </MotionSurfaceScope>
       </View>
     </If>
   );
