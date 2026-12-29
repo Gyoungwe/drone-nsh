@@ -14,10 +14,11 @@ import { surfaceProps } from "../theme";
 import { DockRegistryPanelContent } from "./DockPanelContent";
 import { SidecarDockPanel } from "./SidecarDockPanel";
 import { CustomViewDockPanel } from "../ui-custom/CustomViewDockPanel";
+import { mcpAppsStore } from "../ui-custom/mcp-apps-store";
 import { resolveWorkspaceFilePath } from "../screens/projects/project-helpers";
 import { pathBasename as pathTail } from "../lib/format";
 import { closeSidecarsForPlugin, normalizeSidecarOwnerPluginKey, openSidecarInDock, pruneCrossProjectSidecarPanels } from "./sidecar-layout";
-import { openSidecarFromLink } from "./sidecar-link";
+import { openSidecarOrMcpAppFromLink } from "./sidecar-link";
 import type { DroneAppController } from "./use-drone-app";
 import type { createMemoryLifecycleWiring } from "./memory-lifecycle-wiring";
 import { resolveSessionProjectCwd } from "./session-workspace-focus";
@@ -106,7 +107,7 @@ export function DockSessionPanel(props: {
             sessionCwd: session()?.cwd,
             activeCwd: cwd(),
             openExternalUrl: (u) => void openUrl(u),
-            openSidecarLink: (u) => void openSidecarFromLink({ registry: workbenchWindowRegistry, client: app.client(), url: u, cwd: session()?.cwd ?? cwd(), sessionId: props.sessionId, expectedSessionId: () => props.sessionId }).catch(() => {}),
+            openSidecarLink: (u) => void openSidecarOrMcpAppFromLink({ registry: workbenchWindowRegistry, client: app.client(), url: u, cwd: session()?.cwd ?? cwd(), sessionId: props.sessionId, expectedSessionId: () => props.sessionId }).catch(() => {}),
             openLocalArtifact: (path, name, owner) =>
               app.openAttachmentPreview({ id: path, name, path, kind: classifyAttachmentKind(name || path) }, owner),
           })
@@ -187,6 +188,7 @@ export function registerDroneDockPanels(deps: DockPanelRendererDeps): () => void
     isStageActive: () => isStageActiveInRegistry(workbenchWindowRegistry),
   });
   let disposed = false;
+  const unwatchMcpAppsSafeMode = mcpAppsStore.watchSafeMode(deps.app.client());
   const unsubscribeSidecar = deps.app.client().events.subscribe((event) => {
     if (disposed) return;
     if (isPluginsChangedEvent(event) && event.status === "removed" && event.pluginKey) {
@@ -213,6 +215,7 @@ export function registerDroneDockPanels(deps: DockPanelRendererDeps): () => void
   });
   return () => {
     disposed = true;
+    unwatchMcpAppsSafeMode();
     unsubscribeSidecar();
     deps.app.setNewSessionRevealHook(undefined);
     deps.app.setProjectSwitchHook(undefined);

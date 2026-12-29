@@ -329,7 +329,13 @@ test("I690 Stage 3 security: UntrustedWorkspaceBanner fails closed without RPC, 
   });
   await race.waitFor("id:untrusted-workspace-banner");
   await race.press("id:untrusted-workspace-trust-btn");
-  await race.waitUntil(() => race.texts("id:untrusted-workspace-trust-btn").join(" ").includes("正在信任"));
+  // V2Button swaps its busy label text to BusySpinner + accessibilityLabel after BUSY_DELAY_MS (150ms),
+  // so accept either the pre-spinner text or the spinning accessibilityLabel under loaded CI runners.
+  await race.waitUntil(
+    () =>
+      race.texts("id:untrusted-workspace-trust-btn").join(" ").includes("正在信任") ||
+      race.shows("label:正在信任…"),
+  );
   // Button is immediately disabled while in flight so rapid double-clicks cannot duplicate RPC
   await expect(race.press("id:untrusted-workspace-trust-btn")).rejects.toThrow();
   expect(race.texts("id:i690-trust-calls").join("")).toBe("proj-u1:true");

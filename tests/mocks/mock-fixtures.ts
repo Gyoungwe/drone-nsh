@@ -1393,3 +1393,19 @@ export function buildMockPaperPreviewUrl(rec: LiteratureRecord, page = 1): strin
     `</article></body></html>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
+
+export interface MockMcpAppFixture {
+  readonly serverName: string;
+  readonly resourceUri: string;
+  readonly title: string;
+  readonly pendingApprovalDomains: readonly string[];
+}
+
+export const INITIAL_MCP_APPS: readonly MockMcpAppFixture[] = [
+  {
+    serverName: "molstar-protein",
+    resourceUri: "ui://molstar-protein/pocket-viewer",
+    title: "蛋白结合口袋与差异表达交互视图",
+    pendingApprovalDomains: ["https://cdn.rcsb.org", "https://files.rcsb.org"],
+  },
+];

@@ -34,6 +34,28 @@ export {
   type DroneClientWithUiViews,
   type UiViewsClient,
 } from "./ui-views-client";
+export {
+  createMcpAppsRpcApi,
+  getMcpAppsApi,
+  type DroneClientWithMcpApps,
+  type McpAppsClient,
+} from "./mcp-apps-client";
+export type {
+  McpAppDeclaredCspDto,
+  McpAppJsonRpcError,
+  McpAppJsonRpcRequest,
+  McpAppJsonRpcResponse,
+  McpAppRejectedDomainDto,
+  McpAppsApproveDomainsParams,
+  McpAppsApproveDomainsResult,
+  McpAppsCallBridgeParams,
+  McpAppsCloseParams,
+  McpAppsCloseResult,
+  McpAppSessionDto,
+  McpAppSessionState,
+  McpAppsOpenParams,
+  McpAppThemeMode,
+} from "./protocol.generated";
 export type {
   UiCustomizationUpdatedEvent,
   UiSpecAction,

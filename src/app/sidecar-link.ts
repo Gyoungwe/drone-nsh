@@ -1,5 +1,6 @@
 import type { DroneClient } from "../client";
 import type { WorkbenchWindowRegistry } from "../screens/shell/workbench-window-registry";
+import { mcpAppsStore, parseMcpAppLink, type McpAppInstanceRecord } from "../ui-custom/mcp-apps-store";
 import { openSidecarInDock, type SidecarInstanceRecord } from "./sidecar-layout";
 
 const MAX_SIDECAR_URL_LEN = 256;
@@ -118,6 +119,14 @@ export function parseSidecarLink(rawUrl: string): ParsedSidecarLink | null {
   };
 }
 
+/** Validates either a `sidecar://` viewer link or a `ui://` MCP App resource URI. */
+export function parseSidecarOrMcpAppUrl(rawUrl: string): string | null {
+  if (typeof rawUrl !== "string") return null;
+  const trimmed = rawUrl.trim();
+  if (/^ui:\/\//i.test(trimmed)) return parseMcpAppLink(trimmed)?.resourceUri ?? null;
+  return parseSidecarLink(trimmed)?.url ?? null;
+}
+
 /** Smoothly opens or focuses the corresponding offline Citations / Dataset Sidecar dock panel. */
 export async function openSidecarFromLink(input: {
   readonly registry: WorkbenchWindowRegistry;
@@ -138,4 +147,30 @@ export async function openSidecarFromLink(input: {
     sessionId: input.sessionId,
     expectedSessionId: input.expectedSessionId,
   });
+}
+
+/** Opens either a `sidecar://` viewer or a `ui://` L3 MCP App sandbox in the workbench Dock. */
+export async function openSidecarOrMcpAppFromLink(input: {
+  readonly registry: WorkbenchWindowRegistry;
+  readonly client: DroneClient;
+  readonly url: string;
+  readonly cwd?: string;
+  readonly sessionId?: string;
+  readonly expectedSessionId?: () => string;
+}): Promise<SidecarInstanceRecord | McpAppInstanceRecord | null> {
+  const trimmed = typeof input.url === "string" ? input.url.trim() : "";
+  if (/^ui:\/\//i.test(trimmed)) {
+    const parsedUi = parseMcpAppLink(trimmed);
+    if (!parsedUi) return null;
+    return mcpAppsStore.openInDock({
+      registry: input.registry,
+      client: input.client,
+      serverName: parsedUi.serverName,
+      resourceUri: parsedUi.resourceUri,
+      cwd: input.cwd,
+      sessionId: input.sessionId,
+      expectedSessionId: input.expectedSessionId,
+    });
+  }
+  return openSidecarFromLink(input);
 }

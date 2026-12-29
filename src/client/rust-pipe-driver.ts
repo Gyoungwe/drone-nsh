@@ -1,8 +1,7 @@
 import { DEFAULT_HELLO_TIMEOUT_MS, PROTOCOL_VERSION, type HostToClientFrame } from "./protocol.generated";
 import { batchListener, renderPdfPagesAsync, resolveInvokeTimeoutMs, sendFrame as send, spawnHost } from "./rust-pipe-helpers";
 import { createHarnessConfigRpcApi } from "./harness-config-client";
-import { createUiOverridesRpcApi } from "./ui-overrides-client";
-import { createUiViewsRpcApi } from "./ui-views-client";
+import { createMcpAppsRpcApi, createUiOverridesRpcApi, createUiViewsRpcApi } from "./rust-pipe-ui-custom";
 import { createResearchLedgerRpcApi } from "./research-ledger-client";
 import { createResearchPlanRpcApi } from "./research-plan-client";
 import { createCalendarRpcApi } from "./calendar-client";
@@ -390,6 +389,7 @@ export class RustPipeDriver implements DroneClient {
   readonly harnessConfig = createHarnessConfigRpcApi((method, args) => this.invoke(method, args));
   readonly uiOverrides = createUiOverridesRpcApi((method, args) => this.invoke(method, args));
   readonly uiViews = createUiViewsRpcApi((method, args) => this.invoke(method, args));
+  readonly mcpApps = createMcpAppsRpcApi((method, args) => this.invoke(method, args));
   readonly researchLedger = createResearchLedgerRpcApi((method, args) => this.invoke(method, args));
   readonly researchPlans = createResearchPlanRpcApi((method, args) => this.invoke(method, args));
   readonly calendar = createCalendarRpcApi((method, args) => this.invoke(method, args));

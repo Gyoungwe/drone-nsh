@@ -1,8 +1,10 @@
 import { cleanup, effect, Image, Scroll, signal, Text, untracked, View, WebView, type WebViewRef } from "nsh";
+import type { McpAppJsonRpcRequest, McpAppJsonRpcResponse } from "../../client";
 import { actionError } from "../../i18n/feedback";
 import { HorizonStreamBar } from "../../motion";
 import { InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import { buildMcpAppThemeVariables } from "../shell/mcp-app-theme-sync";
 import { workbenchWindowRegistry } from "../shell/workbench-window-registry";
 import {
   buildHighlightScript, buildSidecarThemeVariables, createWebViewReadyController, decoratePreviewHtml, isLocalPdf,
@@ -23,9 +25,11 @@ export interface SidecarWebViewConfig {
   readonly bootstrapTicket: string;
   readonly csrfToken: string;
   readonly themeMode: "warm" | "glass";
+  readonly reloadNonce?: number;
   readonly onReviewSnippet?: (payload: { readonly text: string; readonly locator?: string }) => void;
   readonly onExportCsv?: (payload?: { readonly filename?: string }) => void;
   readonly onExportXlsx?: (payload?: { readonly filename?: string }) => void;
+  readonly onMcpBridgeRequest?: (msg: McpAppJsonRpcRequest, reply: (res: McpAppJsonRpcResponse) => void) => void;
   readonly onBlockedNavigation?: (detail: string) => void;
   readonly onBootstrapConsumed?: () => void;
 }
@@ -57,6 +61,7 @@ export interface LazyArtifactWebViewProps {
   openButtonLabel?: string;
   hideHeader?: boolean;
   hideLoadingBar?: boolean;
+  frameless?: boolean;
   fillHeight?: boolean;
   height?: number;
   dragShieldActive?: boolean;
@@ -80,6 +85,7 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
   let readyTimer: ReturnType<typeof setTimeout> | undefined;
   let lastInjectedExtraBridgeJs: string | undefined;
   let bootstrappedKey: string | undefined;
+  let lastReloadNonce: number | undefined;
   const pickerToken = `pk_${Math.random().toString(36).slice(2)}_${Date.now().toString(36)}`;
 
   const validatedSidecar = () => {
@@ -168,8 +174,21 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
     webViewRef?.postMessage(JSON.stringify({
       type: "sidecar:theme",
       theme: buildSidecarTheme(sc.themeMode),
-      variables: buildSidecarThemeVariables(sc.themeMode),
+      variables: { ...buildSidecarThemeVariables(sc.themeMode), ...buildMcpAppThemeVariables(sc.themeMode) },
     }));
+  });
+
+  // Trigger clean native WebView reload when MCP App domain approval or manual refresh increments reloadNonce.
+  effect(() => {
+    const sc = validatedSidecar();
+    const nonce = sc?.reloadNonce ?? 0;
+    if (!sc || !canMountWebView()) { lastReloadNonce = nonce; return; }
+    if (lastReloadNonce !== undefined && nonce !== lastReloadNonce) {
+      bootstrappedKey = undefined;
+      loadState.set("loading");
+      webViewRef?.reload();
+    }
+    lastReloadNonce = nonce;
   });
 
   const kindLabel = (): string =>
@@ -201,6 +220,23 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
   const handleSidecarMessage = (raw: string) => {
     const sc = validatedSidecar();
     if (!sc) return;
+    if (sc.onMcpBridgeRequest && raw.length <= 262_144) {
+      const parsed = tryParseBridgePayload(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const rec = parsed as Record<string, unknown>;
+        if (rec.jsonrpc === "2.0" && typeof rec.method === "string" && rec.method.trim().length > 0) {
+          const targetRef = webViewRef;
+          const expectedKey = `${sc.instanceId}:${sc.url}`;
+          sc.onMcpBridgeRequest(rec as unknown as McpAppJsonRpcRequest, (res) => {
+            const cur = validatedSidecar();
+            if (targetRef && webViewRef === targetRef && cur && `${cur.instanceId}:${cur.url}` === expectedKey) {
+              targetRef.postMessage(JSON.stringify(res));
+            }
+          });
+          return;
+        }
+      }
+    }
     const msg = parseSidecarInboundMessage(raw);
     if (!msg) return;
     if (msg.instanceId && msg.instanceId !== sc.instanceId) return;
@@ -212,7 +248,7 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
       if (bootstrappedKey !== instanceKey) {
         bootstrappedKey = instanceKey;
         const theme = buildSidecarTheme(sc.themeMode);
-        const variables = buildSidecarThemeVariables(sc.themeMode);
+        const variables = { ...buildSidecarThemeVariables(sc.themeMode), ...buildMcpAppThemeVariables(sc.themeMode) };
         if (sc.bootstrapTicket) {
           targetRef.postMessage(JSON.stringify({
             type: "sidecar:bootstrap", ticket: sc.bootstrapTicket, csrfToken: sc.csrfToken, theme, variables,
@@ -246,8 +282,10 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
       </If>
       <If when={props.open}>
         <View testID="lazy-webview-frame" style={{
-          flex: props.fillHeight ? 1 : undefined, minHeight: props.fillHeight ? 0 : undefined, borderRadius: RADIUS.panel,
-          borderWidth: 1, borderColor: palette().borderStrong, backgroundColor: palette().surface, overflow: "hidden", gap: SPACE.none,
+          flex: props.fillHeight ? 1 : undefined, minHeight: props.fillHeight ? 0 : undefined,
+          borderRadius: props.frameless ? RADIUS.none : RADIUS.panel,
+          borderWidth: props.frameless ? 0 : 1, borderColor: palette().borderStrong,
+          backgroundColor: palette().surface, overflow: "hidden", gap: SPACE.none,
         }}>
           <If when={!props.hideHeader}>
             <View style={{

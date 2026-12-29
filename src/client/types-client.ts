@@ -2,6 +2,7 @@ import type { DroneCommentsClient, MemoryProposalListFilter, RecentAcceptedMemor
 export type * from "./types-client-comments";
 import type { DroneSlidesClient } from "./slides-client";
 export type { DroneSlidesClient };
+import type { McpAppsClient } from "./mcp-apps-client";
 import type { DronePluginsClient } from "./plugins-client";
 export type { DronePluginsClient };
 import type { ResearchLedgerRpcApi } from "./research-ledger-client";
@@ -362,6 +363,7 @@ export interface DroneClient {
   readonly rsi?: DroneRsiClient;
   readonly slides?: DroneSlidesClient;
   readonly plugins?: DronePluginsClient;
+  readonly mcpApps?: McpAppsClient;
   readonly researchLedger?: ResearchLedgerRpcApi;
   readonly compute?: Partial<ComputeRemoteRpcApi>;
 

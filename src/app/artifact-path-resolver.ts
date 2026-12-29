@@ -4,7 +4,7 @@ import { pathBasename } from "../lib/format";
 import { droneToast } from "../primitives/ToastHost";
 import { isBlockedSensitivePath } from "../screens/conversation/chat-path-links";
 import { matchesProjectScope } from "./job-project-scope";
-import { parseSidecarLink } from "./sidecar-link";
+import { parseSidecarOrMcpAppUrl } from "./sidecar-link";
 
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f-\u009f\p{Cf}]/u;
 const POSIX_ABS_RE = /^\/(?![\\/])/;
@@ -279,10 +279,10 @@ export function classifyMarkdownLinkTarget(rawUrl: string): MarkdownLinkTarget {
       return { kind: "blocked", reason: "invalid-http-url" };
     }
   }
-  if (/^sidecar:\/\//i.test(trimmed)) {
-    const parsedSidecar = parseSidecarLink(trimmed);
-    return parsedSidecar
-      ? { kind: "sidecar", url: parsedSidecar.url }
+  if (/^(?:sidecar|ui):\/\//i.test(trimmed)) {
+    const parsedUrl = parseSidecarOrMcpAppUrl(trimmed);
+    return parsedUrl
+      ? { kind: "sidecar", url: parsedUrl }
       : { kind: "blocked", reason: "invalid-sidecar-url" };
   }
   if (/^file:/i.test(trimmed)) {

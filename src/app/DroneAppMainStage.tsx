@@ -28,7 +28,7 @@ import { createAppSwarmActions, type PendingHomeDraft } from "./inspector-routin
 import type { createMemoryLifecycleWiring } from "./memory-lifecycle-wiring";
 import { launchPluginPrompt } from "./plugin-launch";
 import { openSidecarInDock } from "./sidecar-layout";
-import { openSidecarFromLink } from "./sidecar-link";
+import { openSidecarOrMcpAppFromLink } from "./sidecar-link";
 import { WorkspaceContextBanners } from "./WorkspaceContextBanners";
 
 function isSessionActiveInDock(sid: string | null): boolean {
@@ -271,7 +271,7 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
                   sessionCwd,
                   activeCwd: app.activeCwd(),
                   openExternalUrl: (u) => void openUrl(u),
-                  openSidecarLink: (u) => void openSidecarFromLink({ registry: workbenchWindowRegistry, client: app.client(), url: u, cwd: sessionCwd ?? app.activeCwd(), sessionId: sid ?? undefined, expectedSessionId: () => app.activeSessionId() ?? "" }).catch(() => {}),
+                  openSidecarLink: (u) => void openSidecarOrMcpAppFromLink({ registry: workbenchWindowRegistry, client: app.client(), url: u, cwd: sessionCwd ?? app.activeCwd(), sessionId: sid ?? undefined, expectedSessionId: () => app.activeSessionId() ?? "" }).catch(() => {}),
                   openLocalArtifact: (path, name, owner) =>
                     app.openAttachmentPreview({ id: path, name, path, kind: classifyAttachmentKind(name || path) }, owner),
                 });
