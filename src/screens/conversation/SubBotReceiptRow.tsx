@@ -8,6 +8,7 @@ import { ActionChip, BloubInsectAvatar, MetaTag, StatusChip, UiIcon, V2Button, t
 import { formatClock, formatDurationCompact } from "../../text";
 import { focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { safePreviewLinkUrl } from "../ops/doc-preview";
+import { deriveReceiptFourFacts, ResearchFactChips } from "../shell/ResearchFactChips";
 import { handoffStatusTone } from "./handoff";
 import { MarkdownBody } from "./MarkdownBody";
 import { resolveSafeReceiptArtifactPath } from "./receipt-artifact-path";
@@ -266,6 +267,10 @@ export function SubBotReceiptRow(props: SubBotReceiptRowProps) {
               </Text>
             </If>
           </View>
+
+          <If when={Boolean(deriveReceiptFourFacts(h()))}>
+            <ResearchFactChips facts={deriveReceiptFourFacts(h())!} testIDPrefix={`subbot-receipt-facts-${props.messageId}`} />
+          </If>
 
           <If when={Boolean(contextLine())}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().inkMuted }}>

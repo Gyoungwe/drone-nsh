@@ -40,6 +40,8 @@ export interface ArtifactImagePreviewProps {
   readonly client?: DroneClient | null;
   readonly projectCwd?: string;
   readonly annotateMode?: boolean;
+  readonly showOutdatedGhost?: boolean;
+  readonly reanchoringComment?: ArtifactComment | null;
   readonly comments?: readonly ArtifactComment[];
   readonly activeCommentId?: string | null;
   readonly zoomCommand?: ImageZoomCommand | null;
@@ -346,7 +348,7 @@ export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
               </View>
               <ArtifactImagePinOverlay
                 comments={props.comments ?? []} stageSize={effectiveStage()} naturalDims={naturalDims()} zoomScale={zoomScale()}
-                annotateMode={props.annotateMode} activeCommentId={props.activeCommentId} pulseCommentId={pulseCommentId()} draftDragRect={draftDragRect()}
+                annotateMode={props.annotateMode} showOutdatedGhost={props.showOutdatedGhost} activeCommentId={props.activeCommentId} pulseCommentId={pulseCommentId()} draftDragRect={draftDragRect()}
                 onSelectComment={(c) => { clearCanvasInteraction(); props.onSelectComment?.(c); }} onCommentContextMenu={props.onCommentContextMenu} onPinPointerDown={clearCanvasInteraction}
               />
             </View>
@@ -355,7 +357,9 @@ export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
           <If when={Boolean(props.annotateMode)}>
             <View testID="artifact-image-annotate-hint" style={{ position: "absolute", pointerEvents: "none", top: 10, alignSelf: "center", paddingHorizontal: 12, paddingVertical: 5, borderRadius: RADIUS.pill, borderWidth: 1, borderColor: palette().borderStrong, ...popupPaper() }}>
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "500", color: palette().ink }}>
-                {isZh() ? "单击落针 · 拖拽框选局部区域 · 按 Esc 退出" : "Click to drop pin · Drag to select region · Press Esc to exit"}
+                {props.reanchoringComment
+                  ? (isZh() ? "重新框选旧批注 · 单击落针或拖拽框选 · 按 Esc 取消" : "Re-anchoring outdated comment · Click pin or drag region · Esc to cancel")
+                  : (isZh() ? "单击落针 · 拖拽框选局部区域 · 按 Esc 退出" : "Click to drop pin · Drag to select region · Press Esc to exit")}
               </Text>
             </View>
           </If>

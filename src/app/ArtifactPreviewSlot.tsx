@@ -32,6 +32,8 @@ import { sanitizeImageDimensions } from "./artifact-image-viewport";
 import { createArtifactImageNavigation, type ArtifactSiblingImage } from "./artifact-image-siblings";
 import { ArtifactPdfPreview } from "./ArtifactPdfPreview";
 import { ArtifactPreviewHeaderBar } from "./ArtifactPreviewHeaderBar";
+import { createOutdatedCommentsController } from "./artifact-comments-version";
+import { ArtifactOutdatedCommentsBar } from "./ArtifactOutdatedCommentsBar";
 import { ArtifactMarkdownPreview, ArtifactTextPreview, normalizePlainTextContent } from "./ArtifactTextPreview";
 import type { ArtifactPreviewState } from "./use-drone-app";
 
@@ -90,6 +92,8 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
   const commentsStore = createArtifactCommentsStore({
     client: effectiveClient, projectCwd: effectiveCwd, relativePath, sessionId: effectiveSessionId,
   });
+  const startNewAnchor = (anchor: ArtifactCommentAnchor, topY?: number, anchorH?: number) => { editingComment.set(null); activeCluster.set([]); activeCommentId.set(null); floatingTopY.set(topY); floatingAnchorH.set(anchorH); pendingAnchor.set(anchor); };
+  const outdatedCtrl = createOutdatedCommentsController({ getComments: commentsStore.comments, saveComment: commentsStore.saveComment, resolveComment: commentsStore.resolveComment, setAnnotateMode: (n) => annotateMode.set(n), onStartNewAnchor: startNewAnchor });
 
   effect(() => {
     void props.artifact.id; void props.artifact.path;
@@ -97,7 +101,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
     viewMode.set("rendered"); pdfPage.set(1); pdfPageCount.set(0); pdfZoom.set(1); webZoom.set(1); textZoom.set(1);
     annotateMode.set(false); mdSelection.set(null); codeSelection.set(null); pendingAnchor.set(null);
     editingComment.set(null); activeCluster.set([]); floatingTopY.set(undefined); floatingAnchorH.set(undefined);
-    activeCommentId.set(null); activeMatchIndex.set(null); activeCodeLine.set(null); lastTableSelection.set(""); imageDimensions.set(null);
+    activeCommentId.set(null); activeMatchIndex.set(null); activeCodeLine.set(null); lastTableSelection.set(""); imageDimensions.set(null); outdatedCtrl.reset();
     void commentsStore.load(true);
   });
 
@@ -115,7 +119,6 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
   const markdownMatches = () => buildTextViewSearchMatches(markdownPlainText(), commentsStore.comments());
   const plainTextMatches = () => buildTextViewSearchMatches(plainSourceText(), commentsStore.comments());
 
-  const startNewAnchor = (anchor: ArtifactCommentAnchor, topY?: number, anchorH?: number) => { editingComment.set(null); activeCluster.set([]); activeCommentId.set(null); floatingTopY.set(topY); floatingAnchorH.set(anchorH); pendingAnchor.set(anchor); };
   const openEditComment = (comment: ArtifactComment, cluster?: readonly ArtifactComment[], topY?: number, anchorH?: number) => { pendingAnchor.set(null); editingComment.set(comment); activeCluster.set(cluster && cluster.length > 0 ? cluster : [comment]); activeCommentId.set(comment.id); floatingTopY.set(topY); floatingAnchorH.set(anchorH); };
   const closeFloatingCard = () => { pendingAnchor.set(null); editingComment.set(null); activeCluster.set([]); activeCommentId.set(null); floatingTopY.set(undefined); floatingAnchorH.set(undefined); };
 
@@ -163,7 +166,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
       }),
     };
     if (hasSelection) bindings["mod+l"] = () => { const md = mdSelection(); if (md?.text.trim()) { quoteSelectionToComposer(md, false); return; } const cs = codeSelection(); if (cs?.text.trim()) quoteSelectionToComposer(cs, true); };
-    if (annotateMode()) bindings.escape = () => annotateMode.set(false);
+    if (annotateMode()) bindings.escape = () => outdatedCtrl.cancelReanchor();
     if (isTextZoomable()) { bindings["mod+plus"] = zoomTextIn; bindings["mod+="] = zoomTextIn; bindings["mod+minus"] = zoomTextOut; bindings["mod+0"] = zoomTextReset; }
     return keymap.bind(bindings, { when: "notEditing" });
   });
@@ -263,6 +266,8 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
         textZoomScale={isTextZoomable() ? textZoom() : undefined} onResetTextZoom={zoomTextReset}
       />
 
+      <ArtifactOutdatedCommentsBar comments={commentsStore.comments()} isImage={fmt().kind === "image"} showOutdatedGhost={outdatedCtrl.showOutdatedGhost()} reanchoringComment={outdatedCtrl.reanchoringComment()} onToggleGhost={outdatedCtrl.toggleGhost} onStartReanchor={outdatedCtrl.startReanchor} onCancelReanchor={outdatedCtrl.cancelReanchor} onArchiveHistory={outdatedCtrl.archiveComment} />
+
       <If when={Boolean(props.artifact.loading)}>
         <View style={{ borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surfaceSubtle, padding: 12 }}><Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>{isZh() ? "正在读取文件内容…" : "Loading file preview…"}</Text></View>
       </If>
@@ -335,12 +340,12 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
 
         <If when={isContentReady() && fmt().kind === "image" && (!props.artifact.readOnly || Boolean(props.artifact.dataUrl))}>
           <ArtifactImagePreview
-            path={props.artifact.dataUrl || props.artifact.path} title={props.artifact.title} maxHeight={previewMaxHeight()} client={effectiveClient()} projectCwd={effectiveCwd()} annotateMode={annotateMode()} comments={commentsStore.comments()} activeCommentId={activeCommentId()}
+            path={props.artifact.dataUrl || props.artifact.path} title={props.artifact.title} maxHeight={previewMaxHeight()} client={effectiveClient()} projectCwd={effectiveCwd()} annotateMode={annotateMode()} showOutdatedGhost={outdatedCtrl.showOutdatedGhost()} reanchoringComment={outdatedCtrl.reanchoringComment()} comments={commentsStore.comments()} activeCommentId={activeCommentId()}
             zoomCommand={imageZoomCmd()} focusRequest={imageFocusReq()} onOpenExternal={!props.artifact.readOnly && props.artifact.path ? handleOpenExternal : undefined} onDimensionsChange={(dims) => imageDimensions.set(dims)}
-            onCreateAnchor={(anchor) => { startNewAnchor(anchor, imgAnchorY(anchor.y), 22); annotateMode.set(false); }}
+            onCreateAnchor={(anchor) => { void outdatedCtrl.handlePickedAnchor(anchor, imgAnchorY(anchor.y), 22); }}
             onSelectComment={(c) => { annotateMode.set(false); handleJumpToComment(c, true, imgAnchorY(c.anchor.y), 22, true); }}
             onCommentContextMenu={(comment, e) => openContextMenu({ kind: "image", hitComment: comment, ...imageZoomMenuActions, onEditComment: (c) => openEditComment(c, [c], imgAnchorY(c.anchor.y), 22), onSendCommentToAssistant: (c) => submitComments([c]), onDeleteComment: (c) => { void commentsStore.deleteComment(c.id); }, onAddPinAtPoint: () => annotateMode.set(true) }, e.pagePosition)}
-            onImageContextMenu={(info) => openContextMenu({ kind: "image", normalizedPoint: info.normalizedPoint, ...imageZoomMenuActions, onAddPinAtPoint: (pt) => { const dims = sanitizeImageDimensions(imageDimensions()); if (pt && pt.inside) startNewAnchor({ kind: "image_pin", x: pt.x, y: pt.y, ...(dims ? { imageWidth: dims.width, imageHeight: dims.height } : {}) }, imgAnchorY(pt.y), 22); else annotateMode.set(true); } }, info.pagePosition)}
+            onImageContextMenu={(info) => openContextMenu({ kind: "image", normalizedPoint: info.normalizedPoint, ...imageZoomMenuActions, onAddPinAtPoint: (pt) => { const dims = sanitizeImageDimensions(imageDimensions()); if (pt && pt.inside) void outdatedCtrl.handlePickedAnchor({ kind: "image_pin", x: pt.x, y: pt.y, ...(dims ? { imageWidth: dims.width, imageHeight: dims.height } : {}) }, imgAnchorY(pt.y), 22); else annotateMode.set(true); } }, info.pagePosition)}
           />
         </If>
 
@@ -360,7 +365,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
             <LazyArtifactWebView
               open={true} kind="html" hideHeader={true} height={computeHtmlPreviewHeight(previewMaxHeight(), false)} zoom={webZoom() !== 1 ? String(webZoom()) : undefined}
               pdfHtml={buildHtmlPreviewDocument(props.artifact.content ?? "", fmt().isSvg)} enableElementPicker={true} elementPickerActive={annotateMode()}
-              onElementPicked={(el) => { annotateMode.set(false); startNewAnchor({ kind: "web_element", selector: el.selector, tagName: el.tagName, elementText: el.elementText || undefined, x: el.x, y: el.y, width: el.width, height: el.height, exact: sanitizeAnchorText(el.elementText || el.selector) }, 42); }}
+              onElementPicked={(el) => { void outdatedCtrl.handlePickedAnchor({ kind: "web_element", selector: el.selector, tagName: el.tagName, elementText: el.elementText || undefined, x: el.x, y: el.y, width: el.width, height: el.height, exact: sanitizeAnchorText(el.elementText || el.selector) }, 42); }}
               onWebContextMenu={() => openContextMenu({ kind: "html", onPickWebElement: () => annotateMode.set(true), onAddWebPageComment: () => startNewAnchor({ kind: "block" }, 42), onZoomIn: () => webZoom.set(stepBoundedZoom(webZoom(), "in")), onZoomOut: () => webZoom.set(stepBoundedZoom(webZoom(), "out")), onZoomReset: () => webZoom.set(1) })}
               testID="artifact-preview-webview" onClose={() => viewMode.set("source")} onRetry={() => { viewMode.set("source"); queueMicrotask(() => viewMode.set("rendered")); }}
             />

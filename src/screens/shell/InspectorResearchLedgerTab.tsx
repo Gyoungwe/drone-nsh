@@ -1,55 +1,42 @@
-import { cleanup, effect, signal, Text, View } from "nsh";
+import { cleanup, Clipboard, effect, signal, Text, View } from "nsh";
 import {
-  isResearchLedgerEmpty,
-  isResearchLedgerUpdatedEvent,
-  normalizeResearchLedgerDir,
-  type DroneClient,
-  type ResearchLedgerExportBundleResult,
-  type ResearchLedgerSnapshot,
+  isResearchLedgerEmpty, isResearchLedgerUpdatedEvent, listScopeDriftedFindingIds, normalizeResearchLedgerDir,
+  type DroneClient, type ResearchLedgerExportBundleResult, type ResearchLedgerFinding, type ResearchLedgerSnapshot,
 } from "../../client";
 import { language } from "../../i18n";
-import { CardFrame, StatusChip, UiIcon } from "../../primitives";
+import { CardFrame, StatusChip, UiIcon, V2Button } from "../../primitives";
+import { droneToast } from "../../primitives/ToastHost";
 import { palette, SPACE, TYPOGRAPHY } from "../../theme";
+import { ledgerStr } from "./ledger-strings";
 import { ResearchLedgerExportButton, ResearchLedgerExportReceipt } from "./ResearchLedgerExportAction";
-import {
-  ResearchLedgerFindingsSection,
-  ResearchLedgerHypothesesSection,
-  resolveVerdictVisual,
-  summarizeFindingCitations,
-} from "./ResearchLedgerSections";
+import { ResearchLedgerScopeBanner } from "./ResearchLedgerScopeBanner";
+import { ResearchLedgerFindingsSection, ResearchLedgerHypothesesSection, resolveVerdictVisual, summarizeFindingCitations } from "./ResearchLedgerSections";
 import { shellStr } from "./strings";
 
 export { summarizeFindingCitations };
 
 export interface InspectorResearchLedgerTracker {
   readonly snapshot: () => ResearchLedgerSnapshot | null;
+  readonly setSnapshot: (next: ResearchLedgerSnapshot | null) => void;
   readonly badgeCount: () => number | undefined;
 }
 
-/**
- * Live RPC fetch + `research_ledger_updated` subscription for the Right Inspector
- * "账本 / Ledger" tab badge and zero-flash tab switching (patterned after `createInspectorSwarmTracker`).
- */
+/** Live RPC fetch + `research_ledger_updated` subscription for the Right Inspector Ledger tab. */
 export function createInspectorResearchLedgerTracker(opts: {
   readonly getClient: () => DroneClient | undefined;
   readonly getProjectDir: () => string | undefined;
+  readonly getSessionId?: () => string | undefined;
   readonly getActive: () => boolean;
 }): InspectorResearchLedgerTracker {
   const snapshot = signal<ResearchLedgerSnapshot | null>(null);
-  let requestSeq = 0;
-  let unmounted = false;
-  let lastScopeKey = "";
-
-  effect(() => {
-    cleanup(() => {
-      unmounted = true;
-    });
-  });
+  let requestSeq = 0; let unmounted = false; let lastScopeKey = "";
+  effect(() => { cleanup(() => { unmounted = true; }); });
 
   effect(() => {
     const activeScope = opts.getActive();
     const client = opts.getClient();
     const dir = opts.getProjectDir()?.trim() ?? "";
+    const sid = opts.getSessionId?.()?.trim() || undefined;
     const normDir = normalizeResearchLedgerDir(dir);
     const scopeKey = `${activeScope ? "1" : "0"}|${client ? "1" : "0"}|${normDir}`;
     const seq = ++requestSeq;
@@ -58,29 +45,16 @@ export function createInspectorResearchLedgerTracker(opts: {
     lastScopeKey = scopeKey;
 
     if (scopeChanged) {
-      queueMicrotask(() => {
-        if (unmounted || seq !== requestSeq) return;
-        if (!receivedSnapshot) snapshot.set(null);
-      });
+      queueMicrotask(() => { if (!unmounted && seq === requestSeq && !receivedSnapshot) snapshot.set(null); });
     }
     if (!activeScope || !client || !dir || !client.researchLedger) return;
 
     let active = true;
     void Promise.resolve()
-      .then(() => client.researchLedger!.get({ projectDir: dir }))
+      .then(() => client.researchLedger!.get({ projectDir: dir, ...(sid ? { sessionId: sid } : {}) }))
       .then(
-        (res) => {
-          if (active && !unmounted && seq === requestSeq) {
-            receivedSnapshot = true;
-            snapshot.set(res ?? null);
-          }
-        },
-        () => {
-          if (active && !unmounted && seq === requestSeq) {
-            receivedSnapshot = true;
-            snapshot.set(null);
-          }
-        },
+        (res) => { if (active && !unmounted && seq === requestSeq) { receivedSnapshot = true; snapshot.set(res ?? null); } },
+        () => { if (active && !unmounted && seq === requestSeq) { receivedSnapshot = true; snapshot.set(null); } },
       );
 
     const unsubscribe = client.events.subscribe((event) => {
@@ -89,182 +63,204 @@ export function createInspectorResearchLedgerTracker(opts: {
       receivedSnapshot = true;
       snapshot.set(event.snapshot ?? null);
     });
-
-    cleanup(() => {
-      active = false;
-      unsubscribe();
-    });
+    cleanup(() => { active = false; unsubscribe(); });
   });
 
   return {
     snapshot: () => snapshot(),
+    setSnapshot: (next) => { if (!unmounted) snapshot.set(next); },
     badgeCount: () => {
       const s = snapshot();
       if (isResearchLedgerEmpty(s)) return undefined;
-      const count =
-        (Array.isArray(s?.hypotheses) ? s.hypotheses.length : 0) +
-        (Array.isArray(s?.findings) ? s.findings.length : 0);
+      const count = (Array.isArray(s?.hypotheses) ? s.hypotheses.length : 0) + (Array.isArray(s?.findings) ? s.findings.length : 0);
       return count > 0 ? count : undefined;
     },
   };
 }
 
-/**
- * Right Inspector "账本 / Ledger" tab (Item #642 W2):
- * Native Warm Alabaster / Soft Light Glass layout with 3 sibling compact cards
- * (Verdict & Bundle Export, Hypotheses, Findings & Citation Checks) and restrained empty state.
- */
+function buildRecalculatePrompt(snapshot: ResearchLedgerSnapshot, findingIds: readonly string[], zh: boolean): string {
+  const ver = snapshot.activeScope?.scopeVersion;
+  const cohort = snapshot.activeScope?.cohortLabel ?? "";
+  const idList = findingIds.join(", ");
+  if (zh) return `请按最新研究口径${ver ? `（v${ver}${cohort ? `：${cohort}` : ""}）` : ""}重新核验并计算受影响的发现（${idList}），不要沿用过期统计值，并同步更新科研账本。`;
+  return `Please recompute and re-verify the affected findings (${idList}) under the latest research scope${ver ? ` (v${ver}${cohort ? `: ${cohort}` : ""})` : ""} without reusing stale statistics, and update the Research Ledger.`;
+}
+
+/** Right Inspector "账本 / Ledger" tab (Item #642 W2 + Item #688 Wave 3A). */
 export function InspectorResearchLedgerTab(props: {
   readonly client?: DroneClient;
   readonly projectDir?: string;
+  readonly sessionId?: string | null;
   readonly snapshot: ResearchLedgerSnapshot | null;
+  readonly onSnapshotChange?: (next: ResearchLedgerSnapshot | null) => void;
+  readonly onSendPrompt?: (prompt: string) => void;
 }) {
   const zh = () => language() === "zh";
-  const showAllHypotheses = signal(false);
-  const showAllFindings = signal(false);
-  const expandedHypId = signal<string | null>(null);
-  const expandedMismatchId = signal<string | null>(null);
-  const exporting = signal(false);
-  const exportResult = signal<ResearchLedgerExportBundleResult | null>(null);
-  const exportError = signal<string | null>(null);
-  let exportSeq = 0;
-  let unmounted = false;
-  let lastScopeKey = "";
+  const showAllHypotheses = signal(false); const showAllFindings = signal(false);
+  const expandedHypId = signal<string | null>(null); const expandedMismatchId = signal<string | null>(null);
+  const exporting = signal(false); const extracting = signal(false); const mutating = signal(false);
+  const exportResult = signal<ResearchLedgerExportBundleResult | null>(null); const exportError = signal<string | null>(null);
+  let actionSeq = 0; let unmounted = false; let lastScopeKey = "";
 
-  effect(() => {
-    cleanup(() => {
-      unmounted = true;
-      exportSeq++;
-    });
-  });
+  effect(() => { cleanup(() => { unmounted = true; actionSeq++; }); });
 
   effect(() => {
     const dir = props.projectDir?.trim() ?? "";
     const scopeKey = `${props.client ? "1" : "0"}|${normalizeResearchLedgerDir(dir)}`;
-    const curExportSeq = ++exportSeq;
+    const curSeq = ++actionSeq;
     const scopeChanged = Boolean(lastScopeKey && lastScopeKey !== scopeKey);
     lastScopeKey = scopeKey;
-
     if (scopeChanged) {
       queueMicrotask(() => {
         if (unmounted) return;
-        showAllHypotheses.set(false);
-        showAllFindings.set(false);
-        expandedHypId.set(null);
-        expandedMismatchId.set(null);
-        if (curExportSeq === exportSeq) {
-          exportResult.set(null);
-          exportError.set(null);
-          exporting.set(false);
-        }
+        showAllHypotheses.set(false); showAllFindings.set(false); expandedHypId.set(null); expandedMismatchId.set(null);
+        if (curSeq === actionSeq) { exportResult.set(null); exportError.set(null); exporting.set(false); extracting.set(false); mutating.set(false); }
       });
     }
-
-    cleanup(() => {
-      exportSeq++;
-    });
+    cleanup(() => { actionSeq++; });
   });
 
   const handleExport = () => {
-    const client = props.client;
-    const dir = props.projectDir?.trim() ?? "";
+    const client = props.client; const dir = props.projectDir?.trim() ?? "";
     if (!client?.researchLedger || !dir || exporting()) return;
-    const seq = ++exportSeq;
-    exporting.set(true);
-    exportError.set(null);
-    void Promise.resolve()
-      .then(() => client.researchLedger!.exportBundle({ projectDir: dir }))
-      .then(
-        (res) => {
-          if (unmounted || seq !== exportSeq) return;
-          exportResult.set(res);
-          exporting.set(false);
-        },
-        () => {
-          if (unmounted || seq !== exportSeq) return;
-          exportError.set(shellStr("inspector.ledger.exportFailed"));
-          exporting.set(false);
-        },
-      );
+    const seq = ++actionSeq;
+    exporting.set(true); exportError.set(null);
+    void Promise.resolve().then(() => client.researchLedger!.exportBundle({ projectDir: dir })).then(
+      (res) => { if (!unmounted && seq === actionSeq) { exportResult.set(res); exporting.set(false); } },
+      () => { if (!unmounted && seq === actionSeq) { exportError.set(shellStr("inspector.ledger.exportFailed")); exporting.set(false); } },
+    );
   };
 
   const handleOpenFolder = (zipPath: string) => {
     const reveal = props.client?.workspace.revealInFolder;
-    if (!reveal) {
-      exportError.set(shellStr("inspector.ledger.openFolderFailed"));
-      return;
-    }
-    const seq = exportSeq;
-    const dir = props.projectDir?.trim() || undefined;
+    if (!reveal) { exportError.set(shellStr("inspector.ledger.openFolderFailed")); return; }
+    const seq = actionSeq; const dir = props.projectDir?.trim() || undefined;
     exportError.set(null);
-    void Promise.resolve()
-      .then(() => reveal(zipPath, dir))
-      .catch(() => {
-        if (!unmounted && seq === exportSeq) {
-          exportError.set(shellStr("inspector.ledger.openFolderFailed"));
-        }
+    void Promise.resolve().then(() => reveal(zipPath, dir)).catch(() => {
+      if (!unmounted && seq === actionSeq) exportError.set(shellStr("inspector.ledger.openFolderFailed"));
+    });
+  };
+
+  const handleExtractFromSession = async () => {
+    const fn = props.client?.researchLedger?.extractFromSession;
+    const dir = props.projectDir?.trim() ?? ""; const sid = props.sessionId?.trim() ?? "";
+    if (!fn || !dir || extracting()) return;
+    if (!sid) { droneToast.push({ title: ledgerStr("empty.noSession"), tone: "info", kind: "info" }); return; }
+    const seq = ++actionSeq;
+    extracting.set(true);
+    try {
+      const res = await fn({ projectDir: dir, sessionId: sid });
+      if (unmounted || seq !== actionSeq) return;
+      props.onSnapshotChange?.(res.snapshot);
+      const count = res.extractedCount ?? res.extractedFindings ?? 0;
+      droneToast.push({
+        title: count > 0 ? `${ledgerStr("empty.extractSuccess")} (${count})` : ledgerStr("empty.extractNone"),
+        tone: count > 0 ? "success" : "info",
+        kind: count > 0 ? "confirm" : "info",
       });
+    } catch {
+      if (!unmounted && seq === actionSeq) droneToast.push({ title: ledgerStr("empty.extractFailed"), tone: "error", kind: "error" });
+    } finally {
+      if (!unmounted && seq === actionSeq) extracting.set(false);
+    }
+  };
+
+  const runMutation = async (work: () => Promise<ResearchLedgerSnapshot>, toastTitle: string) => {
+    if (mutating()) return;
+    const seq = ++actionSeq;
+    mutating.set(true);
+    try {
+      const next = await work();
+      if (!unmounted && seq === actionSeq) {
+        props.onSnapshotChange?.(next);
+        droneToast.push({ title: toastTitle, tone: "success", kind: "confirm" });
+      }
+    } catch {
+      if (!unmounted && seq === actionSeq) droneToast.push({ title: ledgerStr("scope.actionFailed"), tone: "error", kind: "error" });
+    } finally {
+      if (!unmounted && seq === actionSeq) mutating.set(false);
+    }
+  };
+
+  const handleUpdateHumanReview = (findingId: string, patch: { readonly dataVerified?: boolean; readonly interpretationEndorsed?: boolean }) => {
+    const fn = props.client?.researchLedger?.updateHumanReview; const dir = props.projectDir?.trim() ?? "";
+    if (fn && dir) void runMutation(() => fn({ projectDir: dir, findingId, ...patch }), ledgerStr("review.saved"));
+  };
+
+  const handleSaveScope = async (input: { readonly cohortLabel: string; readonly comparisonSpec?: string; readonly updatedReason?: string }) => {
+    const fn = props.client?.researchLedger?.setScope; const dir = props.projectDir?.trim() ?? "";
+    if (fn && dir) await runMutation(() => fn({ projectDir: dir, ...input }), ledgerStr("scope.scopeSaved"));
+  };
+
+  const handleWaiveOne = (findingId: string) => {
+    const fn = props.client?.researchLedger?.waiveScopeDrift; const dir = props.projectDir?.trim() ?? "";
+    if (!fn || !dir) return;
+    const ver = props.snapshot?.activeScope?.scopeVersion;
+    void runMutation(() => fn({ projectDir: dir, findingId, reason: ledgerStr("scope.waivedDefaultReason"), ...(ver ? { forScopeVersion: ver } : {}) }), ledgerStr("scope.waiveDone"));
+  };
+
+  const handleWaiveAllDrifted = async () => {
+    const fn = props.client?.researchLedger?.waiveScopeDrift; const dir = props.projectDir?.trim() ?? "";
+    const ids = listScopeDriftedFindingIds(props.snapshot);
+    if (!fn || !dir || ids.length === 0) return;
+    const ver = props.snapshot?.activeScope?.scopeVersion;
+    await runMutation(async () => {
+      let latest = props.snapshot!;
+      for (const id of ids) latest = await fn({ projectDir: dir, findingId: id, reason: ledgerStr("scope.waivedDefaultReason"), ...(ver ? { forScopeVersion: ver } : {}) });
+      return latest;
+    }, ledgerStr("scope.waiveDone"));
+  };
+
+  const handleRecalculate = (findingIds: readonly string[]) => {
+    if (!props.snapshot || findingIds.length === 0) return;
+    const prompt = buildRecalculatePrompt(props.snapshot, findingIds, zh());
+    if (props.onSendPrompt) { props.onSendPrompt(prompt); droneToast.push({ title: ledgerStr("scope.recalcSent"), tone: "success", kind: "confirm" }); return; }
+    const sid = props.sessionId?.trim();
+    if (sid && props.client?.sessions?.send) { void props.client.sessions.send(sid, prompt).catch(() => {}); droneToast.push({ title: ledgerStr("scope.recalcSent"), tone: "success", kind: "confirm" }); return; }
+    void Clipboard.writeText(prompt).catch(() => {});
+    droneToast.push({ title: ledgerStr("scope.recalcCopied"), tone: "info", kind: "info" });
   };
 
   const isEmpty = () => isResearchLedgerEmpty(props.snapshot);
   const hypotheses = () => props.snapshot?.hypotheses ?? [];
   const findings = () => props.snapshot?.findings ?? [];
+  const driftedIds = () => listScopeDriftedFindingIds(props.snapshot);
+  const canReview = () => Boolean(props.client?.researchLedger?.updateHumanReview);
+  const canWaive = () => Boolean(props.client?.researchLedger?.waiveScopeDrift);
+  const canExtract = () => Boolean(props.client?.researchLedger?.extractFromSession && props.projectDir?.trim());
 
   return (
     <View testID="inspector-research-ledger-tab" style={{ gap: SPACE.mdOptical }}>
       <If when={isEmpty()}>
-        <CardFrame
-          density="compact"
-          testID="inspector-research-ledger-empty"
-          title={shellStr("inspector.ledger.title")}
-        >
-          <View style={{ flexDirection: "row", alignItems: "flex-start", gap: SPACE.sm }}>
-            <View style={{ paddingTop: SPACE.xxs }}>
-              <UiIcon name="book-open" size={16} color={palette().inkSubtle} />
+        <CardFrame density="compact" testID="inspector-research-ledger-empty" title={shellStr("inspector.ledger.title")}>
+          <View style={{ gap: SPACE.sm }}>
+            <View style={{ flexDirection: "row", alignItems: "flex-start", gap: SPACE.sm }}>
+              <View style={{ paddingTop: SPACE.xxs }}><UiIcon name="book-open" size={16} color={palette().inkSubtle} /></View>
+              <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 18, color: palette().inkSubtle }}>{ledgerStr("empty.honestHint")}</Text>
             </View>
-            <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 18, color: palette().inkSubtle }}>
-              {shellStr("inspector.ledger.emptyHint")}
-            </Text>
+            <If when={canExtract()}>
+              <V2Button testID="research-ledger-extract-btn" variant="primary" size="sm" icon="sparkles" busy={extracting()} disabled={extracting()} accessibilityLabel={ledgerStr("empty.extractA11y")} onPress={() => void handleExtractFromSession()}>
+                {extracting() ? ledgerStr("empty.extracting") : ledgerStr("empty.extractBtn")}
+              </V2Button>
+            </If>
           </View>
         </CardFrame>
       </If>
 
       <If when={!isEmpty() && Boolean(props.snapshot)}>
+        <If when={Boolean(props.snapshot?.activeScope || props.snapshot?.pendingScopeChange || driftedIds().length > 0 || props.client?.researchLedger?.setScope)}>
+          <ResearchLedgerScopeBanner activeScope={props.snapshot?.activeScope} pendingScopeChange={props.snapshot?.pendingScopeChange} driftedFindingIds={driftedIds()} busy={mutating()} onSaveScope={handleSaveScope} onWaiveDriftedAll={handleWaiveAllDrifted} onRecalculateScope={() => handleRecalculate(driftedIds())} />
+        </If>
+
         {(() => {
           const v = () => resolveVerdictVisual(props.snapshot!, zh());
           return (
-            <CardFrame
-              density="compact"
-              testID="inspector-research-ledger"
-              title={shellStr("inspector.ledger.verdictCardTitle")}
-              trailing={
-                <StatusChip testID={`research-ledger-verdict-${props.snapshot!.currentVerdict}`} tone={v().tone}>
-                  {v().label}
-                </StatusChip>
-              }
-            >
+            <CardFrame density="compact" testID="inspector-research-ledger" title={shellStr("inspector.ledger.verdictCardTitle")} trailing={<StatusChip testID={`research-ledger-verdict-${props.snapshot!.currentVerdict}`} tone={v().tone}>{v().label}</StatusChip>}>
               <View style={{ gap: SPACE.sm }}>
                 <If when={Boolean(v().meta)}>
-                  <Text
-                    testID="research-ledger-verdict-meta"
-                    style={{
-                      fontSize: TYPOGRAPHY.fontSize.xs,
-                      color: palette().inkMuted,
-                      fontVariant: [...TYPOGRAPHY.tabularNums],
-                    }}
-                  >
-                    {v().meta}
-                  </Text>
+                  <Text testID="research-ledger-verdict-meta" style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>{v().meta}</Text>
                 </If>
-
-                <View
-                  style={{
-                    paddingTop: SPACE.sm,
-                    borderTopWidth: 1,
-                    borderTopColor: palette().border,
-                    gap: SPACE.sm,
-                  }}
-                >
+                <View style={{ paddingTop: SPACE.sm, borderTopWidth: 1, borderTopColor: palette().border, gap: SPACE.sm }}>
                   <ResearchLedgerExportButton exporting={exporting()} onExport={handleExport} />
                   <ResearchLedgerExportReceipt result={exportResult()} error={exportError()} onOpenFolder={handleOpenFolder} />
                 </View>
@@ -274,22 +270,18 @@ export function InspectorResearchLedgerTab(props: {
         })()}
 
         <If when={hypotheses().length > 0}>
-          <ResearchLedgerHypothesesSection
-            items={hypotheses()}
-            showAll={showAllHypotheses()}
-            expandedId={expandedHypId()}
-            onToggleShowAll={() => showAllHypotheses.set(!showAllHypotheses())}
-            onToggleExpand={(id) => expandedHypId.set(expandedHypId() === id ? null : id)}
-          />
+          <ResearchLedgerHypothesesSection items={hypotheses()} showAll={showAllHypotheses()} expandedId={expandedHypId()} onToggleShowAll={() => showAllHypotheses.set(!showAllHypotheses())} onToggleExpand={(id) => expandedHypId.set(expandedHypId() === id ? null : id)} />
         </If>
 
         <If when={findings().length > 0}>
           <ResearchLedgerFindingsSection
-            items={findings()}
-            showAll={showAllFindings()}
-            expandedMismatchId={expandedMismatchId()}
-            onToggleShowAll={() => showAllFindings.set(!showAllFindings())}
+            items={findings()} showAll={showAllFindings()} expandedMismatchId={expandedMismatchId()}
+            freshnessByFindingId={props.snapshot?.freshnessByFindingId} humanReviewValidityByFindingId={props.snapshot?.humanReviewValidityByFindingId}
+            busy={mutating()} onToggleShowAll={() => showAllFindings.set(!showAllFindings())}
             onToggleMismatch={(id) => expandedMismatchId.set(expandedMismatchId() === id ? null : id)}
+            onUpdateHumanReview={canReview() ? handleUpdateHumanReview : undefined}
+            onWaiveScopeDrift={canWaive() ? handleWaiveOne : undefined}
+            onRecalculateFinding={(finding: ResearchLedgerFinding) => handleRecalculate([finding.id])}
           />
         </If>
       </If>
