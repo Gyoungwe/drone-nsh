@@ -119,6 +119,7 @@ function normalizeRelPath(p: string | undefined): string | null {
   const trimmed = p.trim();
   if (!trimmed) return "";
   if (PATH_CONTROL_RE.test(trimmed)) return null;
+  if (trimmed.startsWith("/") || trimmed.startsWith("\\") || /^[A-Za-z]:/.test(trimmed)) return null;
   const rawSegs = trimmed.replace(/\\/g, "/").split("/");
   const cleanSegs: string[] = [];
   for (const seg of rawSegs) {
@@ -145,10 +146,12 @@ export function isBlockedByProtectedAsset(
   item: RedundancyAuditItemDto,
   protectedItems: readonly RedundancyAuditItemDto[],
 ): boolean {
+  const itemId = typeof item.id === "string" ? item.id.trim() : "";
   if (
     item.classification === "user_authored_protected" ||
     item.classification === "system_symlink_protected" ||
-    PROTECTED_ID_PREFIX_RE.test(item.id)
+    !itemId ||
+    PROTECTED_ID_PREFIX_RE.test(itemId)
   ) {
     return true;
   }
@@ -157,15 +160,14 @@ export function isBlockedByProtectedAsset(
   const rel = relRaw.toLowerCase();
   const itemName = (item.name ?? "").trim().toLowerCase();
   for (const prot of protectedItems) {
-    if (prot.id === item.id) return true;
+    if ((typeof prot.id === "string" ? prot.id.trim() : "") === itemId) return true;
     const pRelRaw = normalizeRelPath(prot.relativePath);
     if (pRelRaw === null) continue;
     const pRel = pRelRaw.toLowerCase();
-    if (!rel) {
+    if (!rel || !pRel) {
       if (itemName && (prot.name ?? "").trim().toLowerCase() === itemName) return true;
       continue;
     }
-    if (!pRel) continue;
     if (pRel === rel || pRel.startsWith(`${rel}/`)) return true;
     if ((prot.kind !== "pack" || item.kind === "pack") && rel.startsWith(`${pRel}/`)) return true;
   }
@@ -242,8 +244,16 @@ export function extractRedundancyReloadError(res: {
   if (direct) return sanitizePluginError(direct, direct);
   const failed = res.reloadReceipt?.failed;
   if (Array.isArray(failed) && failed.length > 0) {
-    const raw = failed.slice(0, 3).map((f) => `${f.sessionId}: ${f.error}`).join("; ");
-    return sanitizePluginError(raw, raw);
+    const parts: string[] = [];
+    for (const f of failed.slice(0, 3)) {
+      if (!f || typeof f !== "object") continue;
+      const sid = typeof f.sessionId === "string" ? f.sessionId.trim() : "";
+      const err = typeof f.error === "string" ? f.error.trim() : "";
+      if (sid && err) parts.push(`${sid}: ${err}`);
+      else if (err || sid) parts.push(err || sid);
+    }
+    const raw = parts.join("; ");
+    if (raw) return sanitizePluginError(raw, raw);
   }
   return undefined;
 }
@@ -262,10 +272,15 @@ export function formatPartialRestoreNotice(
   isZh: boolean,
 ): string {
   const reloadSuffix = formatRedundancyReloadSuffix(reloadError, isZh);
-  if (restoredCount > 0 || remainingCount > 0) {
+  if (remainingCount > 0) {
     return isZh
       ? `已还原 ${restoredCount} 项 · 未能还原 ${remainingCount} 项（存在同名文件冲突，原归档记录已保留）${reloadSuffix}`
       : `Restored ${restoredCount} item(s) · ${remainingCount} could not be restored (name conflict; original archive kept)${reloadSuffix}`;
+  }
+  if (restoredCount > 0) {
+    return isZh
+      ? `已还原 ${restoredCount} 项 · 但原归档目录清理未完成，请核对残留文件${reloadSuffix}`
+      : `Restored ${restoredCount} item(s) · Archive cleanup was incomplete; check remaining archive files${reloadSuffix}`;
   }
   return isZh
     ? `部分技能已还原，未能还原项存在同名文件冲突，原归档记录已保留${reloadSuffix}`

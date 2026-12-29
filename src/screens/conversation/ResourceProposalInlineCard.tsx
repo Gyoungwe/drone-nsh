@@ -47,7 +47,7 @@ export function ResourceProposalInlineCard(props: ResourceProposalInlineCardProp
   const isZh = () => language() === "zh";
   const model = () => validateResourceProposal(props.request, isZh());
   const resolved = () => resolveResourceProposalOptions(props.request, model().proposalType, isZh());
-  const isDeferredReload = () => isDeferredReloadReceipt(props.applyReceipt);
+  const isDeferredReload = () => model().trusted && isDeferredReloadReceipt(props.applyReceipt);
   const approveOptions = () => {
     const base = resolved().approveOptions;
     if (!isDeferredReload()) return base;
@@ -107,9 +107,12 @@ export function ResourceProposalInlineCard(props: ResourceProposalInlineCardProp
     dispatchDecision({ optionId: resolved().dismissOption.id });
   };
 
+  const receiptBanner = () => (model().trusted ? formatProposalApplyReceipt(props.applyReceipt, isZh()) : null);
+  const isReadOnlyReceipt = () => Boolean(receiptBanner());
+
   effect(() => {
     if (isBusy() || props.shortcutsEnabled === false) return;
-    if (receiptBanner()) {
+    if (isReadOnlyReceipt()) {
       if (!props.onDismissReceipt) return;
       return keymap.bind({ escape: () => props.onDismissReceipt?.() }, { when: "notEditing" });
     }
@@ -128,8 +131,6 @@ export function ResourceProposalInlineCard(props: ResourceProposalInlineCardProp
     return keymap.bind(bindings, { when: "notEditing" });
   });
 
-  const receiptBanner = () => formatProposalApplyReceipt(props.applyReceipt, isZh());
-  const isReadOnlyReceipt = () => Boolean(receiptBanner());
   const effectiveMetadataSummary = () => {
     const rec = props.applyReceipt;
     if (!rec) return model().metadataSummary;
@@ -183,7 +184,9 @@ export function ResourceProposalInlineCard(props: ResourceProposalInlineCardProp
             </MetaTag>
           </If>
         </View>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flexShrink: 0 }}>{props.headerTrailing}</View>
+        <If when={!isReadOnlyReceipt()}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flexShrink: 0 }}>{props.headerTrailing}</View>
+        </If>
       </View>
 
       <View style={{ gap: SPACE.xs, minWidth: 0 }}>

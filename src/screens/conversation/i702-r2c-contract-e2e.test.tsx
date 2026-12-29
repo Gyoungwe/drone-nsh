@@ -2,6 +2,8 @@ import { describe, expect, open, test } from "nsh/test";
 import type { PermissionRequest, RedundancyAuditItemDto } from "../../client";
 import {
   extractArchiveEntryName,
+  extractRedundancyReloadError,
+  formatPartialRestoreNotice,
   isBlockedByProtectedAsset,
   middleTruncateSkillPath,
   toggleArchivableSelection,
@@ -14,10 +16,12 @@ import {
 } from "./proposal-reload-status";
 import {
   createSessionProposalReceiptTracker,
+  isValidProposalReceiptEvent,
   matchesProposalRequest,
+  resolveReceiptEventRequestId,
 } from "./proposal-receipt-store";
 import { resolveResourceProposalOptions, validateResourceProposal } from "./resource-proposal-model";
-import { formatReviewError, isBlockingReviewRequest } from "./ReviewDialogs";
+import { createReviews, formatReviewError, isBlockingReviewRequest } from "./ReviewDialogs";
 
 const HARNESS = "../../../tests/harnesses/screens/i702-w3b-qa.harness.tsx";
 
@@ -663,5 +667,198 @@ describe("Item #702 R2-C: Real events-bridge-dispatch P0-1 contract & P1-1 hones
     tracker.clear();
     expect(tracker.latestReceipt()).toBeNull();
     expect(tracker.getReceipt("req-bound-1")).toBeNull();
+  });
+
+  test("Adversarial R3 closure: receipt injection fail-closed, bounded eviction, malformed IDs & PARTIAL_RESTORE edge cases", async () => {
+    // 1. High-risk / unknown-risk / untrusted / missing-context proposals NEVER match or store receipts
+    const highRiskReq = buildRealBackendDispatchedProposal({
+      requestId: "req-high-1",
+      proposalType: "install_missing",
+      resourceKind: "pack",
+      targetId: "pack:builtin:literature",
+      title: "High Risk",
+      securityBadge: "内置科研包 · 安全校验通过",
+      risk: "high",
+    });
+    const blockedReq = buildRealBackendDispatchedProposal({
+      requestId: "req-blocked-1",
+      proposalType: "install_missing",
+      resourceKind: "pack",
+      targetId: "pack:builtin:literature",
+      title: "Blocked",
+      securityBadge: "blocked",
+      risk: "medium",
+    });
+    const missingCtxReq: PermissionRequest = {
+      requestId: "req-noctx-1",
+      sessionId: "sess-r2c-e2e",
+      action: "other",
+      subject: "resource_proposal",
+      risk: "low",
+      scenario: "resource_proposal",
+    };
+    const forgedHighEv = {
+      type: "resource_proposal_receipt" as const,
+      sessionId: "sess-r2c-e2e",
+      requestId: "req-high-1",
+      receipt: {
+        requestId: "req-high-1",
+        sessionId: "sess-r2c-e2e",
+        targetId: "pack:builtin:literature",
+        proposalType: "install_missing" as const,
+        applied: true,
+        reloaded: true,
+        pendingReload: false,
+      },
+      at: Date.now(),
+    };
+    expect(matchesProposalRequest(forgedHighEv, highRiskReq)).toBe(false);
+    expect(matchesProposalRequest({ ...forgedHighEv, requestId: "req-blocked-1", receipt: { ...forgedHighEv.receipt, requestId: "req-blocked-1" } }, blockedReq)).toBe(false);
+    expect(matchesProposalRequest({ ...forgedHighEv, requestId: "req-noctx-1", receipt: { ...forgedHighEv.receipt, requestId: "req-noctx-1" } }, missingCtxReq)).toBe(false);
+
+    const tracker = createSessionProposalReceiptTracker();
+    tracker.recordRequest(highRiskReq);
+    tracker.recordRequest(blockedReq);
+    tracker.recordRequest(missingCtxReq);
+    expect(tracker.ingestEvent(forgedHighEv, "sess-r2c-e2e")).toBe(false);
+    expect(tracker.latestReceipt()).toBeNull();
+
+    // 2. Malformed event / prototype keys / mismatched or untrimmed IDs are rejected
+    expect(isValidProposalReceiptEvent({ ...forgedHighEv, requestId: "" })).toBe(false);
+    expect(isValidProposalReceiptEvent({ ...forgedHighEv, requestId: " req-high-1 " })).toBe(false);
+    expect(isValidProposalReceiptEvent({ ...forgedHighEv, requestId: "__proto__" })).toBe(false);
+    expect(isValidProposalReceiptEvent({ ...forgedHighEv, receipt: { ...forgedHighEv.receipt, sessionId: "" } })).toBe(false);
+    expect(isValidProposalReceiptEvent({ ...forgedHighEv, receipt: { ...forgedHighEv.receipt, targetId: "pack:builtin:lit\u202e" } })).toBe(false);
+    expect(
+      resolveReceiptEventRequestId({
+        ...forgedHighEv,
+        requestId: "req-a",
+        receipt: { ...forgedHighEv.receipt, requestId: "req-b" },
+      }),
+    ).toBeNull();
+
+    // 3. Capacity cap evicts BOTH knownRequests and receiptsByRequestId (no unbounded growth beyond 32)
+    for (let i = 1; i <= 40; i++) {
+      const id = `req-cap-${i}`;
+      const r = buildRealBackendDispatchedProposal({
+        requestId: id,
+        proposalType: "install_missing",
+        resourceKind: "pack",
+        targetId: "pack:builtin:literature",
+        title: `Pack ${i}`,
+        securityBadge: "内置科研包 · 安全校验通过",
+        risk: "low",
+      });
+      tracker.recordRequest(r);
+      const ok = tracker.ingestEvent(
+        {
+          type: "resource_proposal_receipt",
+          sessionId: "sess-r2c-e2e",
+          requestId: id,
+          receipt: {
+            requestId: id,
+            sessionId: "sess-r2c-e2e",
+            targetId: "pack:builtin:literature",
+            proposalType: "install_missing",
+            applied: true,
+            reloaded: true,
+            pendingReload: false,
+          },
+          at: Date.now(),
+        },
+        "sess-r2c-e2e",
+      );
+      expect(ok).toBe(true);
+    }
+    for (let i = 1; i <= 8; i++) {
+      expect(tracker.getReceipt(`req-cap-${i}`)).toBeNull();
+    }
+    for (let i = 9; i <= 40; i++) {
+      expect(tracker.getReceipt(`req-cap-${i}`)?.applied).toBe(true);
+    }
+
+    // 4. Offline createReviews refuses to record or ingest receipts
+    const reviews = createReviews();
+    const validReq = buildRealBackendDispatchedProposal({
+      requestId: "req-offline-1",
+      proposalType: "install_missing",
+      resourceKind: "pack",
+      targetId: "pack:builtin:literature",
+      title: "Offline test",
+      securityBadge: "内置科研包 · 安全校验通过",
+      risk: "low",
+    });
+    reviews.reset(true);
+    reviews.receive({ type: "permission_request", request: validReq }, "sess-r2c-e2e", {} as never);
+    reviews.receive(
+      {
+        type: "resource_proposal_receipt",
+        sessionId: "sess-r2c-e2e",
+        requestId: "req-offline-1",
+        receipt: {
+          requestId: "req-offline-1",
+          sessionId: "sess-r2c-e2e",
+          targetId: "pack:builtin:literature",
+          proposalType: "install_missing",
+          applied: true,
+          reloaded: true,
+          pendingReload: false,
+        },
+        at: Date.now(),
+      },
+      "sess-r2c-e2e",
+      {} as never,
+    );
+    expect(reviews.latestProposalReceipt()).toBeNull();
+    expect(reviews.getProposalReceipt("req-offline-1")).toBeNull();
+
+    // 5. UI fail-closed under forged receipt injection on untrusted/failsafe proposal
+    const appInjected = await open(HARNESS, {
+      width: 1080,
+      height: 760,
+      host: { params: { scene: "proposal-failsafe", pendingReload: true } },
+    });
+    await appInjected.waitFor("id:resource-proposal-failsafe-banner");
+    expect(appInjected.shows("id:resource-proposal-receipt-banner")).toBe(false);
+    expect(appInjected.shows("id:resource-proposal-deny-prop-failsafe")).toBe(true);
+    expect(appInjected.shows("id:resource-proposal-approve-prop-failsafe")).toBe(false);
+
+    // 6. Redundancy PARTIAL_RESTORE cleanup-incomplete, malformed reloadReceipt & protected path smuggling
+    expect(formatPartialRestoreNotice(1, 0, undefined, true)).toContain("原归档目录清理未完成");
+    expect(formatPartialRestoreNotice(1, 0, undefined, true)).not.toContain("未能还原 0 项");
+    expect(formatPartialRestoreNotice(0, 0, "reload err", true)).toContain("reload err");
+    expect(
+      extractRedundancyReloadError({
+        reloadReceipt: {
+          reloaded: 0,
+          deferred: 0,
+          failed: [null as never, { sessionId: "s1", error: "reload boom" }],
+        },
+      }),
+    ).toBe("s1: reload boom");
+    const protNoPath: RedundancyAuditItemDto = {
+      id: "protected:custom-skill",
+      name: "custom-skill",
+      kind: "skill",
+      classification: "user_authored_protected",
+      archivable: false,
+      sizeBytes: 100,
+      fileCount: 1,
+      reason: { zh: "受保护", en: "Protected" },
+    };
+    const smuggled: RedundancyAuditItemDto = {
+      id: " protected:ppt-master",
+      name: "custom-skill",
+      kind: "skill",
+      classification: "duplicate_capability",
+      archivable: true,
+      relativePath: "custom-skill",
+      sizeBytes: 100,
+      fileCount: 1,
+      reason: { zh: "重复", en: "Dup" },
+    };
+    expect(isBlockedByProtectedAsset(smuggled, [protNoPath])).toBe(true);
+    expect(isBlockedByProtectedAsset({ ...smuggled, id: "skill:custom-skill" }, [protNoPath])).toBe(true);
+    expect(isBlockedByProtectedAsset({ ...smuggled, id: "skill:abs", name: "abs", relativePath: "/etc/passwd" }, [])).toBe(true);
   });
 });

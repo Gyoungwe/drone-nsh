@@ -6,11 +6,13 @@ import type {
   ProtocolResourceProposalApplyReceipt,
   ResourceProposalReceiptEvent,
 } from "../../client";
+import { validateResourceProposal } from "./resource-proposal-model";
 
 const PROTOTYPE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const CONTROL_OR_FORMAT_RE = /[\u0000-\u001f\u007f-\u009f\p{Cf}]/u;
 const MAX_TRACKED_PROPOSALS = 32;
 
-function isSafePlainRecord(raw: unknown): raw is Record<string, unknown> {
+function hasSafePlainShape(raw: unknown): boolean {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
   const proto = Object.getPrototypeOf(raw);
   if (proto !== Object.prototype && proto !== null) return false;
@@ -20,37 +22,62 @@ function isSafePlainRecord(raw: unknown): raw is Record<string, unknown> {
   return true;
 }
 
+function isSafeId(raw: unknown): raw is string {
+  if (typeof raw !== "string") return false;
+  const trimmed = raw.trim();
+  if (!trimmed || raw !== trimmed) return false;
+  if (CONTROL_OR_FORMAT_RE.test(raw) || PROTOTYPE_KEYS.has(raw.toLowerCase())) return false;
+  return true;
+}
+
 /** Validates an inbound `resource_proposal_receipt` event before trusting its payload. */
 export function isValidProposalReceiptEvent(event: DroneEvent): event is ResourceProposalReceiptEvent {
-  if (!event || event.type !== "resource_proposal_receipt") return false;
-  if (typeof event.sessionId !== "string" || !event.sessionId.trim()) return false;
-  if (!isSafePlainRecord(event.receipt)) return false;
-  const rec = event.receipt as Record<string, unknown>;
-  if (typeof rec.targetId !== "string" || !rec.targetId.trim()) return false;
+  if (!hasSafePlainShape(event) || event.type !== "resource_proposal_receipt") return false;
+  if (!isSafeId(event.sessionId)) return false;
+  if (event.requestId !== undefined && !isSafeId(event.requestId)) return false;
+  if (!hasSafePlainShape(event.receipt)) return false;
+  const rec = event.receipt as unknown as Record<string, unknown>;
+  if (rec.requestId !== undefined && !isSafeId(rec.requestId)) return false;
+  if (rec.sessionId !== undefined && !isSafeId(rec.sessionId)) return false;
+  if (
+    typeof rec.targetId !== "string" ||
+    !rec.targetId.trim() ||
+    rec.targetId !== rec.targetId.trim() ||
+    CONTROL_OR_FORMAT_RE.test(rec.targetId)
+  ) {
+    return false;
+  }
   if (typeof rec.applied !== "boolean") return false;
   return true;
 }
 
-/** Resolves the canonical requestId from a receipt event; returns null if top-level and receipt IDs disagree. */
+/** Resolves the canonical requestId from a receipt event; returns null if malformed or IDs disagree. */
 export function resolveReceiptEventRequestId(event: ResourceProposalReceiptEvent): string | null {
-  const topId = typeof event.requestId === "string" ? event.requestId.trim() : "";
-  const recId = typeof event.receipt.requestId === "string" ? event.receipt.requestId.trim() : "";
+  if (event.requestId !== undefined && !isSafeId(event.requestId)) return null;
+  if (event.receipt.requestId !== undefined && !isSafeId(event.receipt.requestId)) return null;
+  const topId = event.requestId ?? "";
+  const recId = event.receipt.requestId ?? "";
   if (topId && recId && topId !== recId) return null;
   return topId || recId || null;
 }
 
-/** Strictly binds a `resource_proposal_receipt` event to a specific `(sessionId, requestId, targetId)`. */
+/** Strictly binds a `resource_proposal_receipt` event to a trusted `(sessionId, requestId, targetId)`. */
 export function matchesProposalRequest(
   event: ResourceProposalReceiptEvent,
   request: PermissionRequest,
 ): boolean {
-  if (!request.sessionId || event.sessionId !== request.sessionId) return false;
-  if (event.receipt.sessionId && event.receipt.sessionId !== request.sessionId) return false;
+  if (!hasSafePlainShape(request) || request.scenario !== "resource_proposal") return false;
+  if (!isSafeId(request.sessionId) || !isSafeId(request.requestId)) return false;
+  if (event.sessionId !== request.sessionId) return false;
+  if (event.receipt.sessionId !== undefined && event.receipt.sessionId !== request.sessionId) return false;
   const reqId = resolveReceiptEventRequestId(event);
   if (!reqId || reqId !== request.requestId) return false;
   const expectedTarget = request.resourceProposalContext?.targetId;
-  if (expectedTarget && event.receipt.targetId && event.receipt.targetId !== expectedTarget) return false;
-  return true;
+  if (typeof expectedTarget !== "string" || !expectedTarget.trim() || event.receipt.targetId !== expectedTarget) {
+    return false;
+  }
+  // Fail-closed: high-risk, unknown-risk, or untrusted proposals must never accept apply receipts.
+  return validateResourceProposal(request, false).trusted;
 }
 
 /** Subscribes to live `resource_proposal_receipt` events strictly bound to the active request and session. */
@@ -82,29 +109,62 @@ export function createSessionProposalReceiptTracker() {
   const receiptsByRequestId = signal<Readonly<Record<string, ProtocolResourceProposalApplyReceipt>>>({});
   const latestReceipt = signal<SettledProposalReceiptEntry | null>(null);
 
+  function pruneReceiptKey(keyToRemove: string) {
+    receiptsByRequestId.update((prev) => {
+      if (!Object.prototype.hasOwnProperty.call(prev, keyToRemove)) return prev;
+      const next = { ...prev };
+      delete next[keyToRemove];
+      return next;
+    });
+  }
+
   function recordRequest(request: PermissionRequest) {
-    if (request.scenario !== "resource_proposal" || !request.requestId) return;
+    if (
+      !hasSafePlainShape(request) ||
+      request.scenario !== "resource_proposal" ||
+      !isSafeId(request.requestId) ||
+      !isSafeId(request.sessionId)
+    ) {
+      return;
+    }
+    if (!validateResourceProposal(request, false).trusted) return;
+    knownRequests.delete(request.requestId);
     knownRequests.set(request.requestId, request);
-    if (knownRequests.size > MAX_TRACKED_PROPOSALS) {
+    while (knownRequests.size > MAX_TRACKED_PROPOSALS) {
       const oldestKey = knownRequests.keys().next().value;
-      if (oldestKey !== undefined) knownRequests.delete(oldestKey);
+      if (oldestKey === undefined) break;
+      knownRequests.delete(oldestKey);
+      pruneReceiptKey(oldestKey);
     }
   }
 
   function ingestEvent(event: DroneEvent, sessionId: string): boolean {
-    if (!sessionId || !isValidProposalReceiptEvent(event)) return false;
+    if (!isSafeId(sessionId) || !isValidProposalReceiptEvent(event)) return false;
     if (event.sessionId !== sessionId) return false;
-    if (event.receipt.sessionId && event.receipt.sessionId !== sessionId) return false;
+    if (event.receipt.sessionId !== undefined && event.receipt.sessionId !== sessionId) return false;
     const reqId = resolveReceiptEventRequestId(event);
     if (!reqId) return false;
     const matched = knownRequests.get(reqId);
     if (!matched || !matchesProposalRequest(event, matched)) return false;
-    receiptsByRequestId.update((prev) => ({ ...prev, [reqId]: event.receipt }));
+    receiptsByRequestId.update((prev) => {
+      const next: Record<string, ProtocolResourceProposalApplyReceipt> = {};
+      for (const k of Object.keys(prev)) {
+        if (k !== reqId && knownRequests.has(k)) next[k] = prev[k]!;
+      }
+      next[reqId] = event.receipt;
+      const keys = Object.keys(next);
+      while (keys.length > MAX_TRACKED_PROPOSALS) {
+        const drop = keys.shift();
+        if (drop !== undefined) delete next[drop];
+      }
+      return next;
+    });
     latestReceipt.set({ request: matched, receipt: event.receipt });
     return true;
   }
 
   function getReceipt(requestId: string): ProtocolResourceProposalApplyReceipt | null {
+    if (!isSafeId(requestId)) return null;
     const map = receiptsByRequestId();
     return Object.prototype.hasOwnProperty.call(map, requestId) ? map[requestId]! : null;
   }

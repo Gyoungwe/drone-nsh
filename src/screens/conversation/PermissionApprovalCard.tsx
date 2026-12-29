@@ -31,9 +31,11 @@ function LiveResourceProposalCard(props: PermissionApprovalCardProps) {
   const liveReceipt = linkedSignal<ResourceProposalApplyReceipt | null>(() => {
     void props.request.requestId;
     void props.request.sessionId;
+    void props.client;
     return null;
   });
   effect(() => {
+    if (props.applyReceipt) return;
     const req = props.request;
     const client = props.client;
     if (!client) return;

@@ -209,11 +209,11 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
     } catch (err) {
       if (disposed || epoch !== mutationEpoch) return;
       if (isPartialRestoreError(err)) {
-        await loadAudit({ preserveNotice: true });
+        const refreshedOk = await loadAudit({ preserveNotice: true });
         if (disposed || epoch !== mutationEpoch) return;
-        const refreshed = report()?.archives.find((a) => a.archiveId === archive.archiveId);
-        const afterRemaining = refreshed?.remainingCount ?? beforeRemaining;
-        const restoredDelta = Math.max(0, beforeRemaining - afterRemaining);
+        const refreshed = refreshedOk ? report()?.archives.find((a) => a.archiveId === archive.archiveId) : undefined;
+        const afterRemaining = refreshed ? refreshed.remainingCount : 0;
+        const restoredDelta = refreshed ? Math.max(0, beforeRemaining - afterRemaining) : 0;
         notice.set({
           tone: "warn",
           text: formatPartialRestoreNotice(restoredDelta, afterRemaining, undefined, isZh()),

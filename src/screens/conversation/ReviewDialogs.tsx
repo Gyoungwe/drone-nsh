@@ -118,9 +118,10 @@ export function createReviews() {
   }
 
   function enqueue(request: Review) {
+    if (offline) return;
     if (!("questions" in request)) proposalReceipts.recordRequest(request);
     const id = key(request);
-    if (offline || settled.has(id) || pending().some(item => key(item) === id)) return;
+    if (settled.has(id) || pending().some(item => key(item) === id)) return;
     itemArrivalSeq.set(id, ++arrivalSeq);
     const queue = pending().slice();
     insertReview(queue, request);
@@ -224,7 +225,7 @@ export function createReviews() {
         void syncFromServer(sessionId, client, current);
       }
     } else if (event.type === "permission_resolved") resolve("permission:" + event.requestId);
-    else if (event.type === "resource_proposal_receipt") proposalReceipts.ingestEvent(event, sessionId);
+    else if (event.type === "resource_proposal_receipt") { if (!offline) proposalReceipts.ingestEvent(event, sessionId); }
     else if (event.type === "ask_resolved" && event.sessionId === sessionId) resolve("ask:" + event.requestId);
     else if ((event.type === "permission_request" || event.type === "ask_request") && event.request.sessionId === sessionId)
       enqueue(event.request);

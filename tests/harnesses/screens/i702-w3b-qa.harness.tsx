@@ -676,27 +676,28 @@ export default function I702W3bQaHarness() {
     );
   }
 
-  if (scene === "proposal-pack" && params.pendingReload) {
-    const req = buildProposal("proposal-pack")!;
+  if ((scene === "proposal-pack" || scene === "proposal-failsafe") && params.pendingReload) {
+    const req = buildProposal(scene)!;
+    const injectedReceipt = {
+      requestId: req.requestId,
+      sessionId: req.sessionId,
+      proposalId: req.resourceProposalContext?.targetId ?? "pack:builtin:literature",
+      targetId: req.resourceProposalContext?.targetId ?? "pack:builtin:literature",
+      proposalType: req.resourceProposalContext?.proposalType ?? ("install_missing" as const),
+      applied: true,
+      effectiveScope: "global" as const,
+      reloaded: false,
+      pendingReload: true,
+      matchedSessions: 1,
+      sourceOrigin: "drone_bundled" as const,
+      bundleSha256: "4b75658aa2e74995920adb275ba7077de9adf161",
+    };
     setTimeout(() => {
       emitEvent({
         type: "resource_proposal_receipt",
         sessionId: req.sessionId,
         requestId: req.requestId,
-        receipt: {
-          requestId: req.requestId,
-          sessionId: req.sessionId,
-          proposalId: "pack:builtin:literature",
-          targetId: "pack:builtin:literature",
-          proposalType: "install_missing",
-          applied: true,
-          effectiveScope: "global",
-          reloaded: false,
-          pendingReload: true,
-          matchedSessions: 1,
-          sourceOrigin: "drone_bundled",
-          bundleSha256: "4b75658aa2e74995920adb275ba7077de9adf161",
-        },
+        receipt: injectedReceipt,
         at: Date.now(),
       });
     }, 30);
@@ -706,6 +707,7 @@ export default function I702W3bQaHarness() {
           <PermissionApprovalCard
             request={req}
             client={client}
+            applyReceipt={scene === "proposal-failsafe" ? injectedReceipt : undefined}
             onDecision={(id, decision) => { lastEvent.set(JSON.stringify({ kind: "approveAction", requestId: id, decision })); }}
           />
         </View>
