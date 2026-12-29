@@ -19,6 +19,7 @@ import { isCompactWidth, PAGE } from "../../theme/page";
 import { AboutSection } from "./AboutSection";
 import type { MemoryPolicyMode } from "./MemoryPolicyCard";
 import { AppearanceSection } from "./AppearanceSection";
+import { normalizeCompactionTokens } from "./compaction-threshold-model";
 import { formatAuthErrorMessage, hasConnectedOAuthProvider } from "./auth-helpers";
 import {
   normalizeSettingsTab,
@@ -125,7 +126,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
       defaultModel.set(snap.defaultModel ?? "");
       translationModel.set(snap.translationModel ?? "");
       autoCompact.set(Boolean(snap.autoCompact));
-      compactionMaxTriggerTokens.set(snap.compactionMaxTriggerTokens ?? null);
+      compactionMaxTriggerTokens.set(normalizeCompactionTokens(snap.compactionMaxTriggerTokens));
       permissionMode.set(snap.permissionMode ?? "default");
       webdavUrl.set(snap.webdavUrl ?? "");
       webdavUsername.set(snap.webdavUsername ?? "");

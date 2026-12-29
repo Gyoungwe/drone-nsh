@@ -1,20 +1,21 @@
-import { linkedSignal, signal, Text, View } from "nsh";
+import { cleanup, effect, linkedSignal, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { DroneClient } from "../../client";
-import { fieldStyle, InlineBanner, inputFocusStyle, Segmented, V2Button } from "../../primitives";
+import { fieldStyle, InlineBanner, Segmented, V2Button } from "../../primitives";
 import { droneToast } from "../../primitives/ToastHost";
-import { palette, SPACE, TYPOGRAPHY } from "../../theme";
+import { accentSoft, CONTROL_HEIGHT, palette, SPACE, TYPOGRAPHY } from "../../theme";
 import {
   COMPACTION_SAVE_ERROR_FALLBACK,
   compactionT,
   formatCustomKInput,
+  normalizeCompactionTokens,
   parseCompactionCustomInput,
   resolveCompactionMode,
   tokensForPresetMode,
   type CompactionThresholdMode,
 } from "./compaction-threshold-model";
 import { extractErrorMessage } from "./helpers";
-import { settingsDividerStyle, settingsInsetStyle } from "./SettingsSectionCard";
+import { settingsDividerStyle } from "./SettingsSectionCard";
 
 export interface CompactionThresholdRowProps {
   readonly client: DroneClient;
@@ -25,72 +26,144 @@ export interface CompactionThresholdRowProps {
 
 /** User-configurable auto-compaction trigger cap row placed directly below the autoCompact switch. */
 export function CompactionThresholdRow(props: CompactionThresholdRowProps) {
-  const manualCustomOpen = signal(false);
-  const customDraft = linkedSignal(() =>
-    resolveCompactionMode(props.value) === "custom" ? formatCustomKInput(props.value) : "",
-  );
-  const localError = signal<string | null>(null);
-  const saving = signal(false);
+  let disposed = false;
+  let customDirty = false;
+  let lastCustomDraft = "";
   let saveSeq = 0;
+  let lastConfirmedSeq = 0;
+  let lastConfirmedValue: number | null = normalizeCompactionTokens(props.value);
+  let hasOptimisticInFlight = false;
 
+  const manualCustomOpen = signal(false);
+  const customDraft = linkedSignal<string>(() => {
+    const nextValue = normalizeCompactionTokens(props.value);
+    if (customDirty) return lastCustomDraft;
+    const synced = resolveCompactionMode(nextValue) === "custom" ? formatCustomKInput(nextValue) : "";
+    lastCustomDraft = synced;
+    return synced;
+  });
+  const localError = linkedSignal<string | null>(() => {
+    void props.autoCompact;
+    return null;
+  });
+  const savingKind = signal<"preset" | "custom" | null>(null);
+
+  const setDraft = (next: string) => {
+    lastCustomDraft = next;
+    customDraft.set(next);
+  };
+
+  cleanup(() => {
+    disposed = true;
+    saveSeq += 1;
+  });
+
+  effect(() => {
+    const nextValue = normalizeCompactionTokens(props.value);
+    if (!hasOptimisticInFlight) {
+      lastConfirmedValue = nextValue;
+    }
+  });
+
+  const normalizedValue = () => normalizeCompactionTokens(props.value);
   const isDisabled = () => !props.autoCompact;
-  const isControlDisabled = () => isDisabled() || saving();
+  const isCustomSaving = () => savingKind() === "custom";
+  const isCustomControlDisabled = () => isDisabled() || isCustomSaving();
   const selectedMode = (): CompactionThresholdMode =>
-    manualCustomOpen() ? "custom" : resolveCompactionMode(props.value);
+    manualCustomOpen() ? "custom" : resolveCompactionMode(normalizedValue());
+  const parsedDraft = () => parseCompactionCustomInput(customDraft());
+  const hasValidChange = () => {
+    const parsed = parsedDraft();
+    return parsed.ok && parsed.tokens !== normalizedValue();
+  };
+  const isApplyIdle = () => {
+    if (!customDraft().trim()) return true;
+    const parsed = parsedDraft();
+    return parsed.ok && parsed.tokens === normalizedValue();
+  };
+  const applyVariant = () => (!isDisabled() && hasValidChange() ? "primary" : "secondary");
+  const applyDisabled = () => isCustomControlDisabled() || isApplyIdle();
+  const inputSoftFocus = () => ({
+    borderColor: palette().primary,
+    outlineWidth: 2,
+    outlineStyle: "solid" as const,
+    outlineColor: accentSoft(),
+    outlineOffset: 0,
+  });
 
-  const commitThreshold = (targetTokens: number | null, optimistic: boolean) => {
+  const commitThreshold = (targetTokens: number | null, kind: "preset" | "custom") => {
     const seq = ++saveSeq;
-    const prev = props.value ?? null;
+    const optimistic = kind === "preset";
     localError.set(null);
-    saving.set(true);
-    if (optimistic) props.onChange(targetTokens);
+    savingKind.set(kind);
+    if (optimistic) {
+      hasOptimisticInFlight = true;
+      props.onChange(targetTokens);
+    } else {
+      hasOptimisticInFlight = false;
+    }
 
-    void props.client.settings.patch({ compactionMaxTriggerTokens: targetTokens }).then(
-      (snap) => {
-        if (seq !== saveSeq) return;
-        saving.set(false);
-        const committed =
-          snap && "compactionMaxTriggerTokens" in snap
-            ? (snap.compactionMaxTriggerTokens ?? null)
-            : targetTokens;
-        props.onChange(committed);
-        if (resolveCompactionMode(committed) === "custom") customDraft.set(formatCustomKInput(committed));
-        manualCustomOpen.set(false);
-        droneToast.push({ title: compactionT("toastSaved"), tone: "success" });
-      },
-      (err) => {
-        if (seq !== saveSeq) return;
-        saving.set(false);
-        if (optimistic) props.onChange(prev);
-        localError.set(extractErrorMessage(err, COMPACTION_SAVE_ERROR_FALLBACK.zh, COMPACTION_SAVE_ERROR_FALLBACK.en));
-      },
-    );
+    void Promise.resolve()
+      .then(() => props.client.settings.patch({ compactionMaxTriggerTokens: targetTokens }))
+      .then(
+        (snap) => {
+          if (disposed) return;
+          const committed =
+            snap && "compactionMaxTriggerTokens" in snap
+              ? normalizeCompactionTokens(snap.compactionMaxTriggerTokens)
+              : targetTokens;
+          if (seq > lastConfirmedSeq) {
+            lastConfirmedSeq = seq;
+            lastConfirmedValue = committed;
+          }
+          if (seq !== saveSeq) return;
+          hasOptimisticInFlight = false;
+          savingKind.set(null);
+          if (kind === "custom") {
+            customDirty = false;
+            setDraft(resolveCompactionMode(committed) === "custom" ? formatCustomKInput(committed) : "");
+            manualCustomOpen.set(false);
+          }
+          props.onChange(committed);
+          droneToast.push({ title: compactionT("toastSaved"), tone: "success" });
+        },
+        (err) => {
+          if (disposed || seq !== saveSeq) return;
+          hasOptimisticInFlight = false;
+          savingKind.set(null);
+          if (optimistic) props.onChange(lastConfirmedValue);
+          localError.set(extractErrorMessage(err, COMPACTION_SAVE_ERROR_FALLBACK.zh, COMPACTION_SAVE_ERROR_FALLBACK.en));
+        },
+      );
   };
 
   const handleSelectMode = (next: CompactionThresholdMode) => {
-    if (isControlDisabled()) return;
+    if (isDisabled()) return;
     localError.set(null);
     if (next === "custom") {
-      if (!customDraft().trim() && props.value !== null && props.value > 0) {
-        customDraft.set(formatCustomKInput(props.value));
+      if (!customDirty && !customDraft().trim()) {
+        const current = normalizedValue();
+        if (current !== null) setDraft(formatCustomKInput(current));
       }
       manualCustomOpen.set(true);
       return;
     }
+    customDirty = false;
     manualCustomOpen.set(false);
     const targetTokens = tokensForPresetMode(next);
-    if (targetTokens === undefined || (props.value ?? null) === targetTokens) return;
-    commitThreshold(targetTokens, true);
+    if (targetTokens === undefined) return;
+    if (normalizedValue() === targetTokens && savingKind() !== "custom") return;
+    commitThreshold(targetTokens, "preset");
   };
 
   const handleApplyCustom = () => {
-    if (isControlDisabled()) return;
-    const parsed = parseCompactionCustomInput(customDraft());
+    if (applyDisabled()) return;
+    const parsed = parsedDraft();
     if (!parsed.ok) {
       localError.set(compactionT("errorRange"));
       return;
     }
-    commitThreshold(parsed.tokens, false);
+    commitThreshold(parsed.tokens, "custom");
   };
 
   return (
@@ -110,53 +183,77 @@ export function CompactionThresholdRow(props: CompactionThresholdRowProps) {
           </If>
         </View>
 
-        <Segmented<CompactionThresholdMode>
-          testID="settings-compaction-threshold-seg"
-          label={compactionT("label")}
-          size="sm"
-          value={selectedMode()}
-          onChange={handleSelectMode}
-          options={[
-            { value: "auto", label: compactionT("optionAuto"), disabled: isControlDisabled(), testID: "settings-compaction-opt-auto" },
-            { value: "240k", label: compactionT("option240k"), disabled: isControlDisabled(), testID: "settings-compaction-opt-240k" },
-            { value: "400k", label: compactionT("option400k"), disabled: isControlDisabled(), testID: "settings-compaction-opt-400k" },
-            { value: "custom", label: compactionT("optionCustom"), disabled: isControlDisabled(), testID: "settings-compaction-opt-custom" },
-          ]}
-        />
+        <View style={{ flexShrink: 0 }}>
+          <Segmented<CompactionThresholdMode>
+            testID="settings-compaction-threshold-seg"
+            label={compactionT("label")}
+            size="sm"
+            value={selectedMode()}
+            onChange={handleSelectMode}
+            options={[
+              { value: "auto", label: compactionT("optionAuto"), disabled: isDisabled(), testID: "settings-compaction-opt-auto" },
+              { value: "240k", label: compactionT("option240k"), disabled: isDisabled(), testID: "settings-compaction-opt-240k" },
+              { value: "400k", label: compactionT("option400k"), disabled: isDisabled(), testID: "settings-compaction-opt-400k" },
+              { value: "custom", label: compactionT("optionCustom"), disabled: isDisabled(), testID: "settings-compaction-opt-custom" },
+            ]}
+          />
+        </View>
       </View>
 
       <If when={selectedMode() === "custom"}>
-        <View testID="settings-compaction-custom-panel" style={{ ...settingsInsetStyle(), gap: SPACE.xs, opacity: isDisabled() ? 0.55 : 1 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: SPACE.sm }}>
-            <Input
-              testID="settings-compaction-custom-input"
-              focusVisibleStyle={inputFocusStyle()}
-              value={customDraft()}
-              disabled={isControlDisabled()}
-              placeholder={compactionT("customPlaceholder")}
-              accessibilityLabel={compactionT("inputA11y")}
-              autoComplete="off"
-              autoCorrect={false}
-              autoCapitalize="none"
-              returnKeyType="done"
-              submitBehavior="blurAndSubmit"
-              onChange={(e) => {
-                customDraft.set(e.value);
-                localError.set(null);
-              }}
-              onSubmit={handleApplyCustom}
-              style={{ ...fieldStyle({ density: "compact", tone: "canvas" }), width: 108 }}
-            />
-            <Text testID="settings-compaction-custom-unit" style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-              {compactionT("unitSuffix")}
-            </Text>
-            <V2Button testID="settings-compaction-custom-apply" variant="primary" size="sm" disabled={isControlDisabled()} busy={saving()} onPress={handleApplyCustom}>
-              {saving() ? compactionT("applyingBtn") : compactionT("applyBtn")}
-            </V2Button>
-            <Text testID="settings-compaction-range-hint" style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-              {compactionT("rangeHint")}
-            </Text>
-          </View>
+        <View
+          testID="settings-compaction-custom-panel"
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: SPACE.sm,
+            paddingTop: SPACE.xs,
+            opacity: isDisabled() ? 0.55 : 1,
+          }}
+        >
+          <Input
+            testID="settings-compaction-custom-input"
+            focusStyle={inputSoftFocus()}
+            focusVisibleStyle={inputSoftFocus()}
+            value={customDraft()}
+            disabled={isCustomControlDisabled()}
+            placeholder={compactionT("customPlaceholder")}
+            accessibilityLabel={compactionT("inputA11y")}
+            autoComplete="off"
+            autoCorrect={false}
+            autoCapitalize="none"
+            returnKeyType="done"
+            submitBehavior="blurAndSubmit"
+            onChange={(e) => {
+              customDirty = true;
+              setDraft(e.value);
+              localError.set(null);
+            }}
+            onSubmit={handleApplyCustom}
+            style={{
+              ...fieldStyle({ density: "compact", tone: "canvas" }),
+              width: 92,
+              fontVariant: [...TYPOGRAPHY.tabularNums],
+            }}
+          />
+          <Text testID="settings-compaction-custom-unit" style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+            {compactionT("unitSuffix")}
+          </Text>
+          <V2Button
+            testID="settings-compaction-custom-apply"
+            variant={applyVariant()}
+            size="sm"
+            height={CONTROL_HEIGHT.sm}
+            disabled={applyDisabled()}
+            busy={isCustomSaving()}
+            onPress={handleApplyCustom}
+          >
+            {isCustomSaving() ? compactionT("applyingBtn") : compactionT("applyBtn")}
+          </V2Button>
+          <Text testID="settings-compaction-range-hint" style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+            {compactionT("rangeHint")}
+          </Text>
         </View>
       </If>
 

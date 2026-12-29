@@ -11,19 +11,29 @@ export type CompactionCustomParseResult =
   | { readonly ok: true; readonly tokens: number }
   | { readonly ok: false; readonly reason: "empty" | "format" | "range" };
 
+/** Normalize stored/incoming token cap: `null`/`undefined`/`0`/non-positive/non-finite -> `null` (auto). */
+export function normalizeCompactionTokens(tokens: number | null | undefined): number | null {
+  if (typeof tokens !== "number" || !Number.isFinite(tokens) || tokens <= 0) return null;
+  return Math.round(tokens);
+}
+
 /** Map a stored token cap (`null`/`0` or integer) onto the four UI segments. */
 export function resolveCompactionMode(tokens: number | null | undefined): CompactionThresholdMode {
-  if (tokens === null || tokens === undefined || tokens === 0) return "auto";
-  if (tokens === COMPACTION_PRESET_240K) return "240k";
-  if (tokens === COMPACTION_PRESET_400K) return "400k";
+  const normalized = normalizeCompactionTokens(tokens);
+  if (normalized === null) return "auto";
+  if (normalized === COMPACTION_PRESET_240K) return "240k";
+  if (normalized === COMPACTION_PRESET_400K) return "400k";
   return "custom";
 }
 
 /** Convert a stored token cap into a clean K-unit string for the custom input (e.g. `180_000` -> `"180"`). */
 export function formatCustomKInput(tokens: number | null | undefined): string {
-  if (tokens === null || tokens === undefined || !Number.isFinite(tokens) || tokens <= 0) return "";
-  const kValue = tokens / 1_000;
-  return Number.isInteger(kValue) ? String(kValue) : String(Number(kValue.toFixed(3)));
+  const normalized = normalizeCompactionTokens(tokens);
+  if (normalized === null) return "";
+  const whole = Math.floor(normalized / 1_000);
+  const frac = normalized % 1_000;
+  if (frac === 0) return String(whole);
+  return `${whole}.${String(frac).padStart(3, "0").replace(/0+$/, "")}`;
 }
 
 /**
@@ -31,13 +41,16 @@ export function formatCustomKInput(tokens: number | null | undefined): string {
  * Enforces the backend contract `[32_000, 2_000_000]` (32K to 2000K tokens).
  */
 export function parseCompactionCustomInput(raw: string): CompactionCustomParseResult {
-  const trimmed = raw.trim().replaceAll(",", "");
+  const trimmed = raw.trim();
   if (!trimmed) return { ok: false, reason: "empty" };
   const stripped = trimmed.replace(/\s*[kK]$/, "");
-  if (!/^\d+(?:\.\d{1,3})?$/.test(stripped)) return { ok: false, reason: "format" };
-  const kNum = Number(stripped);
-  if (!Number.isFinite(kNum)) return { ok: false, reason: "format" };
-  const tokens = Math.round(kNum * 1_000);
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,3})?$/.test(stripped)) {
+    return { ok: false, reason: "format" };
+  }
+  const [intPartRaw, fracPart = ""] = stripped.replaceAll(",", "").split(".");
+  const intPart = intPartRaw!.replace(/^0+(?=\d)/, "");
+  if (intPart.length > 7) return { ok: false, reason: "range" };
+  const tokens = Number(intPart) * 1_000 + Number(fracPart.padEnd(3, "0"));
   if (
     !Number.isSafeInteger(tokens) ||
     tokens < COMPACTION_MIN_TOKENS ||
