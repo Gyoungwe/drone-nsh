@@ -160,6 +160,10 @@ export function ConversationMessageStream(p: ConversationMessageStreamProps) {
               onOpenSubagent={(handoff) => {rt.restoreY=rt.scrollY;activeSubagent.set(handoff);}}
               onOpenLink={props.onOpenLink}
               onOpenComputerUseSettings={props.onOpenComputerUseSettings}
+              onSendPrompt={(prompt, autoSend) => {
+                state.draft.set(prompt);
+                if (autoSend) void actions.handleSendOrQueue();
+              }}
               onOpenAttachment={(att) => {
                 if (props.onOpenAttachment) {
                   props.onOpenAttachment({

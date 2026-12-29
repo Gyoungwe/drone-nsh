@@ -17,10 +17,14 @@ import {
   collectLayoutPanelKeys,
 } from "./window-layout-ops";
 
-test("registry describes all 12 first-class panels (incl. 资源库 and 交互视图) and parses their keys", () => {
+test("registry describes all 13 first-class panels (incl. 资源库, 交互视图 and 科研面板) and parses their keys", () => {
   expect(FIRST_CLASS_PANELS.map((p) => p.kind)).toEqual([
-    "session", "home", "swarm", "literature", "knowledge", "artifact", "terminal", "projects", "squadron", "resources", "settings", "sidecar",
+    "session", "home", "swarm", "literature", "knowledge", "artifact", "terminal", "projects", "squadron", "resources", "settings", "sidecar", "custom-view",
   ]);
+  expect(parsePanelKey("custom-view:deg-summary")).toEqual({ kind: "custom-view", arg: "deg-summary" });
+  expect(parsePanelKey("custom-view:")).toBe(null);
+  expect(parsePanelKey("custom-view:../bad")).toBe(null);
+  expect(firstClassPanelLabel("custom-view:deg-summary", true)).toBe("科研面板 · deg-summary");
   expect(parsePanelKey("resources")).toEqual({ kind: "resources" });
   expect(parsePanelKey("session:abc")).toEqual({ kind: "session", arg: "abc" });
   expect(parsePanelKey("sidecar:opaque-1")).toEqual({ kind: "sidecar", arg: "opaque-1" });

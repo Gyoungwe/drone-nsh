@@ -14,6 +14,7 @@ import { settingsT } from "./strings";
 import { iaT } from "./strings-ia";
 import { SystemPrefsCard } from "./SystemPrefsCard";
 import { WorkbenchCustomizeCard } from "./WorkbenchCustomizeCard";
+import { CustomPanelsSection } from "./CustomPanelsSection";
 
 export interface AppearanceSectionProps {
   readonly client: DroneClient;
@@ -88,6 +89,7 @@ export function AppearanceSection(props: AppearanceSectionProps) {
       />
       <SystemPrefsCard hideHeader onLanguageChange={handleLanguage} />
       <WorkbenchCustomizeCard client={props.client} activeProjectCwd={props.activeProjectCwd} />
+      <CustomPanelsSection client={props.client} activeProjectCwd={props.activeProjectCwd} />
       <BotAvatarStyleCard client={props.client} active={props.active} />
       <ComputerUseSettingsCard client={props.client} />
 

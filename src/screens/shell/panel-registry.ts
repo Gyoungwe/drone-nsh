@@ -22,7 +22,8 @@ export type FirstClassPanelKind =
   | "squadron"
   | "resources"
   | "settings"
-  | "sidecar";
+  | "sidecar"
+  | "custom-view";
 
 export interface FirstClassPanelSpec {
   readonly kind: FirstClassPanelKind;
@@ -46,6 +47,7 @@ export const FIRST_CLASS_PANELS: readonly FirstClassPanelSpec[] = [
   { kind: "resources", labelZh: "资源库", labelEn: "Resources", icon: "package", quickOpen: true },
   { kind: "settings", labelZh: "系统设置", labelEn: "Settings", icon: "settings", quickOpen: true },
   { kind: "sidecar", labelZh: "交互视图", labelEn: "Sidecar View", icon: "panel-right", quickOpen: false },
+  { kind: "custom-view", labelZh: "科研面板", labelEn: "Research View", icon: "sliders", quickOpen: false },
 ];
 
 /** Panels owned by the standard `DockLayoutManager` (everything else is a registry panel). */
@@ -86,6 +88,7 @@ const KIND_ALIASES: Readonly<Record<string, FirstClassPanelKind>> = {
   resources: "resources",
   settings: "settings",
   sidecar: "sidecar",
+  "custom-view": "custom-view",
 };
 
 const OPAQUE_SIDECAR_ARG_RE = /^[A-Za-z0-9._-]{1,64}$/;
@@ -97,7 +100,7 @@ export function parsePanelKey(key: string): ParsedPanelKey | null {
   const kind = KIND_ALIASES[head];
   if (!kind) return null;
   const arg = sep < 0 ? "" : key.slice(sep + 1).trim();
-  if (kind === "sidecar") return OPAQUE_SIDECAR_ARG_RE.test(arg) ? { kind, arg } : null;
+  if (kind === "sidecar" || kind === "custom-view") return OPAQUE_SIDECAR_ARG_RE.test(arg) ? { kind, arg } : null;
   if (kind === "session" || kind === "artifact") return arg ? { kind, arg } : null;
   return arg ? { kind, arg } : { kind };
 }
@@ -121,6 +124,7 @@ export function firstClassPanelLabel(key: string, isZh: boolean): string | undef
   if (parsed.kind === "artifact") return pathTail(parsed.arg);
   if (parsed.kind === "session") return isZh ? `会话 ${parsed.arg.slice(0, 8)}` : `Session ${parsed.arg.slice(0, 8)}`;
   if (parsed.kind === "sidecar") return isZh ? `交互视图 · ${parsed.arg.slice(0, 8)}` : `Sidecar · ${parsed.arg.slice(0, 8)}`;
+  if (parsed.kind === "custom-view") return isZh ? `科研面板 · ${parsed.arg.slice(0, 16)}` : `Panel · ${parsed.arg.slice(0, 16)}`;
   return `${base} · ${parsed.arg.slice(0, 12)}`;
 }
 

@@ -13,6 +13,9 @@ import { workbenchWindowRegistry } from "../screens/shell/workbench-window-regis
 import { surfaceProps } from "../theme";
 import { DockRegistryPanelContent } from "./DockPanelContent";
 import { SidecarDockPanel } from "./SidecarDockPanel";
+import { CustomViewDockPanel } from "../ui-custom/CustomViewDockPanel";
+import { resolveWorkspaceFilePath } from "../screens/projects/project-helpers";
+import { pathBasename as pathTail } from "../lib/format";
 import { closeSidecarsForPlugin, normalizeSidecarOwnerPluginKey, openSidecarInDock, pruneCrossProjectSidecarPanels } from "./sidecar-layout";
 import { openSidecarFromLink } from "./sidecar-link";
 import type { DroneAppController } from "./use-drone-app";
@@ -144,6 +147,25 @@ export function createDockPanelRenderer(deps: DockPanelRendererDeps): PanelRende
             const label = locator ? `[${locator}] ${text}` : text;
             deps.linkage.quoteToChat({ text: label });
           }}
+        />
+      );
+    }
+    if (parsed.kind === "custom-view" && parsed.arg) {
+      return (
+        <CustomViewDockPanel
+          testID={ctx.windowId === "main" ? undefined : `tearoff-custom-view-${parsed.arg}`}
+          viewId={parsed.arg}
+          client={deps.app.client()}
+          projectCwd={deps.app.activeCwd() || undefined}
+          onSendPrompt={(prompt) => deps.linkage.quoteToChat({ text: prompt })}
+          onOpenRoute={(route) => deps.app.setRoute(route as ShellRoute)}
+          onOpenFile={(relPath) => {
+            const cwd = deps.app.activeCwd();
+            const full = cwd ? resolveWorkspaceFilePath(cwd, relPath) : relPath;
+            deps.app.openFilePreview({ name: pathTail(relPath) || relPath, path: full, kind: "file" });
+          }}
+          onRunSkill={(slug, args) => deps.linkage.quoteToChat({ text: args ? `/skill:${slug} ${args}` : `/skill:${slug}` })}
+          onOpenSettings={() => deps.app.openSettings("appearance")}
         />
       );
     }

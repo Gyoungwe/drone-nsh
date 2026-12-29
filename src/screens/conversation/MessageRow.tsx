@@ -18,6 +18,9 @@ import { openLocalAttachment } from "./files";
 import { SentMessageAttachments } from "./SentMessageAttachments";
 import type { InlineEntityRef } from "./InlineEntityChips";
 import { InlineImageGallery } from "./InlineImageGallery";
+import { InlineCustomPanelHost, stripInlineDroneViewBlocks } from "./InlineCustomPanelHost";
+import { openCustomViewInDock } from "../../ui-custom/CustomViewDockPanel";
+import { workbenchWindowRegistry } from "../shell/workbench-window-registry";
 import { MessageAction } from "./MessageAction";
 import { MessageFooterActions } from "./MessageFooterActions";
 import { MessageProcessCard } from "./MessageProcessCard";
@@ -51,6 +54,7 @@ export interface MessageRowProps {
   readonly onOpenLink?: (url: string) => void;
   readonly onOpenAttachment?: (attachment: { path: string; name: string }) => void;
   readonly onOpenComputerUseSettings?: (action: ComputerUseBannerAction) => void;
+  readonly onSendPrompt?: (prompt: string, autoSend?: boolean) => void;
 }
 
 /**
@@ -78,8 +82,9 @@ export function MessageRow(props: MessageRowProps) {
   const processSteps = () => m().processSteps ?? [];
   const hasProcessSteps = () => processSteps().length > 0;
   const parsedContent = () => parseComputerUseBanner(m().content);
+  const renderedMarkdown = () => stripInlineDroneViewBlocks(parsedContent().cleanedText);
   const computerUseAction = () => extractComputerUseBannerAction(m().content, processSteps());
-  const hasContent = () => parsedContent().cleanedText.trim().length > 0;
+  const hasContent = () => renderedMarkdown().trim().length > 0;
   const hasRunningStep = () => processSteps().some((s) => s.status === "running");
   const isProcessRunning = () => hasRunningStep() || (isStreaming() && !hasContent());
   const hasProcessError = () => processSteps().some((s) => s.status === "error");
@@ -281,7 +286,7 @@ export function MessageRow(props: MessageRowProps) {
           <If when={hasContent()}>
             <View testID={`msg-markdown-${m().id}`} style={{ minWidth: 0, alignSelf: "stretch", paddingTop: hasProcessSteps() ? SPACE.xs : SPACE.none }}>
               <AssistantMarkdown
-                markdown={parsedContent().cleanedText}
+                markdown={renderedMarkdown()}
                 streaming={isStreaming()}
                 client={props.client}
                 cwd={props.cwd}
@@ -292,6 +297,19 @@ export function MessageRow(props: MessageRowProps) {
               />
             </View>
           </If>
+
+          <InlineCustomPanelHost
+            message={m()}
+            active={props.active}
+            onSendPrompt={props.onSendPrompt}
+            onOpenFile={(relPath) => {
+              const full = props.cwd ? resolveWorkspaceFilePath(props.cwd, relPath) : relPath;
+              openPath(full, relPath.split(/[\\/]/).pop() || relPath);
+            }}
+            onRunSkill={(slug, args) => props.onSendPrompt?.(args ? `/skill:${slug} ${args}` : `/skill:${slug}`, false)}
+            onOpenExternalUrl={props.onOpenLink}
+            onOpenInDock={(viewId) => openCustomViewInDock(workbenchWindowRegistry, viewId)}
+          />
 
           <If when={computerUseAction() !== null}>
             <ComputerUseGuidanceBanner
