@@ -122,7 +122,7 @@ export function usePluginHubState(
   };
   const connectAccount = async (packId: string, input: ConnectAccountInput): Promise<ConnectAccountOutcome> => {
     if (source.connectAccount) return source.connectAccount(packId, input);
-    source.dispatch(packId, { type: "addAccount", provider: input.provider, secret: input.secret, email: input.email, label: input.label });
+    source.dispatch(packId, { type: "addAccount", provider: input.provider, secret: input.secret, email: input.email, label: input.label, scope: input.scope });
     return { ok: true };
   };
   const launch = (message: string, viewer?: Viewer) => {

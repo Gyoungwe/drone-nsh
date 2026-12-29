@@ -7,6 +7,7 @@ import {
   type DroneClient,
 } from "../../../client";
 import type { PluginInstalledSummaryDto, PluginsSidecarStatusDto } from "../../../client/protocol.generated";
+import { droneToast } from "../../../primitives/ToastHost";
 import { isScienceSkillsOfflineError, isScienceSkillsOfflinePreview, sanitizePluginError } from "./plugin-security";
 import {
   applyDetailToHubState,
@@ -56,6 +57,8 @@ export function createRpcPluginHubDataSource(
     const raw = typeof activeProjectCwd === "function" ? activeProjectCwd() : activeProjectCwd;
     return raw?.trim() || undefined;
   };
+  const resolveAccountScope = (packId: string, explicit?: "global" | "project"): "global" | "project" =>
+    explicit ?? (snapshot().packs.find((p) => p.id === packId)?.scope === "project" ? "project" : "global");
 
   const setBusy = (key: string, active: boolean) => {
     busyKeys.update((prev) => {
@@ -133,7 +136,7 @@ export function createRpcPluginHubDataSource(
       nextMeta.permissionsMtimeMs = detail.permissionsMtimeMs ?? nextMeta.permissionsMtimeMs;
       nextMeta.providers = detail.providers;
       metaByPackId.set(packId, nextMeta);
-      snapshot.update((prev) => applyDetailToHubState(prev, packId, detail, nextMeta));
+      snapshot.update((prev) => applyDetailToHubState(prev, packId, detail, nextMeta, resolveCwd()));
     } catch (err) {
       if (!disposed && epoch === detailEpoch) handleError(err, "load", packId);
     }
@@ -180,7 +183,7 @@ export function createRpcPluginHubDataSource(
         ...EMPTY_HUB_STATE,
         packs: nextPacks,
         accounts: mapAccountsRecord(accountsRes),
-        grants: mapGrantsRecord(accountsRes.grants, metaByPackId),
+        grants: mapGrantsRecord(accountsRes.grants, metaByPackId, cwd),
       });
       if (activeDetailPackId) void loadDetail(activeDetailPackId);
     } catch (err) {
@@ -219,6 +222,7 @@ export function createRpcPluginHubDataSource(
     try {
       error.set(null);
       errorTitle.set(null);
+      const resolvedScope = resolveAccountScope(packId, input.scope);
       const res = await api.accounts.connect({
         provider: input.provider,
         label: input.label,
@@ -227,7 +231,8 @@ export function createRpcPluginHubDataSource(
         email: input.email,
         consumerKind: "plugin",
         consumerId: pluginKey,
-        projectCwd: resolveCwd(),
+        scope: resolvedScope,
+        projectCwd: resolvedScope === "project" ? resolveCwd() : undefined,
         domains: req?.domains,
         envKeys: req?.envKeys,
         delivery: req?.delivery,
@@ -254,6 +259,7 @@ export function createRpcPluginHubDataSource(
         secret: action.secret,
         email: action.email,
         label: action.label,
+        scope: action.scope,
       }).then((res) => {
         if (!res.ok && !disposed) {
           errorTitle.set(titleForHubErrorKind("auth"));
@@ -291,9 +297,14 @@ export function createRpcPluginHubDataSource(
         else await api.clearPermissions({ installId, expectedMtimeMs });
       } else if (action.type === "switch") {
         if (action.accountId) {
+          const resolvedScope = resolveAccountScope(packId, action.scope);
           await api.accounts.switch({
-            provider: action.provider, accountId: action.accountId, consumerKind: "plugin", consumerId: pluginKey, projectCwd: cwd,
+            provider: action.provider, accountId: action.accountId, consumerKind: "plugin", consumerId: pluginKey,
+            scope: resolvedScope, projectCwd: resolvedScope === "project" ? cwd : undefined,
           });
+          if (action.upgradeFeedback && resolvedScope === "global") {
+            droneToast.push({ title: copy("scopeUpgradedToast"), tone: "success" });
+          }
         } else {
           const grant = meta?.grantsByProvider.get(action.provider);
           await api.accounts.revoke({ grantId: grant?.grantId, provider: action.provider, consumerId: pluginKey, projectCwd: cwd });

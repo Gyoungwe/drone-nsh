@@ -50,6 +50,7 @@ export interface PackUiView { id: Viewer; name: string; owner: string }
 export interface SciencePackSummary {
   id: string;
   pluginKey?: string;
+  scope?: "global" | "project";
   requiresAccount?: boolean;
   accountStatus?: PluginAccountStatus;
   skillCount?: number;
@@ -78,6 +79,8 @@ export interface SciencePackDetail extends SciencePackSummary {
 }
 export interface Grant {
   accountId?: string;
+  scope?: "global" | "project";
+  projectCwd?: string | null;
   paused: boolean;
   driftDiff?: DomainDriftDiff | null;
 }
@@ -89,9 +92,9 @@ export interface PluginHubState {
 }
 export type PackAction =
   | { type: "install"; installed: boolean }
-  | { type: "switch"; provider: string; accountId?: string }
+  | { type: "switch"; provider: string; accountId?: string; scope?: "global" | "project"; upgradeFeedback?: boolean }
   | { type: "sign"; provider: string }
-  | { type: "addAccount"; provider: string; secret?: string; email?: string; label?: string }
+  | { type: "addAccount"; provider: string; secret?: string; email?: string; label?: string; scope?: "global" | "project" }
   | { type: "skill" | "refresh"; id: string }
   | { type: "revoke"; id?: string };
 
@@ -101,6 +104,7 @@ export interface ConnectAccountInput {
   readonly secret?: string;
   readonly email?: string;
   readonly label?: string;
+  readonly scope?: "global" | "project";
 }
 
 export interface ConnectAccountOutcome {

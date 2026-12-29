@@ -96,6 +96,7 @@ export function mapCatalogPack(
   return {
     id: packId,
     pluginKey: pack.pluginKey,
+    scope: installed?.scope ?? prev?.scope ?? (pack.pluginKey.startsWith("builtin:") ? "global" : undefined),
     requiresAccount: pack.requiresAccount,
     accountStatus: installed?.availability.accountStatus ?? prev?.accountStatus,
     skillCount: installed?.skillCount ?? pack.skillCount,
@@ -142,6 +143,7 @@ export function mergeDetailIntoPack(base: SciencePackDetail | undefined, detail:
   return {
     id,
     pluginKey: detail.pluginKey,
+    scope: base?.scope ?? (detail.pluginKey.startsWith("builtin:") ? "global" : undefined),
     requiresAccount: Boolean(base?.requiresAccount || detail.providers.some((p) => p.required)),
     accountStatus: detail.availability.accountStatus,
     skillCount: detail.skills.length,
@@ -208,11 +210,33 @@ export function mapAccountsRecord(res: AccountsListResult): Record<string, Accou
   return mergeAccountsIntoRecord({}, res.accounts);
 }
 
+function normalizeCwd(cwd: string | null | undefined): string {
+  return (cwd ?? "").trim().replace(/\/+$/, "");
+}
+
+function grantPriority(g: GrantSummaryDto, activeCwd?: string): number {
+  if (g.scope === "global") return 2;
+  const target = normalizeCwd(activeCwd);
+  if (target && normalizeCwd(g.projectCwd) === target) return 3;
+  return 1;
+}
+
+function toGrant(g: GrantSummaryDto): Grant {
+  return {
+    accountId: g.accountId,
+    scope: g.scope,
+    projectCwd: g.projectCwd ?? null,
+    paused: g.status === "paused_domain_drift" || g.status === "expired",
+    driftDiff: g.driftDiff ?? null,
+  };
+}
+
 export function applyDetailToHubState(
   prev: PluginHubState,
   packId: string,
   detail: PluginDetailDto,
   meta: PackRpcMeta,
+  activeCwd?: string,
 ): PluginHubState {
   const existing = prev.packs.find((p) => p.id === packId);
   const merged = mergeDetailIntoPack(existing, detail);
@@ -226,12 +250,10 @@ export function applyDetailToHubState(
   meta.grantsByProvider.clear();
   for (const g of detail.grants) {
     if (g.status === "revoked") continue;
+    const prevGrant = meta.grantsByProvider.get(g.provider);
+    if (prevGrant && grantPriority(prevGrant, activeCwd) > grantPriority(g, activeCwd)) continue;
     meta.grantsByProvider.set(g.provider, g);
-    grants[`${packId}/${g.provider}`] = {
-      accountId: g.accountId,
-      paused: g.status === "paused_domain_drift" || g.status === "expired",
-      driftDiff: g.driftDiff ?? null,
-    };
+    grants[`${packId}/${g.provider}`] = toGrant(g);
   }
   return { ...prev, packs, accounts, grants };
 }
@@ -239,6 +261,7 @@ export function applyDetailToHubState(
 export function mapGrantsRecord(
   grants: readonly GrantSummaryDto[],
   metaByPackId: Map<string, PackRpcMeta>,
+  activeCwd?: string,
 ): Record<string, Grant> {
   const out: Record<string, Grant> = {};
   for (const meta of metaByPackId.values()) meta.grantsByProvider.clear();
@@ -246,12 +269,10 @@ export function mapGrantsRecord(
     if (g.status === "revoked") continue;
     for (const [packId, meta] of metaByPackId.entries()) {
       if (g.consumerId !== meta.installId && g.consumerId !== meta.pluginKey) continue;
+      const prevGrant = meta.grantsByProvider.get(g.provider);
+      if (prevGrant && grantPriority(prevGrant, activeCwd) > grantPriority(g, activeCwd)) continue;
       meta.grantsByProvider.set(g.provider, g);
-      out[`${packId}/${g.provider}`] = {
-        accountId: g.accountId,
-        paused: g.status === "paused_domain_drift" || g.status === "expired",
-        driftDiff: g.driftDiff ?? null,
-      };
+      out[`${packId}/${g.provider}`] = toGrant(g);
     }
   }
   return out;

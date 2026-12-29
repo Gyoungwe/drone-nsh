@@ -6,6 +6,7 @@ import { PAGE } from "../../theme/page";
 import { MemorySources } from "../conversation/Sources";
 import { sessionTitle, workspaceLabel } from "../conversation/layout";
 import { clampLeftSidebarWidth, clampRightInspectorWidth, loadPersistedPanelWidths, saveLeftSidebarWidth, saveRightInspectorWidth } from "./layout-persistence";
+import { requestOpenPluginDetail } from "../settings/resource-route";
 import { RightInspectorPane, type ArtifactPreviewInfo, type InspectorMode, type InspectorTodoItem } from "./RightInspectorPane";
 import { isExtraPanelKey } from "./panel-registry";
 import { endSessionSplitDrag } from "./session-split-drag";
@@ -263,7 +264,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       proposalError={props.proposalError} onClearProposalError={props.onClearProposalError}
       projects={props.projects} activeProjectCwd={props.activeProjectCwd}
       previewArtifact={props.previewArtifact} artifactPreviewSlot={props.artifactPreviewSlot} onCloseArtifactPreview={props.onCloseArtifactPreview}
-      customSlot={props.customInspectorSlot} customTitle={props.customInspectorTitle} inSheet={inSheet} client={props.client} sessionId={props.focusedSessionId ?? props.activeSessionId}
+      customSlot={props.customInspectorSlot} customTitle={props.customInspectorTitle} inSheet={inSheet} client={props.client} sessionId={props.focusedSessionId ?? props.activeSessionId} onOpenPlugin={(pluginKey) => { requestOpenPluginDetail(pluginKey, "accounts"); handleRouteChange("resources"); }}
     />
   );
 
