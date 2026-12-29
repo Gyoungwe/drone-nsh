@@ -3,6 +3,7 @@ import type { LocalAgPluginSummaryDto } from "../../../client/protocol.generated
 import { language } from "../../../i18n";
 import { InlineBanner, InlineCount, MetaTag, UiIcon, V2Button } from "../../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../../theme";
+import { formatPluginSyncReloadStatus } from "../../conversation/proposal-reload-status";
 import { grow, note, row, type, wrap } from "./HubParts";
 import { sanitizePluginError, validateLocalPluginDir } from "./plugin-security";
 import type { HubProps } from "./use-plugin-hub-state";
@@ -15,7 +16,7 @@ export function LocalAntigravitySyncStrip(props: HubProps) {
   const isZh = () => language() === "zh";
   const items = signal<readonly LocalAgPluginSummaryDto[]>([]);
   const syncingId = signal<string | null>(null);
-  const feedback = signal<{ readonly tone: "ok" | "err"; readonly text: string } | null>(null);
+  const feedback = signal<{ readonly tone: "ok" | "warn" | "err" | "info"; readonly text: string } | null>(null);
   let probeEpoch = 0;
   let disposed = false;
 
@@ -81,12 +82,19 @@ export function LocalAntigravitySyncStrip(props: HubProps) {
         feedback.set({ tone: "err", text: isZh() ? "缺少有效的安全预览摘要，已中止同步。" : "Missing valid security preview digest." });
         return;
       }
-      await installFn(safeDir, digest);
+      const installRes = await installFn(safeDir, digest);
       if (disposed) return;
       items.update((prev) => prev.map((it) => (it.pluginId === item.pluginId ? { ...it, alreadyImported: true } : it)));
+      const reloadStatus = formatPluginSyncReloadStatus(
+        installRes as unknown as Parameters<typeof formatPluginSyncReloadStatus>[0],
+        isZh(),
+      );
+      const syncText = isZh()
+        ? `已同步本机插件「${item.displayName}」· ${reloadStatus.title}${reloadStatus.detail ? `（${reloadStatus.detail}）` : ""}`
+        : `Synced "${item.displayName}" · ${reloadStatus.title}${reloadStatus.detail ? ` (${reloadStatus.detail})` : ""}`;
       feedback.set({
-        tone: "ok",
-        text: isZh() ? `已同步本机插件「${item.displayName}」，新技能与视图已热重载。` : `Synced local plugin "${item.displayName}".`,
+        tone: reloadStatus.tone === "err" ? "err" : reloadStatus.tone === "warn" ? "warn" : "ok",
+        text: syncText,
       });
       await probe(true);
       if (!disposed) props.hub.refresh();
@@ -129,7 +137,7 @@ export function LocalAntigravitySyncStrip(props: HubProps) {
 
         <If when={Boolean(feedback())}>
           <InlineBanner
-            tone={feedback()?.tone === "err" ? "err" : "ok"}
+            tone={feedback()?.tone ?? "ok"}
             testID="local-ag-sync-feedback"
             title={feedback()?.text ?? ""}
             actions={

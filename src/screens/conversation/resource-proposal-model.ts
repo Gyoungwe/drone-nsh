@@ -6,7 +6,19 @@ import type {
 } from "../../client";
 import type { ResourceProposalType } from "../../client/protocol.generated";
 import type { UiIconName } from "../../primitives";
-import { sanitizeErrorSnippet } from "./approval-mcp";
+import {
+  extractProposalMetadataSummary,
+  normalizeProposalLicense,
+  normalizeRuntimeBadge,
+  sanitizeProposalText,
+} from "./proposal-reload-status";
+
+export {
+  extractProposalMetadataSummary,
+  normalizeProposalLicense,
+  normalizeRuntimeBadge,
+  sanitizeProposalText,
+};
 
 const VALID_PROPOSAL_TYPES = new Set<ResourceProposalType>([
   "install_missing",
@@ -32,12 +44,7 @@ const UNTRUSTED_SECURITY_RE =
   /\b(?:blocked|failed|untrusted|rejected|denied|unsafe|malicious|high[- ]?risk|manual[-_ ]?review|unverified)\b|拦截|未通过|不安全|高危|拒绝|未验证|需人工复核/i;
 const UNTRUSTED_REPO_RE =
   /augmented-nature|javascript:|data:|vbscript:|file:\/\/|http:\/\/|ssh:\/\/|ftp:\/\/|\.\.|[\u0000-\u001f\u007f-\u009f\p{Cf}]|[^/\s]+:[^@\s]+@|^\/(?:etc|var|root|proc|sys)(?:\/|$)/iu;
-const JARGON_REPLACEMENTS: readonly (readonly [RegExp, string, string])[] = [
-  [/\bstdio\b/gi, "本地运行", "local runtime"],
-  [/\bnsh\b/gi, "桌面端", "desktop"],
-  [/\bjson-?rpc\b|\brpc\b/gi, "后台服务", "host service"],
-  [/\bjsonl\b/gi, "结构化记录", "structured log"],
-];
+const ESCALATED_OPTION_ID_RE = /(?:allow_?always|allow_?session|allow_?project|remember|persist)/i;
 
 function asOptString(raw: unknown): string | undefined {
   return typeof raw === "string" ? raw : undefined;
@@ -53,10 +60,10 @@ function isAllowedTargetForProposalType(proposalType: ResourceProposalType, targ
     return false;
   }
   if (proposalType === "install_missing") {
-    return /^(?:pack:builtin:|skill:|mcp:biocontext:|local_ag:|antigravity:).+$/i.test(targetId);
+    return /^(?:pack:builtin:|skill:|mcp:biocontext:|local_ag:).+$/i.test(targetId);
   }
   if (proposalType === "enable_existing") {
-    return /^(?:pack:builtin:|mcp:biocontext:|skill:).+$/i.test(targetId);
+    return /^(?:pack:builtin:|mcp:biocontext:).+$/i.test(targetId);
   }
   if (proposalType === "update_upstream") {
     return /^update:.+$/i.test(targetId);
@@ -68,12 +75,17 @@ function hasDisallowedRequestOptions(
   request: PermissionRequest,
   proposalType: ResourceProposalType,
 ): boolean {
-  if (!Array.isArray(request.options) || request.options.length === 0) return false;
+  if (request.options === undefined) return false;
+  if (!Array.isArray(request.options)) return true;
+  if (request.options.length === 0) return false;
   const allowed = ALLOWED_APPROVE_EFFECTS_BY_TYPE[proposalType];
   let sawApproveCandidate = false;
   let validApproveCount = 0;
   for (const opt of request.options) {
-    if (!opt || typeof opt !== "object" || typeof opt.id !== "string" || !opt.id.trim()) continue;
+    if (!opt || typeof opt !== "object" || typeof opt.id !== "string" || !opt.id.trim() || typeof opt.effect !== "string") {
+      return true;
+    }
+    if (ESCALATED_OPTION_ID_RE.test(opt.id)) return true;
     if (opt.effect === "resource_dismiss_session" || opt.effect === "deny") continue;
     sawApproveCandidate = true;
     if (!allowed.has(opt.effect)) return true;
@@ -103,6 +115,8 @@ export interface ValidatedResourceProposal {
   readonly targetId: string;
   readonly sourceLabel?: string;
   readonly license?: string;
+  readonly licenseUnverified?: boolean;
+  readonly metadataSummary?: string;
   readonly scopeSummary?: string;
   readonly runtimeLabel?: string;
   readonly runtimeReady?: boolean;
@@ -117,35 +131,6 @@ export interface ResolvedProposalOptions {
   readonly denyOption?: ContextualApprovalOption;
 }
 
-/** Strip secrets, control chars, and internal engineering jargon from user-facing proposal text. */
-export function sanitizeProposalText(raw: string | undefined, isZh: boolean, maxLen = 240): string {
-  if (typeof raw !== "string") return "";
-  let text = sanitizeErrorSnippet(raw).replace(/\s+/g, " ").trim();
-  for (const [pattern, zhRepl, enRepl] of JARGON_REPLACEMENTS) {
-    text = text.replace(pattern, isZh ? zhRepl : enRepl);
-  }
-  return text.length > maxLen ? `${text.slice(0, maxLen - 1)}…` : text;
-}
-
-/** Deduplicate repeated runtime tokens and normalize punctuation to consistent `·` separators. */
-export function normalizeRuntimeBadge(raw: string | undefined, isZh: boolean): string | undefined {
-  let clean = sanitizeProposalText(raw, isZh, 80);
-  if (!clean) return undefined;
-  if (isZh) {
-    clean = clean
-      .replace(/本地运行\s*隔离\s*[·,，]?\s*本地运行\s*已就绪/g, "本地隔离运行 · 已就绪")
-      .replace(/本地运行\s*隔离/g, "本地隔离运行")
-      .replace(/本地运行\s*[（(]已就绪[）)]/g, "本地运行 · 已就绪")
-      .replace(/\s*·\s*/g, " · ");
-  } else {
-    clean = clean
-      .replace(/local runtime\s+isolated\s*[·,]?\s*local runtime\s+ready/gi, "Isolated local runtime · Ready")
-      .replace(/local runtime\s*\(ready\)/gi, "Local runtime · Ready")
-      .replace(/\s*·\s*/g, " · ");
-  }
-  return clean.trim() || undefined;
-}
-
 function isLocalAntigravityContext(ctx: PermissionResourceProposalContext): boolean {
   const kind = (asOptString(ctx.resourceKind) ?? "").toLowerCase();
   const target = (asOptString(ctx.targetId) ?? "").toLowerCase();
@@ -154,7 +139,6 @@ function isLocalAntigravityContext(ctx: PermissionResourceProposalContext): bool
     kind === "local_antigravity" ||
     kind === "antigravity_sync" ||
     target.startsWith("local_ag:") ||
-    target.startsWith("antigravity:") ||
     repo.includes(".gemini/config/plugins") ||
     repo.includes("antigravity")
   );
@@ -236,8 +220,8 @@ export function validateResourceProposal(request: PermissionRequest, isZh: boole
     return fail(isZh ? "目标标识未通过受控白名单校验，已禁用一键授权。" : "Target identifier failed allowlist validation; one-click approval is disabled.");
   }
   const rawSecurity = asOptString(ctx.securityBadge);
-  if (ctx.securityBadge !== undefined && (rawSecurity === undefined || UNTRUSTED_SECURITY_RE.test(rawSecurity))) {
-    return fail(isZh ? "安全预检未通过，已禁用一键授权。" : "Security check did not pass; one-click approval is disabled.");
+  if (!rawSecurity || !rawSecurity.trim() || UNTRUSTED_SECURITY_RE.test(rawSecurity)) {
+    return fail(isZh ? "缺少有效安全预检凭证或预检未通过，已禁用一键授权。" : "Missing or failed security badge; one-click approval is disabled.");
   }
   const rawRepo = asOptString(ctx.sourceRepo);
   if (ctx.sourceRepo !== undefined && (rawRepo === undefined || UNTRUSTED_REPO_RE.test(rawRepo))) {
@@ -251,6 +235,8 @@ export function validateResourceProposal(request: PermissionRequest, isZh: boole
   const archiveTargets = Array.isArray(ctx.archiveTargets)
     ? ctx.archiveTargets.map((t) => sanitizeProposalText(asOptString(t), isZh, 120)).filter(Boolean)
     : [];
+  const normLicense = normalizeProposalLicense(ctx.license, isZh);
+  const metadataSummary = extractProposalMetadataSummary(ctx.metadata, isZh);
 
   return {
     trusted: true,
@@ -262,7 +248,9 @@ export function validateResourceProposal(request: PermissionRequest, isZh: boole
     reason: fallbackReason || (isZh ? "助手建议为当前科研任务补齐该能力，确认后将立即生效。" : "Assistant recommends enabling this capability for the current task."),
     targetId: sanitizeProposalText(rawTarget, isZh, 100),
     sourceLabel: sanitizeProposalText(rawRepo, isZh, 100) || undefined,
-    license: sanitizeProposalText(asOptString(ctx.license), isZh, 40) || undefined,
+    license: normLicense.label,
+    licenseUnverified: normLicense.unverified,
+    metadataSummary,
     scopeSummary: sanitizeProposalText(asOptString(ctx.itemCountSummary), isZh, 120) || undefined,
     runtimeLabel: normalizeRuntimeBadge(asOptString(ctx.runtimeBadge), isZh),
     runtimeReady: typeof ctx.runtimeReady === "boolean" ? ctx.runtimeReady : undefined,

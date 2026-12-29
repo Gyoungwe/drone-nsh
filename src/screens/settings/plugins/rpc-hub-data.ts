@@ -368,7 +368,18 @@ export function createRpcPluginHubDataSource(
         source: input.source, subPackage: input.subPackage || undefined, previewDigest: input.previewDigest.trim(), scope: input.scope ?? "project", projectCwd: resolveCwd(),
       });
       if (!disposed) await refresh();
-      return { installId: res.installId, pluginKey: res.pluginKey };
+      const extra = res as unknown as {
+        readonly reloaded?: boolean;
+        readonly pendingReload?: boolean;
+        readonly reloadError?: string;
+      };
+      return {
+        installId: res.installId,
+        pluginKey: res.pluginKey,
+        ...(extra.reloaded !== undefined ? { reloaded: extra.reloaded } : {}),
+        ...(extra.pendingReload !== undefined ? { pendingReload: extra.pendingReload } : {}),
+        ...(extra.reloadError ? { reloadError: extra.reloadError } : {}),
+      };
     },
     pickLocalDirectory: async () => (client.workspace.pickProjectFolder ?? client.settings.pickExtensionFolder)?.() ?? null,
     readSkillDoc: async (packId, skillId) => {

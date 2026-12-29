@@ -83,6 +83,12 @@ export function isStaleApprovalError(err: unknown): boolean {
 export function formatReviewError(err: unknown, isZh = language() === "zh"): string {
   const rawCode = (err as { code?: unknown } | null)?.code;
   const code = typeof rawCode === "string" ? rawCode.trim().toUpperCase() : "";
+  if (code === "APPROVAL_BINDING_DRIFT") {
+    return isZh ? "目标配置已变化，请重新预览后再确认。" : "Target configuration changed. Re-preview before confirming.";
+  }
+  if (code === "APPLY_FAILED") {
+    return isZh ? "配置应用失败，未能生效，请检查后重试。" : "Failed to apply configuration; nothing took effect.";
+  }
   if (code === "TIMEOUT") return isZh ? "等待时间过长，请稍后重试。" : "The request took too long. Try again shortly.";
   if (code === "PERMISSION_DENIED" || code === "FORBIDDEN" || code === "UNAUTHORIZED") {
     return isZh ? "没有操作权限，请检查访问权限。" : "Check your access permissions and try again.";

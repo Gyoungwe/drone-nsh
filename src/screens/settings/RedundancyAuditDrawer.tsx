@@ -9,6 +9,7 @@ import {
   computeSelectedSavingsBytes,
   formatRedundancyBytes,
   formatRedundancyError,
+  isBlockedByProtectedAsset,
   normalizeStorageUnitText,
   toggleArchivableSelection,
 } from "./redundancy-audit-helpers";
@@ -22,8 +23,13 @@ export interface RedundancyAuditDrawerProps {
 }
 
 const PROTECTED_CLASSIFICATIONS = new Set(["user_authored_protected", "system_symlink_protected"]);
-const isSafeArchivable = (item: RedundancyAuditItemDto) =>
-  item.archivable === true && !PROTECTED_CLASSIFICATIONS.has(item.classification);
+const isSafeArchivable = (
+  item: RedundancyAuditItemDto,
+  protectedItems: readonly RedundancyAuditItemDto[],
+) =>
+  item.archivable === true &&
+  !PROTECTED_CLASSIFICATIONS.has(item.classification) &&
+  !isBlockedByProtectedAsset(item, protectedItems);
 
 /**
  * Reversible local skill redundancy audit & archive drawer (`<= 280L`).
@@ -62,7 +68,11 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
       const next = await api();
       if (disposed || epoch !== loadEpoch) return false;
       report.set(next);
-      const validIds = new Set(next.archivableItems.filter(isSafeArchivable).map((i) => i.id));
+      const validIds = new Set(
+        next.archivableItems
+          .filter((i) => isSafeArchivable(i, next.protectedItems))
+          .map((i) => i.id),
+      );
       selectedIds.update((prev) => new Set([...prev].filter((id) => validIds.has(id))));
       return true;
     } catch (err) {
@@ -88,8 +98,8 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
     void loadAudit();
   });
 
-  const archivableItems = () => (report()?.archivableItems ?? []).filter(isSafeArchivable);
   const protectedItems = () => report()?.protectedItems ?? [];
+  const archivableItems = () => (report()?.archivableItems ?? []).filter((i) => isSafeArchivable(i, protectedItems()));
   const mcpAdvisories = () => report()?.mcpAdvisories ?? [];
   const archives = () => report()?.archives ?? [];
   const restorableCount = () => archives().filter((a) => a.remainingCount > 0).length;
@@ -122,15 +132,15 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
         notice.set({
           tone: "info",
           text: isZh()
-            ? `已安全归档 ${archived.length}/${ids.length} 项（释放 ${formatRedundancyBytes(res.totalBytes)}），剩余 ${remainingSelected.length} 项未归档，请核查列表。`
-            : `Archived ${archived.length}/${ids.length} item(s) (${formatRedundancyBytes(res.totalBytes)}); ${remainingSelected.length} item(s) remained.`,
+            ? `已安全归档 ${archived.length}/${ids.length} 项（移出活动目录 ${formatRedundancyBytes(res.totalBytes)}，可随时一键恢复），剩余 ${remainingSelected.length} 项未归档，请核查列表。`
+            : `Archived ${archived.length}/${ids.length} item(s) (moved ${formatRedundancyBytes(res.totalBytes)} out of active dir; reversible); ${remainingSelected.length} remained.`,
         });
       } else {
         notice.set({
           tone: "ok",
           text: isZh()
-            ? `已安全归档 ${archived.length} 项（释放 ${formatRedundancyBytes(res.totalBytes)}），可随时在「归档还原」一键原位恢复。`
-            : `Archived ${archived.length} item(s) (${formatRedundancyBytes(res.totalBytes)}). Restore anytime from Restore.`,
+            ? `已安全归档 ${archived.length} 项（移出活动目录 ${formatRedundancyBytes(res.totalBytes)}，可随时一键恢复）。`
+            : `Archived ${archived.length} item(s) (moved ${formatRedundancyBytes(res.totalBytes)} out of active dir; reversible anytime).`,
         });
       }
       const refreshed = await loadAudit({ preserveNotice: true });
@@ -194,7 +204,9 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm, paddingTop: SPACE.md, borderTopWidth: 1, borderTopColor: palette().border }}>
         <Text testID="redundancy-selected-summary" style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
           {selectedCount() > 0
-            ? (isZh() ? `已选 ${selectedCount()} 项 · 预计释放 ${formatRedundancyBytes(selectedBytes())}` : `${selectedCount()} selected · ${formatRedundancyBytes(selectedBytes())}`)
+            ? (isZh()
+              ? `已选 ${selectedCount()} 项 · 移出活动目录 ${formatRedundancyBytes(selectedBytes())}（可随时一键恢复）`
+              : `${selectedCount()} selected · Move ${formatRedundancyBytes(selectedBytes())} out of active dir (reversible)`)
             : (isZh() ? "归档支持随时一键原位还原" : "Archival is reversible in one click")}
         </Text>
         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm }}>

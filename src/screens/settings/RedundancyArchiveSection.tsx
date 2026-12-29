@@ -46,15 +46,39 @@ export function RedundancyReadOnlySections(props: {
             <InlineCount count={props.protectedItems.length} />
           </View>
           <Each of={props.protectedItems} key={(i) => i.id}>
-            {(item) => (
-              <View testID={"redundancy-protected-" + item().name} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm, paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm, borderRadius: RADIUS.control, backgroundColor: palette().surfaceSubtle }}>
-                <View style={{ flex: 1, minWidth: 0, gap: SPACE.xxs }}>
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>{item().name}</Text>
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>{normalizeStorageUnitText(props.isZh ? item().reason.zh : item().reason.en)}</Text>
+            {(item) => {
+              const isMixedOrUserDir = () =>
+                item().classification === "user_authored_protected" &&
+                (item().kind === "pack" || Boolean(item().relativePath?.startsWith("research-packs/")));
+              return (
+                <View testID={"redundancy-protected-" + item().name} style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: SPACE.sm, paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm, borderRadius: RADIUS.control, backgroundColor: palette().surfaceSubtle }}>
+                  <View style={{ flex: 1, minWidth: 0, gap: SPACE.xxs }}>
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.smOptical }}>
+                      <UiIcon name={item().diskSizeWarning ? "alert-triangle" : "check-circle"} size={12} color={item().diskSizeWarning ? palette().warn : palette().primary} />
+                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>{item().name}</Text>
+                      <If when={item().sizeBytes > 0}>
+                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                          {formatRedundancyBytes(item().sizeBytes)}
+                        </Text>
+                      </If>
+                    </View>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>{normalizeStorageUnitText(props.isZh ? item().reason.zh : item().reason.en)}</Text>
+                    <If when={item().classification === "user_authored_protected"}>
+                      <Text testID={"redundancy-protected-hint-" + item().name} style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().primary }}>
+                        {isMixedOrUserDir()
+                          ? (props.isZh
+                            ? "含用户自建或未确权内容 · 禁止整包归档，仅允许勾选上方经核验的冗余叶条目"
+                            : "Mixed/user-authored directory · Whole-pack archive disabled; select verified leaf items only")
+                          : (props.isZh
+                            ? "用户自建资产 · 永久受保护，禁止整包勾选归档"
+                            : "User-authored asset · Permanently protected from archival")}
+                      </Text>
+                    </If>
+                  </View>
+                  <MetaTag tone={item().diskSizeWarning ? "warn" : "primary"}>{classificationLabel(item().classification, props.isZh)}</MetaTag>
                 </View>
-                <MetaTag tone={item().diskSizeWarning ? "warn" : "primary"}>{classificationLabel(item().classification, props.isZh)}</MetaTag>
-              </View>
-            )}
+              );
+            }}
           </Each>
         </View>
       </If>

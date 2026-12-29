@@ -2940,6 +2940,23 @@ export type PluginsSidecarActionResult = {
 	readonly data?: unknown;
 	readonly error?: string;
 };
+export type PluginsExportSidecarDatasetFormat = "xlsx" | "csv";
+export type PluginsExportSidecarDatasetInput = {
+	readonly instanceId: string;
+	readonly format: PluginsExportSidecarDatasetFormat;
+	readonly filename?: string;
+	readonly outputPath?: string;
+};
+export type PluginsExportSidecarDatasetResult = {
+	readonly ok: true;
+	readonly revision: number;
+	readonly format: PluginsExportSidecarDatasetFormat;
+	readonly savedPath: string;
+	readonly filename: string;
+	readonly bytes: number;
+	readonly truncated: boolean;
+	readonly truncationNote?: string;
+};
 export type PluginsInstallResult = {
 	readonly ok: true;
 	readonly installId: string;
@@ -3034,6 +3051,9 @@ export interface NshPluginsRpcMethods {
 	"plugins.stopSidecar": (input: PluginsStopSidecarInput) => Promise<{ readonly ok: true }>;
 	"plugins.sidecarStatus": (input?: PluginsStopSidecarInput) => Promise<readonly PluginsSidecarStatusDto[]>;
 	"plugins.sidecarAction": (input: PluginsSidecarActionInput) => Promise<PluginsSidecarActionResult>;
+	"plugins.exportSidecarDataset": (
+		input: PluginsExportSidecarDatasetInput,
+	) => Promise<PluginsExportSidecarDatasetResult>;
 }
 
 // --- types-ui-overrides.ts ---

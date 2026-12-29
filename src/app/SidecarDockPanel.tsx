@@ -1,14 +1,18 @@
 import { cleanup, effect, signal, Text, untracked, View } from "nsh";
+import { language } from "../i18n";
 import { InlineBanner, MetaTag, StatusChip, UiIcon, V2Button } from "../primitives";
 import { LazyArtifactWebView } from "../screens/literature/LazyArtifactWebView";
-import { validateSidecarCsvFilename, validateSidecarXlsxFilename } from "../screens/literature/lazy-webview-html";
-import { sanitizePluginError } from "../screens/settings/plugins/plugin-security";
 import { copy } from "../screens/settings/plugins/strings-plugins";
 import { McpAppDockView } from "../screens/shell/McpAppDockView";
 import { panelKeyFor } from "../screens/shell/panel-registry";
 import { workbenchWindowRegistry } from "../screens/shell/workbench-window-registry";
-import { droneThemePreset, palette, RADIUS, SPACE, TYPOGRAPHY } from "../theme";
+import { droneThemePreset, EDITORIAL_MONO_FONT, palette, RADIUS, SPACE, TYPOGRAPHY } from "../theme";
 import { mcpAppsStore } from "../ui-custom/mcp-apps-store";
+import {
+  openExportedDatasetFile,
+  runSidecarDatasetExport,
+  type SidecarExportNotice,
+} from "./sidecar-dataset-export";
 import { closeSidecarInDock, consumeSidecarBootstrapTicket, getSidecarRecord, openSidecarInDock } from "./sidecar-layout";
 import type { DroneAppController } from "./use-drone-app";
 
@@ -19,16 +23,10 @@ export interface SidecarDockPanelProps {
   readonly testID?: string;
 }
 
-function formatExportBytes(bytes: unknown): string {
-  if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes <= 0) return "";
-  if (bytes < 1024) return `${Math.round(bytes)} B`;
-  const kb = bytes / 1024;
-  return kb < 1024 ? `${kb.toFixed(1)} KB` : `${(kb / 1024).toFixed(1)} MB`;
-}
-
 export function SidecarDockPanel(props: SidecarDockPanelProps) {
+  const isZh = () => language() === "zh";
   const blockedNotice = signal<string | null>(null);
-  const exportNotice = signal<{ readonly tone: "ok" | "err"; readonly text: string } | null>(null);
+  const exportNotice = signal<SidecarExportNotice | null>(null);
   const exportingFormat = signal<"csv" | "xlsx" | null>(null);
   const restarting = signal(false);
   const staleRestored = signal(false);
@@ -81,45 +79,27 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
 
   const handleExport = async (format: "csv" | "xlsx", payload?: { readonly filename?: string }) => {
     if (!isDatasetView() || exportingFormat() || restarting() || unmounted) return;
-    const api = props.app.client().plugins;
-    if (!api) return;
-    let safeFilename: string | undefined;
-    if (payload?.filename !== undefined) {
-      const valid = format === "xlsx"
-        ? validateSidecarXlsxFilename(payload.filename)
-        : validateSidecarCsvFilename(payload.filename);
-      if (!valid) {
-        exportNotice.set({ tone: "err", text: format === "xlsx" ? copy("sidecarExportXlsxFailed") : copy("sidecarExportFailed") });
-        return;
-      }
-      safeFilename = valid;
-    }
     const targetId = props.instanceId;
     exportingFormat.set(format);
     try {
-      const res = await api.sidecarAction({
+      const notice = await runSidecarDatasetExport({
+        api: props.app.client().plugins,
         instanceId: targetId,
-        action: format === "xlsx" ? "export_xlsx" : "export_csv",
-        ...(safeFilename ? { payload: { filename: safeFilename } } : {}),
+        format,
+        filename: payload?.filename,
+        projectCwd: record()?.cwd || props.app.activeCwd(),
+        isZh: isZh(),
       });
-      if (unmounted || props.instanceId !== targetId) return;
-      const fallbackErr = format === "xlsx" ? copy("sidecarExportXlsxFailed") : copy("sidecarExportFailed");
-      if (!res.ok) {
-        exportNotice.set({ tone: "err", text: sanitizePluginError(res.error, fallbackErr) });
-        return;
-      }
-      const dataObj = res.data && typeof res.data === "object" ? (res.data as { readonly bytes?: unknown }) : undefined;
-      const sizeStr = format === "xlsx" ? formatExportBytes(dataObj?.bytes) : "";
-      const okText = format === "xlsx"
-        ? (sizeStr ? `${copy("sidecarExportXlsxDone")} (${sizeStr})` : copy("sidecarExportXlsxDone"))
-        : copy("sidecarExportDone");
-      exportNotice.set({ tone: "ok", text: okText });
-    } catch (err) {
-      const fallbackErr = format === "xlsx" ? copy("sidecarExportXlsxFailed") : copy("sidecarExportFailed");
-      if (!unmounted && props.instanceId === targetId) exportNotice.set({ tone: "err", text: sanitizePluginError(err, fallbackErr) });
+      if (!unmounted && props.instanceId === targetId) exportNotice.set(notice);
     } finally {
       if (!unmounted) exportingFormat.set(null);
     }
+  };
+
+  const handleOpenExported = () => {
+    const notice = exportNotice();
+    if (!notice?.savedPath || !notice.filename) return;
+    openExportedDatasetFile(props.app, notice.savedPath, notice.filename, record()?.cwd || props.app.activeCwd());
   };
 
   const handleClose = () => {
@@ -192,6 +172,16 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
             >
               {exportingFormat() === "xlsx" ? copy("sidecarExportXlsxBusy") : copy("sidecarExportXlsxBtn")}
             </V2Button>
+            <V2Button
+              variant="ghost"
+              size="xs"
+              disabled={Boolean(exportingFormat())}
+              busy={exportingFormat() === "csv"}
+              testID="sidecar-export-csv-btn"
+              onPress={() => void handleExport("csv")}
+            >
+              {exportingFormat() === "csv" ? copy("sidecarExportCsvBusy") : copy("sidecarExportCsvBtn")}
+            </V2Button>
           </If>
           <StatusChip tone={record()?.error ? "err" : record()?.url ? "ok" : "working"} testID="sidecar-status-chip">
             {record()?.error ? copy("errorState") : record()?.url ? copy("running") : copy("sidecarStandby")}
@@ -239,17 +229,83 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
               paddingVertical: SPACE.sm,
               borderRadius: RADIUS.overlay,
               borderWidth: 1,
-              borderColor: exportNotice()?.tone === "err" ? palette().destructive : palette().ok,
-              backgroundColor: exportNotice()?.tone === "err" ? palette().destructiveSurface : palette().okSurface,
+              borderColor:
+                exportNotice()?.tone === "err"
+                  ? palette().destructive
+                  : exportNotice()?.tone === "warn"
+                    ? palette().warn
+                    : palette().ok,
+              backgroundColor:
+                exportNotice()?.tone === "err"
+                  ? palette().destructiveSurface
+                  : exportNotice()?.tone === "warn"
+                    ? palette().warnSurface
+                    : palette().okSurface,
             }}
           >
-            <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
-              <UiIcon name={exportNotice()?.tone === "err" ? "alert-triangle" : "check-circle"} size={13} color={exportNotice()?.tone === "err" ? palette().destructive : palette().ok} />
-              <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: exportNotice()?.tone === "err" ? palette().destructive : palette().ok, numberOfLines: 1, textOverflow: "ellipsis" }}>
-                {exportNotice()?.text ?? ""}
-              </Text>
+            <View style={{ flex: 1, minWidth: 0, gap: SPACE.xxs }}>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.smOptical }}>
+                <UiIcon
+                  name={exportNotice()?.tone === "ok" ? "check-circle" : "alert-triangle"}
+                  size={13}
+                  color={
+                    exportNotice()?.tone === "err"
+                      ? palette().destructive
+                      : exportNotice()?.tone === "warn"
+                        ? palette().warn
+                        : palette().ok
+                  }
+                />
+                <Text
+                  testID="sidecar-export-title"
+                  style={{
+                    fontSize: TYPOGRAPHY.fontSize.xs,
+                    fontWeight: "600",
+                    fontVariant: [...TYPOGRAPHY.tabularNums],
+                    color:
+                      exportNotice()?.tone === "err"
+                        ? palette().destructive
+                        : exportNotice()?.tone === "warn"
+                          ? palette().warn
+                          : palette().ok,
+                  }}
+                >
+                  {exportNotice()?.title ?? ""}
+                </Text>
+                <If when={Boolean(exportNotice()?.displayPath)}>
+                  <Text
+                    testID="sidecar-export-path"
+                    style={{
+                      flexShrink: 1,
+                      minWidth: 0,
+                      fontSize: TYPOGRAPHY.fontSize.xs,
+                      fontFamily: EDITORIAL_MONO_FONT,
+                      color: palette().ink,
+                      numberOfLines: 1,
+                      textOverflow: "ellipsis",
+                    }}
+                  >
+                    {exportNotice()?.displayPath ?? ""}
+                  </Text>
+                </If>
+              </View>
+              <If when={Boolean(exportNotice()?.truncationNote)}>
+                <Text
+                  testID="sidecar-export-truncation-note"
+                  style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().warn }}
+                >
+                  {exportNotice()?.truncationNote ?? ""}
+                </Text>
+              </If>
             </View>
-            <V2Button size="xs" variant="ghost" onPress={() => exportNotice.set(null)}>{copy("sidecarDismiss")}</V2Button>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs, flexShrink: 0 }}>
+              <If when={Boolean(exportNotice()?.canOpen && exportNotice()?.savedPath)}>
+                <V2Button size="xs" variant="secondary" testID="sidecar-export-open-btn" onPress={handleOpenExported}>
+                  {copy("sidecarExportOpenFile")}
+                </V2Button>
+              </If>
+              <V2Button size="xs" variant="ghost" onPress={() => exportNotice.set(null)}>{copy("sidecarDismiss")}</V2Button>
+            </View>
           </View>
         </View>
       </If>

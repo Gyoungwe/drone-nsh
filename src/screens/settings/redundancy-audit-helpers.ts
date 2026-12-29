@@ -5,26 +5,30 @@ export function normalizeStorageUnitText(text: string): string {
   return text.replace(/\bMiB\b/g, "MB").replace(/\bKiB\b/g, "KB").replace(/\bGiB\b/g, "GB");
 }
 
-/** Extract concise leaf skill or pack directory name from an archive entry. */
+/** Extract concise leaf skill or pack directory name from an archive entry (POSIX + Windows safe). */
 export function extractArchiveEntryName(entry: RedundancyArchiveEntryDto): string {
-  const fromPath = entry.originalPath.replace(/\/+$/, "").split("/").filter(Boolean).at(-1);
+  const rawOrig = typeof entry.originalPath === "string" ? entry.originalPath : "";
+  const fromPath = rawOrig.replace(/[\\/]+$/, "").split(/[\\/]/).filter(Boolean).at(-1);
   if (fromPath) return fromPath;
-  return entry.id.replace(/^(?:skill|pack|mcp):/i, "").split("/").filter(Boolean).at(-1) ?? entry.id;
+  const rawId = typeof entry.id === "string" ? entry.id : "";
+  return rawId.replace(/^(?:skill|pack|mcp):/i, "").split(/[\\/]/).filter(Boolean).at(-1) ?? rawId;
 }
 
 /** Middle-truncate a long archive path while always keeping the trailing skill directory intact. */
-export function middleTruncateSkillPath(rawPath: string, maxLen = 46): string {
-  const clean = rawPath.trim();
+export function middleTruncateSkillPath(rawPath: string | undefined | null, maxLen = 46): string {
+  const clean = typeof rawPath === "string" ? rawPath.trim() : "";
+  if (!clean) return "—";
   if (clean.length <= maxLen) return clean;
-  const parts = clean.split("/").filter(Boolean);
+  const sep = clean.includes("\\") && !clean.includes("/") ? "\\" : "/";
+  const parts = clean.split(/[\\/]/).filter(Boolean);
   if (parts.length <= 2) return `…${clean.slice(-(maxLen - 1))}`;
   let tail = parts[parts.length - 1]!;
   for (let i = parts.length - 2; i >= 1; i--) {
-    const candidate = `${parts[i]}/${tail}`;
+    const candidate = `${parts[i]}${sep}${tail}`;
     if (candidate.length + 2 > maxLen) break;
     tail = candidate;
   }
-  return `…/${tail}`;
+  return `…${sep}${tail}`;
 }
 
 export function formatRedundancyBytes(bytes: number): string {
@@ -76,9 +80,36 @@ export function classificationTone(
   }
 }
 
+function normalizeRelPath(p: string | undefined): string {
+  return typeof p === "string" ? p.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "") : "";
+}
+
 function pathsOverlap(a: string | undefined, b: string | undefined): boolean {
-  if (!a || !b) return false;
-  return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+  const na = normalizeRelPath(a);
+  const nb = normalizeRelPath(b);
+  if (!na || !nb) return false;
+  return na === nb || na.startsWith(`${nb}/`) || nb.startsWith(`${na}/`);
+}
+
+/**
+ * Blocks whole-pack or parent directory archival whenever any protected/user-authored
+ * asset resides inside or matches `item.relativePath`. Only verified redundant leaf items pass.
+ */
+export function isBlockedByProtectedAsset(
+  item: RedundancyAuditItemDto,
+  protectedItems: readonly RedundancyAuditItemDto[],
+): boolean {
+  if (item.classification === "user_authored_protected" || item.classification === "system_symlink_protected") {
+    return true;
+  }
+  const rel = normalizeRelPath(item.relativePath);
+  if (!rel) return false;
+  for (const prot of protectedItems) {
+    const pRel = normalizeRelPath(prot.relativePath);
+    if (!pRel) continue;
+    if (pRel === rel || pRel.startsWith(`${rel}/`)) return true;
+  }
+  return false;
 }
 
 /**

@@ -4,6 +4,7 @@ import { language } from "../../i18n";
 import { InlineBanner, MetaTag, PressableRow, UiIcon, V2Button } from "../../primitives";
 import { EDITORIAL_MONO_FONT, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { ApprovalOptionList } from "./approval-option-list";
+import { formatProposalApplyReceipt, type ResourceProposalApplyReceipt } from "./proposal-reload-status";
 import { resolveResourceProposalOptions, validateResourceProposal } from "./resource-proposal-model";
 
 export interface ResourceProposalInlineCardProps {
@@ -11,6 +12,7 @@ export interface ResourceProposalInlineCardProps {
   readonly busy?: boolean;
   readonly shortcutsEnabled?: boolean;
   readonly headerTrailing?: JSX.Element;
+  readonly applyReceipt?: ResourceProposalApplyReceipt | null;
   readonly onDecision: (requestId: string, decision: ApproveActionInput) => void | Promise<unknown>;
 }
 
@@ -89,6 +91,9 @@ export function ResourceProposalInlineCard(props: ResourceProposalInlineCardProp
   });
 
   const hasDetails = () => Boolean(model().diffSummary || model().archiveTargets.length > 0);
+  const receiptBanner = () => formatProposalApplyReceipt(props.applyReceipt, isZh());
+  const hasMetaRow = () =>
+    Boolean(model().sourceLabel || model().metadataSummary || model().scopeSummary || model().runtimeLabel);
 
   return (
     <View testID={"resource-proposal-card-" + props.request.requestId} style={{ gap: SPACE.md, minWidth: 0 }}>
@@ -99,7 +104,7 @@ export function ResourceProposalInlineCard(props: ResourceProposalInlineCardProp
             {model().eyebrowLabel}
           </Text>
           <If when={Boolean(model().license)}>
-            <MetaTag testID="resource-proposal-license" framed tone="default">{model().license ?? ""}</MetaTag>
+            <MetaTag testID="resource-proposal-license" framed tone={model().licenseUnverified ? "warn" : "default"}>{model().license ?? ""}</MetaTag>
           </If>
           <If when={Boolean(model().securityLabel) && model().trusted}>
             <MetaTag testID="resource-proposal-security" framed tone="primary">{model().securityLabel ?? ""}</MetaTag>
@@ -119,14 +124,22 @@ export function ResourceProposalInlineCard(props: ResourceProposalInlineCardProp
         </If>
       </View>
 
-      <If when={model().trusted && (Boolean(model().sourceLabel) || Boolean(model().scopeSummary) || Boolean(model().runtimeLabel))}>
+      <If when={model().trusted && hasMetaRow()}>
         <View testID="resource-proposal-scope" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.smOptical }}>
           <If when={Boolean(model().sourceLabel)}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: EDITORIAL_MONO_FONT, color: palette().inkMuted }}>
               {isZh() ? `来源：${model().sourceLabel}` : `Source: ${model().sourceLabel}`}
             </Text>
           </If>
-          <If when={Boolean(model().sourceLabel) && Boolean(model().scopeSummary)}>
+          <If when={Boolean(model().sourceLabel) && Boolean(model().metadataSummary)}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>·</Text>
+          </If>
+          <If when={Boolean(model().metadataSummary)}>
+            <Text testID="resource-proposal-metadata" style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+              {model().metadataSummary ?? ""}
+            </Text>
+          </If>
+          <If when={(Boolean(model().sourceLabel) || Boolean(model().metadataSummary)) && Boolean(model().scopeSummary)}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>·</Text>
           </If>
           <If when={Boolean(model().scopeSummary)}>
@@ -134,13 +147,20 @@ export function ResourceProposalInlineCard(props: ResourceProposalInlineCardProp
               {model().scopeSummary ?? ""}
             </Text>
           </If>
-          <If when={(Boolean(model().sourceLabel) || Boolean(model().scopeSummary)) && Boolean(model().runtimeLabel)}>
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>·</Text>
-          </If>
           <If when={Boolean(model().runtimeLabel)}>
             <MetaTag tone={model().runtimeReady === false ? "warn" : "default"}>{model().runtimeLabel ?? ""}</MetaTag>
           </If>
         </View>
+      </If>
+
+      <If when={Boolean(receiptBanner())}>
+        <InlineBanner
+          tone={receiptBanner()?.tone ?? "info"}
+          testID="resource-proposal-receipt-banner"
+          title={receiptBanner()?.title ?? ""}
+        >
+          {receiptBanner()?.detail ?? ""}
+        </InlineBanner>
       </If>
 
       <If when={model().trusted && hasDetails()}>
