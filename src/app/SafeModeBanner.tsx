@@ -1,4 +1,5 @@
-import { signal, Text, View } from "nsh";
+import { platform, signal, Text, View } from "nsh";
+import { titleBar as desktopTitleBar } from "nsh/desktop";
 import type { DroneClient } from "../client";
 import { language } from "../i18n";
 import { UiIcon, V2Button } from "../primitives";
@@ -38,6 +39,15 @@ function safeModeReasonCopy(reason: UiSafeModeReasonExtended, zh: boolean): stri
  * Quiet warm-amber top hairline bar shown exclusively in Safe Mode (or tamper fail-closed).
  * Offers one-click rollback to the latest stable snapshot and normal startup recovery.
  */
+function safeMacTrafficLightPadding(): number {
+  if (platform?.os !== "macos") return SPACE.lg;
+  try {
+    const left = desktopTitleBar().left;
+    if (Number.isFinite(left) && left > 0) return Math.max(80, Math.ceil(left / 4) * 4);
+  } catch { /* fallback in headless tests */ }
+  return 80;
+}
+
 export function SafeModeBanner(props: SafeModeBannerProps) {
   const busy = signal(false);
   const zh = () => language() === "zh";
@@ -50,20 +60,28 @@ export function SafeModeBanner(props: SafeModeBannerProps) {
     busy.set(true);
     try {
       const target = latestHistory();
-      if (target) {
-        await uiOverridesStore.rollback(props.client, target.scope, target.id, props.activeProjectCwd);
+      const restored = target
+        ? await uiOverridesStore.rollback(props.client, target.scope, target.id, props.activeProjectCwd)
+        : await uiOverridesStore.reset(props.client, "global", props.activeProjectCwd);
+      if (!restored) {
         droneToast.push({
-          title: zh() ? "已回滚到上一稳定版本" : "Rolled back to last stable snapshot",
-          tone: "success",
+          title: zh() ? "恢复配置失败，请重试" : "Failed to restore configuration",
+          description: uiOverridesStore.error() ?? undefined,
+          tone: "error",
         });
-      } else {
-        await uiOverridesStore.reset(props.client, "global", props.activeProjectCwd);
-        droneToast.push({
-          title: zh() ? "已恢复官方默认工作台配置" : "Restored default workbench settings",
-          tone: "success",
-        });
+        return;
       }
       await uiOverridesStore.exitSafeMode(props.client, props.activeProjectCwd);
+      const stillSafe = uiOverridesStore.safeMode();
+      droneToast.push({
+        title: target
+          ? (zh() ? "已回滚到上一稳定版本" : "Rolled back to last stable snapshot")
+          : (zh() ? "已恢复官方默认工作台配置" : "Restored default workbench settings"),
+        description: stillSafe
+          ? (zh() ? "请重新启动 Drone（不按住 Shift 或 --safe-mode）以退出安全模式。" : "Relaunch Drone without Shift or --safe-mode to exit Safe Mode.")
+          : undefined,
+        tone: "success",
+      });
     } finally {
       busy.set(false);
     }
@@ -74,10 +92,20 @@ export function SafeModeBanner(props: SafeModeBannerProps) {
     busy.set(true);
     try {
       await uiOverridesStore.exitSafeMode(props.client, props.activeProjectCwd);
-      droneToast.push({
-        title: zh() ? "已恢复正常启动模式" : "Normal startup mode restored",
-        tone: "info",
-      });
+      if (uiOverridesStore.safeMode()) {
+        droneToast.push({
+          title: zh() ? "已重置崩溃计数，需重启退出安全模式" : "Boot counter cleared; relaunch to exit Safe Mode",
+          description: zh()
+            ? "当前进程以安全模式参数或 Shift 键启动，请重新打开 Drone 恢复自定义。"
+            : "This process was launched with Shift or --safe-mode. Relaunch Drone normally to resume.",
+          tone: "info",
+        });
+      } else {
+        droneToast.push({
+          title: zh() ? "已恢复正常启动模式" : "Normal startup mode restored",
+          tone: "info",
+        });
+      }
     } finally {
       busy.set(false);
     }
@@ -96,8 +124,10 @@ export function SafeModeBanner(props: SafeModeBannerProps) {
             justifyContent: "space-between",
             flexWrap: "wrap",
             gap: SPACE.sm,
-            paddingHorizontal: SPACE.lg,
+            paddingLeft: safeMacTrafficLightPadding(),
+            paddingRight: SPACE.lg,
             paddingVertical: SPACE.sm,
+            minHeight: 40,
             backgroundColor: palette().warnSurface,
             borderBottomWidth: 1,
             borderBottomColor: palette().border,

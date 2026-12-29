@@ -9,6 +9,7 @@ import type {
   UiOverridesSnapshot,
   UiOverridesV1,
 } from "../client";
+import { formatHistorySummary } from "../screens/settings/WorkbenchHistoryFold";
 import { buildDockPresetPlan, RESEARCH_DOCK_PRESETS } from "../screens/shell/dock-layout-presets";
 import { buildInspectorTabItems } from "../screens/shell/inspector-tabs";
 import { COMPACT_NAV_ROUTES, NAV_ROUTES } from "../screens/shell/nav-routes";
@@ -156,11 +157,15 @@ describe("Item #712 W1B: L1 customization store, palettes, presets, TCB locks & 
     expect(ids).toEqual(["pine", "terracotta", "slate-sage", "ochre-ink"]);
 
     const coldBlues = new Set(["#2563EB", "#007AFF", "#3B82F6", "#1D4ED8"]);
+    // Contrast against Warm Alabaster / Soft Light Glass matte paper canvas #FAF8F3
     for (const spec of BOTANICAL_ACCENT_PALETTES) {
       expect(coldBlues.has(spec.primary.toUpperCase())).toBe(false);
-      // Contrast against Warm Alabaster / Soft Light Glass matte paper canvas #FAF8F3
       expect(contrastRatio(spec.primary, "#FAF8F3")).toBeGreaterThanOrEqual(4.5);
     }
+    // P1-1: internal English preset/palette IDs in history summaries translate to natural Chinese
+    expect(formatHistorySummary("切换科研布局预设：pipeline-ops", true)).toBe("切换科研布局预设：生信分析");
+    expect(formatHistorySummary("切换强调色板：terracotta", true)).toBe("切换强调色板：赭陶暖红");
+    expect(formatHistorySummary("切换强调色板：slate-sage", true)).toBe("切换强调色板：鼠尾草绿");
   });
 
   test("all 4 research Dock presets build valid normalized layouts", () => {

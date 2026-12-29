@@ -44,7 +44,12 @@ pub(crate) fn resolve_safe_mode_from<S: AsRef<str>>(
     env_val: Option<&str>,
     shift_held: bool,
 ) -> (bool, &'static str) {
-    if args.iter().any(|arg| arg.as_ref() == "--safe-mode") {
+    if args
+        .iter()
+        .skip(1)
+        .take_while(|arg| arg.as_ref() != "--")
+        .any(|arg| arg.as_ref() == "--safe-mode")
+    {
         return (true, "cli_flag");
     }
     if let Some(raw) = env_val {
@@ -101,10 +106,31 @@ mod tests {
             resolve_safe_mode_from(&["drone"], None, false),
             (false, "none")
         );
-        // CLI flag wins over env and Shift
+        // CLI flag wins over env and Shift, and cannot be downgraded by DRONE_SAFE_MODE=0/false
         assert_eq!(
             resolve_safe_mode_from(&["drone", "--safe-mode"], Some("1"), true),
             (true, "cli_flag")
+        );
+        assert_eq!(
+            resolve_safe_mode_from(&["drone", "--safe-mode"], Some("0"), false),
+            (true, "cli_flag")
+        );
+        assert_eq!(
+            resolve_safe_mode_from(&["drone"], Some("false"), true),
+            (true, "shift_key")
+        );
+        assert_eq!(
+            resolve_safe_mode_from(&["drone"], Some(""), true),
+            (true, "shift_key")
+        );
+        // argv[0] and positional args after `--` do not trigger `--safe-mode`
+        assert_eq!(
+            resolve_safe_mode_from(&["--safe-mode"], None, false),
+            (false, "none")
+        );
+        assert_eq!(
+            resolve_safe_mode_from(&["drone", "--", "--safe-mode"], None, false),
+            (false, "none")
         );
     }
 }

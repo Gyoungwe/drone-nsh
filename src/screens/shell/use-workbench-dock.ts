@@ -1,4 +1,4 @@
-import { computed, effect, signal, windowSize } from "nsh";
+import { cleanup, computed, effect, signal, windowSize } from "nsh";
 import type { DockAreaLayout } from "nsh/base";
 import { uiOverridesStore } from "../../app/ui-overrides-store";
 import { language } from "../../i18n";
@@ -73,7 +73,7 @@ export function useWorkbenchDock(opts: UseWorkbenchDockOptions) {
     let disposed = false;
     const timer = setTimeout(() => {
       void loadPersistedDockState().then((saved) => {
-        if (disposed || userMutatedDock || !saved) return;
+        if (disposed || userMutatedDock || !saved || uiOverridesStore.safeMode()) return;
         const savedTermOpen = layoutContainsPanel(saved.layout, "terminal");
         if (opts.terminalOpenProp() === undefined) internalTerminalOpen.set(savedTermOpen);
         else if (savedTermOpen !== opts.terminalOpenProp()) opts.onTerminalOpenChange?.(savedTermOpen);
@@ -327,18 +327,37 @@ export function useWorkbenchDock(opts: UseWorkbenchDockOptions) {
   };
 
   let lastAppliedPresetSeq = 0;
+  let wasInSafeMode = false;
   effect(() => {
+    let cancelled = false;
+    cleanup(() => { cancelled = true; });
+    const inSafe = uiOverridesStore.safeMode();
+    if (inSafe && !wasInSafeMode) {
+      wasInSafeMode = true;
+      queueMicrotask(() => {
+        if (cancelled) return;
+        userDockLayout.set(buildDefaultFreeLayout());
+        preferredActivePanel.set("stage");
+        syncTerminalOpen(false);
+      });
+      return;
+    }
+    wasInSafeMode = inSafe;
     const req = uiOverridesStore.dockPresetRequest();
-    if (!req || req.seq === lastAppliedPresetSeq || uiOverridesStore.safeMode()) return;
+    if (!req || req.seq === lastAppliedPresetSeq || inSafe) return;
     lastAppliedPresetSeq = req.seq;
-    userMutatedDock = true;
-    const plan = buildDockPresetPlan(req.presetId, uiOverridesStore.effective().dock.customPresets);
-    userDockLayout.set(plan.layout);
-    preferredActivePanel.set("stage");
-    syncTerminalOpen(plan.terminalOpen);
-    if (!plan.inspectorOpen && opts.desktopInspectorOpen()) opts.onCloseInspector();
-    else if (plan.inspectorOpen && !opts.desktopInspectorOpen()) opts.onToggleInspector();
-    persistCurrentDock(plan.layout, dockLocked());
+    const customPresets = uiOverridesStore.effective().dock.customPresets;
+    queueMicrotask(() => {
+      if (cancelled || uiOverridesStore.safeMode()) return;
+      userMutatedDock = true;
+      const plan = buildDockPresetPlan(req.presetId, customPresets);
+      userDockLayout.set(plan.layout);
+      preferredActivePanel.set("stage");
+      syncTerminalOpen(plan.terminalOpen);
+      if (!plan.inspectorOpen && opts.desktopInspectorOpen()) opts.onCloseInspector();
+      else if (plan.inspectorOpen && !opts.desktopInspectorOpen()) opts.onToggleInspector();
+      persistCurrentDock(plan.layout, dockLocked());
+    });
   });
 
   const hideDockTabBar = () => false;

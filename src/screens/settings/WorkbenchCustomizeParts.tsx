@@ -1,39 +1,22 @@
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import type {
-  HomeShortcutCard,
-  UiHideableInspectorTab,
-  UiHideableSidebarRoute,
-  UiNavRouteTarget,
-  UiOverridesHistoryEntry,
-  UiSidebarRoute,
-} from "../../client";
+import { isValidSkillSlug, sanitizeHomeShortcutCards } from "../../app/ui-overrides-guard";
+import type { HomeShortcutCard, UiHideableInspectorTab, UiHideableSidebarRoute, UiNavRouteTarget, UiSidebarRoute } from "../../client";
 import { language } from "../../i18n";
-import {
-  Checkbox,
-  fieldStyle,
-  Fold,
-  InlineCount,
-  inputFocusStyle,
-  MetaTag,
-  Segmented,
-  Select,
-  UiIcon,
-  V2Button,
-} from "../../primitives";
+import { Checkbox, fieldStyle, InlineCount, inputFocusStyle, MetaTag, Segmented, Select, UiIcon, V2Button } from "../../primitives";
 import { palette, SPACE, TYPOGRAPHY } from "../../theme";
 import { isSidebarRouteHideable, isSidebarRouteLocked, moveSidebarRouteInOrder } from "../shell/sidebar-nav-overrides";
-import { settingsInsetStyle } from "./SettingsSectionCard";
+export { formatHistorySummary, WorkbenchHistoryPart } from "./WorkbenchHistoryFold";
 
 const ROUTE_LABELS: Readonly<Record<UiNavRouteTarget, { readonly zh: string; readonly en: string }>> = {
   home: { zh: "首页", en: "Home" },
-  projects: { zh: "项目空间", en: "Projects" },
-  knowledge: { zh: "知识库", en: "Knowledge" },
-  literature: { zh: "文献书架", en: "Literature" },
-  slides: { zh: "科研幻灯片", en: "Slides" },
-  squadron: { zh: "蜂群与日程", en: "Squadron" },
-  resources: { zh: "资源与技能", en: "Resources" },
-  settings: { zh: "系统设置", en: "Settings" },
+  projects: { zh: "项目", en: "Projects" },
+  knowledge: { zh: "知识与记忆", en: "Knowledge" },
+  literature: { zh: "文献", en: "Literature" },
+  slides: { zh: "演示", en: "Slides" },
+  squadron: { zh: "编队与日程", en: "Squadron" },
+  resources: { zh: "资源库", en: "Resources" },
+  settings: { zh: "设置", en: "Settings" },
 };
 
 const INSPECTOR_TAB_LABELS: Readonly<Record<"overview" | UiHideableInspectorTab, { readonly zh: string; readonly en: string }>> = {
@@ -44,6 +27,16 @@ const INSPECTOR_TAB_LABELS: Readonly<Record<"overview" | UiHideableInspectorTab,
   compute: { zh: "算力", en: "Compute" },
   ledger: { zh: "账本", en: "Ledger" },
 };
+
+const rowHairlineStyle = () => ({
+  flexDirection: "row" as const,
+  alignItems: "center" as const,
+  justifyContent: "space-between" as const,
+  gap: SPACE.sm,
+  paddingVertical: SPACE.smOptical,
+  borderBottomWidth: 1,
+  borderBottomColor: palette().border,
+});
 
 export function WorkbenchNavOverridesPart(props: {
   readonly routeOrder: readonly UiSidebarRoute[];
@@ -76,84 +69,88 @@ export function WorkbenchNavOverridesPart(props: {
       <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>
         {zh() ? "侧栏导航显隐与排序" : "Sidebar Visibility & Order"}
       </Text>
-      <View style={settingsInsetStyle()}>
+      <View style={{ borderTopWidth: 1, borderTopColor: palette().border }}>
         <Each of={props.routeOrder} key={(r) => r}>
           {(route, idx) => {
-            const locked = () => isSidebarRouteLocked(route()) || !isSidebarRouteHideable(route());
-            const label = () => (zh() ? ROUTE_LABELS[route()].zh : ROUTE_LABELS[route()].en);
+            const tcbLocked = () => isSidebarRouteLocked(route());
+            const hideable = () => isSidebarRouteHideable(route());
+            const label = () => {
+              const item = Object.prototype.hasOwnProperty.call(ROUTE_LABELS, route()) ? ROUTE_LABELS[route()] : undefined;
+              return item ? (zh() ? item.zh : item.en) : route();
+            };
             return (
-              <View
-                testID={`customize-sidebar-row-${route()}`}
-                style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}
-              >
+              <View testID={`customize-sidebar-row-${route()}`} style={rowHairlineStyle()}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flex: 1, minWidth: 0 }}>
-                  <Checkbox
-                    testID={`customize-sidebar-toggle-${route()}`}
-                    checked={!isHiddenRoute(route())}
-                    disabled={Boolean(props.disabled) || locked()}
-                    accessibilityLabel={label()}
-                    onCheckedChange={(checked) => toggleRoute(route(), checked)}
-                  />
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink }}>{label()}</Text>
-                  <If when={isSidebarRouteLocked(route())}>
+                  <If
+                    when={hideable()}
+                    else={
+                      tcbLocked() ? (
+                        <Checkbox testID={`customize-sidebar-toggle-${route()}`} checked={true} disabled={true} accessibilityLabel={label()} onCheckedChange={() => {}} />
+                      ) : (
+                        <Checkbox testID={`customize-sidebar-toggle-${route()}`} checked={true} decorative={true} accessibilityLabel={label()} />
+                      )
+                    }
+                  >
+                    <Checkbox
+                      testID={`customize-sidebar-toggle-${route()}`}
+                      checked={!isHiddenRoute(route())}
+                      disabled={Boolean(props.disabled)}
+                      accessibilityLabel={label()}
+                      onCheckedChange={(checked) => toggleRoute(route(), checked)}
+                    />
+                  </If>
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: tcbLocked() ? palette().inkMuted : palette().ink }}>{label()}</Text>
+                  <If when={tcbLocked()}>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
                       <UiIcon name="lock" size={11} color={palette().inkSubtle} strokeWidth={1.7} />
-                      <MetaTag testID={`customize-locked-badge-${route()}`} framed={true}>
+                      <MetaTag testID={`customize-locked-badge-${route()}`} framed={false}>
                         {zh() ? "固定" : "Locked"}
                       </MetaTag>
                     </View>
                   </If>
                 </View>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
-                  <V2Button
-                    testID={`customize-sidebar-up-${route()}`}
-                    variant="ghost"
-                    size="xs"
-                    iconOnly
-                    disabled={Boolean(props.disabled) || idx() === 0}
-                    accessibilityLabel={zh() ? `上移${label()}` : `Move ${label()} up`}
-                    onPress={() => props.onUpdateSidebar({
-                      routeOrder: moveSidebarRouteInOrder(props.routeOrder, route(), -1),
-                      hiddenRoutes: props.hiddenRoutes,
-                    })}
-                  >
-                    <UiIcon name="chevron-up" size={13} color={palette().inkMuted} />
-                  </V2Button>
-                  <V2Button
-                    testID={`customize-sidebar-down-${route()}`}
-                    variant="ghost"
-                    size="xs"
-                    iconOnly
-                    disabled={Boolean(props.disabled) || idx() === props.routeOrder.length - 1}
-                    accessibilityLabel={zh() ? `下移${label()}` : `Move ${label()} down`}
-                    onPress={() => props.onUpdateSidebar({
-                      routeOrder: moveSidebarRouteInOrder(props.routeOrder, route(), 1),
-                      hiddenRoutes: props.hiddenRoutes,
-                    })}
-                  >
-                    <UiIcon name="chevron-down" size={13} color={palette().inkMuted} />
-                  </V2Button>
-                </View>
+                <If when={!tcbLocked()}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
+                    <V2Button
+                      testID={`customize-sidebar-up-${route()}`}
+                      variant="ghost"
+                      size="xs"
+                      iconOnly
+                      disabled={Boolean(props.disabled) || idx() === 0}
+                      accessibilityLabel={zh() ? `上移${label()}` : `Move ${label()} up`}
+                      onPress={() => props.onUpdateSidebar({
+                        routeOrder: moveSidebarRouteInOrder(props.routeOrder, route(), -1),
+                        hiddenRoutes: props.hiddenRoutes,
+                      })}
+                    >
+                      <UiIcon name="chevron-up" size={13} color={palette().inkMuted} />
+                    </V2Button>
+                    <V2Button
+                      testID={`customize-sidebar-down-${route()}`}
+                      variant="ghost"
+                      size="xs"
+                      iconOnly
+                      disabled={Boolean(props.disabled) || idx() === props.routeOrder.length - 1}
+                      accessibilityLabel={zh() ? `下移${label()}` : `Move ${label()} down`}
+                      onPress={() => props.onUpdateSidebar({
+                        routeOrder: moveSidebarRouteInOrder(props.routeOrder, route(), 1),
+                        hiddenRoutes: props.hiddenRoutes,
+                      })}
+                    >
+                      <UiIcon name="chevron-down" size={13} color={palette().inkMuted} />
+                    </V2Button>
+                  </View>
+                </If>
               </View>
             );
           }}
         </Each>
-        <View
-          testID="customize-sidebar-row-settings"
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            paddingTop: SPACE.xs,
-            borderTopWidth: 1,
-            borderTopColor: palette().border,
-          }}
-        >
+        <View testID="customize-sidebar-row-settings" style={{ ...rowHairlineStyle(), borderBottomWidth: 0 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm }}>
-            <Checkbox testID="customize-sidebar-toggle-settings" checked={true} disabled={true} accessibilityLabel={zh() ? "系统设置" : "Settings"} onCheckedChange={() => {}} />
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>{zh() ? "系统设置" : "Settings"}</Text>
+            <Checkbox testID="customize-sidebar-toggle-settings" checked={true} disabled={true} accessibilityLabel={zh() ? "设置" : "Settings"} onCheckedChange={() => {}} />
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>{zh() ? "设置" : "Settings"}</Text>
             <UiIcon name="lock" size={11} color={palette().inkSubtle} strokeWidth={1.7} />
-            <MetaTag testID="customize-locked-badge-settings" framed={true}>{zh() ? "固定" : "Locked"}</MetaTag>
+            <MetaTag testID="customize-locked-badge-settings" framed={false}>{zh() ? "固定" : "Locked"}</MetaTag>
           </View>
         </View>
       </View>
@@ -201,12 +198,13 @@ export function WorkbenchHomeCardsPart(props: {
   const routeDraft = signal<UiNavRouteTarget>("literature");
 
   const handleAdd = () => {
-    if (props.cards.length >= 6) return;
+    if (props.disabled || props.cards.length >= 6) return;
     const title = titleDraft().trim();
     if (!title) return;
     const kind = kindDraft();
     const target = targetDraft().trim();
     if (kind !== "open_route" && !target) return;
+    if (kind === "run_skill" && !isValidSkillSlug(target)) return;
     const id = `card-${Date.now().toString(36)}-${props.cards.length + 1}`;
     const action: HomeShortcutCard["action"] =
       kind === "open_route"
@@ -218,7 +216,9 @@ export function WorkbenchHomeCardsPart(props: {
       kind === "open_route"
         ? (zh() ? `快速打开 ${ROUTE_LABELS[routeDraft()].zh}` : `Open ${ROUTE_LABELS[routeDraft()].en}`)
         : target.slice(0, 80);
-    props.onChangeCards([...props.cards, { id, title, subtitle, icon: kind === "run_skill" ? "sliders" : kind === "open_route" ? "layers" : "message-square", action }]);
+    const candidate = sanitizeHomeShortcutCards([{ id, title, subtitle, icon: kind === "run_skill" ? "sliders" : kind === "open_route" ? "layers" : "message-square", action }])[0];
+    if (!candidate) return;
+    props.onChangeCards([...props.cards, candidate]);
     titleDraft.set("");
     targetDraft.set("");
   };
@@ -250,19 +250,16 @@ export function WorkbenchHomeCardsPart(props: {
       </If>
 
       <If when={props.cards.length > 0}>
-        <View style={settingsInsetStyle()}>
+        <View style={{ borderTopWidth: 1, borderTopColor: palette().border }}>
           <Each of={props.cards} key={(c) => c.id}>
             {(card, idx) => (
-              <View
-                testID={`customize-home-card-row-${card().id}`}
-                style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}
-              >
+              <View testID={`customize-home-card-row-${card().id}`} style={rowHairlineStyle()}>
                 <View style={{ flex: 1, minWidth: 0, gap: SPACE.xxs }}>
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().ink, numberOfLines: 1 }}>
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
                     {card().title}
                   </Text>
                   <If when={Boolean(card().subtitle)}>
-                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, numberOfLines: 1 }}>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
                       {card().subtitle ?? ""}
                     </Text>
                   </If>
@@ -285,16 +282,17 @@ export function WorkbenchHomeCardsPart(props: {
       </If>
 
       <If when={props.cards.length < 6}>
-        <View style={settingsInsetStyle()}>
+        <View style={{ gap: SPACE.sm, paddingTop: SPACE.xs }}>
           <Segmented<"prefill_prompt" | "open_route" | "run_skill">
             testID="customize-card-kind-seg"
+            shape="control"
             label={zh() ? "快捷卡动作类型" : "Shortcut action type"}
             value={kindDraft()}
-            onChange={(v) => kindDraft.set(v)}
+            onChange={(v) => { if (!props.disabled) kindDraft.set(v); }}
             options={[
-              { value: "prefill_prompt", label: zh() ? "预填提示词" : "Prompt" },
-              { value: "open_route", label: zh() ? "页面跳转" : "Open View" },
-              { value: "run_skill", label: zh() ? "运行技能" : "Run Skill" },
+              { value: "prefill_prompt", label: zh() ? "预填提示词" : "Prompt", disabled: Boolean(props.disabled) },
+              { value: "open_route", label: zh() ? "页面跳转" : "Open View", disabled: Boolean(props.disabled) },
+              { value: "run_skill", label: zh() ? "运行技能" : "Run Skill", disabled: Boolean(props.disabled) },
             ]}
           />
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.sm, alignItems: "center" }}>
@@ -338,63 +336,5 @@ export function WorkbenchHomeCardsPart(props: {
         </View>
       </If>
     </View>
-  );
-}
-
-export function WorkbenchHistoryPart(props: {
-  readonly history: readonly UiOverridesHistoryEntry[];
-  readonly disabled?: boolean;
-  readonly onRollback: (entry: UiOverridesHistoryEntry) => void;
-}) {
-  const zh = () => language() === "zh";
-  const formatTime = (iso: string) => {
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return iso.slice(0, 16);
-    return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-  };
-
-  return (
-    <Fold
-      testID="customize-history-fold"
-      summary={zh() ? "版本历史（最近 20 个快照）" : "Version History (Last 20 Snapshots)"}
-      trailing={<InlineCount count={props.history.length} size="dense" />}
-      defaultOpen={props.history.length > 0 && props.history.length <= 4}
-    >
-      <If when={props.history.length === 0}>
-        <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>
-          {zh() ? "每次修改外观或布局都会自动生成可回滚快照。" : "Every customization automatically saves a restorable snapshot."}
-        </Text>
-      </If>
-      <If when={props.history.length > 0}>
-        <View style={{ gap: SPACE.xs }}>
-          <Each of={props.history.slice(0, 20)} key={(item) => item.id}>
-            {(entry) => (
-              <View
-                testID={`customize-history-row-${entry().id}`}
-                style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm, paddingVertical: SPACE.xs }}
-              >
-                <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: SPACE.sm }}>
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                    {formatTime(entry().timestamp)}
-                  </Text>
-                  <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
-                    {entry().summary || (zh() ? "工作台配置快照" : "Workbench snapshot")}
-                  </Text>
-                </View>
-                <V2Button
-                  testID={`customize-rollback-${entry().id}`}
-                  variant="ghost"
-                  size="xs"
-                  disabled={Boolean(props.disabled)}
-                  onPress={() => props.onRollback(entry())}
-                >
-                  {zh() ? "回滚" : "Restore"}
-                </V2Button>
-              </View>
-            )}
-          </Each>
-        </View>
-      </If>
-    </Fold>
   );
 }

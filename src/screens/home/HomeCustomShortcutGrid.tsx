@@ -1,4 +1,5 @@
 import { Text, View } from "nsh";
+import { sanitizeHomeShortcutCards } from "../../app/ui-overrides-guard";
 import type { HomeShortcutCard } from "../../client/protocol.generated";
 import { language } from "../../i18n";
 import { MetaTag, PressableRow, UI_ICON_PATHS, UiIcon, type UiIconName } from "../../primitives";
@@ -43,7 +44,7 @@ export function HomeCustomShortcutGrid(props: HomeCustomShortcutGridProps) {
   const zh = () => language() === "zh";
   const visibleCards = (): readonly HomeShortcutCard[] => {
     if (props.safeMode) return [];
-    return (props.cards ?? []).slice(0, 6);
+    return sanitizeHomeShortcutCards(props.cards);
   };
 
   return (
@@ -107,6 +108,7 @@ export function HomeCustomShortcutGrid(props: HomeCustomShortcutGridProps) {
                     <Text
                       style={{
                         flex: 1,
+                        minWidth: 0,
                         fontSize: TYPOGRAPHY.fontSize.sm,
                         fontWeight: "600",
                         color: palette().ink,
@@ -117,9 +119,11 @@ export function HomeCustomShortcutGrid(props: HomeCustomShortcutGridProps) {
                       {card().title}
                     </Text>
                   </View>
-                  <MetaTag framed={true} tone="default">
-                    {actionLabel(card(), zh())}
-                  </MetaTag>
+                  <View style={{ flexShrink: 0 }}>
+                    <MetaTag framed={false} tone="default">
+                      {actionLabel(card(), zh())}
+                    </MetaTag>
+                  </View>
                 </View>
 
                 <If when={Boolean(card().subtitle)}>

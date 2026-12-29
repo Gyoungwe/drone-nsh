@@ -2,7 +2,7 @@ import { effect, signal, Text, View, type JSX } from "nsh";
 import { type DockAreaLayout, type DockTab } from "nsh/base";
 import { motionTransition } from "../../motion";
 import { ContextMenu, UiIcon, V2Button, type ContextMenuItemSpec } from "../../primitives";
-import { palette, scaledFontSize, terminalTheme } from "../../theme";
+import { palette, scaledFontSize, SPACE, terminalTheme, TYPOGRAPHY } from "../../theme";
 import { resolveDockPanelDisplay } from "./DockDragPreview";
 import { DOCK_PANEL_LABELS, FREE_WORKBENCH_PANELS, type DockPanelId } from "./DockLayoutManager";
 import { FIRST_CLASS_PANELS } from "./panel-registry";
@@ -139,16 +139,17 @@ export function DockSplitFallback(props: {
 }) {
   const isLit = () => props.panel === "literature";
   return (
-    <View style={{ flex: 1, padding: 16, gap: 10 }}>
-      <Text style={{ fontSize: scaledFontSize(13), fontWeight: "600", color: palette().ink }}>
+    <View style={{ flex: 1, padding: SPACE.xl, gap: SPACE.sm, alignItems: "center", justifyContent: "center" }}>
+      <UiIcon name={isLit() ? "book-open" : "layers"} size={24} color={palette().inkSubtle} strokeWidth={1.5} />
+      <Text style={{ fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "600", color: palette().ink }}>
         {isLit() ? (props.isZh ? "文献对照" : "Literature") : (props.isZh ? "知识库" : "Knowledge")}
       </Text>
-      <Text style={{ fontSize: scaledFontSize(12), color: palette().inkMuted }}>
+      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, textAlign: "center", maxWidth: 280 }}>
         {isLit()
           ? (props.isZh ? "同步阅读论文 PDF 与批注，保持科研对话不离场。" : "Read papers and annotations alongside your conversation.")
           : (props.isZh ? "对照编辑知识笔记与手册，随时引用到科研对话。" : "Compare knowledge notes and manuals alongside your conversation.")}
       </Text>
-      <View style={{ flexDirection: "row", gap: 8 }}>
+      <View style={{ paddingTop: SPACE.xs }}>
         <V2Button size="xs" variant="secondary" onPress={() => props.onOpenRoute(props.panel)}>
           {isLit() ? (props.isZh ? "前往文献书架" : "Open Literature") : (props.isZh ? "前往知识库" : "Open Knowledge")}
         </V2Button>
@@ -164,14 +165,9 @@ export function DockTerminalFallback(props: {
 }) {
   const tt = () => terminalTheme();
   return (
-    <View testID="dock-panel-terminal" style={{ flex: 1, backgroundColor: tt().background, padding: 12, gap: 6 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingRight: 28 }}>
-        <Text style={{ fontSize: scaledFontSize(12), fontWeight: "600", color: tt().foreground }}>
-          {props.isZh ? "科研终端" : "Research Terminal"}
-        </Text>
-      </View>
-      <Text style={{ fontSize: scaledFontSize(11.5), color: palette().inkMuted }}>
-        {`${props.cwd || "~"} $ ${props.isZh ? "原生 PTY 终端已就绪，支持自由停靠与右键分屏。" : "Native PTY terminal ready for docking and split actions."}`}
+    <View testID="dock-panel-terminal" style={{ flex: 1, backgroundColor: tt().background, padding: SPACE.md, gap: SPACE.smOptical }}>
+      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: "monospace", color: tt().foreground }}>
+        {`${props.cwd || "~"} $ ${props.isZh ? "本地科研终端已就绪，支持自由停靠与右键分屏。" : "Local research terminal ready for docking and split actions."}`}
       </Text>
     </View>
   );

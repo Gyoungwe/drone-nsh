@@ -21,6 +21,8 @@ use nsh_core::prelude::*;
 
 #[native_module("drone-host-nshm")]
 fn native(registry: &mut Registry) {
+    // Latch startup Shift / --safe-mode / DRONE_SAFE_MODE as early as possible on launch.
+    let _ = safe_mode::startup_safe_mode_status();
     registry
         .class::<HostPipe>()
         .class::<TerminalPty>()

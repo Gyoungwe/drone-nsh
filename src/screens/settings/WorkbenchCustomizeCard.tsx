@@ -1,4 +1,4 @@
-import { effect, View } from "nsh";
+import { cleanup, effect, View } from "nsh";
 import { uiOverridesStore } from "../../app/ui-overrides-store";
 import type {
   DroneClient,
@@ -16,7 +16,8 @@ import type {
 import { language } from "../../i18n";
 import { InlineBanner, MetaTag, V2Button } from "../../primitives";
 import { droneToast } from "../../primitives/ToastHost";
-import { SPACE } from "../../theme";
+import { droneThemePreset, getBotanicalAccentSpec, SPACE } from "../../theme";
+import { getResearchDockPresetSpec } from "../shell/dock-layout-presets";
 import { SettingsSectionCard, settingsDividerStyle } from "./SettingsSectionCard";
 import {
   WorkbenchHistoryPart,
@@ -43,11 +44,15 @@ export interface WorkbenchCustomizeCardProps {
 export function WorkbenchCustomizeCard(props: WorkbenchCustomizeCardProps) {
   const zh = () => language() === "zh";
 
+  let mounted = true;
   effect(() => {
+    mounted = true;
     const client = props.client;
     const cwd = props.activeProjectCwd;
+    let cancelled = false;
+    cleanup(() => { cancelled = true; mounted = false; });
     queueMicrotask(() => {
-      void uiOverridesStore.load(client, cwd);
+      if (!cancelled) void uiOverridesStore.load(client, cwd);
     });
   });
 
@@ -60,7 +65,7 @@ export function WorkbenchCustomizeCard(props: WorkbenchCustomizeCardProps) {
     const cur = uiOverridesStore.snapshot()?.global;
     return {
       schemaVersion: 1,
-      themePreset: patch.themePreset ?? cur?.themePreset ?? eff().themePreset,
+      themePreset: patch.themePreset ?? droneThemePreset(),
       accentPalette: patch.accentPalette ?? cur?.accentPalette ?? eff().accentPalette,
       fontSize: patch.fontSize ?? cur?.fontSize ?? eff().fontSize,
       readingLineHeight: patch.readingLineHeight ?? cur?.readingLineHeight ?? eff().readingLineHeight,
@@ -82,7 +87,8 @@ export function WorkbenchCustomizeCard(props: WorkbenchCustomizeCardProps) {
     };
   };
 
-  const commitPatch = async (patch: Partial<UiOverridesV1>, summary: string, toastTitle: string) => {
+  const commitPatch = async (patch: Partial<UiOverridesV1>, summary: string, toastTitle: string): Promise<boolean> => {
+    if (isBusy() || isSafeMode()) return false;
     const data = buildNextPayload(patch);
     uiOverridesStore.preview(data);
     const saved = await uiOverridesStore.apply(props.client, {
@@ -91,28 +97,42 @@ export function WorkbenchCustomizeCard(props: WorkbenchCustomizeCardProps) {
       data,
       summary,
     });
-    if (saved) droneToast.push({ title: toastTitle, tone: "success" });
+    if (saved && mounted) droneToast.push({ title: toastTitle, tone: "success" });
+    return Boolean(saved);
   };
 
-  const handleAccentSelect = (accent: UiAccentPalette) =>
-    void commitPatch({ accentPalette: accent }, `切换强调色板：${accent}`, zh() ? "强调色板已即时生效" : "Accent palette applied");
+  const handleAccentSelect = (accent: UiAccentPalette) => {
+    const spec = getBotanicalAccentSpec(accent);
+    const label = zh() ? spec.labelZh : spec.labelEn;
+    void commitPatch({ accentPalette: accent }, zh() ? `切换强调色板：${label}` : `Accent palette: ${label}`, zh() ? "强调色板已即时生效" : "Accent palette applied");
+  };
 
   const handleFontSizeChange = (size: UiFontSize) =>
-    void commitPatch({ fontSize: size }, `字号调整为 ${size}px`, zh() ? `全局字号已设为 ${size}px` : `Font size set to ${size}px`);
+    void commitPatch({ fontSize: size }, zh() ? `字号调整为 ${size}px` : `Font size: ${size}px`, zh() ? `全局字号已设为 ${size}px` : `Font size set to ${size}px`);
 
-  const handleLineHeightChange = (readingLineHeight: UiReadingLineHeight) =>
-    void commitPatch({ readingLineHeight }, `阅读行距：${readingLineHeight}`, zh() ? "阅读行距已更新" : "Reading line height updated");
+  const handleLineHeightChange = (readingLineHeight: UiReadingLineHeight) => {
+    const label = readingLineHeight === "compact" ? (zh() ? "紧凑行距" : "Compact") : readingLineHeight === "relaxed" ? (zh() ? "舒展行距" : "Relaxed") : (zh() ? "标准行距" : "Standard");
+    void commitPatch({ readingLineHeight }, zh() ? `阅读行距：${label}` : `Line height: ${label}`, zh() ? "阅读行距已更新" : "Reading line height updated");
+  };
 
-  const handleTableDensityChange = (tableDensity: UiTableDensity) =>
-    void commitPatch({ tableDensity }, `表格密度：${tableDensity}`, zh() ? "界面密度已更新" : "Table density updated");
+  const handleTableDensityChange = (tableDensity: UiTableDensity) => {
+    const label = tableDensity === "compact" ? (zh() ? "高密表格" : "Compact") : (zh() ? "标准密度" : "Normal");
+    void commitPatch({ tableDensity }, zh() ? `表格密度：${label}` : `Table density: ${label}`, zh() ? "界面密度已更新" : "Table density updated");
+  };
 
   const handleDockPresetSelect = (presetId: string) => {
+    if (isBusy() || isSafeMode()) return;
+    const prevPreset = eff().dock.activePreset;
+    const spec = getResearchDockPresetSpec(presetId);
+    const label = zh() ? spec.labelZh : spec.labelEn;
     uiOverridesStore.requestDockPreset(presetId);
     void commitPatch(
       { dock: { activePreset: presetId, customPresets: [...eff().dock.customPresets] } },
-      `切换科研布局预设：${presetId}`,
+      zh() ? `切换科研布局预设：${label}` : `Dock preset: ${label}`,
       zh() ? "科研工作台布局已切换" : "Workbench dock preset applied",
-    );
+    ).then((ok) => {
+      if (!ok && prevPreset && prevPreset !== presetId) uiOverridesStore.requestDockPreset(prevPreset);
+    });
   };
 
   const handleSidebarUpdate = (sidebar: { readonly routeOrder: readonly UiSidebarRoute[]; readonly hiddenRoutes: readonly UiHideableSidebarRoute[] }) =>
@@ -125,14 +145,16 @@ export function WorkbenchCustomizeCard(props: WorkbenchCustomizeCardProps) {
     void commitPatch({ homeCards: homeCards.slice(0, 6) }, `更新首页快捷卡（${homeCards.length} 张）`, zh() ? "首页快捷卡已保存" : "Home shortcut cards saved");
 
   const handleRollback = (entry: UiOverridesHistoryEntry) => {
+    if (isBusy()) return;
     void uiOverridesStore.rollback(props.client, entry.scope, entry.id, props.activeProjectCwd).then((snap) => {
-      if (snap) droneToast.push({ title: zh() ? "已回滚至所选历史版本" : "Restored selected snapshot", tone: "success" });
+      if (snap && mounted) droneToast.push({ title: zh() ? "已回滚至所选历史版本" : "Restored selected snapshot", tone: "success" });
     });
   };
 
   const handleResetDefault = () => {
+    if (isBusy()) return;
     void uiOverridesStore.reset(props.client, "global", props.activeProjectCwd).then((snap) => {
-      if (snap) droneToast.push({ title: zh() ? "已一键恢复官方默认工作台" : "Restored default workbench", tone: "success" });
+      if (snap && mounted) droneToast.push({ title: zh() ? "已一键恢复官方默认工作台" : "Restored default workbench", tone: "success" });
     });
   };
 
@@ -161,7 +183,16 @@ export function WorkbenchCustomizeCard(props: WorkbenchCustomizeCardProps) {
       }
     >
       <If when={Boolean(uiOverridesStore.error())}>
-        <InlineBanner testID="customize-error-banner" tone="err" title={uiOverridesStore.error()!} />
+        <InlineBanner
+          testID="customize-error-banner"
+          tone="err"
+          title={uiOverridesStore.error()!}
+          actions={
+            <V2Button testID="customize-error-dismiss-btn" variant="ghost" size="xs" onPress={() => uiOverridesStore.clearError()}>
+              {zh() ? "关闭" : "Dismiss"}
+            </V2Button>
+          }
+        />
       </If>
 
       <WorkbenchVisualPickers

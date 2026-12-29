@@ -137,16 +137,21 @@ export function buildDockPresetPlan(
       sidebarOpen: spec.sidebarOpen,
     };
   }
-  const custom = customPresets.find((item) => item.id === presetId);
-  if (custom) {
-    const valid = custom.panels.filter((p): p is DockPanelId => isDockPanelId(p));
+  const custom = Array.isArray(customPresets)
+    ? customPresets.find((item) => item && typeof item === "object" && item.id === presetId)
+    : undefined;
+  if (custom && Array.isArray(custom.panels)) {
+    const valid = (custom.panels as readonly unknown[]).filter(
+      (p): p is DockPanelId => typeof p === "string" && isDockPanelId(p),
+    );
     const terminalOpen = valid.includes("terminal");
+    const axis = custom.splitDirection === "vertical" ? "vertical" : "horizontal";
     return {
       id: custom.id,
-      layout: buildLayoutFromPanels(valid.filter((p) => p !== "terminal" && p !== "inspector"), custom.splitDirection ?? "horizontal", terminalOpen),
+      layout: buildLayoutFromPanels(valid.filter((p) => p !== "terminal" && p !== "inspector"), axis, terminalOpen),
       terminalOpen,
-      inspectorOpen: custom.inspectorVisible ?? valid.includes("inspector"),
-      sidebarOpen: custom.sidebarVisible,
+      inspectorOpen: typeof custom.inspectorVisible === "boolean" ? custom.inspectorVisible : valid.includes("inspector"),
+      sidebarOpen: typeof custom.sidebarVisible === "boolean" ? custom.sidebarVisible : undefined,
     };
   }
   return buildDockPresetPlan("focus");

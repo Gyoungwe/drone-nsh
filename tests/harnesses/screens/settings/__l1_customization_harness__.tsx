@@ -62,8 +62,8 @@ const SAMPLE_HOME_CARDS: readonly HomeShortcutCard[] = [
 ];
 
 const SAMPLE_HISTORY: readonly UiOverridesHistoryEntry[] = [
-  { id: "snap-3", scope: "global", timestamp: "2026-12-30T00:35:00.000Z", summary: "切换科研布局预设：pipeline-ops" },
-  { id: "snap-2", scope: "global", timestamp: "2026-12-30T00:22:00.000Z", summary: "切换强调色板：terracotta" },
+  { id: "snap-3", scope: "global", timestamp: "2026-12-30T00:35:00.000Z", summary: "切换科研布局预设：生信分析" },
+  { id: "snap-2", scope: "global", timestamp: "2026-12-30T00:22:00.000Z", summary: "切换强调色板：赭陶暖红" },
   { id: "snap-1", scope: "global", timestamp: "2026-12-30T00:10:00.000Z", summary: "添加 3 张首页科研快捷卡" },
 ];
 
@@ -191,7 +191,7 @@ function L1CustomizationHarness() {
           <SettingsSectionCard
             testID="l1-history-preview-card"
             title="首页快捷卡与版本历史（20 版回滚）"
-            subtitle="随时增删排序首页科研快捷卡，或一键回滚到最近 20 个已封印配置快照。"
+            subtitle="随时增删排序首页科研快捷卡，或一键回滚到最近 20 个已保存配置快照。"
           >
             <WorkbenchHomeCardsPart cards={SAMPLE_HOME_CARDS} onChangeCards={() => {}} />
             <WorkbenchHistoryPart history={SAMPLE_HISTORY} onRollback={() => {}} />

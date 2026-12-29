@@ -98,35 +98,38 @@ export function WorkbenchVisualPickers(props: {
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.md, alignItems: "center" }}>
           <Segmented<string>
             testID="customize-font-size-seg"
+            shape="control"
             label={zh() ? "字号档位" : "Font size"}
             value={String(props.fontSize)}
-            onChange={(v) => props.onFontSizeChange(Number(v) as UiFontSize)}
+            onChange={(v) => { if (!props.safeMode && !props.disabled) props.onFontSizeChange(Number(v) as UiFontSize); }}
             options={[
-              { value: "13", label: zh() ? "紧凑 13" : "13px" },
-              { value: "14", label: zh() ? "标准 14" : "14px" },
-              { value: "15", label: zh() ? "舒适 15" : "15px" },
-              { value: "16", label: zh() ? "大号 16" : "16px" },
+              { value: "13", label: zh() ? "紧凑 13" : "13px", disabled: props.safeMode || props.disabled },
+              { value: "14", label: zh() ? "标准 14" : "14px", disabled: props.safeMode || props.disabled },
+              { value: "15", label: zh() ? "舒适 15" : "15px", disabled: props.safeMode || props.disabled },
+              { value: "16", label: zh() ? "大号 16" : "16px", disabled: props.safeMode || props.disabled },
             ]}
           />
           <Segmented<UiReadingLineHeight>
             testID="customize-line-height-seg"
+            shape="control"
             label={zh() ? "阅读行距" : "Reading line height"}
             value={props.readingLineHeight}
-            onChange={props.onLineHeightChange}
+            onChange={(v) => { if (!props.safeMode && !props.disabled) props.onLineHeightChange(v); }}
             options={[
-              { value: "compact", label: zh() ? "紧凑行距" : "Compact" },
-              { value: "standard", label: zh() ? "标准行距" : "Standard" },
-              { value: "relaxed", label: zh() ? "舒展行距" : "Relaxed" },
+              { value: "compact", label: zh() ? "紧凑行距" : "Compact", disabled: props.safeMode || props.disabled },
+              { value: "standard", label: zh() ? "标准行距" : "Standard", disabled: props.safeMode || props.disabled },
+              { value: "relaxed", label: zh() ? "舒展行距" : "Relaxed", disabled: props.safeMode || props.disabled },
             ]}
           />
           <Segmented<UiTableDensity>
             testID="customize-table-density-seg"
+            shape="control"
             label={zh() ? "数据密度" : "Table density"}
             value={props.tableDensity}
-            onChange={props.onTableDensityChange}
+            onChange={(v) => { if (!props.safeMode && !props.disabled) props.onTableDensityChange(v); }}
             options={[
-              { value: "compact", label: zh() ? "高密表格" : "Compact" },
-              { value: "normal", label: zh() ? "标准密度" : "Normal" },
+              { value: "compact", label: zh() ? "高密表格" : "Compact", disabled: props.safeMode || props.disabled },
+              { value: "normal", label: zh() ? "标准密度" : "Normal", disabled: props.safeMode || props.disabled },
             ]}
           />
         </View>

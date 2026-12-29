@@ -1695,6 +1695,8 @@ mod tests {
             win_envs.get("DRONE_NSH_UI_DIR").map(String::as_str),
             Some(r"C:\Program Files\Drone\nsh")
         );
+        assert!(!win_envs.contains_key("DRONE_SAFE_MODE"));
+        assert!(!cmd_win.get_args().any(|a| a == OsStr::new("--safe-mode")));
 
         let cmd_mac = build_packaged_command(
             Path::new("node"),

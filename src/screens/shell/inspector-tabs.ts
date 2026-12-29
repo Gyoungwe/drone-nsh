@@ -40,11 +40,12 @@ export function buildInspectorTabItems(
     showIcons ? INSPECTOR_TAB_ICONS[id] : undefined;
 
   const inSafeMode = input.safeMode ?? uiOverridesStore.safeMode();
+  const rawHidden = input.hiddenTabs ?? uiOverridesStore.effective().inspector.hiddenTabs;
   const hiddenSet = inSafeMode
     ? new Set<string>()
     : new Set<string>(
-        (input.hiddenTabs ?? uiOverridesStore.effective().inspector.hiddenTabs).filter(
-          (t) => !LOCKED_INSPECTOR_TABS.has(t as InspectorTabId),
+        (Array.isArray(rawHidden) ? rawHidden : []).filter(
+          (t) => typeof t === "string" && !LOCKED_INSPECTOR_TABS.has(t as InspectorTabId),
         ),
       );
 

@@ -43,11 +43,12 @@ export function applySidebarNavOverrides<T extends ShellRoute>(
   overrides: SidebarNavOverrideConfig | null | undefined,
   safeMode: boolean,
 ): readonly NavRouteItem<T>[] {
-  if (safeMode || !overrides) return baseRoutes;
+  if (safeMode || !overrides || typeof overrides !== "object") return baseRoutes;
 
+  const rawHidden = Array.isArray(overrides.hiddenRoutes) ? overrides.hiddenRoutes : [];
   const hidden = new Set<string>(
-    (overrides.hiddenRoutes ?? []).filter(
-      (id) => !LOCKED_SIDEBAR_ROUTES.has(id as ShellRoute) && HIDEABLE_SIDEBAR_ROUTES.has(id as ShellRoute),
+    rawHidden.filter(
+      (id) => typeof id === "string" && !LOCKED_SIDEBAR_ROUTES.has(id as ShellRoute) && HIDEABLE_SIDEBAR_ROUTES.has(id as ShellRoute),
     ),
   );
 
@@ -55,7 +56,7 @@ export function applySidebarNavOverrides<T extends ShellRoute>(
     (item) => LOCKED_SIDEBAR_ROUTES.has(item.id) || !hidden.has(item.id),
   );
 
-  const order = overrides.routeOrder ?? [];
+  const order = Array.isArray(overrides.routeOrder) ? overrides.routeOrder : [];
   if (order.length === 0) return visible;
 
   const byId = new Map<string, NavRouteItem<T>>();
@@ -63,7 +64,7 @@ export function applySidebarNavOverrides<T extends ShellRoute>(
 
   const ordered: NavRouteItem<T>[] = [];
   for (const id of order) {
-    if (id === "settings") continue;
+    if (typeof id !== "string" || id === "settings") continue;
     const found = byId.get(id);
     if (found) {
       ordered.push(found);

@@ -243,7 +243,7 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
     />
   );
 
-  const renderDockTab = (tab: DockTab) => isTerminalPanelKey(tab.panel) ? (
+  const renderDockTab = (tab: DockTab) => isTerminalPanelKey(tab.panel) && terminalStripFor(tab.panel) ? (
     <View testID={`dock-tab-${tab.panel}`} style={{ width: 0, height: 0 }} />
   ) : (
     <DockTabItem
