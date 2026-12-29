@@ -7,6 +7,7 @@ import { buildApprovalDisplay } from "./approval-display";
 import { ApprovalCodeReviewBox } from "./ApprovalCodeReviewBox";
 import { ContextualApprovalCard, sanitizeContextualOptions } from "./ContextualApprovalCard";
 import { CredentialGrantInlineCard } from "./CredentialGrantInlineCard";
+import { isBlockingReviewRequest } from "./review-errors";
 import { ct } from "./strings";
 
 export interface PermissionApprovalCardProps {
@@ -156,7 +157,7 @@ export function PermissionApprovalCard(props: PermissionApprovalCardProps) {
         <V2Button variant="destructive" size="sm" testID={"perm-deny-" + props.request.requestId} disabled={props.busy} onPress={() => decide("deny")}>{ct("conv.permDeny")}</V2Button>
         <View style={{ flexGrow: 1 }} />
         <V2Button variant="secondary" size="sm" testID={"perm-once-" + props.request.requestId} disabled={props.busy} onPress={() => decide("once")}>{ct("conv.permOnce")}</V2Button>
-        <If when={!props.request.explicit && !model().hostUnresolved && props.request.scenario !== "bash_irreversible" && props.request.scenario !== "protected_write"}>
+        <If when={!props.request.explicit && !isBlockingReviewRequest(props.request) && !model().hostUnresolved}>
           <V2Button variant="secondary" size="sm" testID={"perm-session-" + props.request.requestId} disabled={props.busy} onPress={() => decide("session")}>
             {props.request.sessionScope ? (isZh() ? "本会话允许此主机" : "Allow host for session") : ct("conv.permSession")}
           </V2Button>

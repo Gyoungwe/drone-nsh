@@ -24,6 +24,8 @@ type HarnessMode =
   | "mcp-read-inactive"
   | "bash-exec"
   | "bash-irreversible"
+  | "contextual-failsafe-high"
+  | "legacy-failsafe-blocking"
   | "mobile-mixed"
   | "ask-rich"
   | "ask-legacy"
@@ -275,6 +277,43 @@ function buildFixture(mode: HarnessMode): {
               shortcut: "Esc",
             },
           ],
+        },
+      ],
+    };
+  }
+
+  if (mode === "contextual-failsafe-high") {
+    return {
+      pendingPermissions: [
+        {
+          requestId: "perm-failsafe-ctx",
+          sessionId: SESSION_ID,
+          action: "command",
+          subject: "bash: chmod -R 777 /data/shared",
+          risk: "high",
+          explicit: true,
+          scenario: "other",
+          intentSummary: "修改共享目录权限（高风险需显式确认）",
+          allowDenyFeedback: true,
+          options: [
+            { id: "allow_once", effect: "allow_once", label: "仅允许这一次", recommended: true, tone: "primary", shortcut: "1" },
+            { id: "deny", effect: "deny", label: "拒绝", tone: "destructive", shortcut: "Esc" },
+          ],
+        },
+      ],
+    };
+  }
+
+  if (mode === "legacy-failsafe-blocking") {
+    return {
+      pendingPermissions: [
+        {
+          requestId: "perm-legacy-failsafe",
+          sessionId: SESSION_ID,
+          action: "command",
+          subject: "bash: sudo systemctl restart bio-daemon",
+          risk: "critical" as unknown as PermissionRequest["risk"],
+          scenario: "future_unknown_scenario" as unknown as PermissionRequest["scenario"],
         },
       ],
     };

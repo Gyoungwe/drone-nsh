@@ -7,6 +7,7 @@ import { EDITORIAL_MONO_FONT, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../t
 import { buildApprovalDisplay } from "./approval-display";
 import { ApprovalOptionList, bindApprovalOptionKeymap } from "./approval-option-list";
 import { ApprovalCodeReviewBox } from "./ApprovalCodeReviewBox";
+import { isBlockingReviewRequest } from "./review-errors";
 
 export interface ContextualApprovalCardProps {
   readonly request: PermissionRequest;
@@ -96,7 +97,12 @@ export function ContextualApprovalCard(props: ContextualApprovalCardProps) {
   const isZh = () => language() === "zh";
   const model = () => buildApprovalDisplay(props.request, isZh());
   const options = () => sanitizeContextualOptions(props.request);
-  const isHighRisk = () => Boolean(props.request.scenario && HIGH_RISK_SCENARIOS.has(props.request.scenario));
+  const isHighRisk = () =>
+    Boolean(
+      (props.request.scenario && HIGH_RISK_SCENARIOS.has(props.request.scenario)) ||
+      model().riskTone === "high" ||
+      isBlockingReviewRequest(props.request),
+    );
   const isLowRisk = () =>
     !isHighRisk() && (props.request.risk === "low" || Boolean(props.request.scenario && LOW_RISK_SCENARIOS.has(props.request.scenario)));
 
@@ -165,7 +171,7 @@ export function ContextualApprovalCard(props: ContextualApprovalCardProps) {
     <View testID={"contextual-approval-card-" + props.request.requestId} style={{ gap: SPACE.md, minWidth: 0 }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flexShrink: 1, minWidth: 0 }}>
-          <UiIcon name={scenarioIcon(props.request.scenario)} size={14} color={isHighRisk() ? palette().destructive : isLowRisk() ? palette().primary : palette().warn} />
+          <UiIcon name={isHighRisk() ? "alert-triangle" : scenarioIcon(props.request.scenario)} size={14} color={isHighRisk() ? palette().destructive : isLowRisk() ? palette().primary : palette().warn} />
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
             {scenarioLabel(props.request.scenario, isZh())}
           </Text>

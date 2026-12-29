@@ -510,4 +510,34 @@ describe("Item #700 Wave 3B: Contextual Approval, Zero-Secret Credential Grant &
       answers: { "q-mix": "OpenAlex" },
     });
   });
+
+  test("security (Surface 3): fail-safe high-risk/blocking contextual request defaults to deny, expands preview, and styles allow_once as dangerous CTA", async () => {
+    const app = await open(HARNESS, { width: 1200, height: 820, host: { params: { mode: "contextual-failsafe-high" } } });
+    await app.waitFor("id:review-backdrop");
+    expect(app.shows("id:conversation-inline-decision-dock")).toBe(false);
+    // High-risk command preview auto-expands and badge reflects high-risk explicit confirmation
+    expect(app.shows("id:approval-code-card")).toBe(true);
+    const initialTexts = app.texts().join("\n");
+    expect(initialTexts).toContain("高风险 · 需显式确认");
+    expect(initialTexts).toContain("确认拒绝");
+
+    // Switching to allow_once flips CTA to explicit dangerous confirmation
+    await app.keyboard.press("1");
+    expect(app.texts().join("\n")).toContain("确认执行高危操作");
+
+    // Confirming default deny path via Esc submits deny cleanly
+    await app.keyboard.press("escape");
+    await app.waitFor("id:w3b-last-event");
+    expect(findJsonPayload(app.texts(), "approveAction").decision).toEqual({ optionId: "deny" });
+  });
+
+  test("security (Surface 3): legacy PermissionApprovalCard hides session button for fail-safe blocking requests (unknown scenario / invalid risk)", async () => {
+    const app = await open(HARNESS, { width: 1200, height: 820, host: { params: { mode: "legacy-failsafe-blocking" } } });
+    await app.waitFor("id:review-backdrop");
+    expect(app.shows("id:perm-card-perm-legacy-failsafe")).toBe(true);
+    expect(app.shows("id:perm-deny-perm-legacy-failsafe")).toBe(true);
+    expect(app.shows("id:perm-once-perm-legacy-failsafe")).toBe(true);
+    // Fail-safe blocking legacy request MUST NOT render a session-scope grant button
+    expect(app.shows("id:perm-session-perm-legacy-failsafe")).toBe(false);
+  });
 });
