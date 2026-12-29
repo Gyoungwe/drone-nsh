@@ -2,8 +2,11 @@ import { cleanup, effect, signal, Text, untracked, View } from "nsh";
 import { isAccountsChangedEvent, isPluginsChangedEvent, type DroneClient } from "../../client";
 import type { GrantSummaryDto, PluginInstalledSummaryDto } from "../../client/protocol.generated";
 import { language } from "../../i18n";
-import { MetaTag, PressableRow } from "../../primitives";
+import { PressableRow } from "../../primitives";
 import { CARBON_DENSITY, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import { InspectorSectionShell } from "./InspectorSectionShell";
+
+const SCIENCE_PACKS_MAX_LIST_HEIGHT = 180;
 
 const PROVIDER_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   openalex: "OpenAlex",
@@ -42,7 +45,7 @@ export function formatScienceProviderName(provider: string): string {
 
 /**
  * Computes a zero-secret credential status badge for an enabled science pack.
- * Only provider display names and status labels are emitted — never secret values or hints.
+ * Only provider display names and status labels are emitted (never secret values or hints).
  */
 export function resolveSciencePackBadge(
   pack: PluginInstalledSummaryDto,
@@ -85,7 +88,7 @@ export function resolveSciencePackBadge(
   return { label: zh ? "免密钥" : "Keyless", tone: "neutral" };
 }
 
-/** Right-inspector 「已加载科研包」 compact rows inside Overview (Zero Box-in-Box, 36px PressableRow). */
+/** Right-inspector 「已加载科研包」 section (InspectorSectionShell + 36px PressableRow, gap: SPACE.xxs). */
 export function InspectorLoadedSciencePacksRow(props: InspectorLoadedSciencePacksRowProps) {
   const zh = () => language() === "zh";
   const entries = signal<readonly LoadedSciencePackEntry[]>([]);
@@ -103,9 +106,10 @@ export function InspectorLoadedSciencePacksRow(props: InspectorLoadedSciencePack
     const load = async () => {
       const token = ++seq;
       try {
+        // Query all non-secret grants (omit `{ cwd }`) so other-project grants surface accurately as "仅限其他项目".
         const [listRes, accountsRes] = await Promise.all([
           client.plugins!.list({ cwd, includeDisabled: false }),
-          client.plugins!.accounts.list({ cwd }),
+          client.plugins!.accounts.list(),
         ]);
         if (cancelled || token !== seq) return;
         const active = listRes.items.filter(
@@ -138,43 +142,48 @@ export function InspectorLoadedSciencePacksRow(props: InspectorLoadedSciencePack
 
   return (
     <If when={entries().length > 0}>
-      <View testID="inspector-loaded-science-packs" style={{ borderTopWidth: 1, borderTopColor: palette().border, paddingTop: SPACE.sm, gap: SPACE.xs }}>
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().inkMuted }}>
-            {zh() ? "已加载科研包" : "Loaded Science Packs"}
-          </Text>
-          <MetaTag>{String(entries().length)}</MetaTag>
-        </View>
-        <View>
-          <Each of={entries()} key={(entry) => entry.pack.pluginKey}>
-            {(entry, index) => {
-              const title = () => entry().pack.name[zh() ? 0 : 1] || entry().pack.pluginKey;
-              const badge = () => resolveSciencePackBadge(entry().pack, entry().grants, props.projectCwd, zh());
-              const colors = () => badgeColors(badge().tone);
-              return (
-                <View style={{ borderTopWidth: index() > 0 ? 1 : 0, borderTopColor: palette().border }}>
-                  <PressableRow
-                    testID={`inspector-science-pack-${entry().pack.pluginKey}`}
-                    accessibilityLabel={`${title()} · ${badge().label}`}
-                    radius={RADIUS.control}
-                    onPress={() => props.onOpenPlugin?.(entry().pack.pluginKey)}
-                    style={{ minHeight: CARBON_DENSITY.short.row, paddingHorizontal: SPACE.sm, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}
-                  >
-                    <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
-                      {title()}
-                    </Text>
-                    <View style={{ backgroundColor: colors().bg, paddingHorizontal: SPACE.smOptical, paddingVertical: SPACE.xxs, borderRadius: RADIUS.tag, flexShrink: 0 }}>
-                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: colors().fg, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                        {badge().label}
-                      </Text>
-                    </View>
-                  </PressableRow>
+      <InspectorSectionShell
+        testID="inspector-loaded-science-packs"
+        title={zh() ? "已加载科研包" : "Loaded Science Packs"}
+        count={entries().length}
+        countTestID="inspector-loaded-science-packs-count"
+        maxListHeight={SCIENCE_PACKS_MAX_LIST_HEIGHT}
+        scrollTestID="inspector-science-packs-scroll"
+        contentStyle={{ gap: SPACE.xxs }}
+      >
+        <Each of={entries()} key={(entry) => entry.pack.pluginKey}>
+          {(entry) => {
+            const title = () => entry().pack.name[zh() ? 0 : 1] || entry().pack.pluginKey;
+            const badge = () => resolveSciencePackBadge(entry().pack, entry().grants, props.projectCwd, zh());
+            const colors = () => badgeColors(badge().tone);
+            return (
+              <PressableRow
+                testID={`inspector-science-pack-${entry().pack.pluginKey}`}
+                accessibilityLabel={`${title()} · ${badge().label}`}
+                radius={RADIUS.control}
+                onPress={() => props.onOpenPlugin?.(entry().pack.pluginKey)}
+                style={{
+                  minHeight: CARBON_DENSITY.short.row,
+                  paddingHorizontal: SPACE.sm,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: SPACE.sm,
+                }}
+              >
+                <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                  {title()}
+                </Text>
+                <View style={{ backgroundColor: colors().bg, paddingHorizontal: SPACE.smOptical, paddingVertical: SPACE.xxs, borderRadius: RADIUS.tag, flexShrink: 0 }}>
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: colors().fg, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                    {badge().label}
+                  </Text>
                 </View>
-              );
-            }}
-          </Each>
-        </View>
-      </View>
+              </PressableRow>
+            );
+          }}
+        </Each>
+      </InspectorSectionShell>
     </If>
   );
 }

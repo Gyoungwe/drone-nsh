@@ -1,11 +1,13 @@
-import { signal, Text, View, Scroll } from "nsh";
+import { signal, Text, View } from "nsh";
 import type { DroneClient, ProcessTraceStep } from "../../client";
 import { language } from "../../i18n";
-import { LabelTooltip, V2Button } from "../../primitives";
+import { LabelTooltip } from "../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 
-type Source = NonNullable<ProcessTraceStep["sources"]>[number];
-type Selection = { source: Source; session: string; content: string };
+export type TurnSource = NonNullable<ProcessTraceStep["sources"]>[number];
+export type TurnSourceSelection = { source: TurnSource; session: string; content: string };
+type Source = TurnSource;
+type Selection = TurnSourceSelection;
 const selection = signal<Selection | null>(null);
 export const turnMemory = signal<{
   session: string;
@@ -14,6 +16,22 @@ export const turnMemory = signal<{
   cwd?: string;
 } | null>(null);
 const zh = () => language() === "zh";
+
+export function getTurnSourceSelection(session?: string | null): TurnSourceSelection | null {
+  const cur = selection();
+  return cur && cur.session === session ? cur : null;
+}
+
+export function getTurnSourcesForSession(
+  session: string | null | undefined,
+  kind: "memory" | "knowledge",
+): readonly TurnSource[] {
+  const steps = turnMemory()?.session === session ? turnMemory()?.steps ?? [] : [];
+  const raw = steps
+    .filter((step) => step.kind === kind)
+    .flatMap((step) => step.sources ?? []);
+  return sanitizeAndDedupeSources(raw, kind);
+}
 
 const ALWAYS_RAW_SHELL_RE =
   /^(?:sudo\s+|(?:\.\/|\/(?:usr\/|bin\/|opt\/|tmp\/|var\/|etc\/|home\/|Users\/))[\w./-]+\s+|(?:python3|chmod|chown|sbatch|mkdir|pip3?|npx|pnpm|yarn|npm|rsync|scp|unzip|mamba)\s+)/;
@@ -24,7 +42,7 @@ const SUBCMD_SHELL_RE =
 const ARG_SHELL_RE =
   /^(?:python|bash|sh|zsh|node|cat|cd|ls|rm|cp|mv|grep|rg|awk|sed|curl|wget|ssh|tar)\s+(?:-{1,2}[A-Za-z0-9]|[.~/]|[\w-]+\/|[\w-]+\.[A-Za-z0-9]{1,8}(?:\s|$)|['"`]|https?:\/\/)/;
 
-function sourceKey(source: Source): string {
+export function sourceKey(source: Source): string {
   return `${source.scope ?? ""}|${source.path ?? ""}|${source.title.trim()}`;
 }
 
@@ -82,7 +100,7 @@ export async function listMemoryItemsForSource(
   return scope === "project" ? [] : memory.list("global");
 }
 
-async function openSourceDetail(
+export async function openSourceDetail(
   source: Source,
   kind: ProcessTraceStep["kind"],
   opts: { session?: string; client?: DroneClient; cwd?: string },
@@ -198,70 +216,6 @@ export function Sources(props: { step: ProcessTraceStep; client?: DroneClient; c
           />
         )}
       </Each>
-    </View>
-  );
-}
-
-export function MemorySources(props: { session?: string | null }) {
-  const steps = () => (turnMemory()?.session === props.session ? turnMemory()?.steps ?? [] : []);
-  const itemsFor = (kind: "memory" | "knowledge"): readonly Source[] => {
-    const raw = steps()
-      .filter((step) => step.kind === kind)
-      .flatMap((step) => step.sources ?? []);
-    return sanitizeAndDedupeSources(raw, kind);
-  };
-  const current = () => (selection()?.session === props.session ? selection() : null);
-
-  return (
-    <View testID="turn-memory" style={{ width: "100%", minWidth: 0, padding: SPACE.md, gap: SPACE.smOptical, backgroundColor: palette().canvas, overflow: "hidden" }}>
-      <Scroll style={{ width: "100%", minWidth: 0, maxHeight: 250 }} contentStyle={{ width: "100%", minWidth: 0 }}>
-        <If when={!!current()}>
-          <V2Button size="xs" variant="ghost" onPress={() => selection.set(null)}>← 返回本轮来源</V2Button>
-          <Text style={{ fontWeight: "600", color: palette().ink }}>{current()?.source.title}</Text>
-          <Text testID="source-original" style={{ fontSize: TYPOGRAPHY.fontSize.sm, lineHeight: 20, color: palette().ink }}>
-            {current()?.content}
-          </Text>
-        </If>
-        <If when={!current()}>
-          <If when={itemsFor("memory").length + itemsFor("knowledge").length === 0}>
-            <Text testID="turn-sources-empty" style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>
-              本轮暂无引用
-            </Text>
-          </If>
-          <Each of={["memory", "knowledge"] as const} key={(kind) => kind}>
-            {(kind) => {
-              const items = () => itemsFor(kind());
-              return (
-                <If when={items().length > 0}>
-                  <View style={{ width: "100%", minWidth: 0, gap: SPACE.smOptical, paddingBottom: SPACE.sm }}>
-                    <Text
-                      testID={`turn-sources-header-${kind()}`}
-                      style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}
-                    >
-                      {kind() === "memory" ? `本轮记忆 · ${items().length} 条` : `知识库 · ${items().length} 篇`}
-                    </Text>
-                    <View style={{ width: "100%", minWidth: 0, gap: 4 }}>
-                      <Each of={items()} key={(source, index) => `${source.scope ?? ""}|${source.path ?? ""}|${source.title}|${index}`}>
-                        {(source, index) => (
-                          <SourceListRow
-                            source={source()}
-                            kind={kind()}
-                            session={props.session ?? undefined}
-                            client={turnMemory()?.client}
-                            cwd={turnMemory()?.cwd}
-                            rail={true}
-                            index={index()}
-                          />
-                        )}
-                      </Each>
-                    </View>
-                  </View>
-                </If>
-              );
-            }}
-          </Each>
-        </If>
-      </Scroll>
     </View>
   );
 }

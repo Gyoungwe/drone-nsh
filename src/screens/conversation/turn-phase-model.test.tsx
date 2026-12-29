@@ -633,9 +633,12 @@ test("review regressions E2E: ConversationScreen clears stale step-less stage on
   await app.waitFor("id:stage-phase-compacting");
   expect(app.texts().join("\n")).toContain("整理上下文");
 
-  // 2. Subsequent tool_stage with thinking steps clears stale compacting stage -> switches to thinking
+  // 2. Subsequent tool_stage with thinking steps clears stale compacting footer stage and hands off to single-track MessageProcessCard
   await app.press("id:live-emit-thinking-step");
-  await app.waitFor("id:stage-phase-thinking");
+  await app.waitFor("id:msg-process-bar-m-e2e-1");
+  await app.waitUntil(() => !app.shows("id:stage-phase-compacting"));
+  expect(app.shows("id:conv-active-stage")).toBe(false);
+  expect(app.shows("id:stage-phase-thinking")).toBe(false);
   expect(app.texts().join("\n")).toContain("Inspecting cohort matrix");
 
   // 3. Step-less compacting stage followed by stream_delta prose clears stale stage -> switches to streaming_text

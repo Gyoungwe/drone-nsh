@@ -1,4 +1,5 @@
 import { effect, signal, Text, View, type JSX } from "nsh";
+import type { ArtifactPreviewState } from "../../app/app-helpers";
 import { partitionJobsByProject } from "../../app/job-project-scope";
 import type { KnowledgeProposalHistoryItem, MemoryActivityEntry, MemoryConflictDecision, MemoryConflictItem } from "../../client/memory-lifecycle-client";
 import type { ComputeHost, ComputeJob, ContextUsageSnapshot, KnowledgeProposal, KnowledgeProposalPreview, MemoryItem, MemoryProposal, ProjectSpace, ResolveKnowledgeProposalOptions, ResolveProposalOptions, SessionSummary, WorkspaceEntry } from "../../client/types";
@@ -7,77 +8,52 @@ import { CardFrame, InlineCount, InsetScrollArea, SlidingTabBar, SlidingTabPanel
 import { palette, SPACE, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { PAGE } from "../../theme/page";
 import { InspectorArtifactPreview, type ArtifactPreviewInfo } from "./InspectorArtifactPreview";
-import { buildInspectorTabItems, type InspectorTabId } from "./inspector-tabs";
-import { DOCK_TAB_BAR_HEIGHT } from "./workbench-dock-styles";
 import { InspectorComputeTab, type ComputeJobTroubleshootPayload } from "./InspectorComputeTab";
 import { countInspectorLinks, InspectorLinksTab, linkTargetToPreview, type InspectorLinkedNote, type InspectorLinkedPaper, type InspectorLinkTarget } from "./InspectorLinksTab";
+import { InspectorLedgerOverviewCard } from "./InspectorLedgerOverviewCard";
 import { InspectorLoadedContextCard } from "./InspectorLoadedContextCard";
 import { InspectorLoadedSciencePacksRow } from "./InspectorLoadedSciencePacksRow";
-import { InspectorLedgerOverviewCard } from "./InspectorLedgerOverviewCard";
-import { createInspectorResearchLedgerTracker, InspectorResearchLedgerTab } from "./InspectorResearchLedgerTab";
-import type { RecentAcceptedMemoryItem, RecentAcceptedScope } from "./memory-proposal-scope";
 import { InspectorProposalsPanel } from "./InspectorProposalsPanel";
+import { InspectorRemoteFilesSection, type RemotePreviewRequest } from "./InspectorRemoteFilesSection";
+import { createInspectorResearchLedgerTracker, InspectorResearchLedgerTab } from "./InspectorResearchLedgerTab";
+import { InspectorSectionShell } from "./InspectorSectionShell";
 import { createInspectorSwarmTracker, InspectorSwarmTab } from "./InspectorSwarmTab";
 import { filterVisibleInspectorTodos, InspectorContextCard, InspectorLegacyMemoryCard, InspectorTaskCard, resolveVisibleStageSummary } from "./InspectorTaskAndContext";
-import type { ArtifactPreviewState } from "../../app/app-helpers";
-import { InspectorRemoteFilesSection, type RemotePreviewRequest } from "./InspectorRemoteFilesSection";
-import { loadRemoteArtifactPreview, pullRemoteEntryToLocal } from "./remote-preview-loader";
+import { InspectorTurnMemorySection } from "./InspectorTurnMemorySection";
 import { createInspectorFileTree, FileSection } from "./InspectorWorkspaceTree";
+import { buildInspectorTabItems, type InspectorTabId } from "./inspector-tabs";
+import type { RecentAcceptedMemoryItem, RecentAcceptedScope } from "./memory-proposal-scope";
+import { loadRemoteArtifactPreview, pullRemoteEntryToLocal } from "./remote-preview-loader";
 import { shellStr } from "./strings";
+import { DOCK_TAB_BAR_HEIGHT } from "./workbench-dock-styles";
 
 export type InspectorMode = "conversation" | "projects" | "knowledge" | "custom";
 export type { ArtifactPreviewInfo, InspectorTabId };
 
 export interface InspectorTodoItem {
-  readonly id: string;
-  readonly label: string;
-  readonly done: boolean;
-  readonly status?: "pending" | "in_progress" | "completed";
+  readonly id: string; readonly label: string; readonly done: boolean; readonly status?: "pending" | "in_progress" | "completed";
 }
 
 export interface InspectorSubagentStatus {
-  readonly id: string;
-  readonly name: string;
-  readonly status: "running" | "done" | "failed" | "queued";
-  readonly summary?: string;
+  readonly id: string; readonly name: string; readonly status: "running" | "done" | "failed" | "queued"; readonly summary?: string;
 }
 
 export interface RightInspectorPaneProps {
-  mode?: InspectorMode;
-  activeTab?: InspectorTabId;
-  defaultTab?: InspectorTabId;
-  onTabChange?: (tab: InspectorTabId) => void;
-  onExpandSwarmSplit?: () => void;
-  onLaunchSwarm?: (prompt: string) => void;
+  mode?: InspectorMode; activeTab?: InspectorTabId; defaultTab?: InspectorTabId;
+  onTabChange?: (tab: InspectorTabId) => void; onExpandSwarmSplit?: () => void; onLaunchSwarm?: (prompt: string) => void;
   workspaceFiles: readonly WorkspaceEntry[];
-  onSelectFile?: (entry: WorkspaceEntry) => void;
-  onListSubdir?: (subPath: string) => Promise<WorkspaceEntry[]>;
-  onMentionFile?: (entry: WorkspaceEntry) => void;
-  onCopyFilePath?: (entry: WorkspaceEntry) => void;
-  contextUsage?: ContextUsageSnapshot;
-  onCompactContext?: () => void;
-  compactingContext?: boolean;
-  stageSummary?: string;
-  isRunning?: boolean;
-  todos?: readonly InspectorTodoItem[];
-  subagents?: readonly InspectorSubagentStatus[];
-  workspacePath?: string;
-  recentArtifacts?: readonly WorkspaceEntry[];
-  linkedNotes?: readonly InspectorLinkedNote[];
-  matchedMemories?: readonly MemoryItem[];
-  linkedPapers?: readonly InspectorLinkedPaper[];
+  onSelectFile?: (entry: WorkspaceEntry) => void; onListSubdir?: (subPath: string) => Promise<WorkspaceEntry[]>;
+  onMentionFile?: (entry: WorkspaceEntry) => void; onCopyFilePath?: (entry: WorkspaceEntry) => void;
+  contextUsage?: ContextUsageSnapshot; onCompactContext?: () => void; compactingContext?: boolean;
+  stageSummary?: string; isRunning?: boolean; todos?: readonly InspectorTodoItem[]; subagents?: readonly InspectorSubagentStatus[];
+  workspacePath?: string; recentArtifacts?: readonly WorkspaceEntry[];
+  linkedNotes?: readonly InspectorLinkedNote[]; matchedMemories?: readonly MemoryItem[]; linkedPapers?: readonly InspectorLinkedPaper[];
   onSelectLink?: (target: InspectorLinkTarget) => void;
-  computeHosts?: readonly ComputeHost[];
-  computeJobs?: readonly ComputeJob[];
-  sessions?: readonly SessionSummary[];
-  onOpenGlobalCompute?: () => void;
-  onSendJobToAssistant?: (payload: ComputeJobTroubleshootPayload) => void;
-  onRefreshCompute?: () => void;
+  computeHosts?: readonly ComputeHost[]; computeJobs?: readonly ComputeJob[]; sessions?: readonly SessionSummary[];
+  onOpenGlobalCompute?: () => void; onSendJobToAssistant?: (payload: ComputeJobTroubleshootPayload) => void; onRefreshCompute?: () => void;
   memoryItems?: readonly MemoryItem[];
   onSaveMemory?: (item: { id?: string; scope: "project" | "global"; title: string; content: string }) => void;
-  showLegacyMemory?: boolean;
-  noteContext?: import("../knowledge/notes").NoteContext | null;
-  knowledgeDiffText?: string | null;
+  showLegacyMemory?: boolean; noteContext?: import("../knowledge/notes").NoteContext | null; knowledgeDiffText?: string | null;
   memoryProposals?: readonly MemoryProposal[];
   memoryConflicts?: readonly MemoryConflictItem[]; onResolveMemoryConflict?: (conflictId: string, decision: MemoryConflictDecision) => Promise<boolean> | void;
   recentMemoryActivities?: readonly MemoryActivityEntry[]; onToggleMemoryLock?: (id: string, locked: boolean) => Promise<boolean> | void;
@@ -86,32 +62,25 @@ export interface RightInspectorPaneProps {
   recentAcceptedMemories?: readonly RecentAcceptedMemoryItem[] | null;
   recentAcceptedScope?: RecentAcceptedScope; onRecentAcceptedScopeChange?: (scope: RecentAcceptedScope) => void;
   onResolveMemoryProposal?: (id: string, action: "accept_project" | "accept_global" | "dismiss", options?: ResolveProposalOptions) => Promise<boolean> | void;
-  knowledgeProposals?: readonly KnowledgeProposal[];
-  knowledgeHistory?: readonly KnowledgeProposalHistoryItem[];
+  knowledgeProposals?: readonly KnowledgeProposal[]; knowledgeHistory?: readonly KnowledgeProposalHistoryItem[];
   onOpenChangeSetView?: () => void; onOpenNote?: (path: string) => void;
   onUndoKnowledgeProposal?: (item: KnowledgeProposalHistoryItem) => Promise<{ ok: boolean; conflict?: boolean; code?: string; error?: string } | boolean> | void;
   defaultPreviewProposalId?: string;
   onPreviewKnowledgeProposal?: (id: string, projectCwd?: string) => Promise<KnowledgeProposalPreview>;
   onResolveKnowledgeProposal?: (id: string, decision: "accept" | "reject", options?: ResolveKnowledgeProposalOptions) => Promise<boolean> | void;
-  proposalError?: string | null;
-  onClearProposalError?: () => void;
-  projects?: readonly ProjectSpace[];
-  activeProjectCwd?: string;
-  previewArtifact?: ArtifactPreviewInfo | null;
-  artifactPreviewSlot?: JSX.Element;
-  onCloseArtifactPreview?: () => void;
-  customSlot?: JSX.Element;
-  customTitle?: string;
-  inSheet?: boolean;
-  /** Used to read loaded context files (AGENTS.md / SYSTEM.md) and live Swarm plans. */
-  client?: import("../../client").DroneClient;
-  sessionId?: string | null; onOpenPlugin?: (pluginKey: string) => void;
-  testID?: string;
+  proposalError?: string | null; onClearProposalError?: () => void;
+  projects?: readonly ProjectSpace[]; activeProjectCwd?: string;
+  previewArtifact?: ArtifactPreviewInfo | null; artifactPreviewSlot?: JSX.Element; onCloseArtifactPreview?: () => void;
+  customSlot?: JSX.Element; customTitle?: string; inSheet?: boolean;
+  client?: import("../../client").DroneClient; sessionId?: string | null; onOpenPlugin?: (pluginKey: string) => void; testID?: string;
 }
 
+const OVERVIEW_FILES_MAX_HEIGHT = 220;
+const OVERVIEW_ARTIFACTS_MAX_HEIGHT = 180;
+
 /**
- * Unified 6-tab Right Inspector Workbench ("总览 / 蜂群 / 关联 / 文件 / 算力 / 账本") with low-glare
- * Warm Alabaster / Soft Light Glass surfaces and full-pane ArtifactPreviewSlot overlay.
+ * Unified 6-tab Right Inspector Workbench ("总览 / 蜂群 / 关联 / 文件 / 算力 / 账本") with
+ * InspectorSectionShell rhythm, dual-theme scroll fade masks, and full-pane ArtifactPreviewSlot overlay.
  */
 export function RightInspectorPane(props: RightInspectorPaneProps) {
   const zh = () => language() === "zh";
@@ -154,6 +123,8 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
   const isKnowledgeMode = () => !hasCustomSlot() && props.mode === "knowledge";
   const isProjectsMode = () => !hasCustomSlot() && props.mode === "projects";
   const isConversationMode = () => !hasCustomSlot() && !isKnowledgeMode() && !isProjectsMode();
+  const hasActiveTask = () =>
+    Boolean(props.isRunning) || Boolean(resolveVisibleStageSummary(props.stageSummary, props.isRunning)) || filterVisibleInspectorTodos(props.todos, props.isRunning).length > 0;
   const swarm = createInspectorSwarmTracker({ getClient: () => props.client, getProjectDir: () => effectiveProjectCwd() || undefined, getSessionId: () => props.sessionId ?? undefined, getActive: () => isConversationMode() && !activePreview() });
   const ledger = createInspectorResearchLedgerTracker({ getClient: () => props.client, getProjectDir: () => effectiveProjectCwd() || undefined, getSessionId: () => props.sessionId ?? undefined, getActive: () => isConversationMode() && !activePreview() });
   const handleClosePreview = () => { remotePreviewSeq += 1; localLinkPreview.set(null); localRemotePreview.set(null); props.onCloseArtifactPreview?.(); };
@@ -186,24 +157,16 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
         borderLeftColor: palette().border,
       }}
     >
-      {/* Priority 1: Full-pane Artifact / Linked Item Comparison Preview */}
       <If when={Boolean(activePreview())}>
         <InspectorArtifactPreview
-          activePreview={activePreview()!}
-          previewArtifact={props.previewArtifact}
-          artifactPreviewSlot={props.artifactPreviewSlot}
-          localRemotePreview={localRemotePreview()}
-          localLinkPreviewBody={localLinkPreview()?.body}
-          client={props.client}
-          projectCwd={effectiveProjectCwd()}
-          sessionId={props.sessionId}
-          onClose={handleClosePreview}
+          activePreview={activePreview()!} previewArtifact={props.previewArtifact} artifactPreviewSlot={props.artifactPreviewSlot}
+          localRemotePreview={localRemotePreview()} localLinkPreviewBody={localLinkPreview()?.body}
+          client={props.client} projectCwd={effectiveProjectCwd()} sessionId={props.sessionId} onClose={handleClosePreview}
         />
       </If>
 
-      {/* Priority 2: Generic Coplanar Custom Slot */}
       <If when={!activePreview() && hasCustomSlot()}>
-        <InsetScrollArea testID="inspector-custom-panel" contentStyle={{ paddingHorizontal: SPACE.md, paddingVertical: SPACE.md, gap: SPACE.mdOptical }}>
+        <InsetScrollArea testID="inspector-custom-panel" edgeFade="both" fadeTone="chrome" contentStyle={{ paddingHorizontal: SPACE.md, paddingVertical: SPACE.md, gap: SPACE.mdOptical }}>
           <If when={Boolean(props.customTitle)}>
             <CardFrame density="compact" testID="inspector-custom-card" title={props.customTitle ?? shellStr("inspector.title")}>
               <View>{props.customSlot}</View>
@@ -215,9 +178,8 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
         </InsetScrollArea>
       </If>
 
-      {/* Priority 3: Projects Mode Inspector */}
       <If when={!activePreview() && isProjectsMode()}>
-        <InsetScrollArea testID="inspector-projects-panel" contentStyle={{ paddingHorizontal: SPACE.md, paddingVertical: SPACE.md, gap: SPACE.mdOptical }}>
+        <InsetScrollArea testID="inspector-projects-panel" edgeFade="both" fadeTone="chrome" contentStyle={{ paddingHorizontal: SPACE.md, paddingVertical: SPACE.md, gap: SPACE.mdOptical }}>
           <FileSection first testID="inspector-files-panel" title={zh() ? "工作区文件" : "Workspace Files"} trailing={fileSectionTrailing()}>
             <View style={{ gap: SPACE.smOptical }}>
               <If when={Boolean(props.workspacePath)}>
@@ -229,14 +191,13 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
             </View>
           </FileSection>
           <If when={projectArtifacts().length > 0}>
-            <CardFrame density="compact" testID="inspector-projects-artifacts" title={shellStr("inspector.sectionProjectArtifacts")} trailing={<InlineCount count={projectArtifacts().length} size="dense" />}>
+            <InspectorSectionShell testID="inspector-projects-artifacts" title={shellStr("inspector.sectionProjectArtifacts")} count={projectArtifacts().length} maxListHeight={OVERVIEW_ARTIFACTS_MAX_HEIGHT}>
               {fileTree.renderRows(projectArtifacts(), shellStr("inspector.artifactsEmpty"), "inspector-artifact-row", false)}
-            </CardFrame>
+            </InspectorSectionShell>
           </If>
         </InsetScrollArea>
       </If>
 
-      {/* Priority 4: Knowledge Route Inspector */}
       <If when={!activePreview() && isKnowledgeMode()}>
         <InspectorProposalsPanel
           modeKey={props.mode} memoryProposals={props.memoryProposals} onResolveMemoryProposal={props.onResolveMemoryProposal}
@@ -249,7 +210,6 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
         />
       </If>
 
-      {/* Priority 5: Conversation Unified 6-Tab Workbench (总览 / 蜂群 / 关联 / 文件 / 算力 / 账本) */}
       <If when={!activePreview() && isConversationMode()}>
         <View
           testID="inspector-conversation-panel"
@@ -259,60 +219,48 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
           }}
           style={{ flex: 1, minHeight: 0 }}
         >
-          <View
-            style={{
-              height: DOCK_TAB_BAR_HEIGHT,
-              paddingHorizontal: SPACE.smOptical,
-              justifyContent: "center",
-              borderBottomWidth: 1,
-              borderBottomColor: palette().border,
-              flexShrink: 0,
-            }}
-          >
+          <View style={{ height: DOCK_TAB_BAR_HEIGHT, paddingHorizontal: SPACE.smOptical, justifyContent: "center", borderBottomWidth: 1, borderBottomColor: palette().border, flexShrink: 0 }}>
             <SlidingTabBar<InspectorTabId>
-              testID="inspector-tabs"
-              ariaLabel={zh() ? "右栏工作台页签" : "Inspector workbench tabs"}
-              size="sm"
-              fullWidth
-              value={currentTab()}
-              onChange={selectTab}
+              testID="inspector-tabs" ariaLabel={zh() ? "右栏工作台页签" : "Inspector workbench tabs"} size="sm" fullWidth
+              value={currentTab()} onChange={selectTab}
               tabs={buildInspectorTabItems({
-                panelWidth: panelWidth(),
-                swarmBadgeCount: swarm.badge().badgeCount,
-                linkCount: linkCount(),
-                activeJobsCount: activeJobsCount(),
-                ledgerBadgeCount: ledger.badgeCount(),
+                panelWidth: panelWidth(), swarmBadgeCount: swarm.badge().badgeCount, linkCount: linkCount(),
+                activeJobsCount: activeJobsCount(), ledgerBadgeCount: ledger.badgeCount(),
               })}
             />
           </View>
 
           <SlidingTabPanel tabKey={currentTab()} style={{ flex: 1, minHeight: 0 }}>
-          <If when={currentTab() === "swarm"}>
-            <View style={{ flex: 1, minHeight: 0, paddingHorizontal: 10, paddingVertical: 8 }}>
-              <InspectorSwarmTab
-                client={props.client} projectDir={effectiveProjectCwd() || undefined} sessionId={props.sessionId ?? undefined} badge={swarm.badge()}
-                selectedPlanId={swarm.selectedPlanId()} onSelectPlanId={(id) => swarm.selectedPlanId.set(id)} onExpandSwarmSplit={props.onExpandSwarmSplit} onLaunchSwarm={props.onLaunchSwarm}
-              />
-            </View>
-          </If>
+            <If when={currentTab() === "swarm"}>
+              <View style={{ flex: 1, minHeight: 0, paddingHorizontal: SPACE.mdOptical, paddingVertical: SPACE.sm }}>
+                <InspectorSwarmTab
+                  client={props.client} projectDir={effectiveProjectCwd() || undefined} sessionId={props.sessionId ?? undefined} badge={swarm.badge()}
+                  selectedPlanId={swarm.selectedPlanId()} onSelectPlanId={(id) => swarm.selectedPlanId.set(id)} onExpandSwarmSplit={props.onExpandSwarmSplit} onLaunchSwarm={props.onLaunchSwarm}
+                />
+              </View>
+            </If>
 
-          <If when={currentTab() !== "swarm"}>
-            <InsetScrollArea contentStyle={{ paddingHorizontal: 12, paddingVertical: 10, gap: 10 }}>
-              <If when={currentTab() === "overview"}>
-                <InspectorTaskCard sessionId={props.sessionId} isRunning={props.isRunning} stageSummary={props.stageSummary} todos={props.todos} />
-                <FileSection first={!props.isRunning && !resolveVisibleStageSummary(props.stageSummary, props.isRunning) && filterVisibleInspectorTodos(props.todos, props.isRunning).length === 0} testID="inspector-files-panel" title={shellStr("inspector.sectionFiles")} trailing={fileSectionTrailing()}>
-                  {fileTree.renderRows(props.workspaceFiles, shellStr("inspector.filesEmpty"), "inspector-file", true)}
-                </FileSection>
-                <InspectorContextCard contextUsage={props.contextUsage} onCompactContext={props.onCompactContext} compactingContext={props.compactingContext} />
-                <InspectorLoadedContextCard client={props.client} sessionId={props.sessionId} />
-                <InspectorLoadedSciencePacksRow client={props.client} projectCwd={effectiveProjectCwd() || undefined} onOpenPlugin={props.onOpenPlugin} />
-                <InspectorLedgerOverviewCard projectDir={effectiveProjectCwd() || undefined} snapshot={ledger.snapshot()} onOpenLedger={() => selectTab("ledger")} />
-                <If when={(props.subagents?.length ?? 0) > 0}>
-                  <CardFrame density="compact" testID="inspector-subagents-panel" title={zh() ? "子助手状态" : "Subagents"} trailing={<InlineCount count={props.subagents?.length ?? 0} size="dense" />}>
-                    <View style={{ gap: 6 }}>
+            <If when={currentTab() !== "swarm"}>
+              <InsetScrollArea testID="inspector-main-scroll" edgeFade="both" fadeTone="chrome" contentStyle={{ paddingHorizontal: SPACE.md, paddingVertical: SPACE.mdOptical, gap: SPACE.mdOptical }}>
+                <If when={currentTab() === "overview"}>
+                  <InspectorTaskCard sessionId={props.sessionId} isRunning={props.isRunning} stageSummary={props.stageSummary} todos={props.todos} />
+                  <InspectorContextCard first={!hasActiveTask()} contextUsage={props.contextUsage} onCompactContext={props.onCompactContext} compactingContext={props.compactingContext} />
+                  <FileSection testID="inspector-files-panel" title={shellStr("inspector.sectionFiles")} trailing={fileSectionTrailing()} maxListHeight={OVERVIEW_FILES_MAX_HEIGHT} scrollTestID="inspector-files-overview-scroll">
+                    {fileTree.renderRows(props.workspaceFiles, shellStr("inspector.filesEmpty"), "inspector-file", true)}
+                  </FileSection>
+                  <If when={projectArtifacts().length > 0}>
+                    <InspectorSectionShell testID="inspector-overview-artifacts" title={zh() ? "会话产物" : "Session Outputs"} count={projectArtifacts().length} maxListHeight={OVERVIEW_ARTIFACTS_MAX_HEIGHT} scrollTestID="inspector-overview-artifacts-scroll">
+                      {fileTree.renderRows(projectArtifacts(), shellStr("inspector.artifactsEmpty"), "inspector-overview-artifact", false)}
+                    </InspectorSectionShell>
+                  </If>
+                  <InspectorLoadedContextCard client={props.client} sessionId={props.sessionId} />
+                  <InspectorLoadedSciencePacksRow client={props.client} projectCwd={effectiveProjectCwd() || undefined} onOpenPlugin={props.onOpenPlugin} />
+                  <InspectorLedgerOverviewCard projectDir={effectiveProjectCwd() || undefined} snapshot={ledger.snapshot()} onOpenLedger={() => selectTab("ledger")} />
+                  <If when={(props.subagents?.length ?? 0) > 0}>
+                    <InspectorSectionShell testID="inspector-subagents-panel" title={zh() ? "子助手状态" : "Subagents"} count={props.subagents?.length ?? 0} contentStyle={{ gap: SPACE.smOptical }}>
                       <Each of={props.subagents ?? []} key={(s) => s.id}>
                         {(sub) => (
-                          <View testID={`inspector-subagent-${sub().id}`} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                          <View testID={`inspector-subagent-${sub().id}`} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.smOptical }}>
                             <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
                               {sub().summary ? `${sub().name} · ${sub().summary}` : sub().name}
                             </Text>
@@ -322,62 +270,62 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                           </View>
                         )}
                       </Each>
-                    </View>
-                  </CardFrame>
-                </If>
-                <InspectorLegacyMemoryCard modeKey={props.mode} memoryItems={props.memoryItems} onSaveMemory={props.onSaveMemory} showLegacyMemory={props.showLegacyMemory} />
-              </If>
-
-              <If when={currentTab() === "links"}>
-                <InspectorLinksTab
-                  sessionId={props.sessionId} sessionAcceptedIds={props.sessionAcceptedIds}
-                  memoryConflicts={props.memoryConflicts} onResolveMemoryConflict={props.onResolveMemoryConflict}
-                  recentActivities={props.recentMemoryActivities} onToggleMemoryLock={props.onToggleMemoryLock}
-                  onUndoMemoryActivity={props.onUndoMemoryActivity} onOpenMemory={props.onOpenMemory}
-                  recentAcceptedMemories={props.recentAcceptedMemories} recentAcceptedScope={props.recentAcceptedScope}
-                  onRecentAcceptedScopeChange={props.onRecentAcceptedScopeChange}
-                  linkedNotes={props.linkedNotes} matchedMemories={props.matchedMemories} linkedPapers={props.linkedPapers}
-                  memoryProposals={props.memoryProposals} memoryItems={props.memoryItems}
-                  onResolveMemoryProposal={props.onResolveMemoryProposal} proposalError={props.proposalError}
-                  onClearProposalError={props.onClearProposalError} projects={props.projects}
-                  activeProjectCwd={props.activeProjectCwd} workspacePath={props.workspacePath} onSelectLink={handleSelectLink}
-                />
-              </If>
-
-              <If when={currentTab() === "files"}>
-                <View testID="inspector-files-tab" style={{ gap: SPACE.mdOptical }}>
-                  <If when={projectArtifacts().length > 0}>
-                    <FileSection first testID="inspector-files-artifacts" title={zh() ? "本会话产出" : "Session outputs"} trailing={<InlineCount count={projectArtifacts().length} size="dense" />}>
-                      {fileTree.renderRows(projectArtifacts(), shellStr("inspector.artifactsEmpty"), "inspector-tree-artifact", false)}
-                    </FileSection>
+                    </InspectorSectionShell>
                   </If>
-                  <FileSection first={projectArtifacts().length === 0} testID="inspector-files-tree-card" title={zh() ? "工作目录文件树" : "Workspace Files"} trailing={fileSectionTrailing()}>
-                    <View style={{ gap: SPACE.smOptical }}>
-                      <If when={Boolean(props.workspacePath)}>
-                        <Text testID="inspector-files-workspace-path" style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontFamily: "monospace", color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
-                          {props.workspacePath ?? ""}
-                        </Text>
-                      </If>
-                      {fileTree.renderRows(props.workspaceFiles, shellStr("inspector.filesEmpty"), "inspector-tree-file", true)}
-                    </View>
-                  </FileSection>
-                  <InspectorRemoteFilesSection client={props.client} computeHosts={props.computeHosts} projects={props.projects} projectDir={effectiveProjectCwd() || undefined} onOpenGlobalCompute={props.onOpenGlobalCompute} onMentionFile={props.onMentionFile} onOpenRemoteFile={handleOpenRemoteFile} />
-                </View>
-              </If>
+                  <InspectorTurnMemorySection session={props.sessionId} />
+                  <InspectorLegacyMemoryCard modeKey={props.mode} memoryItems={props.memoryItems} onSaveMemory={props.onSaveMemory} showLegacyMemory={props.showLegacyMemory} />
+                </If>
 
-              <If when={currentTab() === "compute"}>
-                <InspectorComputeTab
-                  hosts={props.computeHosts} jobs={scopedCompute().current} workspacePath={effectiveProjectCwd() || undefined}
-                  sessions={props.sessions} projects={props.projects} unscopedCount={scopedCompute().unscopedCount}
-                  onOpenGlobalCompute={props.onOpenGlobalCompute} onSendJobToAssistant={props.onSendJobToAssistant} onRefresh={props.onRefreshCompute}
-                />
-              </If>
+                <If when={currentTab() === "links"}>
+                  <InspectorLinksTab
+                    sessionId={props.sessionId} sessionAcceptedIds={props.sessionAcceptedIds}
+                    memoryConflicts={props.memoryConflicts} onResolveMemoryConflict={props.onResolveMemoryConflict}
+                    recentActivities={props.recentMemoryActivities} onToggleMemoryLock={props.onToggleMemoryLock}
+                    onUndoMemoryActivity={props.onUndoMemoryActivity} onOpenMemory={props.onOpenMemory}
+                    recentAcceptedMemories={props.recentAcceptedMemories} recentAcceptedScope={props.recentAcceptedScope}
+                    onRecentAcceptedScopeChange={props.onRecentAcceptedScopeChange}
+                    linkedNotes={props.linkedNotes} matchedMemories={props.matchedMemories} linkedPapers={props.linkedPapers}
+                    memoryProposals={props.memoryProposals} memoryItems={props.memoryItems}
+                    onResolveMemoryProposal={props.onResolveMemoryProposal} proposalError={props.proposalError}
+                    onClearProposalError={props.onClearProposalError} projects={props.projects}
+                    activeProjectCwd={props.activeProjectCwd} workspacePath={props.workspacePath} onSelectLink={handleSelectLink}
+                  />
+                </If>
 
-              <If when={currentTab() === "ledger"}>
-                <InspectorResearchLedgerTab client={props.client} projectDir={effectiveProjectCwd()} sessionId={props.sessionId} snapshot={ledger.snapshot()} onSnapshotChange={ledger.setSnapshot} onSendPrompt={props.onLaunchSwarm} />
-              </If>
-            </InsetScrollArea>
-          </If>
+                <If when={currentTab() === "files"}>
+                  <View testID="inspector-files-tab" style={{ gap: SPACE.mdOptical }}>
+                    <If when={projectArtifacts().length > 0}>
+                      <FileSection first testID="inspector-files-artifacts" title={zh() ? "本会话产出" : "Session outputs"} trailing={<InlineCount count={projectArtifacts().length} size="dense" />}>
+                        {fileTree.renderRows(projectArtifacts(), shellStr("inspector.artifactsEmpty"), "inspector-tree-artifact", false)}
+                      </FileSection>
+                    </If>
+                    <FileSection first={projectArtifacts().length === 0} testID="inspector-files-tree-card" title={zh() ? "工作目录文件树" : "Workspace Files"} trailing={fileSectionTrailing()}>
+                      <View style={{ gap: SPACE.smOptical }}>
+                        <If when={Boolean(props.workspacePath)}>
+                          <Text testID="inspector-files-workspace-path" style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontFamily: "monospace", color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                            {props.workspacePath ?? ""}
+                          </Text>
+                        </If>
+                        {fileTree.renderRows(props.workspaceFiles, shellStr("inspector.filesEmpty"), "inspector-tree-file", true)}
+                      </View>
+                    </FileSection>
+                    <InspectorRemoteFilesSection client={props.client} computeHosts={props.computeHosts} projects={props.projects} projectDir={effectiveProjectCwd() || undefined} onOpenGlobalCompute={props.onOpenGlobalCompute} onMentionFile={props.onMentionFile} onOpenRemoteFile={handleOpenRemoteFile} />
+                  </View>
+                </If>
+
+                <If when={currentTab() === "compute"}>
+                  <InspectorComputeTab
+                    hosts={props.computeHosts} jobs={scopedCompute().current} workspacePath={effectiveProjectCwd() || undefined}
+                    sessions={props.sessions} projects={props.projects} unscopedCount={scopedCompute().unscopedCount}
+                    onOpenGlobalCompute={props.onOpenGlobalCompute} onSendJobToAssistant={props.onSendJobToAssistant} onRefresh={props.onRefreshCompute}
+                  />
+                </If>
+
+                <If when={currentTab() === "ledger"}>
+                  <InspectorResearchLedgerTab client={props.client} projectDir={effectiveProjectCwd()} sessionId={props.sessionId} snapshot={ledger.snapshot()} onSnapshotChange={ledger.setSnapshot} onSendPrompt={props.onLaunchSwarm} />
+                </If>
+              </InsetScrollArea>
+            </If>
           </SlidingTabPanel>
         </View>
       </If>

@@ -203,6 +203,51 @@ export class StreamDeltaBatcher {
     }
   }
 
+  /**
+   * Discard pending unflushed delta buffers and cancel their timers without invoking `onFlush`.
+   * Used by instant abort so clicking Stop never triggers synchronous Markdown re-layout.
+   */
+  dropPending(target?: { readonly sessionId: string; readonly messageId?: string }): number {
+    if (this.disposed) return 0;
+
+    if (target) {
+      let dropped = 0;
+      if (target.messageId !== undefined) {
+        const key = makeKey(target.sessionId, target.messageId);
+        const entry = this.pending.get(key);
+        if (entry) {
+          if (entry.timer !== null) clearTimeout(entry.timer);
+          this.pending.delete(key);
+          dropped = 1;
+        }
+        if (this.activeTextKey === key) this.activeTextKey = undefined;
+      } else {
+        const prefix = `${target.sessionId}\u0000`;
+        for (const [key, entry] of [...this.pending.entries()]) {
+          if (!key.startsWith(prefix)) continue;
+          if (entry.timer !== null) clearTimeout(entry.timer);
+          this.pending.delete(key);
+          dropped += 1;
+        }
+        if (this.activeTextKey?.startsWith(prefix)) this.activeTextKey = undefined;
+      }
+      if (this.pending.size === 0) this.windowMs = DEFAULT_MIN_FRAME_MS;
+      return dropped;
+    }
+
+    const dropped = this.pending.size;
+    for (const entry of this.pending.values()) {
+      if (entry.timer !== null) {
+        clearTimeout(entry.timer);
+        entry.timer = null;
+      }
+    }
+    this.pending.clear();
+    this.activeTextKey = undefined;
+    this.windowMs = DEFAULT_MIN_FRAME_MS;
+    return dropped;
+  }
+
   /** Clear all pending timers and prevent any further flushes. */
   dispose(): void {
     if (this.disposed) return;

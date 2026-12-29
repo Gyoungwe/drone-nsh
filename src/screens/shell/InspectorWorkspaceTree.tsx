@@ -4,16 +4,20 @@ import type { WorkspaceEntry } from "../../client/types";
 import { language } from "../../i18n";
 import { formatBytes } from "../../lib/format";
 import {
-  ContextMenu, TreeConnector, TREE_INDENT, TREE_PITCH,
+  ContextMenu,
   ExpandToggleBadge,
   PressableRow,
   Switch,
+  TREE_INDENT,
+  TREE_PITCH,
+  TreeConnector,
   UiIcon,
   type ContextMenuItemSpec,
 } from "../../primitives";
 import { palette, SPACE, TYPOGRAPHY } from "../../theme";
 import { openLocalAttachment } from "../conversation/files";
 import { filterVisibleEntries } from "./hidden-files";
+import { InspectorSectionShell } from "./InspectorSectionShell";
 import { shellStr } from "./strings";
 
 export interface FlattenedTreeRow {
@@ -33,16 +37,13 @@ export interface InspectorFileTreeController {
   readonly showHiddenFiles: () => boolean;
   readonly visibleCount: (entries: readonly WorkspaceEntry[]) => number;
   readonly hiddenCount: (entries: readonly WorkspaceEntry[], expandable?: boolean) => number;
-  readonly renderHiddenToggle: (
-    entries: readonly WorkspaceEntry[],
-    expandable?: boolean,
-  ) => import("nsh").JSX.Element;
+  readonly renderHiddenToggle: (entries: readonly WorkspaceEntry[], expandable?: boolean) => JSX.Element;
   readonly renderRows: (
     entries: readonly WorkspaceEntry[],
     emptyText: string,
     idPrefix: string,
     expandable?: boolean,
-  ) => import("nsh").JSX.Element;
+  ) => JSX.Element;
 }
 
 export function createInspectorFileTree(opts: {
@@ -55,7 +56,6 @@ export function createInspectorFileTree(opts: {
   readonly remoteMode?: boolean;
   readonly idPrefix?: string;
 }): InspectorFileTreeController {
-  // Lazy directory tree expansion cache (auto-cleared on workspacePath switch with monotonic epoch guard)
   const expandedDirs = signal<Record<string, boolean>>({});
   const dirChildren = signal<Record<string, readonly WorkspaceEntry[]>>({});
   const loadingDirs = signal<Record<string, boolean>>({});
@@ -79,8 +79,7 @@ export function createInspectorFileTree(opts: {
     const path = entry.path;
     const isExpanded = Boolean(expandedDirs()[path]);
     expandedDirs.set({ ...expandedDirs(), [path]: !isExpanded });
-    if (isExpanded) return;
-    if (dirChildren()[path] !== undefined || loadingDirs()[path] || !opts.onListSubdir) return;
+    if (isExpanded || dirChildren()[path] !== undefined || loadingDirs()[path] || !opts.onListSubdir) return;
     const cwdSnap = opts.getWorkspacePath();
     const epoch = treeEpoch;
     loadingDirs.set({ ...loadingDirs(), [path]: true });
@@ -90,9 +89,7 @@ export function createInspectorFileTree(opts: {
         if (epoch !== treeEpoch || opts.getWorkspacePath() !== cwdSnap) return;
         dirChildren.set({ ...dirChildren(), [path]: children });
       })
-      .catch(() => {
-        // Leave dirChildren[path] unset so transient failures can retry on next expand.
-      })
+      .catch(() => {})
       .finally(() => {
         if (epoch !== treeEpoch || opts.getWorkspacePath() !== cwdSnap) return;
         const nextLoading = { ...loadingDirs() };
@@ -101,10 +98,7 @@ export function createInspectorFileTree(opts: {
       });
   };
 
-  const flattenTree = (
-    entries: readonly WorkspaceEntry[],
-    expandable: boolean,
-  ): FlattenedTreeResult => {
+  const flattenTree = (entries: readonly WorkspaceEntry[], expandable: boolean): FlattenedTreeResult => {
     const rows: FlattenedTreeRow[] = [];
     const visited = new Set<string>();
     const expandedMap = expandedDirs();
@@ -121,19 +115,8 @@ export function createInspectorFileTree(opts: {
         visited.add(entry.path);
         const isDir = entry.kind === "dir";
         const isExpanded = expandable && isDir && Boolean(expandedMap[entry.path]);
-        rows.push({
-          key: entry.path,
-          entry,
-          depth,
-          expanded: isExpanded,
-          loading: Boolean(loadingMap[entry.path]),
-        });
-        if (isExpanded) {
-          const children = childrenMap[entry.path];
-          if (children && children.length > 0) {
-            walk(children, depth + 1);
-          }
-        }
+        rows.push({ key: entry.path, entry, depth, expanded: isExpanded, loading: Boolean(loadingMap[entry.path]) });
+        if (isExpanded && childrenMap[entry.path]?.length) walk(childrenMap[entry.path]!, depth + 1);
       }
     };
 
@@ -141,17 +124,10 @@ export function createInspectorFileTree(opts: {
     return { rows, hiddenCount };
   };
 
-  const buildEntryMenuGroups = (
-    entry: WorkspaceEntry,
-    expandable: boolean,
-  ): readonly (readonly ContextMenuItemSpec[])[] => {
+  const buildEntryMenuGroups = (entry: WorkspaceEntry, expandable: boolean): readonly (readonly ContextMenuItemSpec[])[] => {
     const primary: ContextMenuItemSpec[] = [];
     if (opts.onMentionFile) {
-      primary.push({
-        id: "mention",
-        label: zh() ? "引用到当前对话" : "Reference in current chat",
-        onSelect: () => opts.onMentionFile?.(entry),
-      });
+      primary.push({ id: "mention", label: zh() ? "引用到当前对话" : "Reference in current chat", onSelect: () => opts.onMentionFile?.(entry) });
     }
     primary.push({
       id: "preview",
@@ -159,51 +135,30 @@ export function createInspectorFileTree(opts: {
         ? (zh() ? "展开 / 收起目录" : "Toggle folder")
         : (zh() ? "在右栏预览" : "Preview in right pane"),
       disabled: entry.kind !== "dir" && !opts.onSelectFile,
-      onSelect: () => {
-        if (entry.kind === "dir" && expandable) toggleDir(entry);
-        else opts.onSelectFile?.(entry);
-      },
+      onSelect: () => { if (entry.kind === "dir" && expandable) toggleDir(entry); else opts.onSelectFile?.(entry); },
     });
     const cwd = opts.getWorkspacePath();
     if (opts.remoteMode) {
       if (entry.kind !== "dir" && opts.onPullFile) {
-        primary.push({
-          id: "pull-local",
-          label: zh() ? "拉取到本地项目目录" : "Pull to local project",
-          onSelect: () => opts.onPullFile?.(entry),
-        });
+        primary.push({ id: "pull-local", label: zh() ? "拉取到本地项目目录" : "Pull to local project", onSelect: () => opts.onPullFile?.(entry) });
       }
-      const secondary: ContextMenuItemSpec[] = [
-        {
+      return [
+        primary,
+        [{
           id: "copy-remote-path",
           label: zh() ? "复制远程路径" : "Copy Remote Path",
-          onSelect: () => {
-            if (opts.onCopyPath) opts.onCopyPath(entry);
-            else copyArtifactPathWithToast(entry.path, "absolute", undefined, zh());
-          },
-        },
+          onSelect: () => { if (opts.onCopyPath) opts.onCopyPath(entry); else copyArtifactPathWithToast(entry.path, "absolute", undefined, zh()); },
+        }],
       ];
-      return [primary, secondary];
     }
     const secondary: ContextMenuItemSpec[] = [
       {
         id: "copy-relative-path",
         label: zh() ? "复制相对路径" : "Copy Relative Path",
-        onSelect: () => {
-          if (opts.onCopyPath) opts.onCopyPath(entry);
-          else copyArtifactPathWithToast(entry.path, "relative", cwd, zh());
-        },
+        onSelect: () => { if (opts.onCopyPath) opts.onCopyPath(entry); else copyArtifactPathWithToast(entry.path, "relative", cwd, zh()); },
       },
-      {
-        id: "copy-absolute-path",
-        label: zh() ? "复制绝对路径" : "Copy Absolute Path",
-        onSelect: () => { copyArtifactPathWithToast(entry.path, "absolute", cwd, zh()); },
-      },
-      {
-        id: "open-system",
-        label: zh() ? "用系统默认应用打开" : "Open in System App",
-        onSelect: () => { void openLocalAttachment(entry.path, { activeCwd: cwd }); },
-      },
+      { id: "copy-absolute-path", label: zh() ? "复制绝对路径" : "Copy Absolute Path", onSelect: () => { copyArtifactPathWithToast(entry.path, "absolute", cwd, zh()); } },
+      { id: "open-system", label: zh() ? "用系统默认应用打开" : "Open in System App", onSelect: () => { void openLocalAttachment(entry.path, { activeCwd: cwd }); } },
     ];
     return [primary, secondary];
   };
@@ -211,35 +166,16 @@ export function createInspectorFileTree(opts: {
   const hiddenCount = (entries: readonly WorkspaceEntry[], expandable = true): number =>
     flattenTree(entries, expandable).hiddenCount;
 
-  const renderHiddenToggle = (
-    entries: readonly WorkspaceEntry[],
-    expandable = true,
-  ) => {
+  const renderHiddenToggle = (entries: readonly WorkspaceEntry[], expandable = true) => {
     const count = () => hiddenCount(entries, expandable);
     const prefix = opts.idPrefix ?? "inspector";
     return (
       <If when={expandable && count() > 0}>
-        <View
-          testID={`${prefix}-hidden-files-inline`}
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: SPACE.xs,
-            flexShrink: 0,
-          }}
-        >
+        <View testID={`${prefix}-hidden-files-inline`} style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs, flexShrink: 0 }}>
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, numberOfLines: 1 }}>
             {shellStr("inspector.hiddenFilesShort")}
           </Text>
-          <Text
-            testID={`${prefix}-hidden-files-count`}
-            style={{
-              fontSize: TYPOGRAPHY.fontSize.dense,
-              fontWeight: "500",
-              color: palette().inkSubtle,
-              fontVariant: [...TYPOGRAPHY.tabularNums],
-            }}
-          >
+          <Text testID={`${prefix}-hidden-files-count`} style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "500", color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
             {`(${count()})`}
           </Text>
           <Switch
@@ -253,23 +189,19 @@ export function createInspectorFileTree(opts: {
     );
   };
 
-  const renderRows = (
-    entries: readonly WorkspaceEntry[],
-    emptyText: string,
-    idPrefix: string,
-    expandable = false,
-  ) => {
+  const renderRows = (entries: readonly WorkspaceEntry[], emptyText: string, idPrefix: string, expandable = false) => {
     const hoverPath = signal("");
     const rows = () => flattenTree(entries, expandable).rows;
     return (
       <View style={{ position: "relative" }}>
-        <TreeConnector testID={`${idPrefix}-branches`} depths={rows().map(r => r.depth)}
-          active={rows().findIndex(r => r.entry.path === selectedPath())}
-          hover={rows().findIndex(r => r.entry.path === hoverPath())} />
+        <TreeConnector
+          testID={`${idPrefix}-branches`}
+          depths={rows().map((r) => r.depth)}
+          active={rows().findIndex((r) => r.entry.path === selectedPath())}
+          hover={rows().findIndex((r) => r.entry.path === hoverPath())}
+        />
         <If when={rows().length === 0}>
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
-            {emptyText}
-          </Text>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>{emptyText}</Text>
         </If>
         <Each of={rows()} key={(row) => row.key}>
           {(row) => (
@@ -282,19 +214,12 @@ export function createInspectorFileTree(opts: {
                   disablePressOffset
                   onMouseEnter={() => hoverPath.set(row().entry.path)}
                   onMouseLeave={() => { if (hoverPath() === row().entry.path) hoverPath.set(""); }}
-                  accessibilityState={
-                    row().entry.kind === "dir" && expandable
-                      ? { expanded: row().expanded }
-                      : undefined
-                  }
+                  accessibilityState={row().entry.kind === "dir" && expandable ? { expanded: row().expanded } : undefined}
                   onPress={() => {
                     const entry = row().entry;
                     selectedPath.set(entry.path);
-                    if (entry.kind === "dir" && expandable) {
-                      toggleDir(entry);
-                    } else {
-                      opts.onSelectFile?.(entry);
-                    }
+                    if (entry.kind === "dir" && expandable) toggleDir(entry);
+                    else opts.onSelectFile?.(entry);
                   }}
                   style={{
                     height: TREE_PITCH,
@@ -306,10 +231,7 @@ export function createInspectorFileTree(opts: {
                     paddingLeft: SPACE.xs,
                     paddingRight: SPACE.mdOptical,
                     paddingVertical: SPACE.xs,
-                    backgroundColor:
-                      row().entry.kind === "dir" && row().expanded
-                        ? palette().surfaceSubtle
-                        : "transparent",
+                    backgroundColor: row().entry.kind === "dir" && row().expanded ? palette().surfaceSubtle : "transparent",
                   }}
                 >
                   <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, minWidth: 0 }}>
@@ -340,8 +262,7 @@ export function createInspectorFileTree(opts: {
                         flex: 1,
                         fontSize: TYPOGRAPHY.fontSize.xs,
                         fontFamily: "monospace",
-                        fontWeight:
-                          row().entry.kind === "dir" ? (row().expanded ? "600" : "500") : "400",
+                        fontWeight: row().entry.kind === "dir" ? (row().expanded ? "600" : "500") : "400",
                         color: palette().ink,
                         numberOfLines: 1,
                         textOverflow: "ellipsis",
@@ -354,13 +275,7 @@ export function createInspectorFileTree(opts: {
                     <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>…</Text>
                   </If>
                   <If when={!row().loading && row().entry.size !== undefined}>
-                    <Text
-                      style={{
-                        fontSize: TYPOGRAPHY.fontSize.dense,
-                        color: palette().inkSubtle,
-                        fontVariant: [...TYPOGRAPHY.tabularNums],
-                      }}
-                    >
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                       {formatBytes(row().entry.size)}
                     </Text>
                   </If>
@@ -382,14 +297,25 @@ export function createInspectorFileTree(opts: {
   };
 }
 
-export function FileSection(props: { first?: boolean; testID: string; title: string; trailing: JSX.Element; children?: JSX.Element }) {
+export function FileSection(props: {
+  first?: boolean;
+  testID: string;
+  title: string;
+  trailing: JSX.Element;
+  maxListHeight?: number;
+  scrollTestID?: string;
+  children?: JSX.Element;
+}) {
   return (
-    <View testID={props.testID} style={{ borderTopWidth: props.first ? 0 : 1, borderTopColor: palette().border, paddingTop: props.first ? SPACE.xxs : SPACE.mdOptical, gap: SPACE.smOptical }}>
-      <View testID={`${props.testID}-header`} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
-        <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted, fontWeight: "600", numberOfLines: 1, textOverflow: "ellipsis" }}>{props.title}</Text>
-        {props.trailing}
-      </View>
+    <InspectorSectionShell
+      first={props.first}
+      testID={props.testID}
+      title={props.title}
+      trailing={props.trailing}
+      maxListHeight={props.maxListHeight}
+      scrollTestID={props.scrollTestID}
+    >
       {props.children}
-    </View>
+    </InspectorSectionShell>
   );
 }

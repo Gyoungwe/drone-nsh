@@ -2,7 +2,6 @@ import { computed, View, type JSX } from "nsh";
 import { DockArea, type DockAreaLayout, type DockPanelOptions, type DockTab } from "nsh/base";
 import { t } from "../../i18n";
 import { HorizonStreamBar } from "../../motion";
-import { MemorySources } from "../conversation/Sources";
 import { dockAreaOutsideDropProps, type DockPanelOutsideDropEvent } from "./dock-outside-drop";
 import { DockDragPreview } from "./DockDragPreview";
 import { DOCK_PANEL_OPTIONS, type DockPanelId } from "./DockLayoutManager";
@@ -158,9 +157,6 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
             style={{ flex: 1, minHeight: 0, overflow: "hidden" }}
           >
             {props.renderInspector(true)}
-            <If when={iRoute === "conversation" && !props.previewArtifact && !props.hasCustomInspector}>
-              <MemorySources session={props.activeSessionId} />
-            </If>
           </View>
         </DockPanelFrame>
       );

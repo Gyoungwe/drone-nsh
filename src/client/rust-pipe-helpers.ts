@@ -9,12 +9,23 @@ import type { PipeTransport } from "./types";
 export const MAX_LINE_BYTES = MAX_FRAME_BYTES;
 export const MAX_STDIN_BYTES = 1024 * 1024;
 export const MAX_PIPE_COALESCE_BATCH = 32;
+export const ABORT_INVOKE_TIMEOUT_MS = 5_000;
+const PRIORITY_CONTROL_METHODS = new Set(["sessions.abort", "ops.approveAction"]);
 const encoder = new TextEncoder();
+
+export function isPriorityControlMethod(method: string): boolean {
+  return PRIORITY_CONTROL_METHODS.has(method);
+}
 
 export interface NativeHostPipe {
   nextBatch(): Promise<string[]>;
   write(line: string): void;
+  writePriority?(line: string): void;
   dispose(): void;
+}
+
+export interface PriorityPipeTransport extends PipeTransport {
+  writePriority?(text: string): void;
 }
 
 export interface BatchCapableLineHandler {
@@ -22,7 +33,7 @@ export interface BatchCapableLineHandler {
   onBatch?: (lines: readonly string[]) => void;
 }
 
-export function createHostPipeTransport(child: NativeHostPipe): PipeTransport {
+export function createHostPipeTransport(child: NativeHostPipe): PriorityPipeTransport {
   let closed = false;
   let listening = false;
   let exited = false;
@@ -66,6 +77,10 @@ export function createHostPipeTransport(child: NativeHostPipe): PipeTransport {
     write(text) {
       child.write(text);
     },
+    writePriority(text) {
+      if (typeof child.writePriority === "function") child.writePriority(text);
+      else child.write(text);
+    },
     close() {
       if (closed) return;
       closed = true;
@@ -88,6 +103,14 @@ export function sendFrame(pipe: PipeTransport, frame: ClientToHostFrame) {
   const line = JSON.stringify(frame) + "\n";
   if (exceedsBytes(line, MAX_STDIN_BYTES)) {
     throw new Error("Pipe request exceeds 1 MiB");
+  }
+  if (
+    frame.type === "invoke" &&
+    isPriorityControlMethod(frame.method) &&
+    typeof (pipe as PriorityPipeTransport).writePriority === "function"
+  ) {
+    (pipe as PriorityPipeTransport).writePriority!(line);
+    return;
   }
   pipe.write(line);
 }
@@ -209,7 +232,10 @@ export async function renderPdfPagesAsync(
 }
 
 export function resolveInvokeTimeoutMs(method: string, configured?: number): number {
-  if (configured !== undefined) return configured;
+  if (configured !== undefined) {
+    return method === "sessions.abort" ? Math.min(configured, ABORT_INVOKE_TIMEOUT_MS) : configured;
+  }
+  if (method === "sessions.abort") return ABORT_INVOKE_TIMEOUT_MS;
   if (/^slides\.(?:installRuntime|upgradeRuntime)$/.test(method)) return 480_000;
   if (/^settings\.localEmbed(?:Install|Update)$/.test(method)) return 480_000;
   if (/^updates\.applyHotUpdate$/.test(method)) return 200000;

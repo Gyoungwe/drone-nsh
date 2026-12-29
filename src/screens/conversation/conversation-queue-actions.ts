@@ -11,6 +11,12 @@ import { isOptimisticSessionId } from "../../app/optimistic-session";
 import { formatMentionsForPrompt } from "../../app/use-global-asset-index";
 import type { ChatMessage } from "../../client";
 import { actionError } from "../../i18n/feedback";
+import {
+  getSessionStoppingState,
+  recordAbortedMessageId,
+  scheduleOncePerFrame,
+  setSessionStoppingState,
+} from "./abort-suppression";
 import type { ConversationState } from "./conversation-state";
 import type { TurnActions } from "./conversation-turn-actions";
 import type { ConversationScreenProps } from "./conversation-screen-types";
@@ -18,9 +24,11 @@ import { consumeRestoredDraft } from "./draft-restore";
 import { MAX_PENDING_QUEUE } from "./PendingQueueBar";
 import { ct } from "./strings";
 
+const ABORT_FORCE_ENABLE_MS = 3_000;
+
 /** User actions on a conversation: send or queue, stop, steer / recall the queue, copy, resend, scroll, stress load. */
 export function createQueueActions(props: ConversationScreenProps, state: ConversationState, turn: TurnActions) {
-  const { messages, contextUsage, running, streamingMessageId, activeStage, draft, mentions, pendingQueue, queueLimitNotice, errorMessage, attachments, awayFromBottom, failedPrompt, copiedMessageId, stressBadge, visibleMessages, rt, resolveFallbackContextWindow, normalizeUsage, notifyMetrics } = state;
+  const { messages, contextUsage, running, stopping, streamingMessageId, activeStage, draft, mentions, pendingQueue, queueLimitNotice, errorMessage, attachments, awayFromBottom, failedPrompt, copiedMessageId, stressBadge, visibleMessages, rt, resolveFallbackContextWindow, normalizeUsage, notifyMetrics } = state;
   const { dispatchPrompt } = turn;
 
   effect(() => {
@@ -93,7 +101,7 @@ export function createQueueActions(props: ConversationScreenProps, state: Conver
   };
 
   const handleSendOrQueue = () => {
-    if (isOptimisticSessionId(props.sessionId)) return;
+    if (isOptimisticSessionId(props.sessionId) || stopping()) return;
     const rawText = draft().trim();
     const currentMentions = mentions();
     const currentAttachments = attachments();
@@ -130,41 +138,120 @@ export function createQueueActions(props: ConversationScreenProps, state: Conver
     void dispatchPrompt(text, currentAttachments, refs);
   };
 
-  const handleAbort = async () => {
-    const targetSessionId = props.sessionId;
-    if (isOptimisticSessionId(targetSessionId)) return;
-    const targetClient = props.client;
-    rt.suppressAutoDequeue = true;
-    rt.streamTerminated = true;
-    rt.terminatedMessageId = streamingMessageId();
-    rt.pendingConnectStage = false;
-    rt.lastSentPrompt = null;
-    rt.turnGen += 1;
-    rt.activeBatcher?.flushNow();
+  const finalizeAbortLocal = (targetSessionId: string) => {
+    rt.clearAbortTimers();
     batch(() => {
       running.set(false);
+      stopping.set(false);
       streamingMessageId.set(null);
       activeStage.set(null);
       failedPrompt.set(null);
     });
+    setSessionStoppingState(targetSessionId, null);
+  };
+
+  const handleAbort = async () => {
+    const targetSessionId = props.sessionId;
+    if (isOptimisticSessionId(targetSessionId)) return;
+    const targetClient = props.client;
+
+    if (stopping()) {
+      const stopState = getSessionStoppingState(targetSessionId);
+      if (!stopState?.timedOut) return;
+      rt.abortGeneration += 1;
+      rt.suppressUntilNextPrompt = true;
+      rt.streamTerminated = true;
+      rt.suppressAutoDequeue = true;
+      recordAbortedMessageId(rt, streamingMessageId() ?? rt.terminatedMessageId);
+      rt.activeBatcher?.dropPending();
+      finalizeAbortLocal(targetSessionId);
+      void targetClient.sessions.abort(targetSessionId).catch(() => {});
+      return;
+    }
+
+    // Synchronous click path (<2ms): drop pending chunks without flushNow() to avoid double Markdown layout.
+    const abortGen = ++rt.abortGeneration;
+    rt.suppressAutoDequeue = true;
+    rt.streamTerminated = true;
+    rt.suppressUntilNextPrompt = true;
+    rt.terminatedMessageId = streamingMessageId();
+    recordAbortedMessageId(rt, rt.terminatedMessageId);
+    rt.pendingConnectStage = false;
+    rt.lastSentPrompt = null;
+    rt.turnGen += 1;
+    rt.clearAbortTimers();
+    rt.activeBatcher?.dropPending();
+    batch(() => {
+      stopping.set(true);
+      failedPrompt.set(null);
+    });
+    setSessionStoppingState(targetSessionId, { stopping: true, timedOut: false });
+
+    rt.abortForceTimer = setTimeout(() => {
+      rt.abortForceTimer = null;
+      if (
+        props.sessionId !== targetSessionId ||
+        props.client !== targetClient ||
+        rt.abortGeneration !== abortGen ||
+        !stopping()
+      ) {
+        return;
+      }
+      setSessionStoppingState(targetSessionId, { stopping: true, timedOut: true });
+    }, ABORT_FORCE_ENABLE_MS);
+
     try {
       await targetClient.sessions.abort(targetSessionId);
-      if (props.sessionId === targetSessionId && props.client === targetClient) {
-        void targetClient.sessions
-          .contextUsage(targetSessionId)
-          .then((u) => {
-            if (props.sessionId === targetSessionId && props.client === targetClient) {
-              const normalized = normalizeUsage(u);
-              contextUsage.set(normalized);
-              props.onContextUsageChange?.(normalized);
-            }
-          })
-          .catch(() => {});
+      if (
+        props.sessionId !== targetSessionId ||
+        props.client !== targetClient ||
+        rt.abortGeneration !== abortGen ||
+        !rt.suppressUntilNextPrompt
+      ) {
+        return;
       }
+      rt.cancelAbortSettle?.();
+      rt.cancelAbortSettle = scheduleOncePerFrame(() => {
+        if (
+          props.sessionId !== targetSessionId ||
+          props.client !== targetClient ||
+          rt.abortGeneration !== abortGen ||
+          !rt.suppressUntilNextPrompt
+        ) {
+          return;
+        }
+        finalizeAbortLocal(targetSessionId);
+      });
+      void targetClient.sessions
+        .contextUsage(targetSessionId)
+        .then((u) => {
+          if (props.sessionId === targetSessionId && props.client === targetClient) {
+            const normalized = normalizeUsage(u);
+            contextUsage.set(normalized);
+            props.onContextUsageChange?.(normalized);
+          }
+        })
+        .catch(() => {});
     } catch (err) {
-      if (props.sessionId === targetSessionId && props.client === targetClient) {
-        errorMessage.set(actionError(err, "未能停止当前任务，请重试。", "Could not stop this task. Try again."));
+      if (
+        props.sessionId !== targetSessionId ||
+        props.client !== targetClient ||
+        rt.abortGeneration !== abortGen
+      ) {
+        return;
       }
+      if (rt.abortForceTimer !== null) {
+        clearTimeout(rt.abortForceTimer);
+        rt.abortForceTimer = null;
+      }
+      setSessionStoppingState(targetSessionId, { stopping: true, timedOut: true });
+      errorMessage.set(
+        actionError(
+          err,
+          "未能确认停止，请再次点击强制重置。",
+          "Could not confirm stop. Click again to force reset.",
+        ),
+      );
     }
   };
 
@@ -181,12 +268,16 @@ export function createQueueActions(props: ConversationScreenProps, state: Conver
     });
 
     if (running()) {
+      rt.abortGeneration += 1;
       rt.suppressAutoDequeue = true;
       rt.streamTerminated = true;
+      rt.suppressUntilNextPrompt = true;
       rt.terminatedMessageId = streamingMessageId();
+      recordAbortedMessageId(rt, rt.terminatedMessageId);
       rt.pendingConnectStage = false;
       rt.turnGen += 1;
-      rt.activeBatcher?.flushNow();
+      rt.clearAbortTimers();
+      rt.activeBatcher?.dropPending();
       try {
         await targetClient.sessions.abort(targetSessionId);
       } catch {
@@ -195,9 +286,11 @@ export function createQueueActions(props: ConversationScreenProps, state: Conver
       if (props.sessionId !== targetSessionId || props.client !== targetClient) return;
       batch(() => {
         running.set(false);
+        stopping.set(false);
         streamingMessageId.set(null);
         activeStage.set(null);
       });
+      setSessionStoppingState(targetSessionId, null);
     }
 
     if (props.sessionId !== targetSessionId || props.client !== targetClient) return;

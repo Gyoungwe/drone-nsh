@@ -1,12 +1,16 @@
 import { describe, expect, test } from "nsh/test";
 import { RustPipeDriver } from "./rust-pipe-driver";
 import {
+  ABORT_INVOKE_TIMEOUT_MS,
   createHostPipeTransport,
+  isPriorityControlMethod,
   renderPdfPagesAsync,
   resolveInvokeTimeoutMs,
+  sendFrame,
   setPdfNativeForTest,
   type NativeHostPipe,
   type PdfNativeRenderer,
+  type PriorityPipeTransport,
 } from "./rust-pipe-helpers";
 import type { PipeTransport } from "./types";
 
@@ -218,6 +222,78 @@ describe("createHostPipeTransport (async HostPipe)", () => {
   test("resolveInvokeTimeoutMs allocates 480_000ms for settings.localEmbedInstall and settings.localEmbedUpdate", () => {
     expect(resolveInvokeTimeoutMs("settings.localEmbedInstall")).toBe(480_000);
     expect(resolveInvokeTimeoutMs("settings.localEmbedUpdate")).toBe(480_000);
+  });
+
+  test("sessions.abort uses 5_000ms short timeout and routes control frames via writePriority", async () => {
+    expect(ABORT_INVOKE_TIMEOUT_MS).toBe(5_000);
+    expect(resolveInvokeTimeoutMs("sessions.abort")).toBe(5_000);
+    expect(resolveInvokeTimeoutMs("sessions.abort", 30_000)).toBe(5_000);
+    expect(resolveInvokeTimeoutMs("sessions.abort", 120)).toBe(120);
+    expect(isPriorityControlMethod("sessions.abort")).toBe(true);
+    expect(isPriorityControlMethod("ops.approveAction")).toBe(true);
+    expect(isPriorityControlMethod("sessions.send")).toBe(false);
+
+    const normalWrites: string[] = [];
+    const priorityWrites: string[] = [];
+    const transport = createHostPipeTransport({
+      nextBatch: () => Promise.resolve([]),
+      write: (line) => { normalWrites.push(line); },
+      writePriority: (line) => { priorityWrites.push(line); },
+      dispose: () => {},
+    });
+
+    sendFrame(transport, { type: "invoke", id: "1", method: "sessions.send", args: ["s1", "hi"] });
+    sendFrame(transport, { type: "invoke", id: "2", method: "sessions.abort", args: ["s1"] });
+    sendFrame(transport, { type: "invoke", id: "3", method: "ops.approveAction", args: ["req-1", "once"] });
+
+    expect(normalWrites.length).toBe(1);
+    expect(priorityWrites.length).toBe(2);
+    expect(JSON.parse(priorityWrites[0]!).method).toBe("sessions.abort");
+    expect(JSON.parse(priorityWrites[1]!).method).toBe("ops.approveAction");
+    transport.close();
+
+    // Also verify RustPipeDriver routes sessions.abort & ops.approveAction to writePriority on PriorityPipeTransport.
+    let pushLine: ((line: string) => void) | undefined;
+    const driverNormal: string[] = [];
+    const driverPriority: string[] = [];
+    const pipeFactory = (): PriorityPipeTransport => ({
+      listen(onLine) { pushLine = onLine; },
+      write(raw) {
+        driverNormal.push(raw);
+        const frame = JSON.parse(raw) as { type: string; id?: string };
+        if (frame.type === "hello") {
+          queueMicrotask(() => pushLine?.(JSON.stringify({ type: "welcome", protocolVersion: 1, currentSeq: 0, hostPid: 91 })));
+        } else if (frame.type === "invoke" && frame.id) {
+          queueMicrotask(() => pushLine?.(JSON.stringify({ type: "result", id: frame.id, ok: true, data: {} })));
+        }
+      },
+      writePriority(raw) {
+        driverPriority.push(raw);
+        const frame = JSON.parse(raw) as { id?: string };
+        if (frame.id) {
+          queueMicrotask(() => pushLine?.(JSON.stringify({ type: "result", id: frame.id, ok: true, data: undefined })));
+        }
+      },
+      close() {},
+    });
+
+    const driver = new RustPipeDriver({ kind: "rust-pipe", pipeFactory });
+    await driver.connect();
+    try {
+      await driver.sessions.abort("sess-urgent");
+      await driver.ops.approveAction("perm-1", "once");
+      await driver.sessions.list();
+      expect(driverPriority.map((l) => JSON.parse(l).method)).toEqual([
+        "sessions.abort",
+        "ops.approveAction",
+      ]);
+      expect(driverNormal.map((l) => JSON.parse(l).method ?? JSON.parse(l).type)).toEqual([
+        "hello",
+        "sessions.list",
+      ]);
+    } finally {
+      driver.disconnect();
+    }
   });
 
   test("RustPipeDriver passes 3-arg authorizeProvider, respondAuthPrompt, cancelAuthorize and propagates host errors", async () => {

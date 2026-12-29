@@ -8,18 +8,12 @@ import { formatClock } from "../../text";
 import { type InsectId, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { AssistantMarkdown } from "./AssistantMarkdown";
 import { ComputerUseGuidanceBanner } from "./ComputerUseGuidanceBanner";
-import { extractComputerUseBannerAction, parseComputerUseBanner } from "./computer-use-banner-parser";
-import type { ComputerUseBannerAction } from "./computer-use-banner-parser";
+import { extractComputerUseBannerAction, parseComputerUseBanner, type ComputerUseBannerAction } from "./computer-use-banner-parser";
 import { MessageAuthorHeader } from "./MessageAuthorHeader";
 import type { KnownFilePathContext } from "./bare-filename-resolver";
 import { parseUserMessageAttachments } from "./attachment-format";
 import { MessageCommentRefsStrip } from "./CommentRefChip";
-import {
-  DeliveryArtifactCard,
-  type DeliveryArtifactItem,
-  type DeliveryOpenMode,
-  extractDeliveryArtifacts,
-} from "./DeliveryArtifactCard";
+import { DeliveryArtifactCard, type DeliveryArtifactItem, type DeliveryOpenMode, extractDeliveryArtifacts } from "./DeliveryArtifactCard";
 import { openLocalAttachment } from "./files";
 import { SentMessageAttachments } from "./SentMessageAttachments";
 import type { InlineEntityRef } from "./InlineEntityChips";
@@ -39,24 +33,18 @@ export interface MessageRowProps {
   readonly session?: string;
   readonly client?: DroneClient;
   readonly cwd?: string;
-  /** Reactive getter for recycled `<List>` cells. */
   readonly message: () => ChatMessage;
-  /** Currently streaming assistant message id, if any. */
   readonly streamingMessageId?: () => string | null;
-  /** Recently copied message id for brief confirmation feedback. */
   readonly copiedMessageId?: () => string | null;
-  /** Aggregated turn-level deliverables projected onto the turn tail message (stream mode). */
   readonly turnDeliverables?: readonly DeliveryArtifactItem[];
-  /** True when this message is the selected tail of its user turn. */
   readonly isTurnTail?: boolean;
-  /** True only for the single latest visible assistant message in the session (gates 3s `done` live-eye smile). */
   readonly isLatestAssistant?: boolean;
+  readonly isLastVisible?: boolean;
+  readonly turnTimerKey?: string;
   readonly knownFileContext?: KnownFilePathContext;
   readonly onCopy?: (message: ChatMessage) => void;
   readonly onResend?: (message: ChatMessage) => void;
-  /** Fork a new branch from this assistant message. */
   readonly onForkMessage?: (message: ChatMessage) => void;
-  /** Open the coplanar sub-bot child session view for a handoff card. */
   readonly defaultBot?: InsectId;
   readonly onOpenSubagent?: (handoff: SubagentHandoffSnapshot) => void;
   readonly onOpenLink?: (url: string) => void;
@@ -66,14 +54,10 @@ export interface MessageRowProps {
 
 /**
  * Recycled-cell-safe message row for `<List>`:
- * - User: quiet paper-ink bubble (`RADIUS.overlay` = 10px) with Copy & Resend actions.
- * - Pure sub-bot receipt: borderless 1-line Orca-style `SubBotReceiptRow` (skips empty TextView & footer).
- * - Assistant: editorial typography with header, process bar, `AssistantMarkdown` (`MarkdownBody` wide tables),
- *   deliverables, optional sub-bot receipt row, and quiet 1-line `MessageFooterActions`.
- * - System: quiet hairline metadata notice.
+ * user bubble, pure sub-bot receipt strip, or assistant editorial row with
+ * single-track frameless process rail and content-gated `AssistantMarkdown`.
  */
 export function MessageRow(props: MessageRowProps) {
-  // Per-message manual expand/collapse state (safe across recycled <List> cells)
   const processManualMap = signal<Record<string, boolean>>({});
   const receiptExpandedMap = signal<Record<string, boolean>>({});
 
@@ -97,19 +81,17 @@ export function MessageRow(props: MessageRowProps) {
   const hasRunningStep = () => processSteps().some((s) => s.status === "running");
   const isProcessRunning = () => hasRunningStep() || (isStreaming() && !hasContent());
   const hasProcessError = () => processSteps().some((s) => s.status === "error");
+  const showBottomDivider = () => !isStreaming() && !props.isLastVisible;
 
   const handoff = () => m().subagentHandoff ?? null;
   const completedHandoff = () => {
     const h = handoff();
-    if (!h || h.status === "running" || h.status === "blocked") return null;
-    return h;
+    return !h || h.status === "running" || h.status === "blocked" ? null : h;
   };
   const pureReceipt = () => isPureReceiptRow(m()) && completedHandoff() !== null && !isStreaming();
   const deliverables = (): readonly DeliveryArtifactItem[] => {
     if (!isAssistant()) return [];
-    if (props.turnDeliverables !== undefined) {
-      return props.isTurnTail ? props.turnDeliverables : [];
-    }
+    if (props.turnDeliverables !== undefined) return props.isTurnTail ? props.turnDeliverables : [];
     return pureReceipt() ? [] : extractDeliveryArtifacts(m(), props.cwd);
   };
   const dedupedDeliverables = () =>
@@ -117,8 +99,7 @@ export function MessageRow(props: MessageRowProps) {
 
   const isProcessOpen = () => {
     const manual = processManualMap()[m().id];
-    if (manual !== undefined) return manual;
-    return hasProcessError() || isProcessRunning();
+    return manual !== undefined ? manual : hasProcessError();
   };
   const handleToggleProcess = (nextOpen: boolean) => {
     processManualMap.set({ ...processManualMap(), [m().id]: nextOpen });
@@ -146,22 +127,15 @@ export function MessageRow(props: MessageRowProps) {
   };
 
   const openPath = (path: string, name: string) => {
-    if (props.onOpenAttachment) {
-      props.onOpenAttachment({ path, name });
-    } else {
-      void openLocalAttachment(path);
-    }
+    if (props.onOpenAttachment) props.onOpenAttachment({ path, name });
+    else void openLocalAttachment(path);
   };
 
   const handleOpenInlineEntity = (entity: InlineEntityRef, resolvedPath?: string) => {
     const targetPath = resolvedPath || entity.target;
-    if (props.onOpenAttachment) {
-      props.onOpenAttachment({ path: targetPath, name: entity.label });
-    } else if (props.onOpenLink) {
-      props.onOpenLink(targetPath);
-    } else {
-      void openLocalAttachment(targetPath);
-    }
+    if (props.onOpenAttachment) props.onOpenAttachment({ path: targetPath, name: entity.label });
+    else if (props.onOpenLink) props.onOpenLink(targetPath);
+    else void openLocalAttachment(targetPath);
   };
 
   const handleOpenDeliverable = (artifact: DeliveryArtifactItem, _mode: DeliveryOpenMode) => {
@@ -169,12 +143,9 @@ export function MessageRow(props: MessageRowProps) {
   };
 
   return (
-    <View
-      testID={`msg-row-${m().id}`}
-      style={{ width: "100%", paddingVertical: pureReceipt() ? 2 : 10 }}
-    >
+    <View testID={`msg-row-${m().id}`} style={{ width: "100%", paddingVertical: pureReceipt() ? SPACE.xxs : SPACE.mdOptical }}>
       <If when={isUser()}>
-        <View style={{ alignItems: "flex-end", gap: 6 }}>
+        <View style={{ alignItems: "flex-end", gap: SPACE.smOptical }}>
           <View
             style={{
               maxWidth: "84%",
@@ -187,18 +158,14 @@ export function MessageRow(props: MessageRowProps) {
               gap: SPACE.smOptical,
             }}
           >
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-              <Text style={{ fontSize: 11, fontWeight: "600", color: palette().inkMuted }}>
-                {ct("conv.you")}
-              </Text>
-              <Text style={{ fontSize: 11, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.mdOptical }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().inkMuted }}>{ct("conv.you")}</Text>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                 {formatClock(m().createdAt)}
               </Text>
             </View>
             <If when={userParsed().text.length > 0}>
-              <Text style={{ fontSize: TYPOGRAPHY.fontSize.md, lineHeight: 24, color: palette().ink }}>
-                {userParsed().text}
-              </Text>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.md, lineHeight: 24, color: palette().ink }}>{userParsed().text}</Text>
             </If>
             <If when={userParsed().attachments.length > 0}>
               <SentMessageAttachments
@@ -222,7 +189,7 @@ export function MessageRow(props: MessageRowProps) {
               />
             </If>
           </View>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
             <CopyActionButton
               testID={`msg-copy-${m().id}`}
               copiedTestID={`msg-copied-${m().id}`}
@@ -243,9 +210,8 @@ export function MessageRow(props: MessageRowProps) {
         </View>
       </If>
 
-      {/* Pure sub-bot receipt row: ultra-minimal borderless strip, no empty TextView or assistant footer */}
       <If when={isAssistant() && pureReceipt()}>
-        <View style={{ width: "100%", gap: 6 }}>
+        <View style={{ width: "100%", gap: SPACE.smOptical }}>
           <SubBotReceiptRow
             messageId={m().id}
             handoff={completedHandoff()!}
@@ -266,15 +232,14 @@ export function MessageRow(props: MessageRowProps) {
         </View>
       </If>
 
-      {/* Standard assistant message row */}
       <If when={isAssistant() && !pureReceipt()}>
         <View
+          testID={`msg-assistant-body-${m().id}`}
           style={{
             width: "100%",
-            gap: 8,
-            paddingBottom: 10,
-            borderBottomWidth: 1,
-            borderBottomColor: palette().border,
+            gap: SPACE.sm,
+            paddingBottom: showBottomDivider() ? SPACE.mdOptical : SPACE.xs,
+            ...(showBottomDivider() ? { borderBottomWidth: 1, borderBottomColor: palette().border } : {}),
           }}
         >
           <If when={hasContent() || !handoff()}>
@@ -303,27 +268,27 @@ export function MessageRow(props: MessageRowProps) {
               open={isProcessOpen()}
               onToggle={handleToggleProcess}
               contextRecall={m().contextRecall}
+              turnTimerKey={props.turnTimerKey}
             />
           </If>
 
           <If when={!hasProcessSteps() && Boolean(m().stage)}>
-            <StageProgressCard
-              compact={true}
-              stage={m().stage ?? { phase: "done", label: "" }}
-            />
+            <StageProgressCard compact={true} stage={m().stage ?? { phase: "done", label: "" }} />
           </If>
 
-          <If when={hasContent() || isStreaming()}>
-            <AssistantMarkdown
-              markdown={parsedContent().cleanedText}
-              streaming={isStreaming()}
-              client={props.client}
-              cwd={props.cwd}
-              knownFileContext={props.knownFileContext}
-              onOpenEntity={handleOpenInlineEntity}
-              onOpenFile={(path) => openPath(path, path.split(/[\\/]/).pop() || path)}
-              onOpenLink={props.onOpenLink}
-            />
+          <If when={hasContent()}>
+            <View testID={`msg-markdown-${m().id}`} style={{ minWidth: 0, alignSelf: "stretch", paddingTop: hasProcessSteps() ? SPACE.xs : SPACE.none }}>
+              <AssistantMarkdown
+                markdown={parsedContent().cleanedText}
+                streaming={isStreaming()}
+                client={props.client}
+                cwd={props.cwd}
+                knownFileContext={props.knownFileContext}
+                onOpenEntity={handleOpenInlineEntity}
+                onOpenFile={(path) => openPath(path, path.split(/[\\/]/).pop() || path)}
+                onOpenLink={props.onOpenLink}
+              />
+            </View>
           </If>
 
           <If when={computerUseAction() !== null}>
@@ -378,7 +343,7 @@ export function MessageRow(props: MessageRowProps) {
       </If>
 
       <If when={!isUser() && !isAssistant()}>
-        <View style={{ alignItems: "center", paddingVertical: 4 }}>
+        <View style={{ alignItems: "center", paddingVertical: SPACE.xs }}>
           <MetaTag>{m().content}</MetaTag>
         </View>
       </If>

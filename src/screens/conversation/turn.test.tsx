@@ -159,8 +159,8 @@ test("本轮记忆可由右栏打开原文",async()=>{
   await app.press("id:review-later");
  await app.waitFor("id:turn-memory");
  await app.wait(80);
- expect(app.texts().join("|")).toContain("本轮记忆 · 1 条");
- expect(app.texts()).toContain("知识库 · 1 篇");
+ expect(app.texts("id:turn-sources-header-memory-header").join("")).toBe("本轮记忆1");
+ expect(app.texts("id:turn-sources-header-knowledge-header").join("")).toBe("本轮知识库1");
  await app.press("id:turn-memory >> text:scVI 跨组织整合标准参数");
  await app.waitFor("id:source-original");
  await app.press("← 返回本轮来源");
@@ -323,7 +323,7 @@ test("#6 路由摘要可读性：无来源时隐藏 0 条来源，jev 步骤展�
   );
 });
 
-test("#7 过程框在工具已结束但仍 streaming 无正文空档保持展开且显示执行中，正文开始后自动收起，手动切换不被覆盖", async () => {
+test("#7 单轨过程导轨在流式空档默认紧凑收起（无悬空光标与冗余执行中），手动展开不被覆盖", async () => {
   const app = await open("../../../tests/harnesses/screens/conversation/__process_fold_harness__.tsx", {
     width: 720,
     height: 760,
@@ -332,33 +332,39 @@ test("#7 过程框在工具已结束但仍 streaming 无正文空档保持展开
   await app.waitFor("id:msg-process-bar-msg-gap");
 
   // 1. Gap state: all steps are done, content is empty, streamingMessageId === "msg-gap"
-  // Process box MUST stay open, show 执行中 (never 已完成), show human-readable route summary, and hide 0 条来源
-  expect(app.shows("id:msg-process-steps-msg-gap")).toBe(true);
+  // Process rail defaults collapsed (compact State 1), mounts HorizonStreamBar, hides empty AssistantMarkdown, and omits redundant 执行中
+  expect(app.shows("id:msg-process-steps-msg-gap")).toBe(false);
+  expect(app.shows("id:msg-process-stream-bar-msg-gap")).toBe(true);
+  expect(app.shows("id:msg-markdown-msg-gap")).toBe(false);
   const gapTexts = app.texts().join("\n");
-  expect(gapTexts).toContain("执行中");
+  expect(gapTexts).not.toContain("执行中");
   expect(gapTexts).toContain("正在组织回复…");
-  expect(gapTexts).toContain("命中「计算」域（Laya 快脑 · 58ms）· 已按需解锁计算工具");
   expect(gapTexts).toContain("能力域 · 计算");
   expect(gapTexts).not.toContain("0 条来源");
   // Message 2 has real handoff -> shows visual RouteInsectTrail with full a11y label "主助手 → 文献助手"
   expect(app.accessibility("id:process-route-title-msg-handoff")?.label).toBe("主助手 → 文献助手");
 
-  // 2. Content starts streaming -> auto-collapses process box
+  // 2. User manually expands in gap state -> reveals human-readable route summary
+  await app.press("id:msg-process-fold-msg-gap >> text:能力域 · 计算");
+  await app.waitFor("id:msg-process-steps-msg-gap");
+  expect(app.texts().join("\n")).toContain("命中「计算」域（Laya 快脑 · 58ms）· 已按需解锁计算工具");
+
+  // 3. Content starts streaming & stream finishes -> MUST NOT overwrite manual expand
   await app.press("id:btn-start-content");
   await app.wait(40);
-  expect(app.shows("id:msg-process-steps-msg-gap")).toBe(false);
-
-  // 3. User manually expands -> finishing stream MUST NOT overwrite manual expand
-  await app.press("id:msg-process-fold-msg-gap >> text:能力域 · 计算");
-  await app.wait(40);
+  expect(app.shows("id:msg-markdown-msg-gap")).toBe(true);
   expect(app.shows("id:msg-process-steps-msg-gap")).toBe(true);
 
   await app.press("id:btn-finish-stream");
   await app.wait(40);
   expect(app.shows("id:msg-process-steps-msg-gap")).toBe(true);
+  expect(app.shows("id:msg-process-stream-bar-msg-gap")).toBe(false);
 
-  // 4. Fresh message in gap state: user manually collapses -> content arrival MUST NOT re-open or override
+  // 4. Fresh message in gap state: defaults collapsed, user expands then collapses -> content arrival stays collapsed
   await app.press("id:btn-reset-gap");
+  await app.waitFor("id:msg-process-bar-msg-gap-2");
+  expect(app.shows("id:msg-process-steps-msg-gap-2")).toBe(false);
+  await app.press("id:msg-process-fold-msg-gap-2 >> text:正在组织回复…");
   await app.waitFor("id:msg-process-steps-msg-gap-2");
   await app.press("id:msg-process-fold-msg-gap-2 >> text:正在组织回复…");
   await app.wait(40);

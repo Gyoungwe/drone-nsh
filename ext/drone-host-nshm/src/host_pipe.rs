@@ -5,7 +5,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::pin::Pin;
 use std::process::Child;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, SyncSender};
+use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TryRecvError};
 use std::sync::{Arc, Condvar, Mutex};
 use std::task::{Context, Poll, Waker};
 use std::thread;
@@ -221,11 +221,98 @@ impl Drop for NextBatchFuture {
     }
 }
 
+struct WriteSignal {
+    epoch: u64,
+    closed: bool,
+}
+
+fn validate_write_line(child_alive: bool, line: &str) -> Result<(), String> {
+    if !child_alive
+        || line.len() > MAX_WRITE
+        || !line.ends_with('\n')
+        || line[..line.len() - 1].contains(['\r', '\n'])
+    {
+        return Err("Invalid pipe write".into());
+    }
+    Ok(())
+}
+
+fn notify_writer(signal: &(Mutex<WriteSignal>, Condvar)) {
+    let mut sig = signal.0.lock().unwrap_or_else(|e| e.into_inner());
+    sig.epoch = sig.epoch.wrapping_add(1);
+    signal.1.notify_one();
+}
+
+fn pop_next_write(
+    priority_rx: &Receiver<String>,
+    normal_rx: &Receiver<String>,
+    signal: &(Mutex<WriteSignal>, Condvar),
+) -> Option<String> {
+    loop {
+        let seen_epoch = {
+            let sig = signal.0.lock().unwrap_or_else(|e| e.into_inner());
+            if sig.closed {
+                return None;
+            }
+            sig.epoch
+        };
+
+        // 1. Always drain high-priority control frames first (non-blocking).
+        match priority_rx.try_recv() {
+            Ok(line) => return Some(line),
+            Err(TryRecvError::Empty) | Err(TryRecvError::Disconnected) => {}
+        }
+
+        // 2. Otherwise pop one frame from the normal queue (non-blocking).
+        let normal_disconnected = match normal_rx.try_recv() {
+            Ok(line) => return Some(line),
+            Err(TryRecvError::Empty) => false,
+            Err(TryRecvError::Disconnected) => true,
+        };
+
+        // Re-check priority channel in case a frame arrived concurrently or disconnected.
+        let priority_disconnected = match priority_rx.try_recv() {
+            Ok(line) => return Some(line),
+            Err(TryRecvError::Empty) => false,
+            Err(TryRecvError::Disconnected) => true,
+        };
+
+        let mut sig = signal.0.lock().unwrap_or_else(|e| e.into_inner());
+        if sig.closed {
+            return None;
+        }
+        if sig.epoch != seen_epoch {
+            continue;
+        }
+        if priority_disconnected && normal_disconnected {
+            return None;
+        }
+        sig = signal.1.wait(sig).unwrap_or_else(|e| e.into_inner());
+        drop(sig);
+    }
+}
+
+fn run_writer_loop(
+    priority_rx: Receiver<String>,
+    normal_rx: Receiver<String>,
+    signal: Arc<(Mutex<WriteSignal>, Condvar)>,
+    mut out: impl Write,
+) -> Result<(), ()> {
+    while let Some(line) = pop_next_write(&priority_rx, &normal_rx, &signal) {
+        if out.write_all(line.as_bytes()).is_err() || out.flush().is_err() {
+            return Err(());
+        }
+    }
+    Ok(())
+}
+
 /// A private, bounded stdio connection to one installed Drone host.
 #[class]
 pub struct HostPipe {
     child: Option<Child>,
-    tx: Option<SyncSender<String>>,
+    priority_tx: Option<Sender<String>>,
+    normal_tx: Option<SyncSender<String>>,
+    write_signal: Arc<(Mutex<WriteSignal>, Condvar)>,
     queue: Arc<SharedQueue>,
     used_hot_slot: bool,
     saw_first_line: Arc<AtomicBool>,
@@ -239,32 +326,40 @@ impl HostPipe {
         let guards = spawned.guards;
         let used_hot_slot = spawned.used_hot_slot;
         let saw_first_line = Arc::new(AtomicBool::new(false));
-        let (tx, writes) = mpsc::sync_channel::<String>(QUEUE_CAPACITY);
+        let (priority_tx, priority_rx) = mpsc::channel::<String>();
+        let (normal_tx, normal_rx) = mpsc::sync_channel::<String>(QUEUE_CAPACITY);
+        let write_signal = Arc::new((
+            Mutex::new(WriteSignal {
+                epoch: 0,
+                closed: false,
+            }),
+            Condvar::new(),
+        ));
         let queue = Arc::new(SharedQueue::new());
         let mut pipe = Self {
             child: Some(spawned.child),
-            tx: Some(tx),
+            priority_tx: Some(priority_tx),
+            normal_tx: Some(normal_tx),
+            write_signal: Arc::clone(&write_signal),
             queue: Arc::clone(&queue),
             used_hot_slot,
             saw_first_line: Arc::clone(&saw_first_line),
         };
         let child = pipe.child.as_mut().ok_or("Missing host child")?;
-        let mut stdin = child.stdin.take().ok_or("Missing host stdin")?;
+        let stdin = child.stdin.take().ok_or("Missing host stdin")?;
         let mut reader = BufReader::new(child.stdout.take().ok_or("Missing host stdout")?);
         // Never block the JS thread on either stream. Dropping the pipe disconnects
         // both queues and reaps the child, unblocking outstanding reads and writes.
         let writer_queue = Arc::clone(&queue);
         let writer_saw_first = Arc::clone(&saw_first_line);
+        let writer_signal = Arc::clone(&write_signal);
         thread::Builder::new()
             .spawn(move || {
-                for line in writes {
-                    if stdin.write_all(line.as_bytes()).is_err() {
-                        if used_hot_slot && !writer_saw_first.load(Ordering::Acquire) {
-                            crate::launcher::mark_hot_slot_failed();
-                        }
-                        let _ = writer_queue.push(Err("Host write failed".into()));
-                        break;
+                if run_writer_loop(priority_rx, normal_rx, writer_signal, stdin).is_err() {
+                    if used_hot_slot && !writer_saw_first.load(Ordering::Acquire) {
+                        crate::launcher::mark_hot_slot_failed();
                     }
+                    let _ = writer_queue.push(Err("Host write failed".into()));
                 }
             })
             .map_err(|_| "Cannot start host writer")?;
@@ -299,18 +394,27 @@ impl HostPipe {
 
     /// Queue exactly one newline-terminated NDJSON frame, up to 1 MiB.
     pub fn write(&self, line: String) -> Result<(), String> {
-        let Some(tx) = self.tx.as_ref() else {
+        let Some(tx) = self.normal_tx.as_ref() else {
             return Err("Invalid pipe write".into());
         };
-        if self.child.is_none()
-            || line.len() > MAX_WRITE
-            || !line.ends_with('\n')
-            || line[..line.len() - 1].contains(['\r', '\n'])
-        {
-            return Err("Invalid pipe write".into());
-        }
+        validate_write_line(self.child.is_some(), &line)?;
         tx.try_send(line)
-            .map_err(|_| "Host input busy or closed".into())
+            .map_err(|_| "Host input busy or closed".to_string())?;
+        notify_writer(&self.write_signal);
+        Ok(())
+    }
+
+    /// Queue one high-priority control frame (e.g. `sessions.abort`, `ops.approveAction`)
+    /// that preempts the bounded normal queue and never drops when normal input is full.
+    pub fn write_priority(&self, line: String) -> Result<(), String> {
+        let Some(tx) = self.priority_tx.as_ref() else {
+            return Err("Invalid pipe write".into());
+        };
+        validate_write_line(self.child.is_some(), &line)?;
+        tx.send(line)
+            .map_err(|_| "Host input busy or closed".to_string())?;
+        notify_writer(&self.write_signal);
+        Ok(())
     }
 
     /// Return the next line, or an empty string when no frame is ready. Throws on EOF.
@@ -338,7 +442,17 @@ impl HostPipe {
             crate::launcher::mark_hot_slot_failed();
         }
         self.queue.close();
-        self.tx.take();
+        self.priority_tx.take();
+        self.normal_tx.take();
+        {
+            let mut sig = self
+                .write_signal
+                .0
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            sig.closed = true;
+            self.write_signal.1.notify_all();
+        }
         if let Some(mut child) = child {
             #[cfg(unix)]
             {
@@ -643,10 +757,19 @@ mod tests {
             .process_group(0)
             .spawn()
             .expect("spawn dummy child");
+        let (ptx, pwrites) = mpsc::channel::<String>();
         let (tx, writes) = mpsc::sync_channel::<String>(1);
         let mut pipe = HostPipe {
             child: Some(child),
-            tx: Some(tx),
+            priority_tx: Some(ptx),
+            normal_tx: Some(tx),
+            write_signal: Arc::new((
+                Mutex::new(WriteSignal {
+                    epoch: 0,
+                    closed: false,
+                }),
+                Condvar::new(),
+            )),
             queue: Arc::new(SharedQueue::new()),
             used_hot_slot: true,
             saw_first_line: Arc::new(AtomicBool::new(false)),
@@ -662,6 +785,10 @@ mod tests {
             writes.try_recv().is_err(),
             "close() must drop writer channel immediately without waiting for Drop"
         );
+        assert!(
+            pwrites.try_recv().is_err(),
+            "close() must drop priority writer channel immediately without waiting for Drop"
+        );
 
         // Once a first line was seen, normal close must NOT mark hot slot failed.
         crate::launcher::reset_hot_slot_bypassed_for_test();
@@ -673,16 +800,129 @@ mod tests {
             .process_group(0)
             .spawn()
             .expect("spawn second dummy child");
+        let (ptx2, _pwrites2) = mpsc::channel::<String>();
         let (tx2, _writes2) = mpsc::sync_channel::<String>(1);
         let mut healthy_pipe = HostPipe {
             child: Some(child2),
-            tx: Some(tx2),
+            priority_tx: Some(ptx2),
+            normal_tx: Some(tx2),
+            write_signal: Arc::new((
+                Mutex::new(WriteSignal {
+                    epoch: 0,
+                    closed: false,
+                }),
+                Condvar::new(),
+            )),
             queue: Arc::new(SharedQueue::new()),
             used_hot_slot: true,
             saw_first_line: Arc::new(AtomicBool::new(true)),
         };
         healthy_pipe.close();
         assert!(!crate::launcher::is_hot_slot_bypassed());
+    }
+
+    #[test]
+    fn priority_control_frames_preempt_full_normal_queue_without_drop() {
+        let (priority_tx, priority_rx) = mpsc::channel::<String>();
+        let (normal_tx, normal_rx) = mpsc::sync_channel::<String>(QUEUE_CAPACITY);
+        let signal = Arc::new((
+            Mutex::new(WriteSignal {
+                epoch: 0,
+                closed: false,
+            }),
+            Condvar::new(),
+        ));
+
+        // Saturate the bounded normal queue (128 frames).
+        for i in 0..QUEUE_CAPACITY {
+            normal_tx
+                .try_send(format!("normal-{i}\n"))
+                .expect("normal queue accepts up to QUEUE_CAPACITY");
+            notify_writer(&signal);
+        }
+        assert!(
+            normal_tx.try_send("overflow\n".into()).is_err(),
+            "normal queue must be full at QUEUE_CAPACITY"
+        );
+
+        // Enqueue high-priority control frames while normal queue is saturated.
+        priority_tx
+            .send("priority-abort\n".into())
+            .expect("priority abort must never drop");
+        notify_writer(&signal);
+        priority_tx
+            .send("priority-approve\n".into())
+            .expect("priority approve must never drop");
+        notify_writer(&signal);
+
+        drop(priority_tx);
+        drop(normal_tx);
+
+        let mut out = Vec::<u8>::new();
+        assert!(run_writer_loop(priority_rx, normal_rx, signal, &mut out).is_ok());
+
+        let written = String::from_utf8(out).expect("utf8 output");
+        let lines: Vec<&str> = written.lines().collect();
+        assert_eq!(lines.len(), QUEUE_CAPACITY + 2);
+        assert_eq!(lines[0], "priority-abort");
+        assert_eq!(lines[1], "priority-approve");
+        assert_eq!(lines[2], "normal-0");
+        assert_eq!(lines[QUEUE_CAPACITY + 1], "normal-127");
+    }
+
+    #[test]
+    fn priority_frame_wakes_idle_writer_immediately_and_close_exits_cleanly() {
+        struct ChannelWriter(mpsc::Sender<String>);
+        impl Write for ChannelWriter {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                let s = String::from_utf8_lossy(buf).into_owned();
+                let _ = self.0.send(s);
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let (priority_tx, priority_rx) = mpsc::channel::<String>();
+        let (_normal_tx, normal_rx) = mpsc::sync_channel::<String>(QUEUE_CAPACITY);
+        let signal = Arc::new((
+            Mutex::new(WriteSignal {
+                epoch: 0,
+                closed: false,
+            }),
+            Condvar::new(),
+        ));
+        let (out_tx, out_rx) = mpsc::channel::<String>();
+        let writer_signal = Arc::clone(&signal);
+
+        let writer = thread::spawn(move || {
+            run_writer_loop(priority_rx, normal_rx, writer_signal, ChannelWriter(out_tx))
+        });
+
+        // Give writer thread time to park on Condvar::wait.
+        thread::sleep(Duration::from_millis(5));
+        let sent_at = Instant::now();
+        priority_tx.send("sessions.abort\n".into()).unwrap();
+        notify_writer(&signal);
+
+        let received = out_rx
+            .recv_timeout(Duration::from_millis(100))
+            .expect("priority frame must wake idle writer immediately");
+        let wake_latency = sent_at.elapsed();
+        assert_eq!(received, "sessions.abort\n");
+        assert!(
+            wake_latency < Duration::from_millis(25),
+            "priority wakeup took {wake_latency:?}"
+        );
+
+        // Close must wake and terminate writer even while normal_tx is still alive.
+        {
+            let mut sig = signal.0.lock().unwrap();
+            sig.closed = true;
+            signal.1.notify_all();
+        }
+        assert!(writer.join().expect("writer join").is_ok());
     }
 
     #[test]

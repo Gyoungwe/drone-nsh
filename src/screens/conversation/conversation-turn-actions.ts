@@ -4,6 +4,7 @@ import { buildDefaultCommentSubmitPrompt } from "../../app/artifact-comments-sto
 import { applyHistoryTokenDelta, type ArtifactCommentRef, type ChatMessage } from "../../client";
 import type { ChatInlineImage, DeliveredArtifact } from "../../client/protocol.generated";
 import { actionError } from "../../i18n/feedback";
+import { recordAbortedMessageId } from "./abort-suppression";
 import type { AttachmentChipItem } from "./ConversationComposer";
 import type { ConversationState } from "./conversation-state";
 import type { ConversationScreenProps } from "./conversation-screen-types";
@@ -324,10 +325,10 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
           props.sessionId === targetSessionId &&
           props.client === targetClient &&
           rt.streamTerminated &&
-          rt.terminatedMessageId === null &&
           messageId
         ) {
-          rt.terminatedMessageId = messageId;
+          if (rt.terminatedMessageId === null) rt.terminatedMessageId = messageId;
+          recordAbortedMessageId(rt, messageId);
         }
         return;
       }
