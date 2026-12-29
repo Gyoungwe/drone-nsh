@@ -25,6 +25,9 @@ import type {
   PluginsClearPermissionsInput,
   PluginsClearPermissionsResult,
   PluginsDiscoverLocalAgResult,
+  PluginsExportSidecarDatasetFormat,
+  PluginsExportSidecarDatasetInput,
+  PluginsExportSidecarDatasetResult,
   PluginsGetDetailInput,
   PluginsInstallInput,
   PluginsInstallResult,
@@ -93,7 +96,16 @@ export interface DronePluginsClient {
   readonly sidecarAction: (
     input: PluginsSidecarActionInput,
   ) => Promise<PluginsSidecarActionResult>;
+  readonly exportSidecarDataset?: (
+    input: PluginsExportSidecarDatasetInput,
+  ) => Promise<PluginsExportSidecarDatasetResult>;
 }
+
+export type {
+  PluginsExportSidecarDatasetFormat,
+  PluginsExportSidecarDatasetInput,
+  PluginsExportSidecarDatasetResult,
+};
 
 export type PluginRpcRequest = <T>(method: string, args: unknown[]) => Promise<T>;
 
@@ -128,6 +140,7 @@ export function createPluginsClient(request: PluginRpcRequest): DronePluginsClie
     sidecarStatus: (input) =>
       request("plugins.sidecarStatus", input !== undefined ? [input] : []),
     sidecarAction: (input) => request("plugins.sidecarAction", [input]),
+    exportSidecarDataset: (input) => request("plugins.exportSidecarDataset", [input]),
   };
 }
 

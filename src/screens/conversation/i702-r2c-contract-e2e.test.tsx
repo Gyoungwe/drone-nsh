@@ -1,0 +1,539 @@
+import { describe, expect, open, test } from "nsh/test";
+import type { PermissionRequest, RedundancyAuditItemDto } from "../../client";
+import {
+  extractArchiveEntryName,
+  isBlockedByProtectedAsset,
+  middleTruncateSkillPath,
+  toggleArchivableSelection,
+} from "../settings/redundancy-audit-helpers";
+import {
+  formatPluginSyncReloadStatus,
+  formatProposalApplyReceipt,
+  normalizeProposalLicense,
+} from "./proposal-reload-status";
+import { resolveResourceProposalOptions, validateResourceProposal } from "./resource-proposal-model";
+import { formatReviewError, isBlockingReviewRequest } from "./ReviewDialogs";
+
+const HARNESS = "../../../tests/harnesses/screens/i702-w3b-qa.harness.tsx";
+
+/**
+ * Exact backend payload mirror of `Drone@4b75658aa2e7` `events-bridge-dispatch.ts:mapPermissionRequest`
+ * + `resource-proposal-engine.ts:requestAndApplyProposal` + `resource-proposal-contexts.ts`.
+ * Never fabricates low risk independently — follows backend `resolveResourceProposalRisk` rules verbatim.
+ */
+function buildRealBackendDispatchedProposal(input: {
+  readonly requestId: string;
+  readonly proposalType: "install_missing" | "enable_existing" | "update_upstream" | "dedup_archive";
+  readonly resourceKind: string;
+  readonly targetId: string;
+  readonly title: string;
+  readonly sourceRepo?: string;
+  readonly license?: string;
+  readonly securityBadge?: string;
+  readonly runtimeBadge?: string;
+  readonly metadata?: Readonly<Record<string, string>>;
+  readonly options?: PermissionRequest["options"];
+  readonly risk: "low" | "medium" | "high";
+}): PermissionRequest {
+  return {
+    requestId: input.requestId,
+    sessionId: "sess-r2c-e2e",
+    action: "other",
+    subject: `resource_proposal:${input.targetId}`,
+    risk: input.risk,
+    sessionOnly: true,
+    explicit: true,
+    notes: "当前科研任务需要启用受控科研资源。",
+    scenario: "resource_proposal",
+    allowDenyFeedback: true,
+    options: input.options,
+    resourceProposalContext: {
+      proposalType: input.proposalType,
+      resourceKind: input.resourceKind,
+      targetId: input.targetId,
+      title: input.title,
+      ...(input.sourceRepo !== undefined ? { sourceRepo: input.sourceRepo } : {}),
+      ...(input.license !== undefined ? { license: input.license } : {}),
+      ...(input.securityBadge !== undefined ? { securityBadge: input.securityBadge } : {}),
+      ...(input.runtimeBadge !== undefined ? { runtimeBadge: input.runtimeBadge } : {}),
+      ...(input.metadata ? { metadata: input.metadata } : {}),
+    },
+  };
+}
+
+describe("Item #702 R2-C: Real events-bridge-dispatch P0-1 contract & P1-1 honest reload/redundancy", () => {
+  test("P0-1: real Drone@4b75658aa2e7 dispatched payloads pass all 4 proposal kinds + local_ag with sessionOnly/explicit", () => {
+    const packInstall = buildRealBackendDispatchedProposal({
+      requestId: "r-install-pack",
+      proposalType: "install_missing",
+      resourceKind: "pack",
+      targetId: "pack:builtin:literature",
+      title: "文献检索与引文核验",
+      sourceRepo: "google-deepmind/science-skills",
+      license: "Apache-2.0",
+      securityBadge: "内置科研包 · 安全校验通过",
+      runtimeBadge: "uv（已就绪）",
+      metadata: {
+        sourceOrigin: "bundled",
+        scope: "global",
+        bundleSha256: "4b75658aa2e74995920adb275ba7077de9adf161",
+      },
+      options: [
+        { id: "install_global", effect: "resource_install_global", label: "全局安装", recommended: true, tone: "primary" },
+        { id: "install_project", effect: "resource_install_project", label: "当前项目安装", tone: "default" },
+        { id: "dismiss", effect: "resource_dismiss_session", label: "本会话不再提醒", tone: "destructive" },
+      ],
+      risk: "low",
+    });
+    expect(isBlockingReviewRequest(packInstall)).toBe(false);
+    const vPack = validateResourceProposal(packInstall, true);
+    expect(vPack.trusted).toBe(true);
+    expect(vPack.license).toBe("Apache-2.0");
+    expect(vPack.licenseUnverified).toBe(false);
+    expect(vPack.metadataSummary).toContain("内置离线快照");
+    expect(vPack.metadataSummary).not.toContain("4b75658a");
+    expect(vPack.metadataSummary).toContain("作用域：全部项目");
+    expect(vPack.digestSummary).toContain("4b75658a");
+    expect(vPack.runtimeLabel).toBe("本地运行 · 已就绪");
+
+    const localAg = buildRealBackendDispatchedProposal({
+      requestId: "r-local-ag",
+      proposalType: "install_missing",
+      resourceKind: "local_antigravity",
+      targetId: "local_ag:scientific-literature",
+      title: "Scientific Literature",
+      sourceRepo: ".gemini/config/plugins/scientific-literature",
+      license: "Apache-2.0",
+      securityBadge: "本机 Antigravity · 安全快照同步",
+      metadata: {
+        sourceOrigin: "local_ag",
+        effectiveConfigDigest: "sha256:1a2b3c4d5e6f7890",
+      },
+      risk: "low",
+    });
+    expect(isBlockingReviewRequest(localAg)).toBe(false);
+    const vAg = validateResourceProposal(localAg, true);
+    expect(vAg.trusted).toBe(true);
+    expect(vAg.eyebrowKind).toBe("sync_local_ag");
+    expect(vAg.metadataSummary).toContain("本机快照同步");
+    expect(vAg.metadataSummary).not.toContain("1a2b3c4d");
+    expect(vAg.digestSummary).toContain("1a2b3c4d");
+
+    const skillInstallUnknownLicense = buildRealBackendDispatchedProposal({
+      requestId: "r-skill-unknown-lic",
+      proposalType: "install_missing",
+      resourceKind: "skill",
+      targetId: "skill:k-dense:pubmed_database",
+      title: "PubMed Database",
+      sourceRepo: "google-deepmind/science-skills",
+      license: "UNSPECIFIED",
+      securityBadge: "冠军源白名单 · 安全通过",
+      risk: "medium",
+    });
+    expect(isBlockingReviewRequest(skillInstallUnknownLicense)).toBe(false);
+    const vSkill = validateResourceProposal(skillInstallUnknownLicense, true);
+    expect(vSkill.trusted).toBe(true);
+    expect(vSkill.license).toBe("待核验");
+    expect(vSkill.licenseUnverified).toBe(true);
+    expect(vSkill.license).not.toBe("MIT");
+
+    const enablePack = buildRealBackendDispatchedProposal({
+      requestId: "r-enable-pack",
+      proposalType: "enable_existing",
+      resourceKind: "pack",
+      targetId: "pack:builtin:genomics",
+      title: "基因组学与变异注释",
+      securityBadge: "内置科研包 · 安全校验通过",
+      risk: "low",
+    });
+    expect(isBlockingReviewRequest(enablePack)).toBe(false);
+    expect(validateResourceProposal(enablePack, true).trusted).toBe(true);
+
+    const updateUpstream = buildRealBackendDispatchedProposal({
+      requestId: "r-update",
+      proposalType: "update_upstream",
+      resourceKind: "plugin",
+      targetId: "update:inst-lit-001",
+      title: "文献检索与引文核验",
+      securityBadge: "上游缓存已校验",
+      risk: "medium",
+    });
+    expect(isBlockingReviewRequest(updateUpstream)).toBe(false);
+    expect(validateResourceProposal(updateUpstream, true).trusted).toBe(true);
+
+    const dedupArchive = buildRealBackendDispatchedProposal({
+      requestId: "r-dedup",
+      proposalType: "dedup_archive",
+      resourceKind: "skill",
+      targetId: "dedup:skill:alphagenome_single_variant_analysis",
+      title: "alphagenome_single_variant_analysis",
+      license: "本地可撤销归档",
+      securityBadge: "已确认非用户自建技能",
+      risk: "low",
+    });
+    expect(isBlockingReviewRequest(dedupArchive)).toBe(false);
+    expect(validateResourceProposal(dedupArchive, true).trusted).toBe(true);
+  });
+
+  test("P0-1 fail-closed: rejects high risk, missing/unsafe securityBadge, unbacked prefix, escalated option IDs & malformed payloads", () => {
+    const highRisk = buildRealBackendDispatchedProposal({
+      requestId: "r-high",
+      proposalType: "install_missing",
+      resourceKind: "pack",
+      targetId: "pack:builtin:literature",
+      title: "High risk",
+      securityBadge: "内置科研包 · 安全校验通过",
+      risk: "high",
+    });
+    expect(isBlockingReviewRequest(highRisk)).toBe(true);
+    expect(validateResourceProposal(highRisk, true).trusted).toBe(false);
+
+    // Missing or empty securityBadge
+    for (const badge of [undefined, "", "   ", "unverified", "未通过", "high-risk"]) {
+      const req = buildRealBackendDispatchedProposal({
+        requestId: "r-bad-badge",
+        proposalType: "install_missing",
+        resourceKind: "pack",
+        targetId: "pack:builtin:literature",
+        title: "Bad badge",
+        securityBadge: badge,
+        risk: "low",
+      });
+      expect(validateResourceProposal(req, true).trusted).toBe(false);
+    }
+
+    // Non-whitelisted prefix (e.g. skill: on enable_existing or antigravity: on install_missing)
+    const badEnablePrefix = buildRealBackendDispatchedProposal({
+      requestId: "r-bad-enable",
+      proposalType: "enable_existing",
+      resourceKind: "skill",
+      targetId: "skill:alphagenome_model",
+      title: "Unbacked enable prefix",
+      securityBadge: "安全通过",
+      risk: "low",
+    });
+    expect(validateResourceProposal(badEnablePrefix, true).trusted).toBe(false);
+
+    const badInstallPrefix = buildRealBackendDispatchedProposal({
+      requestId: "r-bad-ag-prefix",
+      proposalType: "install_missing",
+      resourceKind: "local_antigravity",
+      targetId: "antigravity:scientific-literature",
+      title: "Old prefix",
+      securityBadge: "安全通过",
+      risk: "low",
+    });
+    expect(validateResourceProposal(badInstallPrefix, true).trusted).toBe(false);
+
+    // Escalated option ID even if effect looks valid
+    const escalatedOptId = buildRealBackendDispatchedProposal({
+      requestId: "r-esc-id",
+      proposalType: "install_missing",
+      resourceKind: "pack",
+      targetId: "pack:builtin:literature",
+      title: "Escalated id",
+      securityBadge: "安全通过",
+      options: [{ id: "allow_always", effect: "resource_install_global", label: "Always", tone: "primary" }],
+      risk: "low",
+    });
+    expect(validateResourceProposal(escalatedOptId, true).trusted).toBe(false);
+
+    // Honest license helper never defaults to MIT
+    for (const raw of [undefined, "", "unknown", "UNSPECIFIED", "unverified", "none", "null", "N/A", "TBD", "未知", "—"]) {
+      const lic = normalizeProposalLicense(raw, true);
+      expect(lic.label).toBe("待核验");
+      expect(lic.unverified).toBe(true);
+    }
+
+    // Zero-width / control-char & underscore word-boundary securityBadge bypasses must fail closed
+    for (const bypassBadge of [
+      "bl\u200bocked",
+      "un\u200btrusted",
+      "未\u200b通过",
+      "failed\u0000",
+      "high_risk",
+      "security_blocked",
+      "untrusted_repo",
+      "check_failed",
+      "status:unverified_pack",
+      "待 核验",
+    ]) {
+      const req = buildRealBackendDispatchedProposal({
+        requestId: "r-badge-bypass",
+        proposalType: "install_missing",
+        resourceKind: "pack",
+        targetId: "pack:builtin:literature",
+        title: "Badge bypass",
+        securityBadge: bypassBadge,
+        risk: "low",
+      });
+      expect(validateResourceProposal(req, true).trusted).toBe(false);
+    }
+
+    // Case / whitespace bypasses on action and targetId must fail closed
+    for (const badAction of ["OTHER", "Other", " other ", "other\n"]) {
+      const req = {
+        ...buildRealBackendDispatchedProposal({
+          requestId: "r-act-bypass",
+          proposalType: "install_missing",
+          resourceKind: "pack",
+          targetId: "pack:builtin:literature",
+          title: "Action bypass",
+          securityBadge: "内置科研包 · 安全校验通过",
+          risk: "low",
+        }),
+        action: badAction,
+      };
+      expect(validateResourceProposal(req, true).trusted).toBe(false);
+    }
+    for (const [pType, badTarget] of [
+      ["install_missing", "  pack:builtin:literature  "],
+      ["install_missing", "\npack:builtin:literature"],
+      ["install_missing", "PACK:BUILTIN:literature"],
+      ["install_missing", "skill:a:b:credentials"],
+      ["install_missing", "skill:k-dense/credentials"],
+      ["dedup_archive", "DEDUP:old_skill"],
+      ["dedup_archive", "dedup:protected/ppt-master"],
+      ["dedup_archive", "dedup:a/symlink/b"],
+    ] as const) {
+      const req = buildRealBackendDispatchedProposal({
+        requestId: "r-target-bypass",
+        proposalType: pType,
+        resourceKind: "pack",
+        targetId: badTarget,
+        title: "Target bypass",
+        securityBadge: "内置科研包 · 安全校验通过",
+        risk: "low",
+      });
+      expect(validateResourceProposal(req, true).trusted).toBe(false);
+    }
+
+    // Prototype pollution & malformed nested metadata/archiveTargets/options must fail closed
+    const pollutedCtx = JSON.parse(
+      '{"__proto__":{"polluted":true},"proposalType":"install_missing","targetId":"pack:builtin:literature","title":"Polluted","securityBadge":"安全通过"}',
+    );
+    expect(
+      validateResourceProposal(
+        {
+          requestId: "r-proto",
+          sessionId: "s-proto",
+          action: "other",
+          subject: "resource_proposal",
+          risk: "low",
+          scenario: "resource_proposal",
+          resourceProposalContext: pollutedCtx,
+        },
+        true,
+      ).trusted,
+    ).toBe(false);
+
+    const inheritedCtx = Object.create({
+      proposalType: "install_missing",
+      targetId: "pack:builtin:literature",
+      securityBadge: "安全通过",
+    });
+    expect(
+      validateResourceProposal(
+        {
+          requestId: "r-inherit",
+          sessionId: "s-inherit",
+          action: "other",
+          subject: "resource_proposal",
+          risk: "low",
+          scenario: "resource_proposal",
+          resourceProposalContext: inheritedCtx,
+        },
+        true,
+      ).trusted,
+    ).toBe(false);
+
+    const nestedMetaReq = buildRealBackendDispatchedProposal({
+      requestId: "r-nested-meta",
+      proposalType: "install_missing",
+      resourceKind: "pack",
+      targetId: "pack:builtin:literature",
+      title: "Nested meta",
+      securityBadge: "安全通过",
+      metadata: { sourceOrigin: { nested: "bad" } as never },
+      risk: "low",
+    });
+    expect(validateResourceProposal(nestedMetaReq, true).trusted).toBe(false);
+
+    for (const badOptId of ["allow-always", "always", "session", "once", "allow_once", "__proto__", " install_global "]) {
+      const req = buildRealBackendDispatchedProposal({
+        requestId: "r-bad-opt",
+        proposalType: "install_missing",
+        resourceKind: "pack",
+        targetId: "pack:builtin:literature",
+        title: "Bad opt id",
+        securityBadge: "安全通过",
+        options: [{ id: badOptId, effect: "resource_install_global", label: "Approve", tone: "primary" }],
+        risk: "low",
+      });
+      expect(validateResourceProposal(req, true).trusted).toBe(false);
+    }
+
+    // Prototype key passed as proposalType to resolveResourceProposalOptions must not throw
+    expect(
+      resolveResourceProposalOptions(highRisk, "constructor" as never, true).approveOptions,
+    ).toEqual([]);
+  });
+
+  test("P1-1: honest reload status receipts, binding drift, failed items & protected mixed-pack guard", () => {
+    const pending = formatProposalApplyReceipt({ applied: true, reloaded: false, pendingReload: true }, true);
+    expect(pending?.title).toBe("配置已保存，当前任务结束后自动重载生效");
+    expect(pending?.title).not.toContain("已热重载生效");
+
+    const hot = formatProposalApplyReceipt({ applied: true, reloaded: true, pendingReload: false }, true);
+    expect(hot).toEqual({ tone: "ok", title: "已热重载生效" });
+
+    const drift = formatProposalApplyReceipt({ applied: false, error: "APPROVAL_BINDING_DRIFT", requiresRePreview: true }, true);
+    expect(drift?.tone).toBe("warn");
+    expect(drift?.title).toBe("目标配置已变化，请重新预览后再确认");
+
+    const failed = formatProposalApplyReceipt(
+      {
+        applied: false,
+        error: "APPLY_FAILED",
+        failedItems: [{ name: "pubmed-mcp", error: "connection refused" }],
+      },
+      true,
+    );
+    expect(failed?.tone).toBe("err");
+    expect(failed?.detail).toContain("pubmed-mcp");
+    expect(failed?.title).not.toContain("已热重载");
+
+    const syncDeferred = formatPluginSyncReloadStatus(
+      { reloadReceipt: { reloaded: 0, deferred: 1, failed: [] } },
+      true,
+    );
+    expect(syncDeferred.title).toBe("配置已保存，当前任务结束后自动重载生效");
+
+    // Non-deferred reloadError & generic error codes must surface as errors (never swallowed)
+    const reloadErrReceipt = formatProposalApplyReceipt(
+      { applied: true, reloaded: false, reloadError: "MCP server restart timed out" },
+      true,
+    );
+    expect(reloadErrReceipt?.tone).toBe("err");
+    expect(reloadErrReceipt?.detail).toContain("timed out");
+    const genericErrReceipt = formatProposalApplyReceipt(
+      { error: "IO_ERROR", message: "disk full" },
+      true,
+    );
+    expect(genericErrReceipt?.tone).toBe("err");
+    expect(genericErrReceipt?.detail).toContain("disk full");
+
+    expect(formatReviewError({ code: "APPROVAL_BINDING_DRIFT" }, true)).toContain("目标配置已变化，请重新预览后再确认");
+    expect(formatReviewError({ code: "APPLY_FAILED" }, true)).toContain("未能生效");
+
+    // Protected mixed directory blocks whole-pack archival while allowing verified leaf item
+    const protectedMixed: RedundancyAuditItemDto = {
+      id: "protected:research-packs/bioskills",
+      name: "bioskills",
+      kind: "pack",
+      classification: "user_authored_protected",
+      archivable: false,
+      relativePath: "research-packs/bioskills",
+      sizeBytes: 5_000_000,
+      fileCount: 90,
+      reason: { zh: "含自建子项", en: "Mixed" },
+    };
+    const wholePack: RedundancyAuditItemDto = {
+      id: "pack:research-packs/bioskills",
+      name: "bioskills",
+      kind: "pack",
+      classification: "legacy_pack_bloat",
+      archivable: true,
+      relativePath: "research-packs/bioskills",
+      sizeBytes: 5_000_000,
+      fileCount: 90,
+      reason: { zh: "整包", en: "Pack" },
+    };
+    const verifiedLeaf: RedundancyAuditItemDto = {
+      id: "skill:research-packs/bioskills/clinvar-lookup",
+      name: "clinvar-lookup",
+      kind: "skill",
+      classification: "duplicate_capability",
+      archivable: true,
+      relativePath: "research-packs/bioskills/clinvar-lookup",
+      sizeBytes: 90_000,
+      fileCount: 4,
+      reason: { zh: "重复叶条目", en: "Leaf" },
+    };
+    expect(isBlockedByProtectedAsset(wholePack, [protectedMixed])).toBe(true);
+    expect(isBlockedByProtectedAsset(verifiedLeaf, [protectedMixed])).toBe(false);
+    // Normalization & traversal bypasses against protected assets must stay blocked
+    expect(isBlockedByProtectedAsset({ ...wholePack, relativePath: "./research-packs/bioskills" }, [protectedMixed])).toBe(true);
+    expect(isBlockedByProtectedAsset({ ...wholePack, relativePath: "research-packs//bioskills" }, [protectedMixed])).toBe(true);
+    expect(isBlockedByProtectedAsset({ ...wholePack, relativePath: "research-packs/BioSkills" }, [protectedMixed])).toBe(true);
+    expect(isBlockedByProtectedAsset({ ...wholePack, relativePath: "research-packs/foo/../bioskills" }, [protectedMixed])).toBe(true);
+    expect(isBlockedByProtectedAsset({ ...wholePack, id: "protected:bioskills", relativePath: undefined }, [protectedMixed])).toBe(true);
+    const protectedSkill: RedundancyAuditItemDto = {
+      id: "protected:ppt-master",
+      name: "ppt-master",
+      kind: "skill",
+      classification: "user_authored_protected",
+      archivable: false,
+      relativePath: "ppt-master",
+      sizeBytes: 5_000_000,
+      fileCount: 100,
+      reason: { zh: "用户自建技能", en: "User skill" },
+    };
+    expect(
+      isBlockedByProtectedAsset(
+        { ...verifiedLeaf, id: "skill:ppt-master/sub", name: "sub", relativePath: "ppt-master/sub" },
+        [protectedSkill],
+      ),
+    ).toBe(true);
+    // toggleArchivableSelection refuses protected/blocked items even if archivable: true is smuggled
+    expect(
+      toggleArchivableSelection(new Set(), { ...protectedMixed, archivable: true }, [wholePack, verifiedLeaf], [protectedMixed]).size,
+    ).toBe(0);
+    expect(
+      toggleArchivableSelection(new Set(), wholePack, [wholePack, verifiedLeaf], [protectedMixed]).size,
+    ).toBe(0);
+
+    // Windows path + empty originalPath resilience
+    expect(middleTruncateSkillPath("C:\\Users\\alice\\.pi\\agent\\skills\\research-packs\\scientific\\alphagenome", 36)).toContain("scientific\\alphagenome");
+    expect(middleTruncateSkillPath(undefined)).toBe("—");
+    expect(
+      extractArchiveEntryName({
+        id: "skill:foo",
+        classification: "duplicate_capability",
+        originalPath: "C:\\Users\\alice\\.pi\\skills\\foo",
+        archivedRelativePath: "items/foo",
+        sha256: "a".repeat(64),
+        sizeBytes: 100,
+        timestamp: "2026-12-30T00:00:00Z",
+        reason: { zh: "重复", en: "Dup" },
+      }),
+    ).toBe("foo");
+  });
+
+  test("UI: RedundancyAuditDrawer displays honest '移出活动目录' copy & user_authored_protected guidance, and proposal card renders pendingReload honestly", async () => {
+    const appDrawer = await open(HARNESS, { width: 1200, height: 820, host: { params: { scene: "redundancy-drawer" } } });
+    await appDrawer.waitFor("id:redundancy-item-skill:alphagenome_single_variant_analysis");
+    await appDrawer.press("id:redundancy-item-skill:alphagenome_single_variant_analysis");
+    const drawerText = appDrawer.texts().join("\n");
+    expect(drawerText).toContain("移出活动目录");
+    expect(drawerText).toContain("可随时一键恢复");
+    expect(drawerText).not.toContain("预计释放");
+    expect(drawerText).not.toContain("释放 1.");
+    expect(drawerText).not.toContain("软链");
+    expect(drawerText).not.toContain("远程 MCP");
+    expect((drawerText.match(/alphagenome_single_variant_analysis/g) ?? []).length).toBe(1);
+    expect(appDrawer.shows("id:redundancy-protected-hint-bioskills")).toBe(true);
+    expect(drawerText).toContain("含自建内容，整包受保护");
+
+    const appPending = await open(HARNESS, { width: 1080, height: 760, host: { params: { scene: "proposal-pack", pendingReload: true } } });
+    await appPending.waitFor("id:resource-proposal-receipt-banner");
+    const pendingText = appPending.texts().join("\n");
+    expect(pendingText).toContain("配置已保存，当前任务结束后自动重载生效");
+    expect(pendingText).toContain("仅本次明确确认");
+    expect(pendingText).not.toContain("立即生效");
+    expect(pendingText).not.toContain("4b75658a");
+    await appPending.press("id:resource-proposal-details-toggle-prop-pack");
+    await appPending.waitFor("id:resource-proposal-digest");
+    expect(appPending.texts().join("\n")).toContain("4b75658a");
+  });
+});

@@ -157,7 +157,13 @@ export interface PluginHubDataSource {
     readonly subPackage?: string;
     readonly previewDigest: string;
     readonly scope?: "global" | "project";
-  }) => Promise<{ readonly installId: string; readonly pluginKey: string }>;
+  }) => Promise<{
+    readonly installId: string;
+    readonly pluginKey: string;
+    readonly reloaded?: boolean;
+    readonly pendingReload?: boolean;
+    readonly reloadError?: string;
+  }>;
   readonly pickLocalDirectory?: () => Promise<string | null>;
   readonly readSkillDoc?: (packId: string, skillId: string) => Promise<string | null>;
   readonly openSidecar?: (packId: string, viewId: Viewer, sessionId?: string) => Promise<{

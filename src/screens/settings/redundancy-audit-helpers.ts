@@ -5,26 +5,61 @@ export function normalizeStorageUnitText(text: string): string {
   return text.replace(/\bMiB\b/g, "MB").replace(/\bKiB\b/g, "KB").replace(/\bGiB\b/g, "GB");
 }
 
-/** Extract concise leaf skill or pack directory name from an archive entry. */
+/** Replaces engineering jargon with natural scientific Chinese and removes redundant repeated item names. */
+export function formatConciseRedundancyReason(item: RedundancyAuditItemDto, isZh: boolean): string {
+  const raw = normalizeStorageUnitText(isZh ? item.reason.zh : item.reason.en).trim();
+  if (!isZh) {
+    return raw
+      .replace(/\bsymlink\b/gi, "local link")
+      .replace(/\bMCP\b/g, "tool service");
+  }
+  if (item.classification === "user_authored_protected") {
+    const isMixedDir = item.kind === "pack" || Boolean(item.relativePath?.startsWith("research-packs/"));
+    if (isMixedDir) return "含自建内容，整包受保护；仅可勾选上方确认重复的单项技能。";
+    const sizeNote = item.diskSizeWarning ? "（>50 MB）" : "";
+    return `用户自建资产${sizeNote}，永久受保护且不支持勾选归档。`;
+  }
+  if (item.classification === "system_symlink_protected") {
+    return "本地链接资产，默认受保护且不参与归档。";
+  }
+  if (item.classification === "superseded_by_builtin" && item.authoritativeReplacement) {
+    return "旧版本已被上方主版本取代，可安全移出活动目录。";
+  }
+  if (item.classification === "duplicate_capability" && item.authoritativeReplacement) {
+    return "与上方主版本功能重叠，可安全移出活动目录。";
+  }
+  return raw
+    .replace(/远程\s*MCP\s*/gi, "远程工具服务")
+    .replace(/\s*MCP\s*/gi, "工具服务")
+    .replace(/系统软链|软链/g, "本地链接")
+    .replace(/未确权自建子项/g, "自建内容")
+    .replace(/冗余叶条目/g, "确认重复的单项技能");
+}
+
+/** Extract concise leaf skill or pack directory name from an archive entry (POSIX + Windows safe). */
 export function extractArchiveEntryName(entry: RedundancyArchiveEntryDto): string {
-  const fromPath = entry.originalPath.replace(/\/+$/, "").split("/").filter(Boolean).at(-1);
+  const rawOrig = typeof entry.originalPath === "string" ? entry.originalPath : "";
+  const fromPath = rawOrig.replace(/[\\/]+$/, "").split(/[\\/]/).filter(Boolean).at(-1);
   if (fromPath) return fromPath;
-  return entry.id.replace(/^(?:skill|pack|mcp):/i, "").split("/").filter(Boolean).at(-1) ?? entry.id;
+  const rawId = typeof entry.id === "string" ? entry.id : "";
+  return rawId.replace(/^(?:skill|pack|mcp):/i, "").split(/[\\/]/).filter(Boolean).at(-1) ?? rawId;
 }
 
 /** Middle-truncate a long archive path while always keeping the trailing skill directory intact. */
-export function middleTruncateSkillPath(rawPath: string, maxLen = 46): string {
-  const clean = rawPath.trim();
+export function middleTruncateSkillPath(rawPath: string | undefined | null, maxLen = 46): string {
+  const clean = typeof rawPath === "string" ? rawPath.trim() : "";
+  if (!clean) return "—";
   if (clean.length <= maxLen) return clean;
-  const parts = clean.split("/").filter(Boolean);
+  const sep = clean.includes("\\") && !clean.includes("/") ? "\\" : "/";
+  const parts = clean.split(/[\\/]/).filter(Boolean);
   if (parts.length <= 2) return `…${clean.slice(-(maxLen - 1))}`;
   let tail = parts[parts.length - 1]!;
   for (let i = parts.length - 2; i >= 1; i--) {
-    const candidate = `${parts[i]}/${tail}`;
+    const candidate = `${parts[i]}${sep}${tail}`;
     if (candidate.length + 2 > maxLen) break;
     tail = candidate;
   }
-  return `…/${tail}`;
+  return `…${sep}${tail}`;
 }
 
 export function formatRedundancyBytes(bytes: number): string {
@@ -55,7 +90,7 @@ export function classificationLabel(cls: RedundancyClassification, isZh: boolean
     case "user_authored_protected":
       return isZh ? "自建受保护" : "User protected";
     case "system_symlink_protected":
-      return isZh ? "系统软链" : "System symlink";
+      return isZh ? "本地链接" : "Local link";
   }
 }
 
@@ -76,22 +111,80 @@ export function classificationTone(
   }
 }
 
+const PROTECTED_ID_PREFIX_RE = /^(?:protected|symlink):/i;
+const PATH_CONTROL_RE = /[\u0000-\u001f\u007f-\u009f\p{Cf}]/u;
+
+function normalizeRelPath(p: string | undefined): string | null {
+  if (typeof p !== "string") return "";
+  const trimmed = p.trim();
+  if (!trimmed) return "";
+  if (PATH_CONTROL_RE.test(trimmed)) return null;
+  const rawSegs = trimmed.replace(/\\/g, "/").split("/");
+  const cleanSegs: string[] = [];
+  for (const seg of rawSegs) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") return null;
+    cleanSegs.push(seg);
+  }
+  return cleanSegs.join("/");
+}
+
 function pathsOverlap(a: string | undefined, b: string | undefined): boolean {
-  if (!a || !b) return false;
-  return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+  const na = normalizeRelPath(a)?.toLowerCase();
+  const nb = normalizeRelPath(b)?.toLowerCase();
+  if (!na || !nb) return false;
+  return na === nb || na.startsWith(`${nb}/`) || nb.startsWith(`${na}/`);
+}
+
+/**
+ * Blocks whole-pack or parent directory archival whenever any protected/user-authored
+ * asset resides inside or matches `item.relativePath`, as well as children inside a
+ * protected skill/symlink or malformed traversal paths. Only verified redundant leaf items pass.
+ */
+export function isBlockedByProtectedAsset(
+  item: RedundancyAuditItemDto,
+  protectedItems: readonly RedundancyAuditItemDto[],
+): boolean {
+  if (
+    item.classification === "user_authored_protected" ||
+    item.classification === "system_symlink_protected" ||
+    PROTECTED_ID_PREFIX_RE.test(item.id)
+  ) {
+    return true;
+  }
+  const relRaw = normalizeRelPath(item.relativePath);
+  if (relRaw === null) return true;
+  const rel = relRaw.toLowerCase();
+  const itemName = (item.name ?? "").trim().toLowerCase();
+  for (const prot of protectedItems) {
+    if (prot.id === item.id) return true;
+    const pRelRaw = normalizeRelPath(prot.relativePath);
+    if (pRelRaw === null) continue;
+    const pRel = pRelRaw.toLowerCase();
+    if (!rel) {
+      if (itemName && (prot.name ?? "").trim().toLowerCase() === itemName) return true;
+      continue;
+    }
+    if (!pRel) continue;
+    if (pRel === rel || pRel.startsWith(`${rel}/`)) return true;
+    if ((prot.kind !== "pack" || item.kind === "pack") && rel.startsWith(`${pRel}/`)) return true;
+  }
+  return false;
 }
 
 /**
  * Toggle selection for an archivable redundancy item while preventing overlapping
- * parent/child directory paths (which backend `skills.archiveRedundant` rejects).
+ * parent/child directory paths (which backend `skills.archiveRedundant` rejects)
+ * and refusing protected assets.
  */
 export function toggleArchivableSelection(
   current: ReadonlySet<string>,
   target: RedundancyAuditItemDto,
   allArchivable: readonly RedundancyAuditItemDto[],
+  protectedItems: readonly RedundancyAuditItemDto[] = [],
 ): Set<string> {
   const next = new Set(current);
-  if (!target.archivable) return next;
+  if (!target.archivable || isBlockedByProtectedAsset(target, protectedItems)) return next;
   if (next.has(target.id)) {
     next.delete(target.id);
     return next;

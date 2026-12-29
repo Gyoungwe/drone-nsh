@@ -7,9 +7,10 @@ import {
   classificationLabel,
   classificationTone,
   computeSelectedSavingsBytes,
+  formatConciseRedundancyReason,
   formatRedundancyBytes,
   formatRedundancyError,
-  normalizeStorageUnitText,
+  isBlockedByProtectedAsset,
   toggleArchivableSelection,
 } from "./redundancy-audit-helpers";
 import { RedundancyArchiveHistoryList, RedundancyReadOnlySections } from "./RedundancyArchiveSection";
@@ -22,8 +23,13 @@ export interface RedundancyAuditDrawerProps {
 }
 
 const PROTECTED_CLASSIFICATIONS = new Set(["user_authored_protected", "system_symlink_protected"]);
-const isSafeArchivable = (item: RedundancyAuditItemDto) =>
-  item.archivable === true && !PROTECTED_CLASSIFICATIONS.has(item.classification);
+const isSafeArchivable = (
+  item: RedundancyAuditItemDto,
+  protectedItems: readonly RedundancyAuditItemDto[],
+) =>
+  item.archivable === true &&
+  !PROTECTED_CLASSIFICATIONS.has(item.classification) &&
+  !isBlockedByProtectedAsset(item, protectedItems);
 
 /**
  * Reversible local skill redundancy audit & archive drawer (`<= 280L`).
@@ -40,6 +46,7 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
   const notice = signal<{ readonly tone: "ok" | "err" | "info"; readonly text: string } | null>(null);
   let loadEpoch = 0;
   let mutationEpoch = 0;
+  let lastClient: DroneClient | undefined = props.client;
   let disposed = false;
 
   cleanup(() => {
@@ -61,8 +68,14 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
     try {
       const next = await api();
       if (disposed || epoch !== loadEpoch) return false;
+      const nextArchivable = Array.isArray(next?.archivableItems) ? next.archivableItems : [];
+      const nextProtected = Array.isArray(next?.protectedItems) ? next.protectedItems : [];
       report.set(next);
-      const validIds = new Set(next.archivableItems.filter(isSafeArchivable).map((i) => i.id));
+      const validIds = new Set(
+        nextArchivable
+          .filter((i) => isSafeArchivable(i, nextProtected))
+          .map((i) => i.id),
+      );
       selectedIds.update((prev) => new Set([...prev].filter((id) => validIds.has(id))));
       return true;
     } catch (err) {
@@ -76,31 +89,35 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
   };
 
   effect(() => {
-    if (!props.open) {
-      loadEpoch++;
-      mutationEpoch++;
-      loading.set(false);
-      busyAction.set(null);
-      return;
+    const client = props.client;
+    if (client !== lastClient) {
+      lastClient = client;
+      selectedIds.set(new Set());
+      report.set(null);
     }
+    loadEpoch++;
+    mutationEpoch++;
+    loading.set(false);
     busyAction.set(null);
+    if (!props.open) return;
     notice.set(null);
     void loadAudit();
   });
 
-  const archivableItems = () => (report()?.archivableItems ?? []).filter(isSafeArchivable);
   const protectedItems = () => report()?.protectedItems ?? [];
+  const archivableItems = () => (report()?.archivableItems ?? []).filter((i) => isSafeArchivable(i, protectedItems()));
   const mcpAdvisories = () => report()?.mcpAdvisories ?? [];
   const archives = () => report()?.archives ?? [];
   const restorableCount = () => archives().filter((a) => a.remainingCount > 0).length;
   const isBusyOrLoading = () => loading() || Boolean(busyAction());
   const toggleItem = (item: RedundancyAuditItemDto) => {
     if (isBusyOrLoading()) return;
-    selectedIds.update((prev) => toggleArchivableSelection(prev, item, archivableItems()));
+    selectedIds.update((prev) => toggleArchivableSelection(prev, item, archivableItems(), protectedItems()));
   };
 
   const handleArchiveSelected = async () => {
-    const ids = [...selectedIds()];
+    const safeIdSet = new Set(archivableItems().map((i) => i.id));
+    const ids = [...selectedIds()].filter((id) => safeIdSet.has(id));
     const api = props.client?.settings.archiveRedundantSkills;
     if (!ids.length || !api || isBusyOrLoading()) return;
     const epoch = ++mutationEpoch;
@@ -122,15 +139,15 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
         notice.set({
           tone: "info",
           text: isZh()
-            ? `已安全归档 ${archived.length}/${ids.length} 项（释放 ${formatRedundancyBytes(res.totalBytes)}），剩余 ${remainingSelected.length} 项未归档，请核查列表。`
-            : `Archived ${archived.length}/${ids.length} item(s) (${formatRedundancyBytes(res.totalBytes)}); ${remainingSelected.length} item(s) remained.`,
+            ? `已安全归档 ${archived.length}/${ids.length} 项（移出活动目录 ${formatRedundancyBytes(res.totalBytes)}，可随时一键恢复），剩余 ${remainingSelected.length} 项未归档，请核查列表。`
+            : `Archived ${archived.length}/${ids.length} item(s) (moved ${formatRedundancyBytes(res.totalBytes)} out of active dir; reversible); ${remainingSelected.length} remained.`,
         });
       } else {
         notice.set({
           tone: "ok",
           text: isZh()
-            ? `已安全归档 ${archived.length} 项（释放 ${formatRedundancyBytes(res.totalBytes)}），可随时在「归档还原」一键原位恢复。`
-            : `Archived ${archived.length} item(s) (${formatRedundancyBytes(res.totalBytes)}). Restore anytime from Restore.`,
+            ? `已安全归档 ${archived.length} 项（移出活动目录 ${formatRedundancyBytes(res.totalBytes)}，可随时一键恢复）。`
+            : `Archived ${archived.length} item(s) (moved ${formatRedundancyBytes(res.totalBytes)} out of active dir; reversible anytime).`,
         });
       }
       const refreshed = await loadAudit({ preserveNotice: true });
@@ -194,7 +211,9 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm, paddingTop: SPACE.md, borderTopWidth: 1, borderTopColor: palette().border }}>
         <Text testID="redundancy-selected-summary" style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
           {selectedCount() > 0
-            ? (isZh() ? `已选 ${selectedCount()} 项 · 预计释放 ${formatRedundancyBytes(selectedBytes())}` : `${selectedCount()} selected · ${formatRedundancyBytes(selectedBytes())}`)
+            ? (isZh()
+              ? `已选 ${selectedCount()} 项 · 移出活动目录 ${formatRedundancyBytes(selectedBytes())}（可随时一键恢复）`
+              : `${selectedCount()} selected · Move ${formatRedundancyBytes(selectedBytes())} out of active dir (reversible)`)
             : (isZh() ? "归档支持随时一键原位还原" : "Archival is reversible in one click")}
         </Text>
         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm }}>
@@ -248,7 +267,7 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
           <If when={tab() === "audit"}>
             <View style={{ gap: SPACE.sm }}>
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 18, color: palette().inkMuted }}>
-                {isZh() ? "安全归档仅将旧版或重复副本移至本地归档目录，绝不永久删除；你的自建技能与软链默认永久受保护。" : "Archiving moves duplicates into a local archive folder without deletion. User-authored skills stay protected."}
+                {isZh() ? "安全归档仅将旧版或重复副本移至本地归档目录，绝不永久删除；你的自建技能与本地链接默认受保护。" : "Archiving moves duplicates into a local archive folder without deletion. User-authored skills and local links stay protected."}
               </Text>
               <If when={!loading() && report() !== null && archivableItems().length === 0}>
                 <View testID="redundancy-empty-state" style={{ padding: SPACE.lg, borderRadius: RADIUS.control, backgroundColor: palette().surfaceSubtle, alignItems: "center", gap: SPACE.xs }}>
@@ -274,7 +293,9 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
                       <View style={{ flex: 1, minWidth: 0, gap: SPACE.xs }}>
                         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.smOptical }}>
                           <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>{item().name}</Text>
-                          <MetaTag framed tone={classificationTone(item().classification)}>{classificationLabel(item().classification, isZh())}</MetaTag>
+                          <MetaTag tone={classificationTone(item().classification)} style={{ borderWidth: 0 }}>
+                            {classificationLabel(item().classification, isZh())}
+                          </MetaTag>
                           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                             {formatRedundancyBytes(item().sizeBytes)}
                           </Text>
@@ -284,10 +305,12 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
                             {isZh() ? `保留主版本：${item().authoritativeReplacement}` : `Keep authoritative: ${item().authoritativeReplacement}`}
                           </Text>
                         </If>
-                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: EDITORIAL_MONO_FONT, color: palette().inkMuted }}>
-                          {isZh() ? `待归档路径：${item().relativePath ?? item().name}` : `Path to archive: ${item().relativePath ?? item().name}`}
-                        </Text>
-                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>{normalizeStorageUnitText(isZh() ? item().reason.zh : item().reason.en)}</Text>
+                        <If when={Boolean(item().relativePath && item().relativePath !== item().name)}>
+                          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: EDITORIAL_MONO_FONT, color: palette().inkMuted }}>
+                            {isZh() ? `所在目录：${item().relativePath}` : `Location: ${item().relativePath}`}
+                          </Text>
+                        </If>
+                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>{formatConciseRedundancyReason(item(), isZh())}</Text>
                       </View>
                     </PressableRow>
                   );

@@ -66,6 +66,19 @@ describe("Item #702 Wave 3B: ResourceProposalInlineCard, RedundancyAuditDrawer, 
       );
       expect(res.trusted).toBe(false);
     }
+    // Missing securityBadge fails closed
+    expect(
+      validateResourceProposal(
+        makeReq({
+          resourceProposalContext: {
+            proposalType: "install_missing",
+            targetId: "pack:builtin:literature",
+            title: "Lit",
+          },
+        }),
+        true,
+      ).trusted,
+    ).toBe(false);
     // Failed security badge fails safe
     expect(
       validateResourceProposal(
@@ -83,11 +96,19 @@ describe("Item #702 Wave 3B: ResourceProposalInlineCard, RedundancyAuditDrawer, 
 
     // 4 valid proposal types + local AG sync eyebrow mapping
     const packModel = validateResourceProposal(
-      makeReq({ resourceProposalContext: { proposalType: "install_missing", targetId: "pack:builtin:literature", title: "Lit" } }),
+      makeReq({
+        resourceProposalContext: {
+          proposalType: "install_missing",
+          targetId: "pack:builtin:literature",
+          title: "Lit",
+          securityBadge: "内置科研包 · 安全校验通过",
+        },
+      }),
       true,
     );
     expect(packModel.trusted).toBe(true);
     expect(packModel.eyebrowKind).toBe("install_pack");
+    expect(packModel.license).toBe("待核验");
 
     const agModel = validateResourceProposal(
       makeReq({
@@ -96,6 +117,7 @@ describe("Item #702 Wave 3B: ResourceProposalInlineCard, RedundancyAuditDrawer, 
           resourceKind: "local_antigravity",
           targetId: "local_ag:scientific-literature",
           title: "Scientific Literature",
+          securityBadge: "本机 Antigravity · 安全快照同步",
         },
       }),
       true,
@@ -103,29 +125,44 @@ describe("Item #702 Wave 3B: ResourceProposalInlineCard, RedundancyAuditDrawer, 
     expect(agModel.trusted).toBe(true);
     expect(agModel.eyebrowKind).toBe("sync_local_ag");
 
-    const skillEnable = validateResourceProposal(
+    const packEnable = validateResourceProposal(
       makeReq({
         resourceProposalContext: {
           proposalType: "enable_existing",
-          resourceKind: "skill",
-          targetId: "skill:alphagenome_model",
-          title: "AlphaGenome v2",
+          resourceKind: "pack",
+          targetId: "pack:builtin:genomics",
+          title: "基因组学与变异注释",
+          securityBadge: "内置科研包 · 安全校验通过",
         },
       }),
       true,
     );
-    expect(skillEnable.trusted).toBe(true);
-    expect(skillEnable.eyebrowKind).toBe("activate_skill");
+    expect(packEnable.trusted).toBe(true);
+    expect(packEnable.eyebrowKind).toBe("enable_existing");
 
     expect(
       validateResourceProposal(
-        makeReq({ resourceProposalContext: { proposalType: "update_upstream", targetId: "update:builtin-genomics", title: "Genomics" } }),
+        makeReq({
+          resourceProposalContext: {
+            proposalType: "update_upstream",
+            targetId: "update:builtin-genomics",
+            title: "Genomics",
+            securityBadge: "上游缓存已校验",
+          },
+        }),
         true,
       ).eyebrowKind,
     ).toBe("update_upstream");
     expect(
       validateResourceProposal(
-        makeReq({ resourceProposalContext: { proposalType: "dedup_archive", targetId: "dedup:old_ag", title: "Archive" } }),
+        makeReq({
+          resourceProposalContext: {
+            proposalType: "dedup_archive",
+            targetId: "dedup:old_ag",
+            title: "Archive",
+            securityBadge: "已确认非用户自建技能",
+          },
+        }),
         true,
       ).eyebrowKind,
     ).toBe("dedup_archive");
@@ -172,7 +209,7 @@ describe("Item #702 Wave 3B: ResourceProposalInlineCard, RedundancyAuditDrawer, 
     // Enable existing proposal: mute for session sends { optionId: "dismiss" }
     const appEnable = await open(HARNESS, { width: 1200, height: 820, host: { params: { scene: "proposal-enable" } } });
     await appEnable.waitFor("id:resource-proposal-card-prop-enable");
-    expect(appEnable.texts().join("\n")).toContain("激活技能");
+    expect(appEnable.texts().join("\n")).toContain("启用已装能力");
     await appEnable.press("id:resource-proposal-mute-prop-enable");
     await appEnable.waitFor("id:w3b-qa-last-event");
     expect(findJsonPayload(appEnable.texts(), "approveAction")).toEqual({
@@ -373,17 +410,19 @@ describe("Item #702 Wave 3B: ResourceProposalInlineCard, RedundancyAuditDrawer, 
     });
     expect(parseSidecarInboundMessage(JSON.stringify({ type: "sidecar:export_xlsx", filename: "../bad.xlsx" }))).toBe(null);
 
-    // SidecarDockPanel Dataset UI: offline badge, .xlsx hint, and clicking Export .xlsx triggers sidecarAction("export_xlsx")
+    // SidecarDockPanel Dataset UI: offline badge, .xlsx hint, and clicking Export .xlsx triggers plugins.exportSidecarDataset
     const appSidecar = await open(HARNESS, { width: 1080, height: 760, host: { params: { scene: "sidecar-dataset" } } });
     await appSidecar.waitFor("id:sidecar-export-xlsx-btn");
     expect(appSidecar.shows("id:sidecar-offline-badge")).toBe(true);
     expect(appSidecar.shows("id:sidecar-dataset-offline-hint")).toBe(true);
     await appSidecar.press("id:sidecar-export-xlsx-btn");
     await appSidecar.waitFor("id:sidecar-export-notice");
-    expect(appSidecar.texts().join("\n")).toContain("14.5 KB");
-    expect(findJsonPayload(appSidecar.texts(), "sidecarAction")).toMatchObject({
-      kind: "sidecarAction",
-      action: "export_xlsx",
+    const exportText = appSidecar.texts().join("\n");
+    expect(exportText).toContain("14.5 KB");
+    expect(exportText).toContain("exports/curated-dataset-run1.xlsx");
+    expect(findJsonPayload(appSidecar.texts(), "exportSidecarDataset")).toMatchObject({
+      kind: "exportSidecarDataset",
+      format: "xlsx",
     });
 
     clearAllSidecarRecords();

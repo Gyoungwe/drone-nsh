@@ -4,6 +4,12 @@ import { language } from "../../i18n";
 import { InlineBanner, MetaTag, PressableRow, UiIcon, V2Button } from "../../primitives";
 import { EDITORIAL_MONO_FONT, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { ApprovalOptionList } from "./approval-option-list";
+import {
+  formatDeferredOptionLabel,
+  formatProposalApplyReceipt,
+  isDeferredReloadReceipt,
+  type ResourceProposalApplyReceipt,
+} from "./proposal-reload-status";
 import { resolveResourceProposalOptions, validateResourceProposal } from "./resource-proposal-model";
 
 export interface ResourceProposalInlineCardProps {
@@ -11,6 +17,7 @@ export interface ResourceProposalInlineCardProps {
   readonly busy?: boolean;
   readonly shortcutsEnabled?: boolean;
   readonly headerTrailing?: JSX.Element;
+  readonly applyReceipt?: ResourceProposalApplyReceipt | null;
   readonly onDecision: (requestId: string, decision: ApproveActionInput) => void | Promise<unknown>;
 }
 
@@ -24,7 +31,16 @@ export function ResourceProposalInlineCard(props: ResourceProposalInlineCardProp
   const isZh = () => language() === "zh";
   const model = () => validateResourceProposal(props.request, isZh());
   const resolved = () => resolveResourceProposalOptions(props.request, model().proposalType, isZh());
-  const approveOptions = () => resolved().approveOptions;
+  const isDeferredReload = () => isDeferredReloadReceipt(props.applyReceipt);
+  const approveOptions = () => {
+    const base = resolved().approveOptions;
+    if (!isDeferredReload()) return base;
+    return base.map((o) => ({
+      ...o,
+      label: formatDeferredOptionLabel(o.label, isZh()),
+      ...(o.description ? { description: formatDeferredOptionLabel(o.description, isZh()) } : {}),
+    }));
+  };
   const pickedId = linkedSignal<string | null>(() => { void props.request.requestId; return null; });
   const detailsOpen = linkedSignal(() => { void props.request.requestId; return false; });
   const localBusy = linkedSignal(() => { void props.request.requestId; return false; });
@@ -40,6 +56,10 @@ export function ResourceProposalInlineCard(props: ResourceProposalInlineCardProp
 
   const approvePrimaryLabel = () => {
     if (model().proposalType === "dedup_archive") return isZh() ? "批准并归档旧项" : "Approve & archive";
+    if (isDeferredReload()) {
+      if (model().proposalType === "update_upstream") return isZh() ? "确认并任务后升级" : "Confirm (updates after task)";
+      return isZh() ? "确认并任务后生效" : "Confirm (applies after task)";
+    }
     if (model().proposalType === "update_upstream") return isZh() ? "批准并升级" : "Approve & update";
     return isZh() ? "批准并立即生效" : "Approve & apply";
   };
@@ -88,7 +108,10 @@ export function ResourceProposalInlineCard(props: ResourceProposalInlineCardProp
     return keymap.bind(bindings, { when: "notEditing" });
   });
 
-  const hasDetails = () => Boolean(model().diffSummary || model().archiveTargets.length > 0);
+  const hasDetails = () => Boolean(model().diffSummary || model().digestSummary || model().archiveTargets.length > 0);
+  const receiptBanner = () => formatProposalApplyReceipt(props.applyReceipt, isZh());
+  const hasMetaRow = () =>
+    Boolean(model().sourceLabel || model().metadataSummary || model().scopeSummary || model().runtimeLabel);
 
   return (
     <View testID={"resource-proposal-card-" + props.request.requestId} style={{ gap: SPACE.md, minWidth: 0 }}>
@@ -99,10 +122,19 @@ export function ResourceProposalInlineCard(props: ResourceProposalInlineCardProp
             {model().eyebrowLabel}
           </Text>
           <If when={Boolean(model().license)}>
-            <MetaTag testID="resource-proposal-license" framed tone="default">{model().license ?? ""}</MetaTag>
+            <MetaTag testID="resource-proposal-license" tone={model().licenseUnverified ? "warn" : "default"} style={{ borderWidth: 0, backgroundColor: model().licenseUnverified ? palette().warnSurface : palette().surfaceSubtle }}>
+              {model().license ?? ""}
+            </MetaTag>
           </If>
           <If when={Boolean(model().securityLabel) && model().trusted}>
-            <MetaTag testID="resource-proposal-security" framed tone="primary">{model().securityLabel ?? ""}</MetaTag>
+            <MetaTag testID="resource-proposal-security" tone="primary" style={{ borderWidth: 0 }}>
+              {model().securityLabel ?? ""}
+            </MetaTag>
+          </If>
+          <If when={Boolean(props.request.sessionOnly) && model().trusted}>
+            <MetaTag testID="resource-proposal-session-only" tone="default" style={{ borderWidth: 0, backgroundColor: palette().surfaceSubtle }}>
+              {isZh() ? "仅本次明确确认" : "Single explicit confirmation"}
+            </MetaTag>
           </If>
         </View>
         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flexShrink: 0 }}>{props.headerTrailing}</View>
@@ -119,14 +151,22 @@ export function ResourceProposalInlineCard(props: ResourceProposalInlineCardProp
         </If>
       </View>
 
-      <If when={model().trusted && (Boolean(model().sourceLabel) || Boolean(model().scopeSummary) || Boolean(model().runtimeLabel))}>
+      <If when={model().trusted && hasMetaRow()}>
         <View testID="resource-proposal-scope" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.smOptical }}>
           <If when={Boolean(model().sourceLabel)}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: EDITORIAL_MONO_FONT, color: palette().inkMuted }}>
               {isZh() ? `来源：${model().sourceLabel}` : `Source: ${model().sourceLabel}`}
             </Text>
           </If>
-          <If when={Boolean(model().sourceLabel) && Boolean(model().scopeSummary)}>
+          <If when={Boolean(model().sourceLabel) && Boolean(model().metadataSummary)}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>·</Text>
+          </If>
+          <If when={Boolean(model().metadataSummary)}>
+            <Text testID="resource-proposal-metadata" style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+              {model().metadataSummary ?? ""}
+            </Text>
+          </If>
+          <If when={(Boolean(model().sourceLabel) || Boolean(model().metadataSummary)) && Boolean(model().scopeSummary)}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>·</Text>
           </If>
           <If when={Boolean(model().scopeSummary)}>
@@ -134,13 +174,29 @@ export function ResourceProposalInlineCard(props: ResourceProposalInlineCardProp
               {model().scopeSummary ?? ""}
             </Text>
           </If>
-          <If when={(Boolean(model().sourceLabel) || Boolean(model().scopeSummary)) && Boolean(model().runtimeLabel)}>
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>·</Text>
-          </If>
           <If when={Boolean(model().runtimeLabel)}>
-            <MetaTag tone={model().runtimeReady === false ? "warn" : "default"}>{model().runtimeLabel ?? ""}</MetaTag>
+            <MetaTag
+              testID="resource-proposal-runtime"
+              tone={model().runtimeReady === false ? "warn" : "default"}
+              style={{
+                borderWidth: 0,
+                backgroundColor: model().runtimeReady === false ? palette().warnSurface : palette().surfaceSubtle,
+              }}
+            >
+              {model().runtimeLabel ?? ""}
+            </MetaTag>
           </If>
         </View>
+      </If>
+
+      <If when={Boolean(receiptBanner())}>
+        <InlineBanner
+          tone={receiptBanner()?.tone ?? "info"}
+          testID="resource-proposal-receipt-banner"
+          title={receiptBanner()?.title ?? ""}
+        >
+          {receiptBanner()?.detail ?? ""}
+        </InlineBanner>
       </If>
 
       <If when={model().trusted && hasDetails()}>
@@ -161,6 +217,11 @@ export function ResourceProposalInlineCard(props: ResourceProposalInlineCardProp
             <View testID="resource-proposal-details-body" style={{ gap: SPACE.xs, paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm, borderRadius: RADIUS.control, backgroundColor: palette().surfaceSubtle }}>
               <If when={Boolean(model().diffSummary)}>
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 18, color: palette().ink }}>{model().diffSummary ?? ""}</Text>
+              </If>
+              <If when={Boolean(model().digestSummary)}>
+                <Text testID="resource-proposal-digest" style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: EDITORIAL_MONO_FONT, color: palette().inkMuted }}>
+                  {model().digestSummary ?? ""}
+                </Text>
               </If>
               <Each of={model().archiveTargets} key={(item) => item}>
                 {(item) => <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: EDITORIAL_MONO_FONT, color: palette().inkMuted }}>{item()}</Text>}
