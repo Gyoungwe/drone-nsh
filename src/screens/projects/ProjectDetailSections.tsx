@@ -2,8 +2,8 @@ import { Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { ProjectSpace, SessionSummary } from "../../client";
 import { language } from "../../i18n";
-import { CountBadge, fieldStyle, inputFocusStyle, MetaTag, PressableRow, UiIcon, V2Button } from "../../primitives";
-import { assistantTheme, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { fieldStyle, InlineCount, inputFocusStyle, MetaTag, PressableRow, UiIcon, V2Button } from "../../primitives";
+import { assistantTheme, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { batchDotColor, batchStatusLabel } from "./project-helpers";
 
 export interface ProjectDetailSectionsProps {
@@ -111,7 +111,7 @@ export function ProjectDetailSections(props: ProjectDetailSectionsProps) {
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkSubtle }}>
                 {isZh() ? "近期运行批次" : "Recent Run Batches"}
               </Text>
-              <CountBadge count={(props.project.recentBatches ?? []).length} />
+              <InlineCount count={(props.project.recentBatches ?? []).length} />
             </View>
 
             <View>
@@ -120,15 +120,15 @@ export function ProjectDetailSections(props: ProjectDetailSectionsProps) {
                   <View
                     testID={`project-batch-${batch().id}`}
                     style={{
-                      paddingHorizontal: 8,
-                      paddingVertical: 9,
+                      paddingHorizontal: SPACE.sm,
+                      paddingVertical: SPACE.sm,
                       borderTopWidth: idx() === 0 ? 0 : 1,
                       borderTopColor: palette().border,
-                      gap: 3,
+                      gap: SPACE.xs,
                     }}
                   >
-                    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 7, flex: 1, minWidth: 140 }}>
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flex: 1, minWidth: 140 }}>
                         <View
                           style={{
                             width: 6,
@@ -150,7 +150,7 @@ export function ProjectDetailSections(props: ProjectDetailSectionsProps) {
                           {batch().title}
                         </Text>
                       </View>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
                         <MetaTag
                           tone={
                             batch().status === "running" ? "accent" : batch().status === "failed" ? "warn" : "default"
@@ -163,7 +163,7 @@ export function ProjectDetailSections(props: ProjectDetailSectionsProps) {
                         </Text>
                       </View>
                     </View>
-                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, paddingLeft: 13 }}>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, paddingLeft: SPACE.md }}>
                       {batch().summary}
                     </Text>
                   </View>
@@ -218,9 +218,9 @@ export function ProjectDetailSections(props: ProjectDetailSectionsProps) {
                   flexDirection: "row",
                   alignItems: "center",
                   justifyContent: "space-between",
-                  gap: 8,
-                  paddingHorizontal: 8,
-                  paddingVertical: 9,
+                  gap: SPACE.sm,
+                  paddingHorizontal: SPACE.sm,
+                  paddingVertical: SPACE.sm,
                   borderTopWidth: idx() === 0 ? 0 : 1,
                   borderTopColor: palette().border,
                   borderRadius: RADIUS.control,
@@ -305,7 +305,7 @@ export function ProjectDetailSections(props: ProjectDetailSectionsProps) {
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
             {isZh() ? "项目旗下会话" : "Project Sessions"}
           </Text>
-          <CountBadge count={props.sessions.length} />
+          <InlineCount count={props.sessions.length} />
         </View>
 
         <If when={props.sessions.length === 0}>
@@ -361,7 +361,7 @@ export function ProjectDetailSections(props: ProjectDetailSectionsProps) {
                       {sess().title}
                     </Text>
                   </View>
-                  <CountBadge count={sess().messageCount} />
+                  <InlineCount count={sess().messageCount} />
                 </PressableRow>
               );
             }}

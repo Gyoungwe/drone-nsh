@@ -2,7 +2,7 @@ import { Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { LayoutKind } from "nsh-graph";
 import { fieldStyle, inputFocusStyle, PressableRow, V2Button } from "../../primitives";
-import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, surfaceProps, TYPOGRAPHY } from "../../theme";
 import {
   type KnowledgeGraphColorMode,
   type KnowledgeGraphLegendItem,
@@ -133,7 +133,7 @@ export function KnowledgeGraphToolbar(props: KnowledgeGraphToolbarProps) {
         <View
           testID="knowledge-graph-stats"
           style={{
-            flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 9, height: 26,
+            flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, paddingHorizontal: SPACE.mdOptical, height: 26,
             borderRadius: RADIUS.pill, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surfaceSubtle,
           }}
         >
@@ -205,13 +205,13 @@ export function KnowledgeGraphLegend(props: {
       style={{
         ...surfaceProps("floatingSolid"), position: "absolute", left: 12, bottom: 12,
         minWidth: 164, maxWidth: 236, borderRadius: RADIUS.overlay, borderWidth: 1,
-        paddingHorizontal: 10, paddingVertical: 8, gap: 5,
+        paddingHorizontal: SPACE.mdOptical, paddingVertical: SPACE.sm, gap: SPACE.smOptical,
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
         <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkSubtle }}>{heading()}</Text>
         <If when={props.activeFilterKey !== null}>
-          <PressableRow testID="knowledge-graph-legend-clear" radius={RADIUS.tag} onPress={props.onClearFilter} style={{ paddingHorizontal: 4, paddingVertical: 1 }}>
+          <PressableRow testID="knowledge-graph-legend-clear" radius={RADIUS.tag} onPress={props.onClearFilter} style={{ paddingHorizontal: SPACE.xs, paddingVertical: SPACE.xxs }}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().primary }}>
               {props.isZh ? "全部" : "All"}
             </Text>
@@ -228,8 +228,8 @@ export function KnowledgeGraphLegend(props: {
               radius={RADIUS.tag}
               onPress={() => props.onToggleFilter(item().id)}
               style={{
-                flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8,
-                paddingHorizontal: 6, paddingVertical: 3,
+                flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm,
+                paddingHorizontal: SPACE.smOptical, paddingVertical: SPACE.xs,
                 backgroundColor: active() ? palette().surfaceHover : "transparent",
                 opacity: dimmed() ? 0.52 : 1,
               }}
@@ -263,8 +263,8 @@ export function KnowledgeGraphZoomBar(props: {
       testID="knowledge-graph-zoom-bar"
       style={{
         ...surfaceProps("floatingSolid"), position: "absolute", right: 12, bottom: 12,
-        borderRadius: RADIUS.overlay, borderWidth: 1, padding: 3,
-        flexDirection: "row", alignItems: "center", gap: 2,
+        borderRadius: RADIUS.overlay, borderWidth: 1, padding: SPACE.xs,
+        flexDirection: "row", alignItems: "center", gap: SPACE.xxs,
       }}
     >
       <V2Button testID="knowledge-graph-zoom-out" variant="ghost" size="xs" onPress={props.onZoomOut}>−</V2Button>
@@ -292,9 +292,9 @@ export function KnowledgeGraphEmptyState(props: {
     >
       <View
         style={{
-          ...surfaceProps("floatingSolid"), maxWidth: 296, paddingHorizontal: 16, paddingVertical: 14,
+          ...surfaceProps("floatingSolid"), maxWidth: 296, paddingHorizontal: SPACE.lg, paddingVertical: SPACE.lg,
           borderRadius: RADIUS.panel, borderWidth: 1, borderColor: palette().borderStrong,
-          alignItems: "center", gap: 8,
+          alignItems: "center", gap: SPACE.sm,
         }}
       >
         <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>

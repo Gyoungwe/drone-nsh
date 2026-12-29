@@ -6,7 +6,7 @@ import { motionTransition } from "../../motion";
 import { MetaTag, StatusChip, UiIcon, V2Button } from "../../primitives";
 import { MemberCapsule } from "./MemberCapsule";
 import { taintLabel } from "./taint-label";
-import { focusRingStyle, palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { focusRingStyle, palette, RADIUS, SPACE, surfaceProps, TYPOGRAPHY } from "../../theme";
 import {
   basenamePath,
   buildParamCardRows,
@@ -263,7 +263,7 @@ export function ResearchTicketRow(props: ResearchTicketRowProps) {
           </Text>
         </View>
 
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flexWrap: "wrap" }}>
           <MetaTag>{ticketKindLabel(props.ticket.kind, isZh())}</MetaTag>
           <If when={Boolean(props.ticket.assigneeBotId)}>
             <MemberCapsule memberId={props.ticket.assigneeBotId} />
@@ -305,7 +305,7 @@ export function ResearchTicketRow(props: ResearchTicketRowProps) {
       </If>
 
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flexWrap: "wrap", flex: 1, minWidth: 0 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flexWrap: "wrap", flex: 1, minWidth: 0 }}>
           <Each of={visibleArtifacts()} key={(d) => `${d.path}:${d.sha256}`}>
             {(digest) => {
               const name = truncateText(basenamePath(digest().path), 28);

@@ -2,15 +2,15 @@ import { Scroll, Text, View } from "nsh";
 import type { ProjectSpace } from "../../client";
 import { language } from "../../i18n";
 import {
-  CountBadge,
+  InlineCount,
   NarrowSwitcherBar,
   narrowSwitcherItemStyle,
   PressableRow,
-  selectableRowStyle,
+  TrayCard,
   UiIcon,
   V2Button,
 } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 
 export type MemoryScopeTarget =
   | { kind: "global" }
@@ -82,7 +82,7 @@ export function SharedMemoryScopeNav(props: SharedMemoryScopeNavProps) {
               {isZh() ? "全局共享记忆" : "Global Memory"}
             </Text>
           </View>
-          <CountBadge count={props.globalCount} />
+          <InlineCount count={props.globalCount} />
         </PressableRow>
 
         <Each of={props.projects} key={(p) => p.id}>
@@ -96,7 +96,7 @@ export function SharedMemoryScopeNav(props: SharedMemoryScopeNavProps) {
                 onPress={() => props.onSelectScope({ kind: "project", project: proj() })}
                 style={narrowSwitcherItemStyle(isSelected())}
               >
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1, minWidth: 0 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flex: 1, minWidth: 0 }}>
                   <If when={isSelected()}>
                     <UiIcon name="check" size={12} color={palette().primary} strokeWidth={2} />
                   </If>
@@ -113,7 +113,7 @@ export function SharedMemoryScopeNav(props: SharedMemoryScopeNavProps) {
                     {proj().name}
                   </Text>
                 </View>
-                <CountBadge count={props.projectCount(proj().cwd)} />
+                <InlineCount count={props.projectCount(proj().cwd)} />
               </PressableRow>
             );
           }}
@@ -123,20 +123,14 @@ export function SharedMemoryScopeNav(props: SharedMemoryScopeNavProps) {
   }
 
   return (
-    <View
+    <TrayCard
       testID="memory-scope-sidebar"
-      style={{
-        width: 236,
-        flexShrink: 0,
-        backgroundColor: palette().surface,
-        borderRadius: RADIUS.panel,
-        borderWidth: 1,
-        borderColor: palette().border,
-        padding: 10,
-        gap: 8,
-      }}
+      title={isZh() ? "记忆作用域" : "Memory Scopes"}
+      density="compact"
+      style={{ width: 236, flexShrink: 0 }}
+      contentStyle={{ flex: 1, minHeight: 0, padding: SPACE.sm, gap: SPACE.sm }}
     >
-      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkSubtle }}>
+      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkSubtle, paddingHorizontal: SPACE.xs }}>
         {isZh() ? "全局记忆" : "Global Memory"}
       </Text>
 
@@ -144,25 +138,31 @@ export function SharedMemoryScopeNav(props: SharedMemoryScopeNavProps) {
         testID="memory-scope-global"
         selected={props.selectedScope.kind === "global"}
         onPress={() => props.onSelectScope({ kind: "global" })}
+        hoverBackground={palette().paperTint}
         style={{
-          ...selectableRowStyle({ selected: props.selectedScope.kind === "global" }),
+          paddingHorizontal: SPACE.sm,
+          paddingVertical: SPACE.sm,
+          borderRadius: RADIUS.control,
+          backgroundColor: props.selectedScope.kind === "global" ? palette().paperTint : "transparent",
           alignItems: "stretch",
+          gap: SPACE.xs,
         }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.smOptical }}>
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
             {isZh() ? "全局共享记忆" : "Global Memory"}
           </Text>
-          <CountBadge count={props.globalCount} />
+          <InlineCount count={props.globalCount} />
         </View>
-        <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkSubtle }}>
+        <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontFamily: "monospace", color: palette().inkSubtle }}>
           {isZh() ? "适用于所有项目" : "All projects"}
         </Text>
       </PressableRow>
 
       <View
         style={{
-          paddingTop: 8,
+          paddingTop: SPACE.sm,
+          paddingHorizontal: SPACE.xs,
           borderTopWidth: 1,
           borderTopColor: palette().border,
           flexDirection: "row",
@@ -173,10 +173,10 @@ export function SharedMemoryScopeNav(props: SharedMemoryScopeNavProps) {
         <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkSubtle }}>
           {isZh() ? "项目共享记忆" : "Project Memories"}
         </Text>
-        <CountBadge count={props.projects.length} />
+        <InlineCount count={props.projects.length} />
       </View>
 
-      <Scroll style={{ flex: 1 }} contentStyle={{ gap: 4 }}>
+      <Scroll style={{ flex: 1 }} contentStyle={{ gap: SPACE.xxs }}>
         <Each of={props.projects} key={(p) => p.id}>
           {(proj) => {
             const isSelected = () =>
@@ -186,12 +186,17 @@ export function SharedMemoryScopeNav(props: SharedMemoryScopeNavProps) {
                 testID={`memory-scope-project-${proj().id}`}
                 selected={isSelected()}
                 onPress={() => props.onSelectScope({ kind: "project", project: proj() })}
+                hoverBackground={palette().paperTint}
                 style={{
-                  ...selectableRowStyle({ selected: isSelected() }),
+                  paddingHorizontal: SPACE.sm,
+                  paddingVertical: SPACE.sm,
+                  borderRadius: RADIUS.control,
+                  backgroundColor: isSelected() ? palette().paperTint : "transparent",
                   alignItems: "stretch",
+                  gap: SPACE.xs,
                 }}
               >
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.smOptical }}>
                   <Text
                     style={{
                       fontSize: TYPOGRAPHY.fontSize.sm,
@@ -204,11 +209,11 @@ export function SharedMemoryScopeNav(props: SharedMemoryScopeNavProps) {
                   >
                     {proj().name}
                   </Text>
-                  <CountBadge count={props.projectCount(proj().cwd)} />
+                  <InlineCount count={props.projectCount(proj().cwd)} />
                 </View>
                 <Text
                   style={{
-                    fontSize: 10,
+                    fontSize: TYPOGRAPHY.fontSize.dense,
                     fontFamily: "monospace",
                     color: palette().inkSubtle,
                     numberOfLines: 1,
@@ -222,6 +227,6 @@ export function SharedMemoryScopeNav(props: SharedMemoryScopeNavProps) {
           }}
         </Each>
       </Scroll>
-    </View>
+    </TrayCard>
   );
 }

@@ -8,7 +8,7 @@ import type {
   ResolveKnowledgeProposalOptions,
 } from "../../client";
 import { language } from "../../i18n";
-import { InlineBanner, MetaTag, SectionActions, UnderlineTabs, V2Button, type UnderlineTabItem } from "../../primitives";
+import { InlineBanner, MetaTag, SectionActions, SlidingTabBar, V2Button, type SlidingTabItem } from "../../primitives";
 import { SPACE } from "../../theme";
 import { PAGE, pageStyle } from "../../theme/page";
 import {
@@ -107,18 +107,19 @@ export function KnowledgeScreenBody(props: KnowledgeScreenBodyProps) {
     props.onToggleChangeSetView?.(open);
   };
 
-  const topTabs = (): UnderlineTabItem<KnowledgeTopTab>[] => [
-    { id: "vault", label: kt("kb.topTabVault") },
-    { id: "graph", label: isZh() ? "图谱" : "Graph" },
-    { id: "memory", label: kt("kb.topTabMemory") },
+  const topTabs = (): SlidingTabItem<KnowledgeTopTab>[] => [
+    { id: "vault", label: kt("kb.topTabVault"), icon: "book-open" },
+    { id: "graph", label: isZh() ? "图谱" : "Graph", icon: "layers" },
+    { id: "memory", label: kt("kb.topTabMemory"), icon: "bookmark" },
   ];
 
   return (
     <View testID={props.testID ?? "knowledge-screen"} style={pageStyle()}>
       <SectionActions wrap>
-        <UnderlineTabs<KnowledgeTopTab>
+        <SlidingTabBar<KnowledgeTopTab>
           testID="knowledge-top-tabs"
           ariaLabel={kt("kb.topTabsLabel")}
+          size="md"
           tabs={topTabs()}
           value={props.activeTab}
           onChange={props.onSelectTab}

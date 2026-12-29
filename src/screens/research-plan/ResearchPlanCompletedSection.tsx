@@ -4,7 +4,7 @@ import type { ResearchTicketSnapshot } from "../../client";
 import { language } from "../../i18n";
 import { motionTransition } from "../../motion";
 import { UiIcon } from "../../primitives";
-import { focusRingStyle, palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { focusRingStyle, palette, RADIUS, SPACE, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { MemberCapsule } from "./MemberCapsule";
 import { isBlindDraftIsolated } from "./research-plan-helpers";
 
@@ -69,7 +69,7 @@ export function ResearchPlanCompletedSection(props: ResearchPlanCompletedSection
         hoverStyle={{ backgroundColor: p().surfaceHover }}
         activeStyle={{ backgroundColor: p().surfaceSubtle }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 9, flexShrink: 1, minWidth: 0 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flexShrink: 1, minWidth: 0 }}>
           <If
             when={allDone()}
             else={
@@ -94,7 +94,7 @@ export function ResearchPlanCompletedSection(props: ResearchPlanCompletedSection
 
         <View style={{ flexDirection: "row", alignItems: "center", gap: 12, flexShrink: 0 }}>
           <If when={props.inReviewCount > 0}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
               <View style={{ width: 6, height: 6, borderRadius: RADIUS.pill, backgroundColor: p().info }} />
               <Text style={{ fontSize: 12, fontWeight: "500", color: p().info, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                 {isZh() ? `${props.inReviewCount} 项核验中` : `${props.inReviewCount} in review`}

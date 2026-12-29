@@ -4,8 +4,8 @@ import type { ViewRef } from "nsh";
 import { List, Text, View } from "nsh";
 import { Button, Input, Tree, type TreeEntry, type TreeItem } from "nsh/base";
 import type { KnowledgeDocument, KnowledgeNode } from "../../client";
-import { Switch, UiIcon, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { Switch, TREE_INDENT, UiIcon, V2Button } from "../../primitives";
+import { CONTROL_HEIGHT, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { extractSearchSnippet, flattenNotesWithFolder } from "./notes";
 import { kt } from "./strings";
 
@@ -184,13 +184,13 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
                     selected={isActive()}
                     onPress={() => props.onSelectPath(doc().path)}
                     style={{
-                      paddingHorizontal: 8,
-                      paddingVertical: 7,
+                      paddingHorizontal: SPACE.sm,
+                      paddingVertical: SPACE.sm,
                       borderRadius: RADIUS.control,
                       borderBottomWidth: 1,
                       borderBottomColor: palette().border,
                       backgroundColor: isActive() ? palette().surfaceHover : "transparent",
-                      gap: 2,
+                      gap: SPACE.xxs,
                     }}
                   >
                     <Text
@@ -247,7 +247,7 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
           onSelectedChange={(e) => handleSelectId(e.selected)}
           onAction={(e) => handleSelectId(e.id)}
           style={{ flex: 1, minHeight: 0 }}
-          listStyle={{ gap: 1 }}
+          listStyle={{ gap: SPACE.xxs }}
           renderItem={(entry: TreeEntry) => {
             const isExpanded = () => props.expandedIds.includes(entry.id);
             const isSelected = () => !entry.folder && nodeMap().get(entry.id)?.path === props.selectedPath;
@@ -257,12 +257,14 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
                 testID={`knowledge-node-${entry.id}`}
                 style={{
                   position: "relative",
-                  paddingLeft: 6 + entry.depth * 14,
-                  paddingRight: 8,
-                  paddingVertical: 6,
+                  minHeight: CONTROL_HEIGHT.sm,
+                  justifyContent: "center",
+                  paddingLeft: SPACE.sm + entry.depth * TREE_INDENT,
+                  paddingRight: SPACE.sm,
+                  paddingVertical: SPACE.smOptical,
                   borderRadius: RADIUS.control,
                   backgroundColor: isSelected() ? palette().surfaceHover : "transparent",
-                  gap: 2,
+                  gap: SPACE.xxs,
                 }}
               >
                 <Each of={guideLevels} key={(lvl) => `g-${lvl}`}>
@@ -271,17 +273,17 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
                       testID={`knowledge-tree-guide-${entry.id}-${lvl()}`}
                       style={{
                         position: "absolute",
-                        left: 11 + lvl() * 14,
+                        left: SPACE.sm + SPACE.smOptical + lvl() * TREE_INDENT,
                         top: 0,
                         bottom: 0,
                         width: 1,
-                        backgroundColor: palette().border,
+                        backgroundColor: palette().treeLine,
                         pointerEvents: "none",
                       }}
                     />
                   )}
                 </Each>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
                   <View
                     testID={`knowledge-node-arrow-${entry.id}`}
                     style={{ width: 12, height: 12, alignItems: "center", justifyContent: "center", flexShrink: 0 }}

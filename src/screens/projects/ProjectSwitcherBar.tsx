@@ -2,9 +2,9 @@ import { signal, Text, View } from "nsh";
 import type { ProjectSpace, SessionSummary } from "../../client";
 import { language } from "../../i18n";
 import {
-  CountBadge,
   EmptyState,
   Fold,
+  InlineCount,
   MetaTag,
   NarrowSwitcherBar,
   narrowSwitcherItemStyle,
@@ -12,8 +12,8 @@ import {
   UiIcon,
   V2Button,
 } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
-import { activeSessionCountForProject } from "./project-helpers";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import { activeSessionCountForProject, projectEntityColor } from "./project-helpers";
 
 export interface ProjectSwitcherBarProps {
   activeProjects: readonly ProjectSpace[];
@@ -75,8 +75,17 @@ export function ProjectSwitcherBar(props: ProjectSwitcherBarProps) {
               }}
               style={narrowSwitcherItemStyle(isSelected())}
             >
-              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <View style={{ flex: 1, minWidth: 0, gap: SPACE.xxs }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
+                  <View
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: RADIUS.swatch,
+                      backgroundColor: projectEntityColor(proj().id),
+                      flexShrink: 0,
+                    }}
+                  />
                   <If when={isSelected()}>
                     <UiIcon name="check" size={12} color={palette().primary} strokeWidth={2} />
                   </If>
@@ -98,7 +107,7 @@ export function ProjectSwitcherBar(props: ProjectSwitcherBarProps) {
                 </View>
                 <Text
                   style={{
-                    fontSize: 10,
+                    fontSize: TYPOGRAPHY.fontSize.dense,
                     fontFamily: "monospace",
                     color: palette().inkSubtle,
                     numberOfLines: 1,
@@ -108,7 +117,7 @@ export function ProjectSwitcherBar(props: ProjectSwitcherBarProps) {
                   {proj().cwd}
                 </Text>
               </View>
-              <CountBadge count={activeSessionCountForProject(proj(), props.sessions)} />
+              <InlineCount count={activeSessionCountForProject(proj(), props.sessions)} />
             </PressableRow>
           );
         }}
@@ -131,8 +140,8 @@ export function ProjectSwitcherBar(props: ProjectSwitcherBarProps) {
                     alignItems: "center",
                     justifyContent: "space-between",
                     gap: 8,
-                    paddingHorizontal: 8,
-                    paddingVertical: 5,
+                    paddingHorizontal: SPACE.sm,
+                    paddingVertical: SPACE.smOptical,
                     borderRadius: RADIUS.control,
                     backgroundColor: palette().surfaceSubtle,
                   }}

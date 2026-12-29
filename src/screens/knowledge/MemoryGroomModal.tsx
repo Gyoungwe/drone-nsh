@@ -43,7 +43,7 @@ function formatApplyError(err: unknown, zh: boolean): GroomItemError {
       conflict: true,
       text: zh
         ? "受影响记忆已发生并发更新（基线哈希不匹配），已中止写入以防覆盖最新内容，请刷新预览。"
-        : "Affected memory changed concurrently (baselineHash mismatch). Write aborted — refresh preview to review the latest state.",
+        : "Affected memory changed concurrently (baselineHash mismatch). Write aborted; refresh preview to review the latest state.",
     };
   }
   if (code === "GROOM_INVALID") {
@@ -51,7 +51,7 @@ function formatApplyError(err: unknown, zh: boolean): GroomItemError {
       conflict: true,
       text: zh
         ? "该园艺建议已失效或目标条目已变更，请刷新预览后重新审核。"
-        : "Grooming suggestion is no longer valid — refresh preview to review the latest state.",
+        : "Grooming suggestion is no longer valid; refresh preview to review the latest state.",
     };
   }
   if (code === "USER_PROTECTED") {

@@ -9,12 +9,12 @@ import {
   EmptyState,
   fieldStyle, inputFocusStyle,
   InlineBanner,
-  UnderlineTabs,
+  SlidingTabBar,
   V2Button,
   type InlineBannerTone,
-  type UnderlineTabItem,
+  type SlidingTabItem,
 } from "../../primitives";
-import { createEditorialMarkdownStyles, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { createEditorialMarkdownStyles, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { DiffPreviewCard } from "./DiffPreviewCard";
 import { KnowledgeEditorHeader } from "./KnowledgeEditorHeader";
 import { KnowledgeWelcomeEmpty } from "./KnowledgeWelcomeEmpty";
@@ -94,9 +94,9 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
     });
   });
 
-  const tabs = (): UnderlineTabItem<KnowledgeEditorMode>[] => [
-    { id: "read", label: kt("kb.tabRead") },
-    { id: "edit", label: kt("kb.tabEdit") },
+  const tabs = (): SlidingTabItem<KnowledgeEditorMode>[] => [
+    { id: "read", label: kt("kb.tabRead"), icon: "book-open" },
+    { id: "edit", label: kt("kb.tabEdit"), icon: "pencil" },
   ];
 
   const docStats = computed(() => textStats(props.draft, "keep"));
@@ -118,9 +118,9 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
         borderRadius: RADIUS.panel,
         borderWidth: 1,
         borderColor: palette().border,
-        paddingHorizontal: 18,
-        paddingVertical: 14,
-        gap: 10,
+        paddingHorizontal: SPACE.xl,
+        paddingVertical: SPACE.lg,
+        gap: SPACE.mdOptical,
       }}
     >
       <If when={props.loading}>
@@ -201,9 +201,10 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
             borderBottomColor: palette().border,
           }}
         >
-          <UnderlineTabs<KnowledgeEditorMode>
+          <SlidingTabBar<KnowledgeEditorMode>
             testID="knowledge-editor-tabs"
             ariaLabel={kt("kb.tabsLabel")}
+            size="sm"
             tabs={tabs()}
             value={props.mode}
             onChange={(next) => props.onModeChange(next)}
@@ -250,7 +251,7 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
           <If when={!isCodeScript()}>
             <Scroll testID="knowledge-scroll" style={{ flex: 1, backgroundColor: "transparent" }} contentStyle={{ paddingVertical: 8, paddingRight: 4 }}>
               <If when={props.mode === "read"}>
-                <View testID="knowledge-reader-view" style={{ gap: 14 }}>
+                <View testID="knowledge-reader-view" style={{ gap: SPACE.lg }}>
                   <Each of={readerSections()} key={(_, i) => i}>
                     {(part, index) => (
                       <View ref={(node) => { props.anchors?.set(index(), node); }}>

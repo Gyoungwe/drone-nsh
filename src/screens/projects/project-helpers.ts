@@ -95,6 +95,16 @@ export function activeSessionCountForProject(
   return sessions.filter((s) => !s.archived && s.cwd === project.cwd).length;
 }
 
+/** Deterministic low-glare botanical/mineral swatch color for a project entity (dual-theme safe). */
+export function projectEntityColor(projectId: string): string {
+  const series = palette().chartSeries;
+  let hash = 0;
+  for (let i = 0; i < projectId.length; i++) {
+    hash = ((hash * 31) + projectId.charCodeAt(i)) >>> 0;
+  }
+  return series[hash % series.length] ?? palette().primary;
+}
+
 export function batchDotColor(status: ProjectRunBatch["status"]): string {
   const p = palette();
   if (status === "running") return p.info;

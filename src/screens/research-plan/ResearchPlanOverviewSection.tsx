@@ -6,8 +6,8 @@ import type {
 } from "../../client";
 import { reconcilePlanDisplayStatus } from "../../client/research-swarm-normalize";
 import { language } from "../../i18n";
-import { CardFrame, PressableRow, StatusChip, TreeConnector } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { CardFrame, InlineCount, PressableRow, StatusChip, TreeConnector } from "../../primitives";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { MemberCapsule } from "./MemberCapsule";
 import { BlockerDecisionCard, ParameterCardView } from "./ResearchPlanCards";
 import { ResearchPlanCompletedSection } from "./ResearchPlanCompletedSection";
@@ -144,8 +144,8 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
       }}
     >
       <CardFrame testID="swarm-overview-banner" density="compact">
-        <View style={{ gap: 4 }}>
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: p().inkSubtle }}>{isZh() ? "任务目标" : "GOAL"}</Text>
+        <View style={{ gap: SPACE.xs }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: p().inkSubtle }}>{isZh() ? "任务目标" : "Goal"}</Text>
           <If when={showHeadline()}>
             <Text testID="swarm-overview-goal" style={{ fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "700", color: p().ink, lineHeight: 21 }}>
               {headline()}
@@ -171,19 +171,17 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
       <If when={openTickets().length > 0 || viewTickets().length === 0}>
         <CardFrame testID="research-plan-ticket-list" density="compact">
           <If when={openTickets().length > 0}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm }}>
               <StepActivity activity={headerActivity()} accessibilityLabel={headerStatusLabel()} />
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "700", color: p().ink }}>{listHeaderTitle()}</Text>
-              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                {String(openTickets().length)}
-              </Text>
+              <InlineCount count={openTickets().length} />
             </View>
           </If>
 
           <If
             when={openTickets().length > 0}
             else={
-              <View style={{ paddingVertical: 14, alignItems: "center" }}>
+              <View style={{ paddingVertical: SPACE.lg, alignItems: "center" }}>
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkSubtle }}>
                   {isZh() ? "当前暂无待执行步骤" : "No steps queued yet"}
                 </Text>
@@ -212,7 +210,7 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
                         activity={stepActivity(ticket().status, alert())}
                         accessibilityLabel={statusLabelFor(ticket())}
                       />
-                      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                      <View style={{ flex: 1, minWidth: 0, gap: SPACE.xs }}>
                         <View
                           testID={`research-ticket-head-${ticket().id}`}
                           style={{
@@ -242,7 +240,7 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
                             <If when={!alert() && isInReviewStep(ticket())}>
                               <View
                                 testID={isolated() ? `ticket-blind-banner-${ticket().id}` : undefined}
-                                style={{ paddingHorizontal: 8, height: 20, justifyContent: "center", borderRadius: RADIUS.pill, backgroundColor: p().infoSurface }}
+                                style={{ paddingHorizontal: SPACE.sm, height: 20, justifyContent: "center", borderRadius: RADIUS.tag, backgroundColor: p().infoSurface }}
                               >
                                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: p().info }}>{isZh() ? "核验中" : "In review"}</Text>
                               </View>

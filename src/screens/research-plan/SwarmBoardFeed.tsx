@@ -8,7 +8,7 @@ import type {
 } from "../../client";
 import { language } from "../../i18n";
 import { EmptyState, InlineBanner, MetaTag } from "../../primitives";
-import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { MemberCapsule } from "./MemberCapsule";
 import { basenamePath, shortSha, truncateText } from "./research-plan-helpers";
 import { normalizeMemberId } from "./research-plan-receipts";
@@ -155,11 +155,11 @@ export function SwarmBoardFeed(props: SwarmBoardFeedProps) {
                 <View
                   testID={`swarm-board-post-${post().seq}`}
                   style={{
-                    paddingHorizontal: props.compact ? 12 : 16,
-                    paddingVertical: props.compact ? 11 : 14,
+                    paddingHorizontal: props.compact ? SPACE.md : SPACE.lg,
+                    paddingVertical: props.compact ? SPACE.mdOptical : SPACE.md,
                     borderBottomWidth: 1,
                     borderBottomColor: p().border,
-                    gap: 7,
+                    gap: SPACE.sm,
                   }}
                 >
                   <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
@@ -184,9 +184,9 @@ export function SwarmBoardFeed(props: SwarmBoardFeedProps) {
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                       <View
                         style={{
-                          paddingHorizontal: 8,
-                          paddingVertical: 2,
-                          borderRadius: RADIUS.pill,
+                          paddingHorizontal: SPACE.sm,
+                          paddingVertical: SPACE.xxs,
+                          borderRadius: RADIUS.tag,
                           backgroundColor: tone().bg,
                         }}
                       >

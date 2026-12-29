@@ -1,11 +1,11 @@
 import { Text, View } from "nsh";
 import type { ProjectSpace, SessionSummary } from "../../client";
 import { language } from "../../i18n";
-import { CountBadge, InsetScrollArea, MetaTag, PressableRow, UiIcon, V2Button } from "../../primitives";
+import { InlineCount, InsetScrollArea, MetaTag, PressableRow, UiIcon, V2Button } from "../../primitives";
 import { SectionActions } from "../../primitives/Frames";
-import { editorialTitleStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { editorialTitleStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { PAGE } from "../../theme/page";
-import { activeSessionCountForProject, PROJECT_LIST_WIDTH } from "./project-helpers";
+import { activeSessionCountForProject, PROJECT_LIST_WIDTH, projectEntityColor } from "./project-helpers";
 
 export interface ProjectListPaneProps {
   activeProjects: readonly ProjectSpace[];
@@ -41,11 +41,11 @@ export function ProjectListPane(props: ProjectListPaneProps) {
     >
       <View style={{ paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: palette().border }}>
         <SectionActions>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
             <Text style={{ ...editorialTitleStyle("lg"), color: palette().ink }}>
               {isZh() ? "项目空间" : "Projects"}
             </Text>
-            <CountBadge count={props.activeProjects.length} />
+            <InlineCount count={props.activeProjects.length} />
           </View>
           <V2Button
             testID="project-create-open-btn"
@@ -81,20 +81,31 @@ export function ProjectListPane(props: ProjectListPaneProps) {
                   gap: 4,
                 }}
               >
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-                  <Text
-                    style={{
-                      fontSize: TYPOGRAPHY.fontSize.sm,
-                      fontWeight: isSelected() ? "600" : "500",
-                      color: palette().ink,
-                      flex: 1,
-                      numberOfLines: 1,
-                      textOverflow: "ellipsis",
-                    }}
-                  >
-                    {proj().name}
-                  </Text>
-                  <CountBadge count={sessionCount()} />
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.smOptical }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flex: 1, minWidth: 0 }}>
+                    <View
+                      style={{
+                        width: 8,
+                        height: 8,
+                        borderRadius: RADIUS.swatch,
+                        backgroundColor: projectEntityColor(proj().id),
+                        flexShrink: 0,
+                      }}
+                    />
+                    <Text
+                      style={{
+                        fontSize: TYPOGRAPHY.fontSize.sm,
+                        fontWeight: isSelected() ? "600" : "500",
+                        color: palette().ink,
+                        flex: 1,
+                        numberOfLines: 1,
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {proj().name}
+                    </Text>
+                  </View>
+                  <InlineCount count={sessionCount()} />
                 </View>
                 <Text
                   style={{
@@ -107,7 +118,7 @@ export function ProjectListPane(props: ProjectListPaneProps) {
                 >
                   {proj().cwd}
                 </Text>
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6, marginTop: 1 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.smOptical, marginTop: SPACE.xxs }}>
                   <Text
                     style={{
                       fontSize: TYPOGRAPHY.fontSize.dense,
@@ -160,36 +171,48 @@ export function ProjectListPane(props: ProjectListPaneProps) {
                   {isZh() ? "已归档项目" : "Archived"}
                 </Text>
               </View>
-              <CountBadge count={props.archivedProjects.length} />
+              <InlineCount count={props.archivedProjects.length} />
             </PressableRow>
 
             <If when={props.archivedExpanded}>
-              <View style={{ gap: 4 }}>
+              <View style={{ gap: SPACE.xs }}>
                 <Each of={props.archivedProjects} key={(p) => p.id}>
                   {(proj) => (
                     <View
                       testID={`project-archived-${proj().id}`}
                       style={{
-                        paddingHorizontal: 8,
-                        paddingVertical: 7,
+                        paddingHorizontal: SPACE.sm,
+                        paddingVertical: SPACE.sm,
                         borderRadius: RADIUS.control,
                         backgroundColor: palette().surfaceSubtle,
-                        gap: 4,
+                        gap: SPACE.xs,
                       }}
                     >
-                      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-                        <Text
-                          style={{
-                            flex: 1,
-                            fontSize: TYPOGRAPHY.fontSize.xs,
-                            fontWeight: "500",
-                            color: palette().inkMuted,
-                            numberOfLines: 1,
-                            textOverflow: "ellipsis",
-                          }}
-                        >
-                          {proj().name}
-                        </Text>
+                      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.smOptical }}>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flex: 1, minWidth: 0 }}>
+                          <View
+                            style={{
+                              width: 6,
+                              height: 6,
+                              borderRadius: RADIUS.swatch,
+                              backgroundColor: projectEntityColor(proj().id),
+                              opacity: 0.65,
+                              flexShrink: 0,
+                            }}
+                          />
+                          <Text
+                            style={{
+                              flex: 1,
+                              fontSize: TYPOGRAPHY.fontSize.xs,
+                              fontWeight: "500",
+                              color: palette().inkMuted,
+                              numberOfLines: 1,
+                              textOverflow: "ellipsis",
+                            }}
+                          >
+                            {proj().name}
+                          </Text>
+                        </View>
                         <V2Button
                           testID={`project-restore-${proj().id}`}
                           variant="ghost"
@@ -201,7 +224,7 @@ export function ProjectListPane(props: ProjectListPaneProps) {
                       </View>
                       <Text
                         style={{
-                          fontSize: 10,
+                          fontSize: TYPOGRAPHY.fontSize.dense,
                           fontFamily: "monospace",
                           color: palette().inkSubtle,
                           numberOfLines: 1,

@@ -4,8 +4,9 @@ import { openSlideStudioWithDraft } from "../../app/slide-studio-linkage";
 import type { ProjectSpace, SessionSummary } from "../../client";
 import { language } from "../../i18n";
 import { EmptyState, fieldStyle, InlineBanner, inputFocusStyle, Switch, V2Button } from "../../primitives";
-import { editorialTitleStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { editorialTitleStyle, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { PAGE } from "../../theme/page";
+import { projectEntityColor } from "./project-helpers";
 import { ProjectDetailSections } from "./ProjectDetailSections";
 
 export interface ProjectNotice {
@@ -73,10 +74,10 @@ export function ProjectDetailPane(props: ProjectDetailPaneProps) {
       testID="project-detail-pane"
       style={{ flex: 1, minWidth: 0, backgroundColor: palette().canvas }}
       contentStyle={{
-        paddingHorizontal: 6,
-        paddingTop: 2,
-        paddingBottom: PAGE.scrollBottom + 12,
-        gap: 18,
+        paddingHorizontal: SPACE.smOptical,
+        paddingTop: SPACE.xxs,
+        paddingBottom: PAGE.scrollBottom + SPACE.md,
+        gap: SPACE.lg,
       }}
     >
       <If when={props.notice !== null}>
@@ -115,7 +116,16 @@ export function ProjectDetailPane(props: ProjectDetailPaneProps) {
           {/* Editorial Header + Path + Single Primary CTA (T13) */}
           <View style={{ gap: 10 }}>
             <If when={!props.renaming}>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: 8 }}>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.sm }}>
+                <View
+                  style={{
+                    width: 10,
+                    height: 10,
+                    borderRadius: RADIUS.swatch,
+                    backgroundColor: projectEntityColor(props.project?.id ?? ""),
+                    flexShrink: 0,
+                  }}
+                />
                 <Text
                   testID="project-detail-name"
                   style={{ ...editorialTitleStyle("title"), color: palette().ink, flexShrink: 1 }}

@@ -12,14 +12,14 @@ import {
   EmptyState,
   InlineBanner,
   Select,
+  SlidingTabBar,
   StatusChip,
-  UnderlineTabs,
   V2Button,
   type SelectOption,
+  type SlidingTabItem,
   type StatusTone,
-  type UnderlineTabItem,
 } from "../../primitives";
-import { editorialTitleStyle, palette, RADIUS, TYPOGRAPHY, WINDOW_BREAKPOINTS } from "../../theme";
+import { editorialTitleStyle, palette, RADIUS, SPACE, TYPOGRAPHY, WINDOW_BREAKPOINTS } from "../../theme";
 import { SubagentChildView } from "../conversation/SubagentChildView";
 import { ResearchDependencyGraph } from "./ResearchDependencyGraph";
 import { ResearchPlanOverviewSection } from "./ResearchPlanOverviewSection";
@@ -179,11 +179,11 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
       detail: formatRelativeTime(item.updatedAt, isZh()),
     }));
 
-  const tabItems = (): readonly UnderlineTabItem<ResearchPlanTab>[] => [
-    { id: "overview", label: isZh() ? "总览" : "Overview", testID: "rp-tab-overview" },
-    { id: "board", label: isZh() ? "看板" : "Board", count: allTickets().length, testID: "rp-tab-board" },
-    { id: "members", label: isZh() ? "成员" : "Members", count: planMembers().length, testID: "rp-tab-members" },
-    { id: "graph", label: isZh() ? "蜂群状态" : "Swarm", testID: "rp-tab-graph" },
+  const tabItems = (): readonly SlidingTabItem<ResearchPlanTab>[] => [
+    { id: "overview", label: isZh() ? "总览" : "Overview", icon: "file-text", testID: "rp-tab-overview" },
+    { id: "board", label: isZh() ? "看板" : "Board", icon: "message-square", count: allTickets().length, testID: "rp-tab-board" },
+    { id: "members", label: isZh() ? "成员" : "Members", icon: "bot", count: planMembers().length, testID: "rp-tab-members" },
+    { id: "graph", label: isZh() ? "蜂群状态" : "Swarm", icon: "layers", testID: "rp-tab-graph" },
   ];
 
   const activeProjectHint = () => {
@@ -297,9 +297,9 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
               }
             >
               {() => (
-                <View style={{ flex: 1, minHeight: 0, gap: props.compact ? 10 : 14 }}>
-                  <View testID="research-plan-summary" style={{ gap: 6, paddingHorizontal: props.compact ? 2 : 4 }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                <View style={{ flex: 1, minHeight: 0, gap: props.compact ? SPACE.mdOptical : SPACE.md }}>
+                  <View testID="research-plan-summary" style={{ gap: SPACE.smOptical, paddingHorizontal: props.compact ? SPACE.xxs : SPACE.xs }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.md }}>
                       <Text style={{ ...(props.compact ? { fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "700" } : editorialTitleStyle("lg")), color: p().ink, flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}>
                         {truncateText(displayedPlan()?.title, props.compact ? 48 : 88)}
                       </Text>
@@ -307,13 +307,13 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
                         when={activeSummary()?.state === "running"}
                         else={<StatusChip testID="research-plan-status-chip" tone={swarmChipTone(activeSummary()?.state)}>{activeSummary() ? swarmStateLabel(activeSummary()!.state, isZh()) : ""}</StatusChip>}
                       >
-                        <View testID="research-plan-live-badge" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                        <View testID="research-plan-live-badge" style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
                           <View style={{ width: 7, height: 7, borderRadius: RADIUS.pill, backgroundColor: p().ok }} />
                           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: p().inkMuted }}>{isZh() ? "进行中" : "Live"}</Text>
                         </View>
                       </If>
                     </View>
-                    <UnderlineTabs<ResearchPlanTab> testID="research-plan-view-toggle" ariaLabel={isZh() ? "任务面板分页" : "Task panel tabs"} value={activeTab()} onChange={(next) => activeTab.set(next)} tabs={tabItems()} />
+                    <SlidingTabBar<ResearchPlanTab> testID="research-plan-view-toggle" ariaLabel={isZh() ? "任务面板分页" : "Task panel tabs"} size={props.compact ? "sm" : "md"} value={activeTab()} onChange={(next) => activeTab.set(next)} tabs={tabItems()} />
                   </View>
 
                   <If when={activeTab() === "overview"}><ResearchPlanOverviewSection plan={reconciled()!.plan} tickets={allTickets()} members={planMembers()} compact={props.compact} headerTitle={displayedPlan()?.title} onOpenChildSession={openChildSession} /></If>

@@ -11,7 +11,7 @@ import {
   UiIcon,
   V2Button,
 } from "../../primitives";
-import { palette, TYPOGRAPHY } from "../../theme";
+import { palette, SPACE, TYPOGRAPHY } from "../../theme";
 import { countNotes, flattenNotes } from "./KnowledgeTree";
 import { extractSearchSnippet } from "./notes";
 import { kt } from "./strings";
@@ -110,10 +110,10 @@ export function NoteSwitcherBar(props: NoteSwitcherBarProps) {
                     menuOpen.set(false);
                   }}
                   style={{
-                    paddingHorizontal: 8,
-                    paddingVertical: 7,
+                    paddingHorizontal: SPACE.sm,
+                    paddingVertical: SPACE.sm,
                     backgroundColor: active() ? palette().surfaceHover : "transparent",
-                    gap: 2,
+                    gap: SPACE.xxs,
                   }}
                 >
                   <Text
@@ -129,7 +129,7 @@ export function NoteSwitcherBar(props: NoteSwitcherBarProps) {
                   </Text>
                   <Text
                     style={{
-                      fontSize: 10,
+                      fontSize: TYPOGRAPHY.fontSize.dense,
                       fontFamily: "monospace",
                       color: palette().inkSubtle,
                       numberOfLines: 1,
@@ -141,7 +141,7 @@ export function NoteSwitcherBar(props: NoteSwitcherBarProps) {
                   <If when={snippet().length > 0}>
                     <Text
                       style={{
-                        fontSize: 11,
+                        fontSize: TYPOGRAPHY.fontSize.dense,
                         color: palette().inkMuted,
                         numberOfLines: 1,
                         textOverflow: "ellipsis",
@@ -190,7 +190,7 @@ export function NoteSwitcherBar(props: NoteSwitcherBarProps) {
                   <If when={entry().folderLabel.length > 0}>
                     <Text
                       style={{
-                        fontSize: 10,
+                        fontSize: TYPOGRAPHY.fontSize.dense,
                         color: palette().inkSubtle,
                         numberOfLines: 1,
                         textOverflow: "ellipsis",

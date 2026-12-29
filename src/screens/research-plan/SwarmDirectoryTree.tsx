@@ -6,8 +6,8 @@ import type {
 } from "../../client/research-plan-grouped";
 import type { ResearchPlanStatus } from "../../client/research-plan-ui-types";
 import { language } from "../../i18n";
-import { Select, UiIcon, V2Button, type SelectOption } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { InlineCount, Select, UiIcon, V2Button, type SelectOption } from "../../primitives";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import {
   formatRelativeTime,
   formatRunProgress,
@@ -134,7 +134,7 @@ export function SwarmDirectoryTree(props: SwarmDirectoryTreeProps) {
       return (
         <View
           testID={`swarm-tree-group-${groupKey}`}
-          style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 6, paddingVertical: 6, borderRadius: RADIUS.control, opacity: unassigned() ? 0.72 : 1 }}
+          style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, paddingHorizontal: SPACE.smOptical, paddingVertical: SPACE.smOptical, borderRadius: RADIUS.control, opacity: unassigned() ? 0.72 : 1 }}
         >
           <UiIcon name={isExpanded() ? "chevron-down" : "chevron-right"} size={11} color={p().inkSubtle} strokeWidth={1.8} />
           <UiIcon name="folder-open" size={12} color={isActive() ? p().primary : p().inkMuted} strokeWidth={1.7} />
@@ -144,9 +144,7 @@ export function SwarmDirectoryTree(props: SwarmDirectoryTreeProps) {
           <If when={isActive()}>
             <View testID="swarm-tree-active-project-dot" style={{ width: 5, height: 5, borderRadius: RADIUS.pill, backgroundColor: p().primary, flexShrink: 0 }} />
           </If>
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums], flexShrink: 0 }}>
-            {String(group()?.planCount ?? 0)}
-          </Text>
+          <InlineCount count={group()?.planCount ?? 0} size="dense" />
         </View>
       );
     }

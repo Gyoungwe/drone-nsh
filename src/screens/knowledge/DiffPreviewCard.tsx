@@ -261,10 +261,10 @@ export function DiffPreviewCard(props: DiffPreviewCardProps) {
                   style={{
                     flexDirection: "row",
                     alignItems: "flex-start",
-                    paddingHorizontal: 10,
-                    paddingVertical: 3,
+                    paddingHorizontal: SPACE.mdOptical,
+                    paddingVertical: SPACE.xs,
                     backgroundColor: bg(),
-                    gap: 8,
+                    gap: SPACE.sm,
                   }}
                 >
                   <Text style={numStyle()}>{row().oldLine !== null ? String(row().oldLine) : ""}</Text>
@@ -289,7 +289,7 @@ export function DiffPreviewCard(props: DiffPreviewCardProps) {
         >
           {language() === "zh"
             ? "文档较长，已自动切换至原生对比视图以保持流畅。"
-            : "Large note detected — switched to native diff view for smooth scrolling."}
+            : "Large note detected. Switched to native diff view for smooth scrolling."}
         </Text>
         <DiffView
           testID="diff-native-view"

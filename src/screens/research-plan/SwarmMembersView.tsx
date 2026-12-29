@@ -7,7 +7,7 @@ import type {
 } from "../../client";
 import { language } from "../../i18n";
 import { EmptyState, StatusChip, UiIcon, V2Button, type StatusTone } from "../../primitives";
-import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { MemberCapsule } from "./MemberCapsule";
 import { isBlindDraftIsolated, truncateText } from "./research-plan-helpers";
 import { displayMemberId, normalizeMemberId } from "./research-plan-receipts";
@@ -155,18 +155,18 @@ export function SwarmMembersView(props: SwarmMembersViewProps) {
                 <View
                   testID={`swarm-member-card-${member().memberId}`}
                   style={{
-                    paddingHorizontal: props.compact ? 12 : 16,
-                    paddingVertical: props.compact ? 11 : 13,
+                    paddingHorizontal: props.compact ? SPACE.md : SPACE.lg,
+                    paddingVertical: props.compact ? SPACE.mdOptical : SPACE.md,
                     borderBottomWidth: 1,
                     borderBottomColor: p().border,
                     flexDirection: "row",
                     alignItems: "center",
                     justifyContent: "space-between",
-                    gap: 12,
+                    gap: SPACE.md,
                     flexWrap: "wrap",
                   }}
                 >
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 11, flex: 1, minWidth: 200 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.md, flex: 1, minWidth: 200 }}>
                     <MemberCapsule
                       memberId={member().memberId}
                       presetBotId={member().presetBotId}
