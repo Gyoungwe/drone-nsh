@@ -110,6 +110,8 @@ export function DockRegistryPanelContent(props: {
           onAskDroneAboutPaper={linkage.handleAskDroneAboutPaper}
           onOpenInKnowledge={deps.onOpenNoteInKnowledge}
           onNotify={linkage.handleLiteratureNotify}
+          projectCwd={app.activeCwd()}
+          sessionId={app.activeSessionId()}
         />,
       );
     case "knowledge":

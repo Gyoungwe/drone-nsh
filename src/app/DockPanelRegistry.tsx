@@ -18,6 +18,7 @@ import type { DroneAppController } from "./use-drone-app";
 import type { createMemoryLifecycleWiring } from "./memory-lifecycle-wiring";
 import { resolveSessionProjectCwd } from "./session-workspace-focus";
 import type { createWave2Linkage } from "./wave2-linkage";
+import { WorkspaceContextBanners } from "./WorkspaceContextBanners";
 
 type Wave2LinkageController = ReturnType<typeof createWave2Linkage>;
 type MemoryLifecycleWiringController = ReturnType<typeof createMemoryLifecycleWiring>;
@@ -65,6 +66,7 @@ export function DockSessionPanel(props: {
       }}
       style={{ ...surfaceProps("stage"), flex: 1, minWidth: 0, minHeight: 0, flexDirection: "column" }}
     >
+      <WorkspaceContextBanners app={app} cwd={cwd()} showGroomSuggestion={focused()} />
       <ActiveSwarmPill
         testID={`dock-session-swarm-pill-${props.sessionId}`}
         active={true}
