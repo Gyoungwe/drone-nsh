@@ -1,6 +1,7 @@
 import { cleanup, effect, openUrl, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
-import { EditorialModal, fieldStyle, InlineBanner, inputFocusStyle, InsetScrollArea, UiIcon, V2Button } from "../../../primitives";
+import { pathBasename } from "../../../lib/format";
+import { EditorialModal, fieldStyle, InlineBanner, inputFocusStyle, InsetScrollArea, Segmented, UiIcon, V2Button } from "../../../primitives";
 import { CARBON_DENSITY, palette, SPACE } from "../../../theme";
 import { Badge, grow, HUB_LAYOUT, Mark, note, row, rule, type, wrap } from "./HubParts";
 import { formatSafeDriftDiff, parseSafeHttpsUrl, sanitizePluginError } from "./plugin-security";
@@ -32,11 +33,39 @@ function providerScopeHint(service: PackProviderAccount): string {
   return copy("scopeHintScript");
 }
 
+function defaultGrantScope(pack: PackProps["pack"]): "global" | "project" {
+  return pack.scope === "project" ? "project" : "global";
+}
+
+function normalizeScopeCwd(cwd: string | null | undefined): string {
+  return (cwd ?? "").trim().replace(/\/+$/, "");
+}
+
+export function legacyProjectGrantTag(
+  grant: Grant | undefined,
+  packScope: "global" | "project" | undefined,
+  currentProjectKey: string,
+): string | null {
+  if (packScope === "project" || !grant?.accountId || grant.scope !== "project") return null;
+  const grantCwd = normalizeScopeCwd(grant.projectCwd);
+  const currentCwd = normalizeScopeCwd(currentProjectKey);
+  if (grantCwd && (!currentCwd || grantCwd !== currentCwd)) {
+    const folder = pathBasename(grantCwd) || grantCwd;
+    return `${copy("scopeTagOtherProjectPrefix")}${folder}${copy("scopeTagOtherProjectSuffix")}`;
+  }
+  return copy("scopeTagCurrentProject");
+}
+
 function SelectAccount(props: PackProps & { provider: string }) {
   const hub = props.hub;
   const grant = () => hub.grant(props.pack.id, props.provider);
   const busy = () => hub.isBusy(`auth:${props.pack.id}:${props.provider}`);
-  const select = (accountId?: string) => hub.act(props.pack.id, { type: "switch", provider: props.provider, accountId });
+  const select = (accountId?: string) => hub.act(props.pack.id, {
+    type: "switch",
+    provider: props.provider,
+    accountId,
+    scope: defaultGrantScope(props.pack),
+  });
   return <View style={{ ...wrap, minHeight: CARBON_DENSITY.medium.row }}>
     <Each of={hub.data().accounts[props.provider] ?? []} key={a => a.id}>{a => {
       const isSelected = () => grant()?.accountId === a().id;
@@ -65,46 +94,72 @@ function Provider(props: PackProps & { service: PackProviderAccount }) {
   const adding = signal(false);
   const secretValue = signal("");
   const labelValue = signal("");
+  const connectScope = signal<"global" | "project">(defaultGrantScope(props.pack));
   const submitting = signal(false);
   const oauthWaiting = signal(false);
   const connectError = signal<string | null>(null);
   let lastPackId = props.pack.id;
   let lastProjectKey = hub.projectKey();
-  const clearSecrets = () => {
+  let lastPackScope = props.pack.scope;
+  let connectEpoch = 0;
+  const clearSecrets = (resetFeedback = false) => {
     if (untracked(() => secretValue() !== "")) secretValue.set("");
     if (untracked(() => labelValue() !== "")) labelValue.set("");
     if (untracked(() => adding())) adding.set(false);
+    const desired = defaultGrantScope(props.pack);
+    if (untracked(() => connectScope() !== desired)) connectScope.set(desired);
+    if (resetFeedback) {
+      connectEpoch += 1;
+      if (untracked(() => submitting())) submitting.set(false);
+      if (untracked(() => oauthWaiting())) oauthWaiting.set(false);
+      if (untracked(() => connectError() !== null)) connectError.set(null);
+    }
   };
   effect(() => {
     const packChanged = props.pack.id !== lastPackId;
     const projectChanged = hub.projectKey() !== lastProjectKey;
+    const scopeChanged = props.pack.scope !== lastPackScope;
     lastPackId = props.pack.id;
     lastProjectKey = hub.projectKey();
-    if (packChanged || projectChanged || hub.tab() !== "accounts" || hub.view() !== "installed" || paused() || hub.disconnected()) {
-      clearSecrets();
+    lastPackScope = props.pack.scope;
+    if (packChanged || projectChanged || hub.disconnected()) {
+      clearSecrets(true);
+    } else if (hub.tab() !== "accounts" || hub.view() !== "installed" || paused()) {
+      clearSecrets(false);
+    } else if (scopeChanged && !untracked(() => adding())) {
+      const desired = defaultGrantScope(props.pack);
+      if (untracked(() => connectScope() !== desired)) connectScope.set(desired);
     }
-    cleanup(clearSecrets);
+  });
+  effect(() => {
+    cleanup(() => { clearSecrets(true); });
   });
   const submitConnect = async (overrideMethod?: "key" | "oauth" | "email") => {
     if (submitting()) return;
+    const epoch = ++connectEpoch;
+    const targetPackId = props.pack.id;
     const raw = secretValue().trim();
     const label = labelValue().trim() || undefined;
     const effectiveMethod = overrideMethod ?? props.service.method;
+    const effectiveScope = adding() ? connectScope() : defaultGrantScope(props.pack);
     const isEmail = effectiveMethod === "email";
     const isOAuth = effectiveMethod === "oauth";
     secretValue.set("");
     labelValue.set("");
     adding.set(false);
+    connectScope.set(defaultGrantScope(props.pack));
     connectError.set(null);
     submitting.set(true);
     try {
-      const outcome = await hub.connectAccount(props.pack.id, {
+      const outcome = await hub.connectAccount(targetPackId, {
         provider: provider(),
         method: effectiveMethod,
         label,
         secret: !isEmail && !isOAuth && raw ? raw : undefined,
         email: isEmail && raw ? raw : undefined,
+        scope: effectiveScope,
       });
+      if (epoch !== connectEpoch || props.pack.id !== targetPackId) return;
       if (!outcome.ok) {
         connectError.set(sanitizePluginError(outcome.error, copy("actionErrorAuth"), [raw]));
         oauthWaiting.set(false);
@@ -121,7 +176,7 @@ function Provider(props: PackProps & { service: PackProviderAccount }) {
         oauthWaiting.set(false);
       }
     } finally {
-      submitting.set(false);
+      if (epoch === connectEpoch) submitting.set(false);
     }
   };
   const oauth = () => props.service.method === "oauth";
@@ -129,12 +184,34 @@ function Provider(props: PackProps & { service: PackProviderAccount }) {
   const tokenFallbackLabel = () => tokenFallback() === "integration_token" ? copy("useIntegrationToken") : copy("usePersonalToken");
   const tokenFallbackPlaceholder = () => tokenFallback() === "integration_token" ? copy("pasteIntegrationToken") : copy("pastePersonalToken");
   const keyGuideUrl = () => parseSafeHttpsUrl(props.service.keyGuideUrl ?? PROVIDER_KEY_GUIDE_URLS[provider()]);
+  const legacyTag = () => legacyProjectGrantTag(grant(), props.pack.scope, hub.projectKey());
+  const upgrading = () => hub.isBusy(`auth:${props.pack.id}:${provider()}`);
   return <View style={{ ...rule(), gap: SPACE.sm }}>
     <View style={wrap}>
       <Mark index={6} size={32} />
       <Text style={type("lg", palette().ink, true)}>{displayTitle()}</Text>
       <Badge warning={props.service.required && !grant()?.accountId} label={props.service.required ? copy("requiredForUse") : copy("optional")} />
-      <Text style={note()}>{copy("currentProject")}</Text>
+      <If when={Boolean(legacyTag())}>
+        <Badge warning label={legacyTag() ?? ""} />
+        <V2Button
+          variant="secondary"
+          size="xs"
+          testID={"upgrade-scope-" + provider()}
+          disabled={!props.pack.installed || paused() || upgrading()}
+          onPress={() => {
+            const accountId = grant()?.accountId;
+            if (accountId) hub.act(props.pack.id, { type: "switch", provider: provider(), accountId, scope: "global", upgradeFeedback: true });
+          }}
+        >
+          {upgrading() ? copy("upgradingScope") : copy("upgradeToAllProjects")}
+        </V2Button>
+      </If>
+      <If when={!legacyTag() && Boolean(grant()?.accountId) && grant()?.scope === "global"}>
+        <Badge label={copy("scopeAllProjects")} />
+      </If>
+      <If when={!legacyTag() && (!grant()?.accountId || grant()?.scope !== "global")}>
+        <Text style={note()}>{defaultGrantScope(props.pack) === "project" ? copy("scopeCurrentProjectOnly") : copy("scopeAllProjects")}</Text>
+      </If>
       <View style={grow} />
     </View>
     <Text style={note()}>{props.service.domains.join(" · ")}</Text>
@@ -171,13 +248,13 @@ function Provider(props: PackProps & { service: PackProviderAccount }) {
           <V2Button variant="secondary" size="sm" disabled={!props.pack.installed || submitting()} testID={"add-" + provider()}
             onPress={() => {
               if (oauth()) { void submitConnect("oauth"); }
-              else { secretValue.set(""); labelValue.set(""); connectError.set(null); adding.set(true); }
+              else { secretValue.set(""); labelValue.set(""); connectScope.set(defaultGrantScope(props.pack)); connectError.set(null); adding.set(true); }
             }}>
             {oauth() ? copy("connectAccount") : props.service.method === "email" ? copy("addContactEmail") : copy("addApiKey")}
           </V2Button>
           <If when={oauth() && Boolean(tokenFallback())}>
             <V2Button variant="ghost" size="sm" disabled={!props.pack.installed || submitting()} testID={"add-token-" + provider()}
-              onPress={() => { secretValue.set(""); labelValue.set(""); connectError.set(null); adding.set(true); }}>
+              onPress={() => { secretValue.set(""); labelValue.set(""); connectScope.set(defaultGrantScope(props.pack)); connectError.set(null); adding.set(true); }}>
               {tokenFallbackLabel()}
             </V2Button>
           </If>
@@ -189,20 +266,36 @@ function Provider(props: PackProps & { service: PackProviderAccount }) {
         </View>
       </If>
       <If when={adding()}>
-        <View style={wrap}>
-          <Input autoComplete="off" value={labelValue()} placeholder={copy("accountLabelPlaceholder")}
-            testID={"account-label-" + provider()} style={{ ...fieldStyle(), width: HUB_LAYOUT.accountLabelWidth }} focusVisibleStyle={inputFocusStyle()}
-            onChange={e => labelValue.set(e.value)} />
-          <Input masked={props.service.method !== "email"} autoComplete="off" value={secretValue()}
-            placeholder={props.service.method === "email" ? copy("enterEmail") : oauth() ? tokenFallbackPlaceholder() : copy("pasteApiKey")}
-            testID={"account-secret-" + provider()} style={{ ...fieldStyle(), width: HUB_LAYOUT.accountSecretWidth }} focusVisibleStyle={inputFocusStyle()}
-            onChange={e => secretValue.set(e.value)} />
-          <V2Button variant="ghost" size="sm" testID={"account-cancel-" + provider()} disabled={submitting()}
-            onPress={clearSecrets}>{copy("cancel")}</V2Button>
-          <V2Button variant="primary" size="sm" disabled={!secretValue().trim() || submitting()} onPress={() => void submitConnect(oauth() ? "key" : undefined)}
-            testID={"account-save-" + provider()}>
-            {submitting() ? copy("savingAndAuthorizing") : copy("saveAndAuthorize")}
-          </V2Button>
+        <View style={{ gap: SPACE.sm }}>
+          <View style={wrap}>
+            <Text style={type("xs", palette().inkMuted, true)}>{copy("scopeSelectorLabel")}</Text>
+            <Segmented<"global" | "project">
+              size="sm"
+              testID={"account-scope-" + provider()}
+              label={copy("scopeSelectorLabel")}
+              value={connectScope()}
+              onChange={(next) => connectScope.set(next)}
+              options={[
+                { value: "global", label: copy("scopeAllProjects"), testID: "account-scope-global-" + provider() },
+                { value: "project", label: copy("scopeCurrentProjectOnly"), testID: "account-scope-project-" + provider() },
+              ]}
+            />
+          </View>
+          <View style={wrap}>
+            <Input autoComplete="off" value={labelValue()} placeholder={copy("accountLabelPlaceholder")}
+              testID={"account-label-" + provider()} style={{ ...fieldStyle(), width: HUB_LAYOUT.accountLabelWidth }} focusVisibleStyle={inputFocusStyle()}
+              onChange={e => labelValue.set(e.value)} />
+            <Input masked={props.service.method !== "email"} autoComplete="off" value={secretValue()}
+              placeholder={props.service.method === "email" ? copy("enterEmail") : oauth() ? tokenFallbackPlaceholder() : copy("pasteApiKey")}
+              testID={"account-secret-" + provider()} style={{ ...fieldStyle(), width: HUB_LAYOUT.accountSecretWidth }} focusVisibleStyle={inputFocusStyle()}
+              onChange={e => secretValue.set(e.value)} />
+            <V2Button variant="ghost" size="sm" testID={"account-cancel-" + provider()} disabled={submitting()}
+              onPress={() => clearSecrets(false)}>{copy("cancel")}</V2Button>
+            <V2Button variant="primary" size="sm" disabled={!secretValue().trim() || submitting()} onPress={() => void submitConnect(oauth() ? "key" : undefined)}
+              testID={"account-save-" + provider()}>
+              {submitting() ? copy("savingAndAuthorizing") : copy("saveAndAuthorize")}
+            </V2Button>
+          </View>
         </View>
       </If>
     </If>

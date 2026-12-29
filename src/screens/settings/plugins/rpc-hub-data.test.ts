@@ -734,3 +734,102 @@ test("Opus R2 P2: built-in drone-builtin:// sourceKey formats human-readable lab
   expect(loadedCmds).toEqual([["/help"], ["/help", "/papers"]]);
   unsub();
 });
+
+test("#694 P0-C: in-flight pack-A scope upgrade never overwrites pack-B grants after switching packs", async () => {
+  let resolveSwitch!: () => void;
+  const switchInputs: Array<{ consumerId: string; provider: string; scope?: string; projectCwd?: string }> = [];
+  let litScope: "project" | "global" = "project";
+  const { client } = makeStubClient({
+    catalog: async () => ({
+      catalogRevision: "rev-1",
+      packs: [
+        {
+          packId: "literature", pluginKey: "builtin:literature", sourceKey: "builtin",
+          name: ["文献", "Literature"], category: ["文献", "Literature"], description: ["文献", "Lit"],
+          version: "1.0.0", license: "Apache-2.0", iconIndex: 0, sourcesSummary: "OpenAlex",
+          prompts: [], commands: [], skillCount: 1, mcpCount: 0, viewCount: 0, requiresAccount: false, installed: true, installId: "inst-lit",
+        },
+        {
+          packId: "genomics", pluginKey: "builtin:genomics", sourceKey: "builtin",
+          name: ["基因", "Genomics"], category: ["基因", "Genomics"], description: ["基因", "Gen"],
+          version: "1.0.0", license: "Apache-2.0", iconIndex: 1, sourcesSummary: "OpenAlex",
+          prompts: [], commands: [], skillCount: 1, mcpCount: 0, viewCount: 0, requiresAccount: false, installed: true, installId: "inst-gen",
+        },
+      ],
+    }),
+    list: async () => ({
+      revision: 1,
+      items: [
+        {
+          installId: "inst-lit", pluginKey: "builtin:literature", sourceKey: "builtin", sourceKind: "builtin_pack",
+          name: ["文献", "Literature"], category: ["文献", "Literature"], description: ["文献", "Lit"],
+          version: "1.0.0", license: "Apache-2.0", revision: "r1", scope: "global", enabled: true,
+          installedAt: "", updatedAt: "", availability: { installed: true, enabledInProject: true, accountStatus: "ready", health: "healthy" },
+          skillCount: 1, mcpCount: 0, viewCount: 0,
+        },
+        {
+          installId: "inst-gen", pluginKey: "builtin:genomics", sourceKey: "builtin", sourceKind: "builtin_pack",
+          name: ["基因", "Genomics"], category: ["基因", "Genomics"], description: ["基因", "Gen"],
+          version: "1.0.0", license: "Apache-2.0", revision: "r1", scope: "global", enabled: true,
+          installedAt: "", updatedAt: "", availability: { installed: true, enabledInProject: true, accountStatus: "ready", health: "healthy" },
+          skillCount: 1, mcpCount: 0, viewCount: 0,
+        },
+      ],
+      looseComponentCount: 0,
+      summary: { total: 2, ready: 2, needsAttention: 0, disabled: 0 },
+    }),
+    accountsList: async () => ({
+      revision: 1,
+      accounts: [{ accountId: "acc-oa-1", provider: "OpenAlex", label: "Lab", maskedHint: "•••• 9104", method: "api_key", createdAt: "" }],
+      grants: [
+        {
+          grantId: "g-lit", accountId: "acc-oa-1", provider: "OpenAlex", consumerKind: "plugin",
+          consumerId: "builtin:literature", scope: litScope, projectCwd: litScope === "project" ? "/proj/other" : null,
+          domains: ["api.openalex.org"], domainsHash: "h1", delivery: "env", envKeys: ["OPENALEX_API_KEY"],
+          revision: "r1", status: "active", grantedAt: "",
+        },
+        {
+          grantId: "g-gen", accountId: "acc-oa-1", provider: "OpenAlex", consumerKind: "plugin",
+          consumerId: "builtin:genomics", scope: "project", projectCwd: "/proj/gen-only",
+          domains: ["api.openalex.org"], domainsHash: "h2", delivery: "env", envKeys: ["OPENALEX_API_KEY"],
+          revision: "r1", status: "active", grantedAt: "",
+        },
+      ],
+    }),
+  });
+  (client.plugins!.accounts as unknown as {
+    switch: (i: { consumerId: string; provider: string; scope?: string; projectCwd?: string }) => Promise<unknown>;
+  }).switch = (i) => {
+    switchInputs.push({ consumerId: i.consumerId, provider: i.provider, scope: i.scope, projectCwd: i.projectCwd });
+    return new Promise((resolve) => {
+      resolveSwitch = () => { litScope = "global"; resolve({ ok: true }); };
+    });
+  };
+  (client.plugins! as unknown as { getDetail: (i: { pluginKey: string }) => Promise<PluginDetailDto> }).getDetail = async (i) => ({
+    pluginKey: i.pluginKey, sourceKey: "builtin", installId: i.pluginKey === "builtin:literature" ? "inst-lit" : "inst-gen",
+    name: ["Pack", "Pack"], category: ["Cat", "Cat"], description: ["Desc", "Desc"],
+    version: "1.0.0", license: "Apache-2.0", sourcesSummary: "OpenAlex",
+    availability: { installed: true, enabledInProject: true, accountStatus: "ready", health: "healthy" },
+    prompts: [], commands: [], providers: [], accounts: [],
+    grants: i.pluginKey === "builtin:literature"
+      ? [{ grantId: "g-lit", accountId: "acc-oa-1", provider: "OpenAlex", consumerKind: "plugin", consumerId: "builtin:literature", scope: litScope, projectCwd: litScope === "project" ? "/proj/other" : null, domains: ["api.openalex.org"], domainsHash: "h1", delivery: "env", envKeys: ["OPENALEX_API_KEY"], revision: "r1", status: "active", grantedAt: "" }]
+      : [{ grantId: "g-gen", accountId: "acc-oa-1", provider: "OpenAlex", consumerKind: "plugin", consumerId: "builtin:genomics", scope: "project", projectCwd: "/proj/gen-only", domains: ["api.openalex.org"], domainsHash: "h2", delivery: "env", envKeys: ["OPENALEX_API_KEY"], revision: "r1", status: "active", grantedAt: "" }],
+    skills: [], mcpServers: [], permissions: [], views: [],
+  });
+
+  const source = createRpcPluginHubDataSource(client, "/proj/current");
+  await new Promise((r) => setTimeout(r, 15));
+  await source.loadDetail?.("literature");
+
+  // Trigger Pack A (literature) upgrade, then immediately switch detail to Pack B (genomics) before RPC completes
+  source.dispatch("literature", { type: "switch", provider: "OpenAlex", accountId: "acc-oa-1", scope: "global", upgradeFeedback: true });
+  await source.loadDetail?.("genomics");
+  resolveSwitch();
+  await new Promise((r) => setTimeout(r, 25));
+
+  expect(switchInputs).toEqual([{ consumerId: "builtin:literature", provider: "OpenAlex", scope: "global", projectCwd: undefined }]);
+  expect(source.snapshot().grants["literature/OpenAlex"]?.scope).toBe("global");
+  expect(source.snapshot().grants["genomics/OpenAlex"]?.scope).toBe("project");
+  expect(source.snapshot().grants["genomics/OpenAlex"]?.projectCwd).toBe("/proj/gen-only");
+  source.dispose?.();
+});

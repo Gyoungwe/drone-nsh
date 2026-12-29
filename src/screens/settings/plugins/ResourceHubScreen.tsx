@@ -1,6 +1,7 @@
 import { cleanup, effect, Text, untracked, View } from "nsh";
 import { EditorialModal, InlineBanner, V2Button } from "../../../primitives";
 import { palette, SPACE } from "../../../theme";
+import { pendingPluginTarget } from "../resource-route";
 import { UnifiedAccountsView } from "./Accounts";
 import { DiscoveryGrid } from "./DiscoveryGrid";
 import { HubHeader } from "./HubHeader";
@@ -13,6 +14,16 @@ import { usePluginHubState, type Hub } from "./use-plugin-hub-state";
 
 export function ResourceHubScreen(props: { hub?: Hub; initialHubView?: HubView; source?: PluginHubDataSource }) {
   const hub = props.hub ?? usePluginHubState(props.initialHubView, props.source);
+  effect(() => {
+    const target = pendingPluginTarget();
+    if (!target) return;
+    const packs = hub.data().packs;
+    const match = packs.find((p) => p.pluginKey === target.pluginKey || p.id === target.pluginKey);
+    if (!match) return;
+    pendingPluginTarget.set(null);
+    hub.open(match.id);
+    if (target.tab) hub.tab.set(target.tab);
+  });
   let lastProjectKey = hub.projectKey();
   effect(() => {
     const projChanged = hub.projectKey() !== lastProjectKey;

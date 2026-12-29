@@ -9,6 +9,7 @@ import { PAGE } from "../../theme/page";
 import { InspectorComputeTab, type ComputeJobTroubleshootPayload } from "./InspectorComputeTab";
 import { countInspectorLinks, InspectorLinksTab, linkTargetToPreview, type InspectorLinkedNote, type InspectorLinkedPaper, type InspectorLinkTarget } from "./InspectorLinksTab";
 import { InspectorLoadedContextCard } from "./InspectorLoadedContextCard";
+import { InspectorLoadedSciencePacksRow } from "./InspectorLoadedSciencePacksRow";
 import { createInspectorResearchLedgerTracker, InspectorResearchLedgerTab } from "./InspectorResearchLedgerTab";
 import type { RecentAcceptedMemoryItem, RecentAcceptedScope } from "./memory-proposal-scope";
 import { InspectorProposalsPanel } from "./InspectorProposalsPanel";
@@ -108,7 +109,7 @@ export interface RightInspectorPaneProps {
   inSheet?: boolean;
   /** Used to read loaded context files (AGENTS.md / SYSTEM.md) and live Swarm plans. */
   client?: import("../../client").DroneClient;
-  sessionId?: string | null;
+  sessionId?: string | null; onOpenPlugin?: (pluginKey: string) => void;
   testID?: string;
 }
 
@@ -315,6 +316,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                 </FileSection>
                 <InspectorContextCard contextUsage={props.contextUsage} onCompactContext={props.onCompactContext} compactingContext={props.compactingContext} />
                 <InspectorLoadedContextCard client={props.client} sessionId={props.sessionId} />
+                <InspectorLoadedSciencePacksRow client={props.client} projectCwd={effectiveProjectCwd() || undefined} onOpenPlugin={props.onOpenPlugin} />
                 <If when={(props.subagents?.length ?? 0) > 0}>
                   <CardFrame density="compact" testID="inspector-subagents-panel" title={zh() ? "子助手状态" : "Subagents"} trailing={<MetaTag>{String(props.subagents?.length ?? 0)}</MetaTag>}>
                     <View style={{ gap: 6 }}>

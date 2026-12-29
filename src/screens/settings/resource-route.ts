@@ -2,7 +2,7 @@ import { signal, type Signal } from "nsh";
 import type { ConnectionState, DroneClient, SkillCatalogEntry } from "../../client";
 import type { PluginPromptLaunchRequest, PluginPromptLaunchResult } from "../../app/plugin-launch";
 import { normalizeSettingsTab, type SettingsTabId } from "./helpers";
-import type { HubView, PluginHubDataSource, Viewer } from "./plugins/types";
+import type { DetailTab, HubView, PluginHubDataSource, Viewer } from "./plugins/types";
 
 /** The four shelves of the 资源库 (Resources) page, in the order the owner asked for. */
 export type ResourceLibraryTab = "skill" | "mcp" | "extensions" | "acp";
@@ -13,6 +13,14 @@ export const RESOURCE_NARROW_BREAKPOINT = 480 + 300;
 /** Which shelf the 资源库 shows; old settings entry points (`skills`, `mcp`…) land here too. */
 const shelf = signal<ResourceLibraryTab>("skill");
 export const pendingShelf = signal(false);
+export interface PendingPluginTarget {
+  readonly pluginKey: string;
+  readonly tab?: DetailTab;
+}
+export const pendingPluginTarget = signal<PendingPluginTarget | null>(null);
+export function requestOpenPluginDetail(pluginKey: string, tab: DetailTab = "accounts") {
+  pendingPluginTarget.set({ pluginKey, tab });
+}
 function requestShelf(tab: ResourceLibraryTab) {
   shelf.set(tab);
   pendingShelf.set(true);
