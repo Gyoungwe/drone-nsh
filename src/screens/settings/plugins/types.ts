@@ -1,9 +1,13 @@
+import type { DroneClient } from "../../../client";
 import type {
   DomainDriftDiff,
   PluginAccountStatus,
   PluginPreviewResult,
   PluginPromptDto,
+  PluginsCheckUpdatesResult,
+  PluginsInstallResult,
   PluginSecretDelivery,
+  PluginUpdateCheckItemDto,
   PluginViewerKind,
 } from "../../../client/protocol.generated";
 
@@ -113,6 +117,13 @@ export interface ConnectAccountOutcome {
   readonly error?: string;
 }
 
+export interface PluginUpdatePreviewData {
+  readonly preview: PluginPreviewResult;
+  readonly currentCommit: string | null;
+  readonly targetCommit: string | null;
+  readonly commitMessage?: string;
+}
+
 // A project-scoped adapter publishes sanitized snapshots after each accepted mutation.
 // The UI never sees credentials or relies on the ordering of asynchronous responses.
 export interface PluginHubDataSource {
@@ -120,12 +131,19 @@ export interface PluginHubDataSource {
   dispatch: (packId: string, action: PackAction) => void;
   disconnect: (provider: string) => void;
   readonly isRpc?: boolean;
+  readonly client?: DroneClient;
+  readonly activeProjectCwd?: () => string | undefined;
   readonly loading?: () => boolean;
   readonly error?: () => string | null;
   readonly errorTitle?: () => string | null;
   readonly isBusy?: (key: string) => boolean;
   readonly unsupported?: () => boolean;
   readonly disconnected?: () => boolean;
+  readonly updates?: () => Readonly<Record<string, PluginUpdateCheckItemDto>>;
+  readonly checkingUpdates?: () => boolean;
+  readonly checkUpdates?: (force?: boolean) => Promise<PluginsCheckUpdatesResult | null>;
+  readonly previewUpdate?: (packId: string) => Promise<PluginUpdatePreviewData | null>;
+  readonly applyUpdate?: (packId: string, previewDigest: string, targetCommit?: string) => Promise<PluginsInstallResult | null>;
   readonly refresh?: () => Promise<void> | void;
   readonly loadDetail?: (packId: string) => Promise<void> | void;
   readonly connectAccount?: (packId: string, input: ConnectAccountInput) => Promise<ConnectAccountOutcome>;

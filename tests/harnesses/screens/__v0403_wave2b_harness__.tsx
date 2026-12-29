@@ -62,6 +62,8 @@ if (params.mode === "ops-jobs") {
     ...client,
     settings: {
       ...client.settings,
+      checkSkillUpdates: undefined,
+      updateSkills: undefined,
       listSkills: async () => skills(),
       checkSkillRepoUpdates: async () => ({
         repos: [
@@ -98,8 +100,6 @@ if (params.mode === "ops-jobs") {
         searchQuery=""
         onlyActive={false}
         narrow={false}
-        catalogOpen={false}
-        onCatalogOpenChange={() => {}}
         onSkillsChange={(next) => skills.set(next)}
       />
     </View>

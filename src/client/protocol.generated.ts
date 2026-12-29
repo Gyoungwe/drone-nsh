@@ -2598,12 +2598,33 @@ export type PluginsPreviewInput = {
 	readonly subPackage?: string;
 	readonly scope?: PluginScope;
 	readonly projectCwd?: string;
+	readonly targetCommit?: string;
 };
 export type PluginsInstallInput = PluginsPreviewInput & { readonly previewDigest: string };
 export type PluginsUpdateInput = {
 	readonly installId: string;
 	readonly previewDigest: string;
 	readonly source?: string;
+	readonly targetCommit?: string;
+};
+export type PluginsCheckUpdatesInput = {
+	readonly force?: boolean;
+	readonly installId?: string;
+};
+export interface PluginUpdateCheckItemDto {
+	readonly installId: string;
+	readonly pluginKey: string;
+	readonly repo: string;
+	readonly currentCommit: string | null;
+	readonly latestCommit: string | null;
+	readonly updateAvailable: boolean;
+	readonly commitMessage?: string;
+	readonly error?: string;
+}
+export type PluginsCheckUpdatesResult = {
+	readonly checkedAt: string;
+	readonly rateLimited?: boolean;
+	readonly items: readonly PluginUpdateCheckItemDto[];
 };
 export type PluginsRemoveInput = { readonly installId: string; readonly removeUserArtifacts?: boolean };
 export type PluginsToggleInput = {
@@ -2648,6 +2669,9 @@ export type PluginsInstallResult = {
 	readonly revision: string;
 	readonly registryRevision: number;
 	readonly summary: PluginInstalledSummaryDto;
+	readonly previousCommit?: string;
+	readonly newCommit?: string;
+	readonly driftedGrantsFrozen?: number;
 };
 export type PluginsRemoveResult = {
 	readonly ok: true;
@@ -2705,6 +2729,7 @@ export interface NshPluginsRpcMethods {
 	"plugins.getDetail": (input: PluginsGetDetailInput) => Promise<PluginDetailDto>;
 	"plugins.preview": (input: PluginsPreviewInput) => Promise<PluginPreviewResult>;
 	"plugins.install": (input: PluginsInstallInput) => Promise<PluginsInstallResult>;
+	"plugins.checkUpdates": (input?: PluginsCheckUpdatesInput) => Promise<PluginsCheckUpdatesResult>;
 	"plugins.update": (input: PluginsUpdateInput) => Promise<PluginsInstallResult>;
 	"plugins.remove": (input: PluginsRemoveInput) => Promise<PluginsRemoveResult>;
 	"plugins.toggle": (input: PluginsToggleInput) => Promise<PluginsToggleResult>;
@@ -3006,6 +3031,7 @@ export interface NshRpcV0403Methods
 		NshPluginsRpcMethods,
 		NshRemoteRpcMethods,
 		NshResearchLedgerRpcMethods,
+		NshSkillsRpcMethods,
 		NshSlidesRpcMethods,
 		NshUpdatesRpcMethods {
 	"ops.deleteJob": (input: OpsDeleteJobInput | string) => Promise<OpsDeleteJobResult>;
@@ -3017,6 +3043,10 @@ export interface NshRpcV0403Methods
 	"settings.refreshMcpServer": (input: { name: string } | string) => Promise<McpServerRefreshResult>;
 	"settings.checkLocalLayaUpdate": () => Promise<LocalLayaUpdateCheckResult>;
 	"settings.updateLocalLaya": () => Promise<LocalLayaStatusView>;
+	"settings.browseBioContextCatalog": (params?: BioContextBrowseParams) => Promise<BioContextBrowseResult>;
+	"settings.getBioContextServerTools": (
+		params: BioContextServerToolsParams | string,
+	) => Promise<BioContextServerToolsResult>;
 }
 
 export type HostCallInvoker = (method: string, args: unknown[], timeoutMs?: number) => Promise<unknown>;
@@ -3195,12 +3225,14 @@ export interface ConnectorCatalogBrowseResult {
 export interface InstallCatalogConnectorInput {
 	readonly id: string;
 	readonly name: string;
+	readonly sourceId?: ConnectorCatalogSourceId;
 	readonly transport: ConnectorTransport;
 	readonly url?: string;
 	readonly command?: string;
 	readonly args?: readonly string[];
 	readonly env?: Record<string, string>;
 	readonly exposure?: ConnectorCatalogExposure;
+	readonly toolCount?: number;
 	readonly scope?: McpConfigScope;
 	readonly cwd?: string;
 	readonly projectCwd?: string;
@@ -3214,20 +3246,106 @@ export interface InstallCatalogConnectorResult {
 	readonly reload?: McpReloadReceipt;
 }
 
+export type BioContextDirectionId =
+	| "genomics"
+	| "single-cell"
+	| "literature-clinical"
+	| "protein-drug"
+	| "pathway-kg"
+	| "imaging-workflow";
+
+export type BioContextInstallability = "installable" | "metadata-only" | "manual-review";
+export type BioContextInstallMode = "cloud-https" | "local-stdio" | "metadata-only" | "manual-review";
+
+export interface BioContextDirectionMeta {
+	readonly id: BioContextDirectionId;
+	readonly labelZh: string;
+	readonly labelEn: string;
+	readonly count: number;
+}
+
+export interface BioContextRuntimeAvailability {
+	readonly uvx: boolean;
+	readonly uv: boolean;
+	readonly npx: boolean;
+}
+
+export interface BioContextToolSummary {
+	readonly name: string;
+	readonly description: string;
+}
+
+export interface BioContextCatalogItem {
+	readonly id: string;
+	readonly serverName: string;
+	readonly name: string;
+	readonly description: string;
+	readonly direction: BioContextDirectionId;
+	readonly installability: BioContextInstallability;
+	readonly installMode: BioContextInstallMode;
+	readonly manualReviewReason?: string | null;
+	readonly transport?: ConnectorTransport | null;
+	readonly url?: string | null;
+	readonly command?: string | null;
+	readonly args?: readonly string[];
+	readonly envHints?: readonly string[];
+	readonly requiredSecretEnvKeys?: readonly string[];
+	readonly benignEnvDefaults?: Readonly<Record<string, string>>;
+	readonly defaultExposure: ConnectorCatalogExposure;
+	readonly authKind: ConnectorAuthKind;
+	readonly license: string;
+	readonly homepage: string;
+	readonly codeRepository?: string | null;
+	readonly keywords?: readonly string[];
+	readonly toolCount: number;
+	readonly unwrappedFromMcpRemote?: boolean;
+	readonly installed: boolean;
+	readonly installedServerName?: string | null;
+}
+
+export interface BioContextBrowseParams {
+	readonly direction?: BioContextDirectionId | "all";
+	readonly query?: string;
+	readonly cloudOnly?: boolean;
+	readonly includeMetadataOnly?: boolean;
+	readonly refresh?: boolean;
+	readonly cwd?: string;
+	readonly projectCwd?: string;
+}
+
+export interface BioContextBrowseResult {
+	readonly items: readonly BioContextCatalogItem[];
+	readonly directions: readonly BioContextDirectionMeta[];
+	readonly totalCount: number;
+	readonly installableCount: number;
+	readonly cloudCount: number;
+	readonly cached: boolean;
+	readonly offlineFallback: boolean;
+	readonly fetchedAt: string | null;
+	readonly warning?: string | null;
+	readonly runtimeAvailability: BioContextRuntimeAvailability;
+}
+
+export interface BioContextServerToolsParams {
+	readonly id: string;
+}
+
+export interface BioContextServerToolsResult {
+	readonly id: string;
+	readonly toolCount: number;
+	readonly tools: readonly BioContextToolSummary[];
+	readonly truncated: boolean;
+}
+
 // --- types-skills.ts ---
 export type SkillCatalogSourceId =
 	| "k-dense-scientific"
-	| "tooluniverse-skills"
 	| "deepmind-science-skills"
-	| "anthropic-knowledge-work"
+	| "gptomics-bioskills"
+	| "nvidia-bionemo"
 	| "posit-skills"
 	| "ai-research-skills"
-	| "huggingface-skills"
-	| "clawbio-skills"
-	| "anthropic-life-sciences"
-	| "anthropic-skills"
-	| "openai-skills"
-	| "pi-packages"
+	| "k-dense-writer"
 	| "skills-sh"
 	| "custom";
 
@@ -3239,6 +3357,10 @@ export interface SkillCatalogSourceInfo {
 	readonly license: string;
 	readonly kind: "agentskills" | "claude-marketplace" | "pi-packages" | "skills-sh";
 	readonly homepage: string;
+	readonly direction: string;
+	readonly tier?: "primary" | "fallback";
+	readonly rootPrefix?: string;
+	readonly archived?: boolean;
 }
 
 export interface RemoteSkillCatalogItem {
@@ -3377,6 +3499,9 @@ export interface DroneSourceLockV1 {
 	installedAt: string;
 	importedAt: string;
 	scannedAt: string;
+	updatedAt?: string;
+	lastCheckedAt?: string;
+	etag?: string;
 	hasScripts: boolean;
 	requiresScriptApproval: true;
 	license?: string;
@@ -3421,6 +3546,63 @@ export interface SkillTranslateResult {
 	readonly modelRef: string | null;
 	readonly error?: string;
 	readonly updatedSkills: readonly SkillCatalogEntry[];
+}
+
+export interface SkillsCheckUpdatesInput {
+	readonly force?: boolean;
+	readonly skillId?: string;
+	readonly repo?: string;
+}
+
+export interface SkillUpdateCheckItem {
+	readonly id: string;
+	readonly scope: "global" | "project";
+	readonly repo: string;
+	readonly currentCommit: string | null;
+	readonly latestCommit: string | null;
+	readonly updateAvailable: boolean;
+	readonly commitMessage?: string;
+	readonly error?: string;
+}
+
+export interface SkillsCheckUpdatesResult {
+	readonly checkedAt: string;
+	readonly rateLimited?: boolean;
+	readonly skills: readonly SkillUpdateCheckItem[];
+	readonly repos: readonly SkillRepoUpdateCheckItem[];
+}
+
+export interface SkillsUpdateInput {
+	readonly ids?: readonly string[];
+	readonly repo?: string;
+	readonly previewOnly?: boolean;
+	readonly targetCommit?: string;
+}
+
+export interface SkillUpdateDiffItem {
+	readonly id: string;
+	readonly repo: string;
+	readonly oldCommit: string | null;
+	readonly newCommit: string;
+	readonly filesAdded: number;
+	readonly filesModified: number;
+	readonly filesRemoved: number;
+	readonly newScripts: readonly InstallSkillScriptFile[];
+	readonly securityFindings: readonly InstallSkillFinding[];
+	readonly blocked: boolean;
+}
+
+export interface SkillsUpdateResult {
+	readonly previewOnly: boolean;
+	readonly diffs: readonly SkillUpdateDiffItem[];
+	readonly updated: readonly string[];
+	readonly skipped: readonly string[];
+	readonly failed: ReadonlyArray<{ readonly name: string; readonly error: string }>;
+}
+
+export interface NshSkillsRpcMethods {
+	"skills.checkUpdates": (input?: SkillsCheckUpdatesInput) => Promise<SkillsCheckUpdatesResult>;
+	"skills.update": (input?: SkillsUpdateInput) => Promise<SkillsUpdateResult>;
 }
 
 // --- types-telemetry.ts ---

@@ -140,3 +140,47 @@ test("real-RPC discovery counts, uninstall confirmation, readable skills, import
   await legacyApp.waitFor("id:resources-header");
   expect(legacyApp.shows("id:featured-task")).toBe(false);
 });
+
+test("unified discovery 3-section bar, slim Skill/MCP links back to Discovery, and plugin update check/preview/apply", async () => {
+  const app = await open("../../../../tests/harnesses/screens/plugin-hub-realrpc.harness.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 800,
+  });
+
+  // 1) Top discovery segment bar filters all 3 ecosystems
+  await app.waitFor("id:discovery-section-bar");
+  await app.press("id:discovery-section-skills");
+  await app.waitFor("id:skill-source-card-grid");
+  expect(app.shows("id:discovery-packs-section")).toBe(false);
+
+  await app.press("id:discovery-section-biocontext");
+  await app.waitFor("id:biocontext-catalog-view");
+  expect(app.shows("id:skill-source-card-grid")).toBe(false);
+
+  await app.press("id:discovery-section-all");
+  await app.waitFor("id:discovery-packs-section");
+
+  // 2) Slim MCP component page -> quiet link jumps straight to Discovery -> BioContext MCP
+  await app.press("id:resources-tab-mcp");
+  await app.waitFor("id:settings-tab-mcp");
+  await app.waitFor("id:resources-mcp-go-discovery");
+  await app.press("id:resources-mcp-go-discovery");
+  await app.waitFor("id:biocontext-catalog-view");
+
+  // 3) Plugin Check Updates -> badge + per-row badge + sticky preview update modal + apply
+  await app.waitFor("id:hub-check-updates");
+  await app.press("id:hub-check-updates");
+  await app.waitFor("id:hub-updates-badge");
+  await app.press("id:hub-installed");
+  await app.waitFor("id:preview-update-literature");
+  await app.press("id:preview-update-literature");
+  await app.waitFor("id:plugin-update-preview-modal");
+  await app.waitFor("id:plugin-update-commit-diff");
+  await app.waitFor("id:plugin-update-drift-notice");
+  expect(app.texts("id:plugin-update-commit-diff").join(" ")).toContain("370f8f33 → 91e4c8d2");
+  await app.press("id:plugin-update-confirm-btn");
+  await app.waitUntil(() => !app.shows("id:plugin-update-preview-modal"));
+  await app.waitFor("id:hub-notice");
+  expect(app.texts("id:hub-notice").join(" ")).toContain("1");
+});

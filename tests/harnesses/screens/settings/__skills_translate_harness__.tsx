@@ -171,8 +171,6 @@ export default function SkillsTranslateHarness() {
         searchQuery=""
         onlyActive={false}
         narrow={false}
-        catalogOpen={false}
-        onCatalogOpenChange={() => {}}
         initialExpandedRepos={["K-Dense-AI/scientific-agent-skills"]}
         onSkillsChange={(next) => skills.set(next)}
       />

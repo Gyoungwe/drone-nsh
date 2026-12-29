@@ -26,12 +26,15 @@ export function InstalledSplit(props: HubProps) {
                   {[copy("recent"), copy("needsAttention"), copy("other")][i()]}
                 </Text></View>
               </If>
-              <Each of={hub.index().filter(p => group(p) === i())} key={p => p.id}>{p =>
-                <ResourceIndexRow name={local(p().name)} selected={hub.current()?.id === p().id} selectTestID={"index-" + p().id}
+              <Each of={hub.index().filter(p => group(p) === i())} key={p => p.id}>{p => {
+                const hasUpdate = () => Boolean(hub.updateInfoFor(p())?.updateAvailable);
+                const metaText = () =>
+                  hub.paused(p()) ? copy("review") : hub.missingRequiredAccount(p()) ? copy("connect") : hasUpdate() ? copy("updateAvailableBadge") : undefined;
+                return <ResourceIndexRow name={local(p().name)} selected={hub.current()?.id === p().id} selectTestID={"index-" + p().id}
                   dotTone={needsAttention(p()) ? "warn" : "ok"}
-                  meta={hub.paused(p()) ? copy("review") : hub.missingRequiredAccount(p()) ? copy("connect") : undefined}
-                  metaTone="warn" onSelect={() => hub.open(p().id)} />}
-              </Each>
+                  meta={metaText()}
+                  metaTone={needsAttention(p()) ? "warn" : "accent"} onSelect={() => hub.open(p().id)} />;
+              }}</Each>
             </View>
           </If>}</Each>
           <If when={!hub.index().length}><Text style={note()}>{copy("noMatchingInstallations")}</Text></If>
@@ -81,6 +84,17 @@ function PluginDetail(props: PackProps) {
           <Text style={{ ...editorialTitleStyle("xl"), color: palette().ink }}>{local(props.pack.name)}</Text>
           <Text style={note()}>{local(props.pack.description)}</Text>
         </View>
+        <If when={Boolean(hub.updateInfoFor(props.pack)?.updateAvailable)}>
+          <V2Button
+            testID={`preview-update-${props.pack.id}`}
+            size="sm"
+            touchSlop
+            variant="primary"
+            onPress={() => hub.updatePreviewTarget.set(props.pack)}
+          >
+            {copy("previewUpdateBtn")}
+          </V2Button>
+        </If>
         <Install hub={hub} pack={props.pack} />
         <V2Button icon="more-horizontal" iconOnly variant="ghost" touchSlop accessibilityLabel={copy("managePlugins")}
           onPress={() => hub.menu.set("options")} />

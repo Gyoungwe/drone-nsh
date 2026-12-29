@@ -5,12 +5,23 @@ import type {
   RemoveSkillRepoResult,
   SkillCatalogEntry,
   SkillRepoUpdateCheckItem,
+  SkillsUpdateInput,
+  SkillsUpdateResult,
+  SkillUpdateCheckItem,
 } from "../../client";
 import { language } from "../../i18n";
 import { extractErrorMessage, normalizeSkillRepo } from "./helpers";
+import { bioT } from "./strings-biocontext";
 import { settingsT } from "./strings";
 
 export type ShelfNotice = { readonly tone: "ok" | "warn" | "err"; readonly text: string };
+
+export interface PendingSkillUpdatePreview {
+  readonly input: SkillsUpdateInput;
+  readonly loading: boolean;
+  readonly result: SkillsUpdateResult | null;
+  readonly error: string | null;
+}
 
 export interface PendingSkillRepoRemoval {
   readonly repo: string;
@@ -74,6 +85,9 @@ export function createSkillShelfActions(deps: SkillShelfActionDeps) {
   const checkingRepoUpdates = signal(false);
   const updatingRepo = signal<string | null>(null);
   const repoUpdateMap = signal<Record<string, SkillRepoUpdateCheckItem>>({});
+  const skillUpdateMap = signal<Record<string, SkillUpdateCheckItem>>({});
+  const pendingSkillUpdate = signal<PendingSkillUpdatePreview | null>(null);
+  const applyingSkillUpdate = signal(false);
   const inlinePreviewSkill = signal<SkillCatalogEntry | null>(null);
   const pendingRemoveSkill = signal<SkillCatalogEntry | null>(null);
   const removingSkill = signal(false);
@@ -123,34 +137,78 @@ export function createSkillShelfActions(deps: SkillShelfActionDeps) {
     const map = repoUpdateMap();
     return map[repo] ?? map[normalizeSkillRepo(repo)];
   };
+  const skillUpdateInfo = (skillId: string): SkillUpdateCheckItem | undefined => skillUpdateMap()[skillId];
+  const updatableSkillIds = (): string[] =>
+    Object.values(skillUpdateMap()).filter((s) => s.updateAvailable).map((s) => s.id);
 
   const checkRepoUpdates = async () => {
-    const check = settings().checkSkillRepoUpdates;
-    if (checkingRepoUpdates() || !check) return;
+    const checkUnified = settings().checkSkillUpdates;
+    const checkLegacy = settings().checkSkillRepoUpdates;
+    if (checkingRepoUpdates() || (!checkUnified && !checkLegacy)) return;
     checkingRepoUpdates.set(true);
     notice.set(null);
     try {
-      const res = await settings().checkSkillRepoUpdates!();
+      const res = checkUnified
+        ? await checkUnified({ force: true })
+        : { ...(await checkLegacy!()), skills: [] as SkillUpdateCheckItem[], rateLimited: false };
       const nextMap: Record<string, SkillRepoUpdateCheckItem> = {};
-      for (const item of res.repos) {
-        nextMap[item.repo] = item;
-        nextMap[normalizeSkillRepo(item.repo)] = item;
-      }
+      for (const item of res.repos) { nextMap[item.repo] = item; nextMap[normalizeSkillRepo(item.repo)] = item; }
       repoUpdateMap.set(nextMap);
+      const nextSkills: Record<string, SkillUpdateCheckItem> = {};
+      for (const sk of res.skills ?? []) nextSkills[sk.id] = sk;
+      skillUpdateMap.set(nextSkills);
+      if (res.rateLimited) { notice.set({ tone: "warn", text: bioT("skillUpdateRateLimited") }); return; }
       const total = res.repos.length;
       const updatable = res.repos.filter((r) => r.updateAvailable).length;
       const failed = res.repos.filter((r) => Boolean(r.error));
-      if (updatable > 0) {
-        notice.set({ tone: "ok", text: zhEn(`检测到 ${updatable} 个技能仓库有可用更新（共检查 ${total} 个仓库）。`, `Updates available in ${updatable} of ${total} skill repositories.`) });
-      } else if (failed.length > 0) {
-        notice.set({ tone: "err", text: zhEn(`已检查 ${total} 个仓库，其中 ${failed.length} 个检查失败：${failed[0]!.error}`, `Checked ${total} repos; ${failed.length} failed: ${failed[0]!.error}`) });
-      } else {
-        notice.set({ tone: "ok", text: zhEn(`已检查 ${total} 个技能仓库，全部已是最新版本。`, `Checked ${total} skill repositories; all are up to date.`) });
-      }
+      if (updatable > 0) notice.set({ tone: "ok", text: zhEn(`检测到 ${updatable} 个技能仓库有可用更新（共检查 ${total} 个仓库）。`, `Updates available in ${updatable} of ${total} skill repositories.`) });
+      else if (failed.length > 0) notice.set({ tone: "err", text: zhEn(`已检查 ${total} 个仓库，其中 ${failed.length} 个检查失败：${failed[0]!.error}`, `Checked ${total} repos; ${failed.length} failed: ${failed[0]!.error}`) });
+      else notice.set({ tone: "ok", text: zhEn(`已检查 ${total} 个技能仓库，全部已是最新版本。`, `Checked ${total} skill repositories; all are up to date.`) });
     } catch (err) {
       notice.set({ tone: "err", text: extractErrorMessage(err, "检查技能仓库更新失败", "Failed to check skill repository updates") });
     } finally {
       checkingRepoUpdates.set(false);
+    }
+  };
+
+  let skillUpdateSeq = 0;
+  const previewSkillUpdate = async (input: SkillsUpdateInput) => {
+    const fn = settings().updateSkills;
+    if (!fn || applyingSkillUpdate()) return;
+    const seq = ++skillUpdateSeq;
+    pendingSkillUpdate.set({ input, loading: true, result: null, error: null });
+    try {
+      const result = await fn({ ...input, previewOnly: true });
+      if (seq === skillUpdateSeq) pendingSkillUpdate.set({ input, loading: false, result, error: null });
+    } catch (err) {
+      if (seq === skillUpdateSeq) pendingSkillUpdate.set({ input, loading: false, result: null, error: extractErrorMessage(err, "预览技能更新失败", "Failed to preview skill update") });
+    }
+  };
+
+  const confirmSkillUpdate = async () => {
+    const pending = pendingSkillUpdate();
+    const fn = settings().updateSkills;
+    if (!pending || pending.loading || !fn || applyingSkillUpdate()) return;
+    if (pending.result?.diffs.some((d) => d.blocked)) return;
+    applyingSkillUpdate.set(true);
+    notice.set(null);
+    try {
+      const res = await fn({ ...pending.input, previewOnly: false });
+      await refreshSkills(() => [...deps.skills()]);
+      skillUpdateMap.update((prev) => {
+        const next = { ...prev };
+        for (const id of res.updated) delete next[id];
+        return next;
+      });
+      pendingSkillUpdate.set(null);
+      if (res.failed.length > 0) notice.set({ tone: "err", text: zhEn(`更新完成：成功 ${res.updated.length} 项，失败 ${res.failed.length} 项（${res.failed[0]!.error}）。`, `Updated ${res.updated.length}, failed ${res.failed.length}: ${res.failed[0]!.error}`) });
+      else notice.set({ tone: "ok", text: zhEn(`已安全更新 ${res.updated.length} 项技能。`, `Safely updated ${res.updated.length} skill(s).`) });
+    } catch (err) {
+      const msg = extractErrorMessage(err, "更新技能失败", "Failed to update skills");
+      pendingSkillUpdate.set({ ...pending, error: msg });
+      notice.set({ tone: "err", text: msg });
+    } finally {
+      applyingSkillUpdate.set(false);
     }
   };
 
@@ -160,40 +218,24 @@ export function createSkillShelfActions(deps: SkillShelfActionDeps) {
     updatingRepo.set(repo);
     notice.set(null);
     try {
-      const res = await settings().updateSkillRepo!(repo);
-      try {
-        deps.onSkillsChange(await settings().listSkills(deps.cwd?.() || undefined));
-      } catch {
-        // Keep the current list when the refresh fails.
-      }
+      const res = await update(repo);
+      await refreshSkills(() => [...deps.skills()]);
       const prev = repoUpdateInfo(repo);
       const hasFailures = res.failed.length > 0;
       const latest = res.commit ?? prev?.latestCommit ?? prev?.installedCommit ?? null;
       const nextItem: SkillRepoUpdateCheckItem = {
-        repo,
-        installedCommit: hasFailures && res.updated.length === 0 ? (prev?.installedCommit ?? null) : latest,
-        latestCommit: latest,
-        updateAvailable: hasFailures,
-        skillNames: prev?.skillNames ?? [...res.updated, ...res.skipped],
+        repo, installedCommit: hasFailures && res.updated.length === 0 ? (prev?.installedCommit ?? null) : latest,
+        latestCommit: latest, updateAvailable: hasFailures, skillNames: prev?.skillNames ?? [...res.updated, ...res.skipped],
       };
       repoUpdateMap.update((m) => ({ ...m, [repo]: nextItem, [normalizeSkillRepo(repo)]: nextItem }));
       const sha = res.commit ? ` (${res.commit.slice(0, 7)})` : "";
       if (hasFailures) {
         const f = res.failed[0]!;
-        notice.set({ tone: "err", text: zhEn(
-          `仓库 ${repo}${sha}：更新 ${res.updated.length} 项，跳过 ${res.skipped.length} 项，失败 ${res.failed.length} 项（${f.name}: ${f.error}）。`,
-          `Repo ${repo}${sha}: updated ${res.updated.length}, skipped ${res.skipped.length}, failed ${res.failed.length} (${f.name}: ${f.error}).`,
-        ) });
+        notice.set({ tone: "err", text: zhEn(`仓库 ${repo}${sha}：更新 ${res.updated.length} 项，跳过 ${res.skipped.length} 项，失败 ${res.failed.length} 项（${f.name}: ${f.error}）。`, `Repo ${repo}${sha}: updated ${res.updated.length}, skipped ${res.skipped.length}, failed ${res.failed.length} (${f.name}: ${f.error}).`) });
       } else if (res.updated.length > 0) {
-        notice.set({ tone: "ok", text: zhEn(
-          `仓库 ${repo}${sha} 已更新 ${res.updated.length} 项技能（${res.updated.join("、")}）。`,
-          `Updated ${res.updated.length} skill(s) from ${repo}${sha}.`,
-        ) });
+        notice.set({ tone: "ok", text: zhEn(`仓库 ${repo}${sha} 已更新 ${res.updated.length} 项技能（${res.updated.join("、")}）。`, `Updated ${res.updated.length} skill(s) from ${repo}${sha}.`) });
       } else {
-        notice.set({ tone: "ok", text: zhEn(
-          `仓库 ${repo}${sha} 下所有技能已是最新（跳过 ${res.skipped.length} 项）。`,
-          `All skills in ${repo}${sha} are already up to date (${res.skipped.length} skipped).`,
-        ) });
+        notice.set({ tone: "ok", text: zhEn(`仓库 ${repo}${sha} 下所有技能已是最新（跳过 ${res.skipped.length} 项）。`, `All skills in ${repo}${sha} are already up to date (${res.skipped.length} skipped).`) });
       }
     } catch (err) {
       notice.set({ tone: "err", text: extractErrorMessage(err, `更新仓库 ${repo} 失败`, `Failed to update repository ${repo}`) });
@@ -323,10 +365,16 @@ export function createSkillShelfActions(deps: SkillShelfActionDeps) {
     removingSkill,
     pendingRemoveRepo,
     removingRepo,
+    pendingSkillUpdate,
+    applyingSkillUpdate,
     repoUpdateInfo,
+    skillUpdateInfo,
+    updatableSkillIds,
     mergeTranslatedSkills,
     updateSkill,
     checkRepoUpdates,
+    previewSkillUpdate,
+    confirmSkillUpdate,
     updateRepo,
     skillInstalled,
     confirmRemoveSkill,

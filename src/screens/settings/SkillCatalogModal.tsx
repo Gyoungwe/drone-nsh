@@ -27,6 +27,7 @@ export interface SkillCatalogModalProps {
   readonly open: boolean;
   readonly client: DroneClient;
   readonly activeProjectCwd?: string;
+  readonly initialSource?: SkillCatalogSourceId;
   readonly initialPreviewSpec?: { readonly source: string; readonly slug?: string };
   readonly onClose: () => void;
   readonly onInstalled: (result: InstallSkillResult) => Promise<void> | void;
@@ -106,8 +107,11 @@ export function SkillCatalogModal(props: SkillCatalogModalProps) {
   };
 
   let initialPreviewTriggered = false;
+  let lastOpen = false;
   effect(() => {
     const open = props.open;
+    if (open && !lastOpen && props.initialSource) activeSource.set(props.initialSource);
+    lastOpen = open;
     const src = activeSource();
     const q = searchDraft();
     if (!open) {

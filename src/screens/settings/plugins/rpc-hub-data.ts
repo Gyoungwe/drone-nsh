@@ -20,6 +20,7 @@ import {
   type HubErrorKind,
   type PackRpcMeta,
 } from "./rpc-hub-mappers";
+import { createRpcHubUpdatesController } from "./rpc-hub-updates";
 import { copy } from "./strings-plugins";
 import type {
   ConnectAccountInput,
@@ -334,12 +335,18 @@ export function createRpcPluginHubDataSource(
       void refresh();
     }
   });
+  const updatesCtrl = createRpcHubUpdatesController({
+    client, metaByPackId, resolveCwd, isDisposed: () => disposed, setBusy,
+    onUpdated: async (packId) => { await refresh(); if (activeDetailPackId === packId) await loadDetail(packId); },
+  });
   void refresh();
 
   return {
-    isRpc: true, snapshot, loading, error, errorTitle,
+    isRpc: true, client, activeProjectCwd: resolveCwd, snapshot, loading, error, errorTitle,
     isBusy: (key: string) => busyKeys().has(key),
     unsupported, disconnected, refresh, loadDetail, dispatch,
+    updates: updatesCtrl.updates, checkingUpdates: updatesCtrl.checkingUpdates,
+    checkUpdates: updatesCtrl.checkUpdates, previewUpdate: updatesCtrl.previewUpdate, applyUpdate: updatesCtrl.applyUpdate,
     disconnect: (provider) => {
       if (!client.plugins || disposed) return;
       void runMutation(null, `disconnect:${provider}`, "auth", async () => {

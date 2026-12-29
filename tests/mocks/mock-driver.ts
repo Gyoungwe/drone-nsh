@@ -34,6 +34,12 @@ import {
   INITIAL_SUBAGENT_HANDOFFS,
 } from "./mock-fixtures";
 import {
+  MOCK_BIOCONTEXT_DIRECTIONS,
+  MOCK_BIOCONTEXT_ITEMS,
+  MOCK_BIOCONTEXT_RUNTIME,
+  MOCK_BIOCONTEXT_TOOLS_BY_ID,
+} from "./mock-biocontext-catalog";
+import {
   MOCK_CONNECTOR_CATALOG_ITEMS,
   MOCK_CONNECTOR_CATALOG_SOURCES,
 } from "./mock-connector-catalog";
@@ -2551,6 +2557,59 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         if (!row) throw new Error("Unknown connector");
         row.connected = true;
       },
+      async browseBioContextCatalog(params) {
+        const direction = params?.direction && params.direction !== "all" ? params.direction : undefined;
+        const q = params?.query?.trim().toLowerCase() ?? "";
+        const installedNames = new Set(
+          integrations
+            .filter((i) => i.kind === "mcp")
+            .flatMap((i) => [i.id.toLowerCase(), i.name.toLowerCase()]),
+        );
+        const allItems = MOCK_BIOCONTEXT_ITEMS.map((item) => ({
+          ...item,
+          installed:
+            installedNames.has(item.serverName.toLowerCase()) ||
+            installedNames.has(`mcp-${item.serverName.toLowerCase()}`) ||
+            installedNames.has(item.name.toLowerCase()),
+          installedServerName:
+            installedNames.has(item.serverName.toLowerCase()) || installedNames.has(`mcp-${item.serverName.toLowerCase()}`)
+              ? item.serverName
+              : null,
+        }));
+        const filtered = allItems.filter((item) => {
+          if (!params?.includeMetadataOnly && item.installability === "metadata-only") return false;
+          if (direction && item.direction !== direction) return false;
+          if (params?.cloudOnly && item.installMode !== "cloud-https") return false;
+          if (!q) return true;
+          return `${item.name} ${item.serverName} ${item.description} ${item.license} ${item.direction}`
+            .toLowerCase()
+            .includes(q);
+        });
+        return {
+          items: filtered,
+          directions: MOCK_BIOCONTEXT_DIRECTIONS,
+          totalCount: allItems.length,
+          installableCount: allItems.filter((i) => i.installability === "installable").length,
+          cloudCount: allItems.filter((i) => i.installMode === "cloud-https").length,
+          cached: !params?.refresh,
+          offlineFallback: false,
+          fetchedAt: "2026-12-29T10:30:00.000Z",
+          warning: null,
+          runtimeAvailability: MOCK_BIOCONTEXT_RUNTIME,
+        };
+      },
+      async getBioContextServerTools(params) {
+        const id = typeof params === "string" ? params : params.id;
+        const item = MOCK_BIOCONTEXT_ITEMS.find((i) => i.id === id || i.serverName === id);
+        const tools = MOCK_BIOCONTEXT_TOOLS_BY_ID[item?.id ?? id] ?? [];
+        const toolCount = item?.toolCount ?? tools.length;
+        return {
+          id: item?.id ?? id,
+          toolCount,
+          tools,
+          truncated: toolCount > tools.length,
+        };
+      },
       async browseConnectorCatalog(params) {
         const requestedSource: ConnectorCatalogSourceId =
           params?.source &&
@@ -2993,6 +3052,78 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         };
         skills[idx] = updated;
         return hydrateSkillUsage(updated);
+      },
+
+      async checkSkillUpdates(input) {
+        const byRepo = new Map<string, SkillCatalogEntry[]>();
+        const skillChecks = skills
+          .filter((sk) => sk.repo && !sk.repo.startsWith("local/") && sk.repo !== "drone/builtin")
+          .filter((sk) => (!input?.skillId || sk.id === input.skillId) && (!input?.repo || sk.repo === input.repo))
+          .map((sk) => {
+            const list = byRepo.get(sk.repo) ?? [];
+            list.push(sk);
+            byRepo.set(sk.repo, list);
+            return {
+              id: sk.id,
+              scope: (sk.source === "project" ? "project" : "global") as "global" | "project",
+              repo: sk.repo,
+              currentCommit: "7c9e2b4a11223344556677889900aabbccddeeff",
+              latestCommit: sk.updatable
+                ? "9f3d1c8b99887766554433221100ffeeddccbbaa"
+                : "7c9e2b4a11223344556677889900aabbccddeeff",
+              updateAvailable: Boolean(sk.updatable),
+              commitMessage: sk.updatable ? "feat: update QC thresholds and reference annotations" : undefined,
+            };
+          });
+        const repos = [...byRepo.entries()].map(([repo, items]) => {
+          const hasUpdatable = items.some((s) => s.updatable);
+          return {
+            repo,
+            installedCommit: "7c9e2b4a",
+            latestCommit: hasUpdatable ? "9f3d1c8b" : "7c9e2b4a",
+            updateAvailable: hasUpdatable,
+            skillNames: items.map((s) => s.name),
+          };
+        });
+        return {
+          checkedAt: new Date().toISOString(),
+          rateLimited: false,
+          skills: skillChecks,
+          repos,
+        };
+      },
+
+      async updateSkills(input) {
+        const idSet = input?.ids?.length ? new Set(input.ids) : null;
+        const targets = skills.filter((sk) => {
+          if (idSet && !idSet.has(sk.id)) return false;
+          if (input?.repo && sk.repo !== input.repo) return false;
+          return Boolean(sk.updatable);
+        });
+        const diffs = targets.map((sk) => ({
+          id: sk.id,
+          repo: sk.repo,
+          oldCommit: "7c9e2b4a11223344556677889900aabbccddeeff",
+          newCommit: input?.targetCommit ?? "9f3d1c8b99887766554433221100ffeeddccbbaa",
+          filesAdded: 1,
+          filesModified: 2,
+          filesRemoved: 0,
+          newScripts: [],
+          securityFindings: [],
+          blocked: false,
+        }));
+        if (input?.previewOnly) {
+          return { previewOnly: true, diffs, updated: [], skipped: [], failed: [] };
+        }
+        const updated: string[] = [];
+        for (let i = 0; i < skills.length; i++) {
+          const sk = skills[i]!;
+          if (targets.some((t) => t.id === sk.id)) {
+            skills[i] = { ...sk, version: bumpPatchVersion(sk.version), updatable: false };
+            updated.push(sk.name);
+          }
+        }
+        return { previewOnly: false, diffs, updated, skipped: [], failed: [] };
       },
 
       async checkSkillRepoUpdates() {

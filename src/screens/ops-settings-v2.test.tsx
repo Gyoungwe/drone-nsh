@@ -197,6 +197,8 @@ test("ExtensionsSettingsScreen: 5-domain configuration center covers models/quot
   await app.waitFor("id:resources-skill-inspector");
   expect(app.texts().join("\n")).toContain("支持 Python/Matplotlib 与 R/ggplot2 双链路");
   await app.press("id:settings-skill-update-skill-nature-figure");
+  await app.waitFor("id:skill-update-preview-confirm-btn");
+  await app.press("id:skill-update-preview-confirm-btn");
   await app.waitUntil(() => app.texts().join("\n").includes("v2.3.2"));
 
   // DOMAIN 3: ACP shelf, then MCP shelf (servers + connectors)

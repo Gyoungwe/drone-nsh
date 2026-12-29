@@ -20,6 +20,8 @@ import type {
   PluginsCatalogInput,
   PluginsCatalogResult,
   PluginsChangedEvent,
+  PluginsCheckUpdatesInput,
+  PluginsCheckUpdatesResult,
   PluginsClearPermissionsInput,
   PluginsClearPermissionsResult,
   PluginsGetDetailInput,
@@ -66,6 +68,7 @@ export interface DronePluginsClient {
   readonly getDetail: (input: PluginsGetDetailInput) => Promise<PluginDetailDto>;
   readonly preview: (input: PluginsPreviewInput) => Promise<PluginPreviewResult>;
   readonly install: (input: PluginsInstallInput) => Promise<PluginsInstallResult>;
+  readonly checkUpdates?: (input?: PluginsCheckUpdatesInput) => Promise<PluginsCheckUpdatesResult>;
   readonly update: (input: PluginsUpdateInput) => Promise<PluginsInstallResult>;
   readonly remove: (input: PluginsRemoveInput) => Promise<PluginsRemoveResult>;
   readonly toggle: (input: PluginsToggleInput) => Promise<PluginsToggleResult>;
@@ -99,6 +102,7 @@ export function createPluginsClient(request: PluginRpcRequest): DronePluginsClie
     getDetail: (input) => request("plugins.getDetail", [input]),
     preview: (input) => request("plugins.preview", [input]),
     install: (input) => request("plugins.install", [input]),
+    checkUpdates: (input) => request("plugins.checkUpdates", input !== undefined ? [input] : []),
     update: (input) => request("plugins.update", [input]),
     remove: (input) => request("plugins.remove", [input]),
     toggle: (input) => request("plugins.toggle", [input]),
