@@ -3,7 +3,7 @@ import { Input } from "nsh/base";
 import type { ModelInfo } from "../../client";
 import { modelRef } from "../../client/model-options";
 import { ActionChip, fieldStyle, inputFocusStyle, UiIcon, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { CONTROL_HEIGHT, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 
 export interface MobileChatComposerProps {
   readonly isZh: boolean;
@@ -66,7 +66,7 @@ export function MobileChatComposer(props: MobileChatComposerProps) {
                       modelPickerOpen.set(false);
                     }}
                     style={{
-                      minHeight: 40,
+                      minHeight: CONTROL_HEIGHT.touch,
                       paddingHorizontal: 10,
                       borderRadius: RADIUS.control,
                       backgroundColor: selected() ? palette().surfaceHover : "transparent",
@@ -129,7 +129,7 @@ export function MobileChatComposer(props: MobileChatComposerProps) {
               onChange={(e) => props.onDraftChange(e.value)}
               onSubmit={props.onSend}
               placeholder={props.isZh ? "输入研究指令…" : "Message Drone…"}
-              style={{ ...fieldStyle({ density: "normal" }), minHeight: TYPOGRAPHY.touchMinHeight }}
+              style={{ ...fieldStyle({ density: "normal" }), minHeight: CONTROL_HEIGHT.touch }}
             />
           </View>
           <If when={props.isRunning}>

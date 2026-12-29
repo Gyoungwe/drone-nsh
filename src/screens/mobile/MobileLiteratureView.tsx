@@ -2,9 +2,9 @@ import { effect, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { DroneClient, LiteratureRecord } from "../../client";
 import { language } from "../../i18n";
-import { CountBadge, MetaTag, V2Button } from "../../primitives";
+import { InlineCount, MetaTag, V2Button } from "../../primitives";
 import { fieldStyle, inputFocusStyle } from "../../primitives/fields";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { openLocalAttachment } from "../conversation/files";
 import { MobileLiteratureCard, verificationColor, verificationLabel } from "./MobileLiteratureCard";
 
@@ -140,7 +140,7 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
             </V2Button>
           </View>
 
-          <Scroll style={{ flex: 1, minHeight: 0 }} contentStyle={{ padding: 16, gap: 14 }}>
+          <Scroll style={{ flex: 1, minHeight: 0 }} contentStyle={{ padding: SPACE.lg, gap: SPACE.lg }}>
             <View style={{ gap: 6 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 }}>
                 <View
@@ -191,8 +191,8 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
                 borderRadius: RADIUS.panel,
                 borderWidth: 1,
                 borderColor: palette().border,
-                padding: 14,
-                gap: 10,
+                padding: SPACE.lg,
+                gap: SPACE.mdOptical,
               }}
             >
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkMuted }}>
@@ -218,8 +218,8 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
                 borderRadius: RADIUS.panel,
                 borderWidth: 1,
                 borderColor: palette().border,
-                padding: 14,
-                gap: 10,
+                padding: SPACE.lg,
+                gap: SPACE.mdOptical,
               }}
             >
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
@@ -276,16 +276,16 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
               backgroundColor: palette().surface,
               borderBottomWidth: 1,
               borderBottomColor: palette().border,
-              paddingHorizontal: 14,
-              paddingVertical: 10,
-              gap: 8,
+              paddingHorizontal: SPACE.lg,
+              paddingVertical: SPACE.mdOptical,
+              gap: SPACE.sm,
             }}
           >
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: "600", color: palette().ink }}>
                 {isZh() ? "文献库" : "Literature"}
               </Text>
-              <CountBadge count={records().length} />
+              <InlineCount count={records().length} />
             </View>
             <Input focusVisibleStyle={inputFocusStyle()}
               testID="mobile-lit-search"
@@ -297,7 +297,7 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
             />
           </View>
 
-          <Scroll style={{ flex: 1, minHeight: 0 }} contentStyle={{ padding: 14, gap: 10 }}>
+          <Scroll style={{ flex: 1, minHeight: 0 }} contentStyle={{ padding: SPACE.lg, gap: SPACE.mdOptical }}>
             <If when={loading()}>
               <View style={{ paddingVertical: 24, alignItems: "center" }}>
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkSubtle }}>

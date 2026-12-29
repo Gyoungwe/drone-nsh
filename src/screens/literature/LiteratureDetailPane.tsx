@@ -2,7 +2,7 @@ import { openUrl, Scroll, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { InlineBanner, Segmented, V2Button } from "../../primitives";
 import { fieldStyle, inputFocusStyle } from "../../primitives/fields";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { editorialSansFont, editorialSerifFont } from "../../theme/editorial-markdown";
 import { ANNOTATION_COLOR_STYLE } from "./annotations";
 import { hasValidPaperYear } from "./bibtex";
@@ -66,8 +66,8 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
       </If>
 
       <If when={!props.loading && props.paper !== null}>
-        <Scroll style={{ flex: 1 }} contentStyle={{ alignItems: "center", paddingHorizontal: 18, paddingVertical: 14, paddingBottom: 24 }}>
-          <View testID="lit-detail-reading-column" style={{ width: "100%", maxWidth: metrics().maxWidth, gap: 14 }}>
+        <Scroll style={{ flex: 1 }} contentStyle={{ alignItems: "center", paddingHorizontal: SPACE.xl, paddingVertical: SPACE.lg, paddingBottom: SPACE.xxl }}>
+          <View testID="lit-detail-reading-column" style={{ width: "100%", maxWidth: metrics().maxWidth, gap: SPACE.lg }}>
             {/* Title + Aa Typography Control + 2-Line Compact Metadata */}
             <If when={!editing()}>
               <View style={{ gap: 8 }}>
@@ -96,7 +96,7 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
                       <View
                         role="button" testID="lit-authors-toggle"
                         onPress={() => authorsExpanded.set(!authorsExpanded())}
-                        style={{ paddingHorizontal: 4, paddingVertical: 1, borderRadius: RADIUS.tag }}
+                        style={{ paddingHorizontal: SPACE.xs, paddingVertical: SPACE.xxs, borderRadius: RADIUS.tag }}
                         hoverStyle={{ backgroundColor: palette().surfaceHover }}
                       >
                         <Text style={{ fontFamily: editorialSansFont(), fontSize: TYPOGRAPHY.fontSize.xs, fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().info }}>
@@ -226,7 +226,7 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
             </If>
 
             {/* Hairline Divider + Lightweight Segmented Body Tabs */}
-            <View style={{ gap: 14, paddingTop: 14, borderTopWidth: 1, borderTopColor: palette().border }}>
+            <View style={{ gap: SPACE.lg, paddingTop: SPACE.lg, borderTopWidth: 1, borderTopColor: palette().border }}>
               <Segmented<DetailBodyTab>
                 testID="lit-detail-body-tabs"
                 label={zh() ? "文献详情分区" : "Paper sections"}

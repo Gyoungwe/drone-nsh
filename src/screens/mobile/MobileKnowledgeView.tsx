@@ -9,7 +9,7 @@ import type {
 } from "../../client";
 import { language } from "../../i18n";
 import { fieldStyle, inputFocusStyle, MetaTag, Segmented, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import {
   filterKnowledgeTree,
   flattenMobileNotes as flattenNotes,
@@ -250,9 +250,9 @@ export function MobileKnowledgeView(props: MobileKnowledgeViewProps) {
               backgroundColor: palette().surface,
               borderBottomWidth: 1,
               borderBottomColor: palette().border,
-              paddingHorizontal: 14,
-              paddingVertical: 10,
-              gap: 10,
+              paddingHorizontal: SPACE.lg,
+              paddingVertical: SPACE.mdOptical,
+              gap: SPACE.mdOptical,
             }}
           >
             <Segmented<KnowledgeSegment>

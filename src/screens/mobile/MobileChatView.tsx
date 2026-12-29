@@ -11,7 +11,7 @@ import type {
 } from "../../client";
 import { language } from "../../i18n";
 import { CardFrame, EmptyState, ScrollArea, UiIcon, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { InlineAskCard } from "../conversation/InlineAskCard";
 import { sessionTitle } from "../conversation/layout";
 import { PermissionApprovalCard } from "../conversation/PermissionApprovalCard";
@@ -257,7 +257,7 @@ export function MobileChatView(props: MobileChatViewProps) {
       <ScrollArea
         testID="mobile-chat-stream"
         style={{ flex: 1, minHeight: 0 }}
-        contentStyle={{ paddingHorizontal: 14, paddingVertical: 14, gap: 12 }}
+        contentStyle={{ paddingHorizontal: SPACE.lg, paddingVertical: SPACE.lg, gap: SPACE.md }}
       >
         <If when={loading() && messages().length === 0}>
           <EmptyState

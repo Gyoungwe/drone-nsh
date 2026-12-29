@@ -9,7 +9,7 @@ import {
   V2Button,
 } from "../../primitives";
 import { fieldStyle, inputFocusStyle } from "../../primitives/fields";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import type { FormattedImportError } from "./bibtex";
 import { lt } from "./strings";
 
@@ -84,8 +84,8 @@ export function LiteratureImportModal(props: LiteratureImportModalProps) {
             flexDirection: "row",
             flexWrap: "wrap",
             alignItems: "center",
-            gap: 10,
-            padding: 14,
+            gap: SPACE.mdOptical,
+            padding: SPACE.lg,
             borderRadius: RADIUS.control,
             borderWidth: 1,
             borderColor: palette().border,
@@ -153,8 +153,8 @@ export function LiteratureImportModal(props: LiteratureImportModalProps) {
                       alignItems: "center",
                       justifyContent: "space-between",
                       gap: 8,
-                      paddingHorizontal: 8,
-                      paddingVertical: 5,
+                      paddingHorizontal: SPACE.sm,
+                      paddingVertical: SPACE.smOptical,
                       borderRadius: RADIUS.tag,
                       backgroundColor: palette().surface,
                       borderWidth: 1,
@@ -175,7 +175,7 @@ export function LiteratureImportModal(props: LiteratureImportModalProps) {
                       </Text>
                       <Text
                         style={{
-                          fontSize: 10,
+                          fontSize: TYPOGRAPHY.fontSize.dense,
                           color: palette().inkSubtle,
                           numberOfLines: 1,
                           textOverflow: "ellipsis",
@@ -255,7 +255,7 @@ export function LiteratureImportModal(props: LiteratureImportModalProps) {
                 <Text
                   testID="lit-import-error-detail"
                   style={{
-                    fontSize: 11,
+                    fontSize: TYPOGRAPHY.fontSize.dense,
                     fontFamily: "Menlo",
                     color: palette().inkMuted,
                     lineHeight: 16,

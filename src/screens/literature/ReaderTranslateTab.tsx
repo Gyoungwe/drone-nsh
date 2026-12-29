@@ -12,7 +12,7 @@ import {
   V2Button,
 } from "../../primitives";
 import { fieldStyle, inputFocusStyle } from "../../primitives/fields";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import type { TranslationDirection } from "./LiteratureReaderView";
 import { lt } from "./strings";
 
@@ -231,7 +231,7 @@ export function ReaderTranslateTab(props: ReaderTranslateTabProps) {
                           alignItems: "baseline",
                           width: "100%",
                           minWidth: 0,
-                          gap: 5,
+                          gap: SPACE.smOptical,
                         }}
                       >
                         <Text

@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import type { LiteratureRecord } from "../../client";
 import { PressableRow } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { CONTROL_HEIGHT, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 
 export function verificationColor(status: LiteratureRecord["verification"]): string {
   if (status === "verified") return palette().ok;
@@ -29,12 +29,12 @@ export function MobileLiteratureCard(props: MobileLiteratureCardProps) {
       radius={RADIUS.panel}
       onPress={props.onPress}
       style={{
-        minHeight: TYPOGRAPHY.touchMinHeight,
+        minHeight: CONTROL_HEIGHT.touch,
         backgroundColor: palette().surface,
         borderWidth: 1,
         borderColor: palette().border,
-        padding: 14,
-        gap: 6,
+        padding: SPACE.lg,
+        gap: SPACE.smOptical,
       }}
       activeStyle={{ transform: [{ scale: 0.98 }] }}
     >
@@ -64,7 +64,7 @@ export function MobileLiteratureCard(props: MobileLiteratureCardProps) {
         >
           {[props.record.year, props.record.journal?.trim()].filter(Boolean).join(" · ")}
         </Text>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 0 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flexShrink: 0 }}>
           <View
             style={{
               width: 7,
@@ -73,7 +73,7 @@ export function MobileLiteratureCard(props: MobileLiteratureCardProps) {
               backgroundColor: verificationColor(props.record.verification),
             }}
           />
-          <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>
             {verificationLabel(props.record.verification, props.zh)}
           </Text>
         </View>

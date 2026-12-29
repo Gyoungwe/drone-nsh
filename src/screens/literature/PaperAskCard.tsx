@@ -4,7 +4,7 @@ import type { DroneClient, LiteratureCitation, LiteratureRecord } from "../../cl
 import { actionError } from "../../i18n/feedback";
 import { ActionChip, InlineBanner, MetaTag, V2Button } from "../../primitives";
 import { fieldStyle, inputFocusStyle } from "../../primitives/fields";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { normalizeCitations } from "./bibtex";
 import { lt } from "./strings";
 
@@ -122,8 +122,8 @@ export function PaperAskCard(props: PaperAskCardProps) {
               borderWidth: 1,
               borderColor: palette().border,
               backgroundColor: palette().surface,
-              padding: 14,
-              gap: 10,
+              padding: SPACE.lg,
+              gap: SPACE.mdOptical,
             }
       }
     >

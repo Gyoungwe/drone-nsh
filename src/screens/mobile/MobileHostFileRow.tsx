@@ -4,7 +4,7 @@ import type { WorkspaceEntry } from "../../client";
 import { language } from "../../i18n";
 import { formatBytes } from "../../lib/format";
 import { MetaTag, PressableRow, UiIcon } from "../../primitives";
-import { palette, TYPOGRAPHY } from "../../theme";
+import { palette, SPACE, TYPOGRAPHY } from "../../theme";
 
 export interface MobileHostFileRowProps {
   readonly entry: WorkspaceEntry;
@@ -30,8 +30,8 @@ export function MobileHostFileRow(props: MobileHostFileRowProps) {
         flexDirection: "row",
         alignItems: "center",
         justifyContent: "space-between",
-        paddingHorizontal: 14,
-        paddingVertical: 10,
+        paddingHorizontal: SPACE.lg,
+        paddingVertical: SPACE.mdOptical,
         borderWidth: 1,
         borderColor: palette().border,
         backgroundColor: palette().canvas,
