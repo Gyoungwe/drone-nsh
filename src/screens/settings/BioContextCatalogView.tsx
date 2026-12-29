@@ -8,7 +8,7 @@ import type {
 import { InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY, WINDOW_BREAKPOINTS } from "../../theme";
 import { openSafePreviewLink } from "../ops/doc-preview";
-import { bioContextBadgeSpec, BioContextDetailPane, missingBioContextRuntime } from "./BioContextDetailPane";
+import { bioContextBadgeSpec, BioContextDetailPane, isBioContextInstallable, missingBioContextRuntime } from "./BioContextDetailPane";
 import { extractErrorMessage } from "./helpers";
 import { FilterPill, grow, note, row, type, wrap } from "./plugins/HubParts";
 import { gridColumns } from "./plugins/use-plugin-hub-state";
@@ -136,7 +136,7 @@ export function BioContextCatalogView(props: BioContextCatalogViewProps) {
         <View style={{ flex: 1, minWidth: 0, ...wrap, gap: SPACE.md, alignItems: "stretch" }}>
           <Each of={items()} key={(it) => it.id}>{(item) => {
             const badge = () => bioContextBadgeSpec(item());
-            const isManual = () => item().installability === "manual-review" || item().installMode === "manual-review";
+            const installable = () => isBioContextInstallable(item());
             const missingRt = () => missingBioContextRuntime(item(), runtime());
             const hasSecrets = () => Boolean(item().requiredSecretEnvKeys?.length);
             return (
@@ -169,14 +169,14 @@ export function BioContextCatalogView(props: BioContextCatalogViewProps) {
                   <V2Button testID={`biocontext-details-btn-${item().serverName}`} variant="ghost" size="xs" onPress={() => selectedId.set(item().id)}>
                     {bioT("viewToolsDetails")}
                   </V2Button>
-                  <If when={isManual()}>
+                  <If when={!installable()}>
                     <V2Button testID={`biocontext-source-btn-${item().serverName}`} variant="secondary" size="xs" onPress={() => openSafePreviewLink(item().codeRepository || item().homepage)}>
                       {bioT("viewSourceCode")}
                     </V2Button>
                   </If>
-                  <If when={!isManual()}>
-                    <V2Button testID={`biocontext-connect-btn-${item().serverName}`} variant={item().installed ? "secondary" : "primary"} size="xs" disabled={item().installed} onPress={() => selectedId.set(item().id)}>
-                      {item().installed ? bioT("connectedLabel") : missingRt() ? bioT("viewToolsDetails") : bioT("oneClickConnect")}
+                  <If when={installable()}>
+                    <V2Button testID={`biocontext-connect-btn-${item().serverName}`} variant={item().installed || missingRt() ? "secondary" : "primary"} size="xs" disabled={item().installed} onPress={() => selectedId.set(item().id)}>
+                      {item().installed ? bioT("connectedLabel") : missingRt() ? bioT("missingRuntimeBtn") : bioT("oneClickConnect")}
                     </V2Button>
                   </If>
                 </View>

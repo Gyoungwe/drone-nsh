@@ -85,10 +85,14 @@ export function ResourceSkillInspector(props: ResourceSkillInspectorProps) {
           const origin = () => skillOrigin(sk(), removable());
           const repo = () => normalizeSkillRepo(sk().repo);
           const repoUrl = () => resolveSkillRepoUrl(repo());
+          const hasUpdateBadge = () => {
+            const info = a.skillUpdateInfo?.(sk().id);
+            return info ? Boolean(info.updateAvailable) : Boolean(sk().updatable);
+          };
           const meta = () => [
             { text: skillOriginLabel(origin(), sk().source, zh()), tone: sk().source === "project" ? "accent" as const : "default" as const },
             ...(sk().version ? [{ text: `v${sk().version}` }] : []),
-            ...(sk().updatable ? [{ text: zh() ? "有更新" : "Update", tone: "warn" as const }] : []),
+            ...(hasUpdateBadge() ? [{ text: zh() ? "有更新" : "Update", tone: "warn" as const }] : []),
           ];
           return (
             <>

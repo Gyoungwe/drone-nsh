@@ -29,6 +29,7 @@ const LABELS = {
   keyRequiredTag: ["需凭据", "Key needed"],
   viewToolsDetails: ["查看工具与详情", "Tools & details"],
   oneClickConnect: ["一键接入", "Connect"],
+  missingRuntimeBtn: ["运行环境指引", "Runtime guide"],
   connectedLabel: ["已接入", "Connected"],
   viewSourceCode: ["查看源码 ↗", "View source ↗"],
   // BioContext detail drawer / confirm preview
@@ -69,6 +70,7 @@ const LABELS = {
   skillUpdateCommitLabel: ["版本提交", "Commit"],
   skillUpdateFilesLabel: ["文件变更", "File changes"],
   skillUpdateNewScriptsWarn: ["检测到新增可执行脚本，请确认来源可信后再更新：", "New executable scripts detected; review before updating:"],
+  skillUpdateBlockedChip: ["已阻断", "Blocked"],
   skillUpdateBlockedBanner: ["安全扫描已阻断此次更新，本地现有版本已完整保留。", "Update blocked by security scanner; your existing local version is untouched."],
   skillUpdateConfirmBtn: ["确认安全更新", "Apply update"],
   skillUpdateApplyingBtn: ["正在更新…", "Updating…"],

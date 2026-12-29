@@ -185,21 +185,40 @@ export function createSkillShelfActions(deps: SkillShelfActionDeps) {
     }
   };
 
+  const cancelSkillUpdatePreview = () => {
+    if (applyingSkillUpdate()) return;
+    skillUpdateSeq += 1;
+    pendingSkillUpdate.set(null);
+  };
+
   const confirmSkillUpdate = async () => {
     const pending = pendingSkillUpdate();
     const fn = settings().updateSkills;
     if (!pending || pending.loading || !fn || applyingSkillUpdate()) return;
-    if (pending.result?.diffs.some((d) => d.blocked)) return;
+    const diffs = pending.result?.diffs ?? [];
+    if (diffs.length === 0 || diffs.some((d) => d.blocked || d.securityFindings.some((f) => f.severity === "block"))) return;
+    const validCommits = new Set(diffs.map((d) => d.newCommit.trim().toLowerCase()).filter((c) => /^[0-9a-f]{40}$/.test(c)));
+    const targetCommit = validCommits.size === 1 ? [...validCommits][0] : undefined;
     applyingSkillUpdate.set(true);
     notice.set(null);
     try {
-      const res = await fn({ ...pending.input, previewOnly: false });
+      const res = await fn({ ...pending.input, ...(targetCommit ? { targetCommit } : {}), previewOnly: false });
       await refreshSkills(() => [...deps.skills()]);
-      skillUpdateMap.update((prev) => {
-        const next = { ...prev };
-        for (const id of res.updated) delete next[id];
-        return next;
-      });
+      const remaining = { ...skillUpdateMap() };
+      for (const id of res.updated) delete remaining[id];
+      skillUpdateMap.set(remaining);
+      if (res.failed.length === 0) {
+        const updatedRepos = new Set(diffs.map((d) => normalizeSkillRepo(d.repo)));
+        repoUpdateMap.update((prev) => {
+          const next = { ...prev };
+          for (const r of updatedRepos) {
+            if (next[r] && !Object.values(remaining).some((s) => s.updateAvailable && normalizeSkillRepo(s.repo) === r)) {
+              next[r] = { ...next[r]!, updateAvailable: false };
+            }
+          }
+          return next;
+        });
+      }
       pendingSkillUpdate.set(null);
       if (res.failed.length > 0) notice.set({ tone: "err", text: zhEn(`更新完成：成功 ${res.updated.length} 项，失败 ${res.failed.length} 项（${res.failed[0]!.error}）。`, `Updated ${res.updated.length}, failed ${res.failed.length}: ${res.failed[0]!.error}`) });
       else notice.set({ tone: "ok", text: zhEn(`已安全更新 ${res.updated.length} 项技能。`, `Safely updated ${res.updated.length} skill(s).`) });
@@ -356,30 +375,12 @@ export function createSkillShelfActions(deps: SkillShelfActionDeps) {
   };
 
   return {
-    notice,
-    updatingSkillId,
-    checkingRepoUpdates,
-    updatingRepo,
-    inlinePreviewSkill,
-    pendingRemoveSkill,
-    removingSkill,
-    pendingRemoveRepo,
-    removingRepo,
-    pendingSkillUpdate,
-    applyingSkillUpdate,
-    repoUpdateInfo,
-    skillUpdateInfo,
-    updatableSkillIds,
-    mergeTranslatedSkills,
-    updateSkill,
-    checkRepoUpdates,
-    previewSkillUpdate,
-    confirmSkillUpdate,
-    updateRepo,
-    skillInstalled,
-    confirmRemoveSkill,
-    previewRemoveSkillRepo,
-    removeSkillRepo,
+    notice, updatingSkillId, checkingRepoUpdates, updatingRepo, inlinePreviewSkill,
+    pendingRemoveSkill, removingSkill, pendingRemoveRepo, removingRepo,
+    pendingSkillUpdate, applyingSkillUpdate, repoUpdateInfo, skillUpdateInfo,
+    updatableSkillIds, mergeTranslatedSkills, updateSkill, checkRepoUpdates,
+    previewSkillUpdate, cancelSkillUpdatePreview, confirmSkillUpdate, updateRepo,
+    skillInstalled, confirmRemoveSkill, previewRemoveSkillRepo, removeSkillRepo,
   };
 }
 

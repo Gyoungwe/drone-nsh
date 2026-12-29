@@ -38,20 +38,25 @@ export function PluginUpdatePreviewModal(props: HubProps) {
     hub.updatePreviewTarget.set(null);
   };
 
+  const isBlocked = (cur: PluginUpdatePreviewData | null): boolean =>
+    Boolean(cur && (cur.preview.blocked || cur.preview.risks.some((r) => r.severity === "block")));
+
   const confirm = async () => {
     const target = hub.updatePreviewTarget();
     const cur = data();
-    if (!target || !cur || cur.preview.blocked || !hub.applyUpdate || applying()) return;
+    if (!target || !cur || isBlocked(cur) || !cur.preview.previewDigest.trim() || !hub.applyUpdate || applying()) return;
+    const reqSeq = seq;
     applying.set(true);
     error.set(null);
     try {
-      const res = await hub.applyUpdate(target.id, cur.preview.previewDigest, cur.targetCommit ?? undefined);
-      const frozen = res?.driftedGrantsFrozen ?? 0;
+      const res = await hub.applyUpdate(target.id, cur.preview.previewDigest.trim(), cur.targetCommit ?? undefined);
+      if (!res || reqSeq !== seq) return;
+      const frozen = res.driftedGrantsFrozen ?? 0;
       const baseMsg = `${copy("updateDonePrefix")}${local(target.name)}`;
       hub.notice.set(frozen > 0 ? `${baseMsg}${copy("updateDriftFrozenSuffix")}${frozen}` : baseMsg);
       hub.updatePreviewTarget.set(null);
     } catch (err) {
-      error.set(err instanceof Error ? err.message : copy("actionErrorUpdate"));
+      if (reqSeq === seq) error.set(err instanceof Error ? err.message : copy("actionErrorUpdate"));
     } finally {
       applying.set(false);
     }
@@ -83,7 +88,7 @@ export function PluginUpdatePreviewModal(props: HubProps) {
               </If>
             </View>
 
-            <If when={data()!.preview.blocked}>
+            <If when={isBlocked(data())}>
               <InlineBanner testID="plugin-update-blocked" tone="err" title={copy("previewBlocked")} />
             </If>
 
@@ -118,7 +123,7 @@ export function PluginUpdatePreviewModal(props: HubProps) {
                 variant="primary"
                 size="sm"
                 busy={applying()}
-                disabled={applying() || data()!.preview.blocked}
+                disabled={applying() || isBlocked(data()) || !data()!.preview.previewDigest.trim()}
                 onPress={() => void confirm()}
               >
                 {applying() ? copy("updatingPack") : copy("confirmUpdateBtn")}

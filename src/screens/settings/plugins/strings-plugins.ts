@@ -207,6 +207,7 @@ const labels = {
   updateUpToDate: ["所有已安装科研包已是最新版本。", "All installed packs are up to date."],
   updateFoundCountPrefix: ["发现可更新科研包：", "Updates available: "],
   updateRateLimited: ["已触达上游速率上限，当前保留上次检查状态，稍后可重试。", "Upstream rate limit reached; showing cached status. Retry later."],
+  updateCheckFailed: ["检查科研包更新失败，请稍后重试。", "Failed to check pack updates. Please retry."],
   updateDriftFreezeHint: ["若新版变更外联域名或凭据策略，系统将自动冻结对应授权并在更新后提示重新签署。", "If domains or credential policies change, affected grants freeze automatically until re-signed."],
   updateDonePrefix: ["已安全更新科研包：", "Updated pack: "],
   updateDriftFrozenSuffix: [" · 已冻结受影响授权：", " · Frozen grants: "],

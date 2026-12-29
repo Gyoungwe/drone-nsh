@@ -1,4 +1,4 @@
-import { signal } from "nsh";
+import { signal, untracked } from "nsh";
 import type { DroneClient } from "../../../client";
 import type {
   PluginsCheckUpdatesResult,
@@ -22,6 +22,7 @@ export interface RpcHubUpdatesDeps {
 export function createRpcHubUpdatesController(deps: RpcHubUpdatesDeps) {
   const updates = signal<Readonly<Record<string, PluginUpdateCheckItemDto>>>({});
   const checkingUpdates = signal(false);
+  const inFlightUpdates = new Set<string>();
 
   const findMeta = (packId: string): PackRpcMeta | undefined => deps.metaByPackId.get(packId);
 
@@ -53,7 +54,7 @@ export function createRpcHubUpdatesController(deps: RpcHubUpdatesDeps) {
     if (!api || deps.isDisposed()) return null;
     const meta = findMeta(packId);
     const pluginKey = meta?.pluginKey ?? packId;
-    const info = updates()[packId] ?? updates()[pluginKey];
+    const info = untracked(() => updates()[packId] ?? updates()[pluginKey]);
     const targetCommit = info?.latestCommit ?? undefined;
     const preview = await api.preview({
       source: pluginKey,
@@ -76,14 +77,17 @@ export function createRpcHubUpdatesController(deps: RpcHubUpdatesDeps) {
   ): Promise<PluginsInstallResult | null> => {
     const api = deps.client.plugins;
     if (!api || deps.isDisposed()) return null;
+    if (!previewDigest.trim()) throw new Error(copy("actionErrorUpdate"));
     const meta = findMeta(packId);
     if (!meta?.installId) throw new Error(copy("actionErrorUpdate"));
     const busyKey = `update:${packId}`;
+    if (inFlightUpdates.has(busyKey)) return null;
+    inFlightUpdates.add(busyKey);
     deps.setBusy(busyKey, true);
     try {
       const res = await api.update({
         installId: meta.installId,
-        previewDigest,
+        previewDigest: previewDigest.trim(),
         source: meta.pluginKey,
         ...(targetCommit ? { targetCommit } : {}),
       });
@@ -99,6 +103,7 @@ export function createRpcHubUpdatesController(deps: RpcHubUpdatesDeps) {
     } catch (err) {
       throw new Error(sanitizePluginError(err, copy("actionErrorUpdate")));
     } finally {
+      inFlightUpdates.delete(busyKey);
       deps.setBusy(busyKey, false);
     }
   };

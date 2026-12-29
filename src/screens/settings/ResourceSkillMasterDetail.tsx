@@ -170,6 +170,7 @@ export function ResourceSkillMasterDetail(props: ResourceSkillMasterDetailProps)
                   testID="settings-skills-update-all-btn"
                   variant="secondary"
                   size="xs"
+                  disabled={a.applyingSkillUpdate() || Boolean(a.pendingSkillUpdate()?.loading)}
                   onPress={() => void a.previewSkillUpdate({ ids: updatableIds() })}
                 >
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
@@ -277,7 +278,10 @@ export function ResourceSkillMasterDetail(props: ResourceSkillMasterDetailProps)
                           const removable = () => isRemovable(sk());
                           const origin = () => skillOrigin(sk(), removable());
                           const brief = () => (zh() ? sk().summaryZh : sk().summaryEn) || sk().summaryEn || sk().summaryZh;
-                          const hasSkUpdate = () => Boolean(sk().updatable || a.skillUpdateInfo(sk().id)?.updateAvailable);
+                          const hasSkUpdate = () => {
+                            const info = a.skillUpdateInfo(sk().id);
+                            return info ? Boolean(info.updateAvailable) : Boolean(sk().updatable);
+                          };
                           const rowNode = () => (
                             <View style={{ flexDirection: "row", alignItems: "center", height: RESOURCE_ROW_HEIGHT }}
                               onMouseEnter={() => hoveredId.set(sk().id)} onMouseLeave={() => { if (hoveredId() === sk().id) hoveredId.set(null); }}>

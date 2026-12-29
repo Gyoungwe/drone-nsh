@@ -176,14 +176,23 @@ export function usePluginHubState(
   const checkUpdates = async (force = true) => {
     if (!source.checkUpdates) return;
     notice.set(null);
-    const res = await source.checkUpdates(force);
-    if (!res) return;
-    if (res.rateLimited) {
-      notice.set(copy("updateRateLimited"));
-      return;
+    try {
+      const res = await source.checkUpdates(force);
+      if (!res) return;
+      if (res.rateLimited) {
+        notice.set(copy("updateRateLimited"));
+        return;
+      }
+      const count = res.items.filter((i) => i.updateAvailable).length;
+      if (count > 0) {
+        notice.set(`${copy("updateFoundCountPrefix")}${count}`);
+        return;
+      }
+      const failed = res.items.find((i) => Boolean(i.error));
+      notice.set(failed?.error ? `${copy("updateCheckFailed")} ${failed.error}` : copy("updateUpToDate"));
+    } catch {
+      notice.set(copy("updateCheckFailed"));
     }
-    const count = res.items.filter((i) => i.updateAvailable).length;
-    notice.set(count > 0 ? `${copy("updateFoundCountPrefix")}${count}` : copy("updateUpToDate"));
   };
   return {
     data, view, width, size, compact, split, inset, query, discoverySection, category, free, interactive, selected,

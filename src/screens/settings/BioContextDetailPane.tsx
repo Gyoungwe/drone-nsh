@@ -22,6 +22,50 @@ export interface BioContextDetailPaneProps {
   readonly onOpenAccounts?: () => void;
 }
 
+const SENSITIVE_ENV_KEY_RE = /(?:api[_-]?key|secret|token|password|passwd|private[_-]?key|credential|auth)/i;
+
+export function isBioContextInstallable(item: BioContextCatalogItem): boolean {
+  return (
+    item.installability === "installable" &&
+    item.installMode !== "manual-review" &&
+    item.installMode !== "metadata-only"
+  );
+}
+
+export function bioContextPreviewEndpoint(item: BioContextCatalogItem): string {
+  if (item.installMode === "cloud-https") return (item.url ?? "").trim();
+  return [item.command ?? "", ...(item.args ?? [])].filter(Boolean).join(" ").trim();
+}
+
+export function resolveBioContextExposure(item: BioContextCatalogItem): "deferred" | "codemode" {
+  const idLower = item.id.trim().toLowerCase();
+  const srvLower = item.serverName.trim().toLowerCase();
+  if (
+    item.defaultExposure === "codemode" ||
+    item.toolCount >= 100 ||
+    idLower === "mims-harvard/tooluniverse" ||
+    srvLower === "tooluniverse"
+  ) {
+    return "codemode";
+  }
+  return "deferred";
+}
+
+export function sanitizeBioContextEnv(
+  benignEnvDefaults?: Readonly<Record<string, string>>,
+  requiredSecretEnvKeys?: readonly string[],
+): Record<string, string> | undefined {
+  if (!benignEnvDefaults) return undefined;
+  const blocked = new Set((requiredSecretEnvKeys ?? []).map((k) => k.trim().toUpperCase()));
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(benignEnvDefaults)) {
+    const key = k.trim();
+    if (!key || blocked.has(key.toUpperCase()) || SENSITIVE_ENV_KEY_RE.test(key)) continue;
+    out[key] = v;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 export function missingBioContextRuntime(
   item: BioContextCatalogItem,
   runtime?: BioContextRuntimeAvailability,
@@ -77,26 +121,28 @@ export function BioContextDetailPane(props: BioContextDetailPaneProps) {
 
   const handleInstall = async (item: BioContextCatalogItem) => {
     const install = props.client?.settings.installCatalogConnector;
-    if (!install || installing() || item.installed || item.installability !== "installable") return;
-    if (missingBioContextRuntime(item, props.runtime)) return;
+    if (!install || installing() || item.installed || !isBioContextInstallable(item)) return;
+    if (!bioContextPreviewEndpoint(item) || missingBioContextRuntime(item, props.runtime)) return;
     installing.set(true);
     installError.set(null);
     try {
-      const exposure = item.defaultExposure === "codemode" || item.toolCount >= 100 ? "codemode" : "deferred";
-      const benignEnv = item.benignEnvDefaults ? { ...item.benignEnvDefaults } : undefined;
+      const exposure = resolveBioContextExposure(item);
+      const benignEnv = sanitizeBioContextEnv(item.benignEnvDefaults, item.requiredSecretEnvKeys);
       await install({
         id: item.id, name: item.serverName, sourceId: "biocontext-registry",
         transport: item.transport ?? (item.installMode === "cloud-https" ? "streamable-http" : "stdio"),
         ...(item.url ? { url: item.url } : {}),
         ...(item.command ? { command: item.command } : {}),
         ...(item.args?.length ? { args: [...item.args] } : {}),
-        ...(benignEnv && Object.keys(benignEnv).length > 0 ? { env: benignEnv } : {}),
+        ...(benignEnv ? { env: benignEnv } : {}),
         exposure, toolCount: item.toolCount,
         ...(props.activeProjectCwd ? { cwd: props.activeProjectCwd } : {}),
       });
       props.onInstalled(item.serverName);
     } catch (err) {
-      installError.set(extractErrorMessage(err, bioT("connectFailedFallback"), bioT("connectFailedFallback")));
+      if (props.item?.id === item.id) {
+        installError.set(extractErrorMessage(err, bioT("connectFailedFallback"), bioT("connectFailedFallback")));
+      }
     } finally {
       installing.set(false);
     }
@@ -106,10 +152,10 @@ export function BioContextDetailPane(props: BioContextDetailPaneProps) {
     const badge = bioContextBadgeSpec(item);
     const missingRt = missingBioContextRuntime(item, props.runtime);
     const isManual = item.installability === "manual-review" || item.installMode === "manual-review";
+    const installable = isBioContextInstallable(item);
     const hasSecrets = Boolean(item.requiredSecretEnvKeys?.length);
-    const previewEndpoint = item.installMode === "cloud-https"
-      ? (item.url ?? "")
-      : [item.command ?? "", ...(item.args ?? [])].filter(Boolean).join(" ");
+    const previewEndpoint = bioContextPreviewEndpoint(item);
+    const exposure = resolveBioContextExposure(item);
     const sourceUrl = item.codeRepository || item.homepage;
 
     return (
@@ -136,7 +182,7 @@ export function BioContextDetailPane(props: BioContextDetailPaneProps) {
             </Text>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: EDITORIAL_MONO_FONT, color: palette().ink }}>{previewEndpoint}</Text>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>
-              {item.defaultExposure === "codemode" || item.toolCount >= 100 ? bioT("exposureCodemodeNote") : bioT("exposureDeferredNote")}
+              {exposure === "codemode" ? bioT("exposureCodemodeNote") : bioT("exposureDeferredNote")}
             </Text>
           </View>
         </If>
@@ -178,9 +224,9 @@ export function BioContextDetailPane(props: BioContextDetailPaneProps) {
           <If when={Boolean(sourceUrl)}>
             <V2Button testID="biocontext-detail-source-btn" variant="ghost" size="sm" onPress={() => openSafePreviewLink(sourceUrl)}>{bioT("viewSourceCode")}</V2Button>
           </If>
-          <If when={!isManual && item.installability === "installable"}>
+          <If when={installable}>
             <V2Button testID="biocontext-confirm-install-btn" variant={item.installed ? "secondary" : "primary"} size="sm" busy={installing()}
-              disabled={installing() || item.installed || Boolean(missingRt)} onPress={() => void handleInstall(item)}>
+              disabled={installing() || item.installed || Boolean(missingRt) || !previewEndpoint} onPress={() => void handleInstall(item)}>
               {item.installed ? bioT("connectedLabel") : installing() ? bioT("connectingBtn") : bioT("confirmConnectBtn")}
             </V2Button>
           </If>

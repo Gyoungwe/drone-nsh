@@ -13,7 +13,9 @@ export function SkillUpdatePreviewModal(props: SkillUpdatePreviewModalProps) {
   const a = props.actions;
   const pending = () => a.pendingSkillUpdate();
   const diffs = () => pending()?.result?.diffs ?? [];
-  const hasBlocked = () => diffs().some((d) => d.blocked);
+  const isDiffBlocked = (d: (typeof diffs extends () => readonly (infer T)[] ? T : never)) =>
+    d.blocked || d.securityFindings.some((f) => f.severity === "block");
+  const hasBlocked = () => diffs().some(isDiffBlocked);
   const canConfirm = () =>
     Boolean(pending()) && !pending()!.loading && !a.applyingSkillUpdate() && diffs().length > 0 && !hasBlocked();
 
@@ -25,7 +27,7 @@ export function SkillUpdatePreviewModal(props: SkillUpdatePreviewModalProps) {
       open={pending() !== null}
       size="md"
       title={bioT("skillUpdateModalTitle")}
-      onClose={() => { if (!a.applyingSkillUpdate()) a.pendingSkillUpdate.set(null); }}
+      onClose={() => a.cancelSkillUpdatePreview()}
       footer={
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: SPACE.sm }}>
           <V2Button
@@ -33,7 +35,7 @@ export function SkillUpdatePreviewModal(props: SkillUpdatePreviewModalProps) {
             variant="secondary"
             size="sm"
             disabled={a.applyingSkillUpdate()}
-            onPress={() => a.pendingSkillUpdate.set(null)}
+            onPress={() => a.cancelSkillUpdatePreview()}
           >
             {settingsT("cancelButton")}
           </V2Button>
@@ -80,8 +82,8 @@ export function SkillUpdatePreviewModal(props: SkillUpdatePreviewModalProps) {
                       <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
                         {diff().id}
                       </Text>
-                      <If when={diff().blocked}>
-                        <StatusChip tone="err">Blocked</StatusChip>
+                      <If when={isDiffBlocked(diff())}>
+                        <StatusChip tone="err">{bioT("skillUpdateBlockedChip")}</StatusChip>
                       </If>
                     </View>
                     <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: EDITORIAL_MONO_FONT, color: palette().inkMuted }}>
