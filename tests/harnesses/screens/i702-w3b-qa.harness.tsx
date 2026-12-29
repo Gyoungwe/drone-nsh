@@ -568,7 +568,11 @@ export default function I702W3bQaHarness() {
       },
     } as unknown as DroneAppController;
     return (
-      <View style={{ flex: 1, backgroundColor: palette().shellBackdrop, padding: 12 }}>
+      <View
+        testID="qa-sidecar-stage"
+        onPress={params.screenshot ? () => {} : undefined}
+        style={{ flex: 1, backgroundColor: palette().shellBackdrop, padding: 12 }}
+      >
         <View style={{ flex: 1, borderRadius: 14, overflow: "hidden", borderWidth: 1, borderColor: palette().border }}>
           <SidecarDockPanel instanceId={instanceId} app={fakeApp} />
         </View>

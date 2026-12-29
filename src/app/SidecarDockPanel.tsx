@@ -6,8 +6,9 @@ import { copy } from "../screens/settings/plugins/strings-plugins";
 import { McpAppDockView } from "../screens/shell/McpAppDockView";
 import { panelKeyFor } from "../screens/shell/panel-registry";
 import { workbenchWindowRegistry } from "../screens/shell/workbench-window-registry";
-import { droneThemePreset, EDITORIAL_MONO_FONT, palette, RADIUS, SPACE, TYPOGRAPHY } from "../theme";
+import { droneThemePreset, palette, SPACE, TYPOGRAPHY } from "../theme";
 import { mcpAppsStore } from "../ui-custom/mcp-apps-store";
+import { SidecarDatasetExportBanner } from "./SidecarDatasetExportBanner";
 import {
   openExportedDatasetFile,
   runSidecarDatasetExport,
@@ -184,7 +185,13 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
         }}
       >
         <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: SPACE.sm, minWidth: 0 }}>
-          <MetaTag testID="sidecar-offline-badge" tone="accent">{copy("sidecarOfflineTag")}</MetaTag>
+          <MetaTag
+            testID="sidecar-offline-badge"
+            tone="default"
+            style={{ backgroundColor: palette().surface, borderWidth: 1, borderColor: palette().border }}
+          >
+            {copy("sidecarOfflineTag")}
+          </MetaTag>
           <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
             {viewTitle()}
           </Text>
@@ -246,98 +253,11 @@ export function SidecarDockPanel(props: SidecarDockPanelProps) {
       </If>
 
       <If when={Boolean(exportNotice())}>
-        <View style={{ paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm }}>
-          <View
-            testID="sidecar-export-notice"
-            role={exportNotice()?.tone === "err" ? "alert" : undefined}
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: SPACE.sm,
-              paddingHorizontal: SPACE.md,
-              paddingVertical: SPACE.sm,
-              borderRadius: RADIUS.overlay,
-              borderWidth: 1,
-              borderColor:
-                exportNotice()?.tone === "err"
-                  ? palette().destructive
-                  : exportNotice()?.tone === "warn"
-                    ? palette().warn
-                    : palette().ok,
-              backgroundColor:
-                exportNotice()?.tone === "err"
-                  ? palette().destructiveSurface
-                  : exportNotice()?.tone === "warn"
-                    ? palette().warnSurface
-                    : palette().okSurface,
-            }}
-          >
-            <View style={{ flex: 1, minWidth: 0, gap: SPACE.xxs }}>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.smOptical }}>
-                <UiIcon
-                  name={exportNotice()?.tone === "ok" ? "check-circle" : "alert-triangle"}
-                  size={13}
-                  color={
-                    exportNotice()?.tone === "err"
-                      ? palette().destructive
-                      : exportNotice()?.tone === "warn"
-                        ? palette().warn
-                        : palette().ok
-                  }
-                />
-                <Text
-                  testID="sidecar-export-title"
-                  style={{
-                    fontSize: TYPOGRAPHY.fontSize.xs,
-                    fontWeight: "600",
-                    fontVariant: [...TYPOGRAPHY.tabularNums],
-                    color:
-                      exportNotice()?.tone === "err"
-                        ? palette().destructive
-                        : exportNotice()?.tone === "warn"
-                          ? palette().warn
-                          : palette().ok,
-                  }}
-                >
-                  {exportNotice()?.title ?? ""}
-                </Text>
-                <If when={Boolean(exportNotice()?.displayPath)}>
-                  <Text
-                    testID="sidecar-export-path"
-                    style={{
-                      flexShrink: 1,
-                      minWidth: 0,
-                      fontSize: TYPOGRAPHY.fontSize.xs,
-                      fontFamily: EDITORIAL_MONO_FONT,
-                      color: palette().ink,
-                      numberOfLines: 1,
-                      textOverflow: "ellipsis",
-                    }}
-                  >
-                    {exportNotice()?.displayPath ?? ""}
-                  </Text>
-                </If>
-              </View>
-              <If when={Boolean(exportNotice()?.truncationNote)}>
-                <Text
-                  testID="sidecar-export-truncation-note"
-                  style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().warn }}
-                >
-                  {exportNotice()?.truncationNote ?? ""}
-                </Text>
-              </If>
-            </View>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs, flexShrink: 0 }}>
-              <If when={Boolean(exportNotice()?.canOpen && exportNotice()?.savedPath)}>
-                <V2Button size="xs" variant="secondary" testID="sidecar-export-open-btn" onPress={handleOpenExported}>
-                  {copy("sidecarExportOpenFile")}
-                </V2Button>
-              </If>
-              <V2Button size="xs" variant="ghost" onPress={() => exportNotice.set(null)}>{copy("sidecarDismiss")}</V2Button>
-            </View>
-          </View>
-        </View>
+        <SidecarDatasetExportBanner
+          notice={exportNotice()!}
+          onOpenFile={handleOpenExported}
+          onDismiss={() => exportNotice.set(null)}
+        />
       </If>
 
       <If when={!record() && staleRestored()}>

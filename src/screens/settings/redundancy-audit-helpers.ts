@@ -5,6 +5,37 @@ export function normalizeStorageUnitText(text: string): string {
   return text.replace(/\bMiB\b/g, "MB").replace(/\bKiB\b/g, "KB").replace(/\bGiB\b/g, "GB");
 }
 
+/** Replaces engineering jargon with natural scientific Chinese and removes redundant repeated item names. */
+export function formatConciseRedundancyReason(item: RedundancyAuditItemDto, isZh: boolean): string {
+  const raw = normalizeStorageUnitText(isZh ? item.reason.zh : item.reason.en).trim();
+  if (!isZh) {
+    return raw
+      .replace(/\bsymlink\b/gi, "local link")
+      .replace(/\bMCP\b/g, "tool service");
+  }
+  if (item.classification === "user_authored_protected") {
+    const isMixedDir = item.kind === "pack" || Boolean(item.relativePath?.startsWith("research-packs/"));
+    if (isMixedDir) return "含自建内容，整包受保护；仅可勾选上方确认重复的单项技能。";
+    const sizeNote = item.diskSizeWarning ? "（>50 MB）" : "";
+    return `用户自建资产${sizeNote}，永久受保护且不支持勾选归档。`;
+  }
+  if (item.classification === "system_symlink_protected") {
+    return "本地链接资产，默认受保护且不参与归档。";
+  }
+  if (item.classification === "superseded_by_builtin" && item.authoritativeReplacement) {
+    return "旧版本已被上方主版本取代，可安全移出活动目录。";
+  }
+  if (item.classification === "duplicate_capability" && item.authoritativeReplacement) {
+    return "与上方主版本功能重叠，可安全移出活动目录。";
+  }
+  return raw
+    .replace(/远程\s*MCP\s*/gi, "远程工具服务")
+    .replace(/\s*MCP\s*/gi, "工具服务")
+    .replace(/系统软链|软链/g, "本地链接")
+    .replace(/未确权自建子项/g, "自建内容")
+    .replace(/冗余叶条目/g, "确认重复的单项技能");
+}
+
 /** Extract concise leaf skill or pack directory name from an archive entry (POSIX + Windows safe). */
 export function extractArchiveEntryName(entry: RedundancyArchiveEntryDto): string {
   const rawOrig = typeof entry.originalPath === "string" ? entry.originalPath : "";
@@ -59,7 +90,7 @@ export function classificationLabel(cls: RedundancyClassification, isZh: boolean
     case "user_authored_protected":
       return isZh ? "自建受保护" : "User protected";
     case "system_symlink_protected":
-      return isZh ? "系统软链" : "System symlink";
+      return isZh ? "本地链接" : "Local link";
   }
 }
 

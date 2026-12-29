@@ -91,8 +91,9 @@ describe("Item #702 R2-C: Real events-bridge-dispatch P0-1 contract & P1-1 hones
     expect(vPack.license).toBe("Apache-2.0");
     expect(vPack.licenseUnverified).toBe(false);
     expect(vPack.metadataSummary).toContain("内置离线快照");
-    expect(vPack.metadataSummary).toContain("摘要 4b75658a");
+    expect(vPack.metadataSummary).not.toContain("4b75658a");
     expect(vPack.metadataSummary).toContain("作用域：全部项目");
+    expect(vPack.digestSummary).toContain("4b75658a");
     expect(vPack.runtimeLabel).toBe("本地运行 · 已就绪");
 
     const localAg = buildRealBackendDispatchedProposal({
@@ -115,7 +116,8 @@ describe("Item #702 R2-C: Real events-bridge-dispatch P0-1 contract & P1-1 hones
     expect(vAg.trusted).toBe(true);
     expect(vAg.eyebrowKind).toBe("sync_local_ag");
     expect(vAg.metadataSummary).toContain("本机快照同步");
-    expect(vAg.metadataSummary).toContain("摘要 1a2b3c4d");
+    expect(vAg.metadataSummary).not.toContain("1a2b3c4d");
+    expect(vAg.digestSummary).toContain("1a2b3c4d");
 
     const skillInstallUnknownLicense = buildRealBackendDispatchedProposal({
       requestId: "r-skill-unknown-lic",
@@ -517,13 +519,21 @@ describe("Item #702 R2-C: Real events-bridge-dispatch P0-1 contract & P1-1 hones
     expect(drawerText).toContain("可随时一键恢复");
     expect(drawerText).not.toContain("预计释放");
     expect(drawerText).not.toContain("释放 1.");
+    expect(drawerText).not.toContain("软链");
+    expect(drawerText).not.toContain("远程 MCP");
+    expect((drawerText.match(/alphagenome_single_variant_analysis/g) ?? []).length).toBe(1);
     expect(appDrawer.shows("id:redundancy-protected-hint-bioskills")).toBe(true);
-    expect(drawerText).toContain("禁止整包归档");
+    expect(drawerText).toContain("含自建内容，整包受保护");
 
     const appPending = await open(HARNESS, { width: 1080, height: 760, host: { params: { scene: "proposal-pack", pendingReload: true } } });
     await appPending.waitFor("id:resource-proposal-receipt-banner");
     const pendingText = appPending.texts().join("\n");
     expect(pendingText).toContain("配置已保存，当前任务结束后自动重载生效");
-    expect(pendingText).toContain("摘要 4b75658a");
+    expect(pendingText).toContain("仅本次明确确认");
+    expect(pendingText).not.toContain("立即生效");
+    expect(pendingText).not.toContain("4b75658a");
+    await appPending.press("id:resource-proposal-details-toggle-prop-pack");
+    await appPending.waitFor("id:resource-proposal-digest");
+    expect(appPending.texts().join("\n")).toContain("4b75658a");
   });
 });

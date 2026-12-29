@@ -7,10 +7,10 @@ import {
   classificationLabel,
   classificationTone,
   computeSelectedSavingsBytes,
+  formatConciseRedundancyReason,
   formatRedundancyBytes,
   formatRedundancyError,
   isBlockedByProtectedAsset,
-  normalizeStorageUnitText,
   toggleArchivableSelection,
 } from "./redundancy-audit-helpers";
 import { RedundancyArchiveHistoryList, RedundancyReadOnlySections } from "./RedundancyArchiveSection";
@@ -267,7 +267,7 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
           <If when={tab() === "audit"}>
             <View style={{ gap: SPACE.sm }}>
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 18, color: palette().inkMuted }}>
-                {isZh() ? "安全归档仅将旧版或重复副本移至本地归档目录，绝不永久删除；你的自建技能与软链默认永久受保护。" : "Archiving moves duplicates into a local archive folder without deletion. User-authored skills stay protected."}
+                {isZh() ? "安全归档仅将旧版或重复副本移至本地归档目录，绝不永久删除；你的自建技能与本地链接默认受保护。" : "Archiving moves duplicates into a local archive folder without deletion. User-authored skills and local links stay protected."}
               </Text>
               <If when={!loading() && report() !== null && archivableItems().length === 0}>
                 <View testID="redundancy-empty-state" style={{ padding: SPACE.lg, borderRadius: RADIUS.control, backgroundColor: palette().surfaceSubtle, alignItems: "center", gap: SPACE.xs }}>
@@ -293,7 +293,9 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
                       <View style={{ flex: 1, minWidth: 0, gap: SPACE.xs }}>
                         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.smOptical }}>
                           <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>{item().name}</Text>
-                          <MetaTag framed tone={classificationTone(item().classification)}>{classificationLabel(item().classification, isZh())}</MetaTag>
+                          <MetaTag tone={classificationTone(item().classification)} style={{ borderWidth: 0 }}>
+                            {classificationLabel(item().classification, isZh())}
+                          </MetaTag>
                           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                             {formatRedundancyBytes(item().sizeBytes)}
                           </Text>
@@ -303,10 +305,12 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
                             {isZh() ? `保留主版本：${item().authoritativeReplacement}` : `Keep authoritative: ${item().authoritativeReplacement}`}
                           </Text>
                         </If>
-                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: EDITORIAL_MONO_FONT, color: palette().inkMuted }}>
-                          {isZh() ? `待归档路径：${item().relativePath ?? item().name}` : `Path to archive: ${item().relativePath ?? item().name}`}
-                        </Text>
-                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>{normalizeStorageUnitText(isZh() ? item().reason.zh : item().reason.en)}</Text>
+                        <If when={Boolean(item().relativePath && item().relativePath !== item().name)}>
+                          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: EDITORIAL_MONO_FONT, color: palette().inkMuted }}>
+                            {isZh() ? `所在目录：${item().relativePath}` : `Location: ${item().relativePath}`}
+                          </Text>
+                        </If>
+                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>{formatConciseRedundancyReason(item(), isZh())}</Text>
                       </View>
                     </PressableRow>
                   );

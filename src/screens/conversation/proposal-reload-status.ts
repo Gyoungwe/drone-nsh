@@ -56,7 +56,7 @@ export function normalizeProposalLicense(raw: unknown, isZh: boolean): { readonl
   return { label: clean, unverified: false };
 }
 
-/** Extracts restrained, jargon-free single-line source origin, scope, and short digest metadata. */
+/** Extracts restrained, jargon-free single-line source origin & scope metadata (no raw hash in primary row). */
 export function extractProposalMetadataSummary(
   metadata: Readonly<Record<string, string>> | undefined,
   isZh: boolean,
@@ -72,17 +72,45 @@ export function extractProposalMetadataSummary(
   const scope = asOptStr(metadata.scope)?.trim().toLowerCase();
   if (scope === "project") parts.push(isZh ? "作用域：当前项目" : "Scope: project");
   else if (scope === "global") parts.push(isZh ? "作用域：全部项目" : "Scope: global");
+  return parts.length > 0 ? parts.join(" · ") : undefined;
+}
 
+/** Extracts short verification digest for collapsible details (never exposed as raw jargon in primary row). */
+export function extractProposalDigestSummary(
+  metadata: Readonly<Record<string, string>> | undefined,
+  isZh: boolean,
+): string | undefined {
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return undefined;
   const rawDigest =
     asOptStr(metadata.effectiveConfigDigest) ??
     asOptStr(metadata.bundleSha256) ??
     asOptStr(metadata.upstreamCommit);
   const digestMatch = rawDigest ? SAFE_HEX_DIGEST_RE.exec(rawDigest.trim()) : null;
-  if (digestMatch?.[1]) {
-    const shortHash = digestMatch[1].slice(0, 8).toLowerCase();
-    parts.push(isZh ? `摘要 ${shortHash}` : `Digest ${shortHash}`);
+  if (!digestMatch?.[1]) return undefined;
+  const shortHash = digestMatch[1].slice(0, 8).toLowerCase();
+  return isZh ? `配置校验摘要：${shortHash}` : `Verification digest: ${shortHash}`;
+}
+
+export function isDeferredReloadReceipt(receipt: ResourceProposalApplyReceipt | null | undefined): boolean {
+  return Boolean(
+    receipt &&
+      (receipt.pendingReload === true || (receipt.mcpReloadReceipt?.deferred ?? 0) > 0),
+  );
+}
+
+/** Removes contradictory "立即生效 / activate" wording from option labels when reload is deferred. */
+export function formatDeferredOptionLabel(label: string, isZh: boolean): string {
+  if (isZh) {
+    return label
+      .replace(/并立即生效/g, "（任务结束后生效）")
+      .replace(/并立即升级/g, "（任务结束后升级）")
+      .replace(/立即生效/g, "任务结束后生效")
+      .replace(/立即可用/g, "任务结束后可用");
   }
-  return parts.length > 0 ? parts.join(" · ") : undefined;
+  return label
+    .replace(/\s*&\s*activate\b/gi, " (applies after task)")
+    .replace(/\bupdate now\b/gi, "update after task")
+    .replace(/\bimmediately\b/gi, "after current task");
 }
 
 export interface ResourceProposalFailedItem {

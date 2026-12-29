@@ -6,9 +6,9 @@ import {
   classificationLabel,
   extractArchiveEntryName,
   formatArchiveTimestamp,
+  formatConciseRedundancyReason,
   formatRedundancyBytes,
   middleTruncateSkillPath,
-  normalizeStorageUnitText,
 } from "./redundancy-audit-helpers";
 
 export function RedundancyReadOnlySections(props: {
@@ -20,7 +20,7 @@ export function RedundancyReadOnlySections(props: {
     <View style={{ gap: SPACE.md }}>
       <If when={props.mcpAdvisories.length > 0}>
         <View style={{ gap: SPACE.xs, paddingTop: SPACE.sm, borderTopWidth: 1, borderTopColor: palette().border }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm }}>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkMuted }}>
               {props.isZh ? "重叠工具服务建议（仅提示 · 不自动修改）" : "Overlapping service advisories (read-only)"}
             </Text>
@@ -30,7 +30,7 @@ export function RedundancyReadOnlySections(props: {
             {(item) => (
               <View testID={"redundancy-mcp-" + item().name} style={{ paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm, borderRadius: RADIUS.control, backgroundColor: palette().surfaceSubtle, gap: SPACE.xxs }}>
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>{item().name}</Text>
-                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>{normalizeStorageUnitText(props.isZh ? item().reason.zh : item().reason.en)}</Text>
+                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>{formatConciseRedundancyReason(item(), props.isZh)}</Text>
               </View>
             )}
           </Each>
@@ -39,46 +39,37 @@ export function RedundancyReadOnlySections(props: {
 
       <If when={props.protectedItems.length > 0}>
         <View style={{ gap: SPACE.xs, paddingTop: SPACE.sm, borderTopWidth: 1, borderTopColor: palette().border }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm }}>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkMuted }}>
               {props.isZh ? "受保护资产（永久不清理）" : "Protected assets (never archived)"}
             </Text>
             <InlineCount count={props.protectedItems.length} />
           </View>
           <Each of={props.protectedItems} key={(i) => i.id}>
-            {(item) => {
-              const isMixedOrUserDir = () =>
-                item().classification === "user_authored_protected" &&
-                (item().kind === "pack" || Boolean(item().relativePath?.startsWith("research-packs/")));
-              return (
-                <View testID={"redundancy-protected-" + item().name} style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: SPACE.sm, paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm, borderRadius: RADIUS.control, backgroundColor: palette().surfaceSubtle }}>
-                  <View style={{ flex: 1, minWidth: 0, gap: SPACE.xxs }}>
-                    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.smOptical }}>
-                      <UiIcon name={item().diskSizeWarning ? "alert-triangle" : "check-circle"} size={12} color={item().diskSizeWarning ? palette().warn : palette().primary} />
-                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>{item().name}</Text>
-                      <If when={item().sizeBytes > 0}>
-                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                          {formatRedundancyBytes(item().sizeBytes)}
-                        </Text>
-                      </If>
-                    </View>
-                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>{normalizeStorageUnitText(props.isZh ? item().reason.zh : item().reason.en)}</Text>
-                    <If when={item().classification === "user_authored_protected"}>
-                      <Text testID={"redundancy-protected-hint-" + item().name} style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().primary }}>
-                        {isMixedOrUserDir()
-                          ? (props.isZh
-                            ? "含用户自建或未确权内容 · 禁止整包归档，仅允许勾选上方经核验的冗余叶条目"
-                            : "Mixed/user-authored directory · Whole-pack archive disabled; select verified leaf items only")
-                          : (props.isZh
-                            ? "用户自建资产 · 永久受保护，禁止整包勾选归档"
-                            : "User-authored asset · Permanently protected from archival")}
+            {(item) => (
+              <View testID={"redundancy-protected-" + item().name} style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: SPACE.sm, paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm, borderRadius: RADIUS.control, backgroundColor: palette().surfaceSubtle }}>
+                <View style={{ flex: 1, minWidth: 0, gap: SPACE.xxs }}>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.smOptical }}>
+                    <UiIcon name="shield" size={13} color={palette().primary} />
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>{item().name}</Text>
+                    <If when={item().sizeBytes > 0}>
+                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                        {formatRedundancyBytes(item().sizeBytes)}
                       </Text>
                     </If>
                   </View>
-                  <MetaTag tone={item().diskSizeWarning ? "warn" : "primary"}>{classificationLabel(item().classification, props.isZh)}</MetaTag>
+                  <Text
+                    testID={"redundancy-protected-hint-" + item().name}
+                    style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}
+                  >
+                    {formatConciseRedundancyReason(item(), props.isZh)}
+                  </Text>
                 </View>
-              );
-            }}
+                <MetaTag tone="primary" style={{ borderWidth: 0 }}>
+                  {classificationLabel(item().classification, props.isZh)}
+                </MetaTag>
+              </View>
+            )}
           </Each>
         </View>
       </If>

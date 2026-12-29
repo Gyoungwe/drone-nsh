@@ -190,7 +190,7 @@ export async function runSidecarDatasetExport(
       : undefined;
     return {
       tone: verified.truncated ? "warn" : "ok",
-      title: isZh ? `已导出 ${formatLabel}（${sizeLabel}）` : `Exported ${formatLabel} (${sizeLabel})`,
+      title: isZh ? `已导出 ${formatLabel} · ${sizeLabel}` : `Exported ${formatLabel} · ${sizeLabel}`,
       savedPath: verified.savedPath,
       displayPath: pathInfo.displayPath,
       filename: verified.filename,

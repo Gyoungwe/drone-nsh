@@ -7,6 +7,7 @@ import type {
 import type { ResourceProposalType } from "../../client/protocol.generated";
 import type { UiIconName } from "../../primitives";
 import {
+  extractProposalDigestSummary,
   extractProposalMetadataSummary,
   normalizeProposalLicense,
   normalizeRuntimeBadge,
@@ -14,6 +15,7 @@ import {
 } from "./proposal-reload-status";
 
 export {
+  extractProposalDigestSummary,
   extractProposalMetadataSummary,
   normalizeProposalLicense,
   normalizeRuntimeBadge,
@@ -145,6 +147,7 @@ export interface ValidatedResourceProposal {
   readonly license?: string;
   readonly licenseUnverified?: boolean;
   readonly metadataSummary?: string;
+  readonly digestSummary?: string;
   readonly scopeSummary?: string;
   readonly runtimeLabel?: string;
   readonly runtimeReady?: boolean;
@@ -283,6 +286,7 @@ export function validateResourceProposal(request: PermissionRequest, isZh: boole
     : [];
   const normLicense = normalizeProposalLicense(ctx.license, isZh);
   const metadataSummary = extractProposalMetadataSummary(ctx.metadata, isZh);
+  const digestSummary = extractProposalDigestSummary(ctx.metadata, isZh);
 
   return {
     trusted: true,
@@ -291,12 +295,13 @@ export function validateResourceProposal(request: PermissionRequest, isZh: boole
     eyebrowLabel: eyebrow.label,
     icon: eyebrow.icon,
     title: fallbackTitle,
-    reason: fallbackReason || (isZh ? "助手建议为当前科研任务补齐该能力，确认后将立即生效。" : "Assistant recommends enabling this capability for the current task."),
+    reason: fallbackReason || (isZh ? "助手建议为当前科研任务补齐该能力，确认后将生效。" : "Assistant recommends enabling this capability for the current task."),
     targetId: sanitizeProposalText(rawTarget, isZh, 100),
     sourceLabel: sanitizeProposalText(rawRepo, isZh, 100) || undefined,
     license: normLicense.label,
     licenseUnverified: normLicense.unverified,
     metadataSummary,
+    digestSummary,
     scopeSummary: sanitizeProposalText(asOptString(ctx.itemCountSummary), isZh, 120) || undefined,
     runtimeLabel: normalizeRuntimeBadge(asOptString(ctx.runtimeBadge), isZh),
     runtimeReady: typeof ctx.runtimeReady === "boolean" ? ctx.runtimeReady : undefined,
