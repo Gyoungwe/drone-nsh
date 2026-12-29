@@ -13,37 +13,103 @@ export interface UiSpecFallbackCardProps {
   readonly testID?: string;
 }
 
-function localizeFallbackReason(raw: string, zh: boolean): string {
-  if (!raw) return zh ? "面板结构校验未通过" : "Panel specification failed validation";
-  if (!zh) return raw;
+const SAFE_NODE_TOKEN_RE = /^[A-Za-z0-9._-]{1,48}$/;
+
+function safeNodeToken(raw: string, zh: boolean): string {
+  return SAFE_NODE_TOKEN_RE.test(raw) ? raw : (zh ? "异常节点" : "invalid block");
+}
+
+/**
+ * Maps known UiSpec validation errors to researcher-friendly copy and redacts ALL
+ * unrecognized runtime exceptions so local paths, stack traces, and internal English
+ * validator errors never leak into the UI.
+ */
+export function formatSafeFallbackReason(rawMessage: string, zh: boolean): string {
+  const raw = (rawMessage || "").trim();
+  if (!raw) {
+    return zh ? "面板结构校验未通过，已安全隔离" : "Panel specification failed validation";
+  }
+
   let m = raw.match(/^Circular reference detected at "(.+)"$/);
-  if (m) return `面板结构存在循环引用（节点 ${m[1]}）`;
+  if (m) return zh ? `面板结构存在循环引用（节点 ${safeNodeToken(m[1]!, true)}）` : `Circular reference detected (${safeNodeToken(m[1]!, false)})`;
   m = raw.match(/^Nesting depth exceeded maximum (\d+)$/);
-  if (m) return `面板嵌套层级超过安全上限（最多 ${m[1]} 层）`;
+  if (m) return zh ? `面板嵌套层级超过安全上限（最多 ${m[1]} 层）` : `Panel nesting depth exceeded safe limit (${m[1]})`;
   m = raw.match(/^Rendered node budget exceeded maximum (\d+)$/);
-  if (m) return `面板渲染模块数量超出安全上限（最多 ${m[1]} 项）`;
+  if (m) return zh ? `面板渲染模块数量超出安全上限（最多 ${m[1]} 项）` : `Panel rendered block budget exceeded (${m[1]})`;
   m = raw.match(/^Element count (\d+) exceeds safe limit \(1\.\.(\d+)\)$/);
-  if (m) return `面板模块数量（${m[1]}）超出安全范围（1 至 ${m[2]} 项）`;
+  if (m) return zh ? `面板模块数量（${m[1]}）超出安全范围（1 至 ${m[2]} 项）` : `Panel block count (${m[1]}) exceeds safe range (1..${m[2]})`;
   m = raw.match(/^Missing root element "(.+)"$/);
-  if (m) return `缺少根级面板节点（${m[1]}）`;
+  if (m) return zh ? `缺少根级面板节点（${safeNodeToken(m[1]!, true)}）` : `Missing root panel block (${safeNodeToken(m[1]!, false)})`;
   m = raw.match(/^Missing referenced element "(.+)"$/);
-  if (m) return `引用了不存在的面板节点（${m[1]}）`;
+  if (m) return zh ? `引用了不存在的面板节点（${safeNodeToken(m[1]!, true)}）` : `Referenced panel block not found (${safeNodeToken(m[1]!, false)})`;
   m = raw.match(/^Unsupported or non-whitelisted primitive "(.+)"$/);
-  if (m) return `包含未在安全白名单内的组件类型（${m[1]}）`;
-  if (raw === "Blocked forbidden prototype key or circular object") return "检测到不安全的键名或循环引用，已拦截";
-  if (raw === "Unsupported schemaVersion or missing view id") return "面板协议版本不受支持或缺少唯一标识";
-  if (raw === "Missing root element identifier" || raw === "Missing elements map") return "面板定义缺少根级节点或模块映射";
-  if (raw.startsWith("Invalid spec payload")) return "面板定义格式无效";
-  return raw;
+  if (m) return zh ? `包含未在安全白名单内的组件类型（${safeNodeToken(m[1]!, true)}）` : `Unsupported component type (${safeNodeToken(m[1]!, false)})`;
+
+  if (raw === "Blocked forbidden prototype key or circular object") {
+    return zh ? "检测到不安全的键名或循环引用，已拦截" : "Blocked unsafe property key or circular structure";
+  }
+  if (raw === "Unsupported schemaVersion or missing view id") {
+    return zh ? "面板协议版本不受支持或缺少唯一标识" : "Unsupported panel version or missing identifier";
+  }
+  if (raw === "Missing root element identifier" || raw === "Missing elements map" || raw === "Invalid child element identifier") {
+    return zh ? "面板定义缺少必要的节点结构" : "Panel definition is missing required block structure";
+  }
+  if (raw.startsWith("Invalid spec payload") || raw === "Malformed spec payload" || raw === "Invalid UiSpecV1") {
+    return zh ? "面板定义格式无效，无法安全解析" : "Invalid panel specification format";
+  }
+  if (raw === "Grid.columns must be an integer between 1 and 4") {
+    return zh ? "网格列数配置超出允许范围（仅支持 1 至 4 列）" : "Grid columns must be an integer between 1 and 4";
+  }
+  if (raw.startsWith("Table ") || raw.startsWith("Table.") || raw.startsWith("Invalid Table ")) {
+    return zh ? "表格组件数据格式不合规，已阻止渲染" : "Invalid table data configuration";
+  }
+  if (raw.startsWith("BarRow.")) {
+    return zh ? "进度条组件数值或标签格式不合规" : "Invalid progress bar configuration";
+  }
+  if (raw.startsWith("Metric ") || raw.startsWith("Metric.")) {
+    return zh ? "指标卡组件字段格式不合规" : "Invalid metric card configuration";
+  }
+  if (raw.startsWith("Tabs.") || raw.startsWith("Invalid Tabs")) {
+    return zh ? "标签页组件配置不合规" : "Invalid tabs configuration";
+  }
+  if (raw.startsWith("KeyValue.") || raw.startsWith("Invalid KeyValue")) {
+    return zh ? "键值列表组件配置不合规" : "Invalid key-value list configuration";
+  }
+  if (raw.startsWith("Button ") || raw.startsWith("Invalid Button.")) {
+    return zh ? "按钮组件动作或状态配置不合规" : "Invalid button configuration";
+  }
+  if (raw.startsWith("Link ")) {
+    return zh ? "链接组件地址或标题配置不合规" : "Invalid link configuration";
+  }
+  if (raw.startsWith("CodeBlock.")) {
+    return zh ? "代码块组件内容格式不合规" : "Invalid code block configuration";
+  }
+  if (raw.startsWith("EmptyState.")) {
+    return zh ? "空状态组件文案格式不合规" : "Invalid empty-state configuration";
+  }
+  if (
+    raw.startsWith("Invalid props for ")
+    || raw.startsWith("Missing or invalid props for ")
+    || raw.startsWith("Stack.children ")
+    || raw.startsWith("Grid.children ")
+    || raw.startsWith("Card.children ")
+    || raw.startsWith("Card.title ")
+    || raw.startsWith("Card.subtitle ")
+    || raw.startsWith("Divider.label ")
+    || raw.startsWith("Text.content ")
+    || raw.startsWith("Badge.label ")
+  ) {
+    return zh ? "面板组件属性格式不符合安全规范" : "Panel component properties failed validation";
+  }
+
+  // Never render unrecognized raw error messages (prevents leaking local paths, stack traces, or internal details).
+  return zh ? "面板渲染发生异常，已安全隔离（异常详情已脱敏）" : "Unexpected panel rendering error; safely isolated";
 }
 
 /** Calm Quiet Monochrome fallback card isolating malformed/throwing L2 specs from the main shell. */
 export function UiSpecFallbackCard(props: UiSpecFallbackCardProps) {
   const zh = () => language() === "zh";
-  const safeReason = () => {
-    const localized = localizeFallbackReason((props.errorMessage || "").trim(), zh());
-    return localized.length > 180 ? `${localized.slice(0, 177)}...` : localized;
-  };
+  const safeReason = () => formatSafeFallbackReason(props.errorMessage, zh());
 
   return (
     <View
@@ -122,11 +188,11 @@ export function UiSpecErrorBoundary(props: UiSpecErrorBoundaryProps): JSX.Elemen
   if (!props.render) return <View>{props.children}</View>;
   try {
     return props.render();
-  } catch (err) {
+  } catch {
     return (
       <UiSpecFallbackCard
         testID={props.testID} viewId={props.viewId} title={props.title}
-        errorMessage={err instanceof Error ? err.message : String(err)} compact={props.compact}
+        errorMessage="RUNTIME_RENDER_ERROR" compact={props.compact}
         onDisable={props.onDisable} onRollback={props.onRollback}
       />
     );

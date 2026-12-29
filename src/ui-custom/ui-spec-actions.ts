@@ -60,15 +60,119 @@ function collectDecodedVariants(input: string, maxPasses = 3): readonly string[]
   return variants;
 }
 
-/** Strictly allows only credential-free `https://` URLs; rejects `javascript:`, `file:`, `data:`, etc. */
+const INTERNAL_HOST_SUFFIXES: readonly string[] = [
+  ".localhost", ".local", ".internal", ".lan", ".home.arpa", ".home", ".localdomain", ".intranet", ".corp", ".arpa",
+];
+const CANONICAL_IPV4_RE = /^(?:0|[1-9]\d{0,2})\.(?:0|[1-9]\d{0,2})\.(?:0|[1-9]\d{0,2})\.(?:0|[1-9]\d{0,2})$/;
+const NUMERIC_LIKE_HOST_RE = /^(?:0x[0-9a-f]+|\d+)(?:\.(?:0x[0-9a-f]+|\d+))*$/i;
+const PUBLIC_DNS_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const PUBLIC_DNS_TLD_RE = /^(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$/;
+
+function isBlockedIpv4Octets(a: number, b: number, c: number, d: number): boolean {
+  if (a < 0 || a > 255 || b < 0 || b > 255 || c < 0 || c > 255 || d < 0 || d > 255) return true;
+  if (a === 0 || a === 10 || a === 127 || a >= 224) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
+  if (a === 198 && (b === 18 || b === 19)) return true;
+  if (a === 198 && b === 51 && c === 100) return true;
+  if (a === 203 && b === 0 && c === 113) return true;
+  return false;
+}
+
+function parseIpv6Groups(raw: string): number[] | null {
+  let body = raw.toLowerCase();
+  if (body.startsWith("[") && body.endsWith("]")) body = body.slice(1, -1);
+  if (!body || body.includes("%") || body.includes(":::")) return null;
+  const lastColon = body.lastIndexOf(":");
+  if (lastColon >= 0 && body.slice(lastColon + 1).includes(".")) {
+    const v4Part = body.slice(lastColon + 1);
+    if (!CANONICAL_IPV4_RE.test(v4Part)) return null;
+    const octets = v4Part.split(".").map(Number);
+    if (octets.some((n) => n < 0 || n > 255)) return null;
+    const hi = ((octets[0]! << 8) | octets[1]!).toString(16);
+    const lo = ((octets[2]! << 8) | octets[3]!).toString(16);
+    body = `${body.slice(0, lastColon)}:${hi}:${lo}`;
+  }
+  const halves = body.split("::");
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(":") : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const parsePart = (part: string) => (/^[0-9a-f]{1,4}$/.test(part) ? Number.parseInt(part, 16) : -1);
+  const leftNums = left.map(parsePart);
+  const rightNums = right.map(parsePart);
+  if (leftNums.some((n) => n < 0) || rightNums.some((n) => n < 0)) return null;
+  if (halves.length === 1) return leftNums.length === 8 ? leftNums : null;
+  const missing = 8 - leftNums.length - rightNums.length;
+  if (missing < 1) return null;
+  return [...leftNums, ...Array<number>(missing).fill(0), ...rightNums];
+}
+
+function isPublicGlobalIpv6(host: string): boolean {
+  const g = parseIpv6Groups(host);
+  if (!g) return false;
+  // Require strictly global unicast 2000::/3 (blocks ::, ::1, ::ffff:*, fe80::/10, fc00::/7, ff00::/8, 64:ff9b::/96, etc.)
+  if ((g[0]! & 0xe000) !== 0x2000) return false;
+  // Block Teredo (2001:0::/32), documentation (2001:db8::/32), and 6to4 (2002::/16)
+  if (g[0] === 0x2001 && (g[1] === 0x0000 || g[1] === 0x0db8)) return false;
+  if (g[0] === 0x2002) return false;
+  return true;
+}
+
+function extractRawAuthorityHost(authority: string): string | null {
+  if (!authority || authority.includes("@") || authority.includes("%")) return null;
+  if (authority.startsWith("[")) {
+    const closeIdx = authority.indexOf("]");
+    if (closeIdx < 2) return null;
+    const rest = authority.slice(closeIdx + 1);
+    if (rest && !/^:\d{1,5}$/.test(rest)) return null;
+    return authority.slice(0, closeIdx + 1);
+  }
+  const colonIdx = authority.indexOf(":");
+  if (colonIdx >= 0) {
+    const portPart = authority.slice(colonIdx + 1);
+    if (!/^\d{1,5}$/.test(portPart)) return null;
+    return authority.slice(0, colonIdx);
+  }
+  return authority;
+}
+
+function isPublicSafeHost(rawHost: string): boolean {
+  const lower = rawHost.toLowerCase();
+  if (!lower || lower.includes("%")) return false;
+  if (lower.startsWith("[") || lower.includes(":")) return isPublicGlobalIpv6(lower);
+  const host = lower.endsWith(".") ? lower.slice(0, -1) : lower;
+  if (!host || host.length > 253 || host.startsWith(".") || host.includes("..")) return false;
+  if (host === "localhost" || INTERNAL_HOST_SUFFIXES.some((s) => host.endsWith(s))) return false;
+  if (NUMERIC_LIKE_HOST_RE.test(host)) {
+    if (!CANONICAL_IPV4_RE.test(host)) return false;
+    const [a, b, c, d] = host.split(".").map(Number) as [number, number, number, number];
+    return !isBlockedIpv4Octets(a, b, c, d);
+  }
+  const labels = host.split(".");
+  if (labels.length < 2) return false;
+  const tld = labels[labels.length - 1]!;
+  if (!PUBLIC_DNS_TLD_RE.test(tld)) return false;
+  return labels.every((lbl) => PUBLIC_DNS_LABEL_RE.test(lbl));
+}
+
+/**
+ * Strictly allows only credential-free public `https://` URLs.
+ * Rejects non-HTTPS schemes, userinfo, loopback, RFC1918/CGNAT/link-local/ULA/IPv4-mapped IPv6,
+ * single-label & internal hostnames (`.local`/`.internal`/`.lan`/`.home.arpa`), and integer/octal/hex IP obfuscations.
+ */
 export function isSafeHttpsHref(href: string): boolean {
   if (typeof href !== "string" || href.length < 9 || href.length > 512) return false;
   if (URL_UNSAFE_RE.test(href) || !/^https:\/\//i.test(href)) return false;
   const authority = href.slice(8).split(/[/?#]/, 1)[0] ?? "";
-  if (!authority || authority.includes("@")) return false;
+  const rawHost = extractRawAuthorityHost(authority);
+  if (!rawHost || !isPublicSafeHost(rawHost)) return false;
   try {
     const parsed = new URL(href);
-    return parsed.protocol === "https:" && Boolean(parsed.hostname) && !parsed.username && !parsed.password;
+    if (parsed.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password) return false;
+    return isPublicSafeHost(parsed.hostname);
   } catch { return false; }
 }
 

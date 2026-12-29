@@ -152,4 +152,37 @@ describe("Item #712 W2B: L2 declarative panels renderer, 15 primitives, 4 slots 
     expect(app.shows("id:l2-broken-spec-fallback")).toBe(false);
     expect(app.shows("id:l2-main-shell-intact")).toBe(true);
   });
+
+  test("Adversarial: ErrorBoundary & FallbackCard redact local paths, stack traces & English validateElementProps errors in rendered UI", async () => {
+    const app = await open(L2_HARNESS, {
+      width: 960,
+      height: 800,
+      platform: "macos",
+      host: { params: { mode: "error-redaction", theme: "warm-alabaster" } },
+    });
+    await app.waitFor("id:l2-redaction-root");
+    await app.waitFor("id:l2-throw-boundary");
+    await app.waitFor("id:l2-raw-path-fallback");
+    await app.waitFor("id:l2-bad-props-spec-fallback");
+
+    const rendered = app.texts().join("\n");
+    // Rendered UI must never expose local paths, stack frames, or raw English validator messages
+    for (const leaked of [
+      "/Users/alice/secret.ts:12",
+      "/Users/",
+      "C:\\Users\\bob\\key.pem",
+      "C:\\",
+      "secret.ts",
+      "key.pem",
+      "at render (app.tsx:99:1)",
+      "at render",
+      "app.tsx",
+      "Grid.columns",
+      "must be an integer",
+    ]) {
+      expect(rendered).not.toContain(leaked);
+    }
+    expect(rendered).toContain("面板渲染发生异常，已安全隔离（异常详情已脱敏）");
+    expect(rendered).toContain("网格列数配置超出允许范围（仅支持 1 至 4 列）");
+  });
 });

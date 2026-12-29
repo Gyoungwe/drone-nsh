@@ -9,7 +9,7 @@ import { HomeScreen } from "../../../src/screens/home/HomeScreen";
 import { CustomPanelsSection } from "../../../src/screens/settings/CustomPanelsSection";
 import { RightInspectorPane } from "../../../src/screens/shell/RightInspectorPane";
 import { applyDroneTheme, palette, setDroneThemePreset, SPACE, TYPOGRAPHY, type DroneThemePreset } from "../../../src/theme";
-import { CustomViewDockPanel, resetUiViewsStoreForTests, UiSpecRenderer, uiViewsStore } from "../../../src/ui-custom";
+import { CustomViewDockPanel, resetUiViewsStoreForTests, UiSpecErrorBoundary, UiSpecFallbackCard, UiSpecRenderer, uiViewsStore } from "../../../src/ui-custom";
 import { createMockFixtureDriver } from "../../mocks";
 
 applyDroneTheme();
@@ -238,7 +238,7 @@ function createL2MockClient(initialViews: UiViewRecord[]): DroneClient {
 
 function L2DeclarativePanelsHarness() {
   const params = (host.params ?? {}) as {
-    mode?: "catalog" | "inspector" | "inline-and-dock" | "settings" | "error-boundary" | "home-empty" | "home-with-view" | "safemode";
+    mode?: "catalog" | "inspector" | "inline-and-dock" | "settings" | "error-boundary" | "error-redaction" | "home-empty" | "home-with-view" | "safemode";
     theme?: DroneThemePreset;
   };
   setLanguage("zh");
@@ -371,6 +371,36 @@ function L2DeclarativePanelsHarness() {
           </If>
         </View>
         <ToastHost />
+      </View>
+    );
+  }
+
+  if (mode === "error-redaction") {
+    const badPropsSpec = {
+      schemaVersion: 1,
+      id: "bad-props-panel",
+      title: "异常属性面板",
+      mounts: ["inspector"],
+      root: "g1",
+      elements: {
+        g1: { type: "Grid", props: { columns: 0 }, children: [] },
+      },
+    };
+    return (
+      <View testID="l2-redaction-root" style={{ flex: 1, backgroundColor: palette().canvas, padding: SPACE.xl, gap: SPACE.md }}>
+        <UiSpecErrorBoundary
+          testID="l2-throw-boundary"
+          title="抛错面板"
+          render={() => {
+            throw new Error("Fatal at /Users/alice/secret.ts:12 and C:\\Users\\bob\\key.pem\n    at render (app.tsx:99:1)");
+          }}
+        />
+        <UiSpecFallbackCard
+          testID="l2-raw-path-fallback"
+          title="路径脱敏面板"
+          errorMessage={"Crash /Users/alice/secret.ts:12 C:\\Users\\bob\\key.pem\n    at render (app.tsx:99:1)"}
+        />
+        <UiSpecRenderer testID="l2-bad-props-spec" spec={badPropsSpec} ignoreSafeMode={true} />
       </View>
     );
   }

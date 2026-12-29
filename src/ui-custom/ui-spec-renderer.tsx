@@ -216,8 +216,8 @@ export function validateUiSpecForRender(raw: unknown): SpecValidationOutcome {
     if (graphError) return { ok: false, error: graphError };
 
     return { ok: true, spec: spec as UiSpecV1 };
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "Malformed spec payload" };
+  } catch {
+    return { ok: false, error: "Malformed spec payload" };
   }
 }
 

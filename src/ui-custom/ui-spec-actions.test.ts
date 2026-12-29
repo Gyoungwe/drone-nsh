@@ -10,6 +10,7 @@ import {
   isSafeSkillArgs,
   isSafeSkillSlug,
 } from "./ui-spec-actions";
+import { formatSafeFallbackReason } from "./ui-spec-error-boundary";
 import { validateUiSpecForRender } from "./ui-spec-renderer";
 import { resetUiViewsStoreForTests, uiViewsStore } from "./ui-views-store";
 
@@ -493,5 +494,109 @@ describe("Item #712 W2B: L2 actions, validator, panel registry & uiViewsStore", 
     expect(uiViewsStore.projectCwd()).toBe("/new");
     expect(uiViewsStore.views().length).toBe(1);
     expect(uiViewsStore.loading()).toBe(false);
+  });
+
+  test("Adversarial: isSafeHttpsHref blocks loopback, RFC1918, CGNAT, link-local, ULA, IPv4-mapped IPv6, internal TLDs & obfuscated IPs", () => {
+    for (const blockedUrl of [
+      "https://127.0.0.1:8443/admin",
+      "https://127.0.0.1/",
+      "https://127.255.255.254/metrics",
+      "https://localhost/internal",
+      "https://api.localhost/v1",
+      "https://localhost./admin",
+      "https://0.0.0.0/",
+      "https://[::1]/secret",
+      "https://[::1]:8443/secret",
+      "https://[::]/",
+      "https://[::ffff:127.0.0.1]/",
+      "https://[::ffff:7f00:1]/",
+      "https://[::ffff:169.254.169.254]/latest/meta-data/",
+      "https://[::ffff:10.0.0.1]/",
+      "https://169.254.169.254/latest/meta-data/",
+      "https://[fe80::1]/",
+      "https://[fc00::1]/",
+      "https://[fd12:3456:789a::1]/",
+      "https://10.0.0.1/",
+      "https://192.168.1.1/",
+      "https://172.16.0.1/",
+      "https://172.31.255.254/",
+      "https://100.64.0.1/",
+      "https://100.127.255.254/",
+      "https://router.local/",
+      "https://service.internal/",
+      "https://nas.lan/",
+      "https://printer.home.arpa/",
+      "https://intranet/",
+      "https://metadata/",
+      "https://2130706433/",
+      "https://0x7f000001/",
+      "https://0177.0.0.1/",
+      "https://0x7f.0.0.1/",
+      "https://127.1/",
+      "https://10.1/",
+      "https://192.168.0x1.1/",
+      "https://012.0.0.1/",
+      "https://user:pass@doi.org/10.1038/s41586-024-00001-1",
+      "https://127.0.0.1%2eexample.com/",
+    ]) {
+      expect(isSafeHttpsHref(blockedUrl)).toBe(false);
+    }
+
+    for (const allowedUrl of [
+      "https://doi.org/10.1038/s41586-024-00001-1",
+      "https://openalex.org/works/W1234567890",
+      "https://pubmed.ncbi.nlm.nih.gov/12345678/",
+      "https://1.1.1.1/dns-query",
+      "https://[2606:4700:4700::1111]/",
+    ]) {
+      expect(isSafeHttpsHref(allowedUrl)).toBe(true);
+    }
+  });
+
+  test("Adversarial: formatSafeFallbackReason redacts local paths, stack traces & internal English validator strings", () => {
+    const leakyErrors = [
+      "ENOENT: /Users/alice/secret.ts:12 failed",
+      "Cannot read C:\\Users\\bob\\key.pem",
+      "TypeError: boom\n    at render (app.tsx:99:1)\n    at /Users/alice/secret.ts:12",
+      'Missing root element "/Users/alice/.ssh/id_rsa"',
+      'Circular reference detected at "C:\\Users\\bob\\key.pem"',
+      "Grid.columns must be an integer between 1 and 4",
+      "BarRow.value must be a finite number",
+      "Table cell values must be primitives",
+      "Metric requires string label and value",
+      "Button requires string label and actionId",
+      "Tabs.tabs must be a non-empty array",
+      "Invalid props for Stack",
+    ];
+    for (const raw of leakyErrors) {
+      const zhOut = formatSafeFallbackReason(raw, true);
+      expect(zhOut).not.toContain("/Users/");
+      expect(zhOut).not.toContain("C:\\");
+      expect(zhOut).not.toContain("secret.ts");
+      expect(zhOut).not.toContain("key.pem");
+      expect(zhOut).not.toContain("at render");
+      expect(zhOut).not.toContain("app.tsx");
+      expect(zhOut).not.toContain("must be");
+      expect(zhOut).not.toContain("Grid.columns");
+      expect(zhOut).not.toContain("BarRow.");
+      expect(zhOut).not.toContain("Invalid props");
+      expect(zhOut.length).toBeGreaterThan(4);
+    }
+
+    const cyclicZh = formatSafeFallbackReason('Circular reference detected at "n1"', true);
+    expect(cyclicZh).toBe("面板结构存在循环引用（节点 n1）");
+    // Hostile getter throwing local path in validateUiSpecForRender must also redact
+    const hostileSpec = {
+      schemaVersion: 1,
+      id: "hostile",
+      get root() {
+        throw new Error("Leak /Users/alice/secret.ts:12 at render (app.tsx:99:1)");
+      },
+      elements: {},
+    };
+    const res = validateUiSpecForRender(hostileSpec);
+    expect(res.ok).toBe(false);
+    expect(res.error).not.toContain("/Users/");
+    expect(res.error).not.toContain("app.tsx");
   });
 });
