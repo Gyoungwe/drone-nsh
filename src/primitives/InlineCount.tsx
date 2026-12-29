@@ -24,7 +24,7 @@ export function formatInlineCount(
     return { display: safeText, full: safeText };
   }
   const safe = typeof count === "number" && Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
-  const cap = typeof max === "number" && Number.isFinite(max) && max > 0 ? Math.floor(max) : 999;
+  const cap = typeof max === "number" && Number.isFinite(max) && max >= 1 ? Math.floor(max) : 999;
   const full = safe.toLocaleString("en-US");
   const display = safe > cap ? `${cap.toLocaleString("en-US")}+` : full;
   return { display, full };

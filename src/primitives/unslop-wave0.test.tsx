@@ -11,6 +11,7 @@ import {
 import { TRUE_DARK_HARNESS_PALETTE } from "../../tests/harnesses/shared/dark-palette";
 import {
   computeDotMatrix,
+  computeDotMatrixGeometry,
   formatInlineCount,
   MENU_ITEM_PADDING_X,
   menuItemStyle,
@@ -88,6 +89,32 @@ test("DotMatrixSparkline normalizes empty, zero, negative, NaN, and highlight mo
   expect(explicit.rows).toBe(4);
   expect(explicit.highlightedIndices).toEqual([0]);
 
+  // Single element, extreme floats, and out-of-range/NaN/non-integer explicit highlightIndex
+  const single = computeDotMatrix([42]);
+  expect(single.columns).toEqual([{ index: 0, value: 42, litDots: 5, highlighted: true }]);
+  const extreme = computeDotMatrix([Number.MIN_VALUE, Number.MAX_VALUE, Number.NEGATIVE_INFINITY]);
+  expect(extreme.columns.map((c) => c.litDots)).toEqual([1, 5, 0]);
+  for (const badIdx of [-1, 3, Number.NaN, 1.5, Number.POSITIVE_INFINITY]) {
+    expect(computeDotMatrix([1, 5, 3], { highlightIndex: badIdx }).highlightedIndices).toEqual([]);
+  }
+
+  // Canvas geometry safety: 0 / NaN / Infinity / tiny viewports never produce NaN, negative radius, or clipping
+  expect(computeDotMatrixGeometry(dirty, 0, 28)).toBeNull();
+  expect(computeDotMatrixGeometry(dirty, 100, 0)).toBeNull();
+  expect(computeDotMatrixGeometry(dirty, Number.NaN, 28)).toBeNull();
+  expect(computeDotMatrixGeometry(dirty, 100, Number.POSITIVE_INFINITY)).toBeNull();
+  expect(computeDotMatrixGeometry(computeDotMatrix([]), 100, 28)).toBeNull();
+
+  for (const [w, h] of [[2, 2], [8, 8], [120, 28], [20, 6]] as const) {
+    const geom = computeDotMatrixGeometry(dirty, w, h, 4, 2)!;
+    expect(geom).not.toBeNull();
+    expect(Number.isFinite(geom.radius) && geom.radius > 0 && geom.radius <= Math.min(w, h) / 2).toBe(true);
+    const topY = geom.bottomBaseY - (dirty.rows - 1) * geom.rowStep;
+    expect(topY - geom.radius >= -1e-6 && geom.bottomBaseY + geom.radius <= h + 1e-6).toBe(true);
+    const lastX = geom.startX + (dirty.columns.length - 1) * geom.colStep;
+    expect(geom.startX - geom.radius >= -1e-6 && lastX + geom.radius <= w + 1e-6).toBe(true);
+  }
+
   try {
     setDroneThemePreset("warm-alabaster", { persist: false });
     expect(resolveDotMatrixColors().highlight).toBe("#2F6655");
@@ -108,10 +135,16 @@ test("DotMatrixSparkline normalizes empty, zero, negative, NaN, and highlight mo
 test("InlineCount formats numbers, caps, negatives, and string counts without pills", () => {
   expect(formatInlineCount(0)).toEqual({ display: "0", full: "0" });
   expect(formatInlineCount(-5)).toEqual({ display: "0", full: "0" });
+  expect(formatInlineCount(3.9)).toEqual({ display: "3", full: "3" });
+  expect(formatInlineCount(0.5)).toEqual({ display: "0", full: "0" });
   expect(formatInlineCount(Number.NaN)).toEqual({ display: "0", full: "0" });
+  expect(formatInlineCount(Number.POSITIVE_INFINITY)).toEqual({ display: "0", full: "0" });
+  expect(formatInlineCount(Number.NEGATIVE_INFINITY)).toEqual({ display: "0", full: "0" });
   expect(formatInlineCount(42)).toEqual({ display: "42", full: "42" });
   expect(formatInlineCount(1284)).toEqual({ display: "999+", full: "1,284" });
   expect(formatInlineCount(1284, 99)).toEqual({ display: "99+", full: "1,284" });
+  expect(formatInlineCount(5, 0.5)).toEqual({ display: "5", full: "5" });
+  expect(formatInlineCount("")).toEqual({ display: "0", full: "0" });
   expect(formatInlineCount(" 12/20 ")).toEqual({ display: "12/20", full: "12/20" });
   expect(formatInlineCount("   ")).toEqual({ display: "0", full: "0" });
 });
@@ -167,9 +200,19 @@ test("TrayCard, DotMatrixSparkline, InlineCount, and icon-capable SlidingTabBar 
   expect(texts).toContain("12");
   expect(texts).toContain("999+");
   expect(texts).toContain("99+");
-  expect(texts).toContain("overview:list");
+  expect(texts).toContain("overview:list:t1:s1");
+
+  // Narrow fullWidth 6-tab SlidingTabBar (md) & Segmented (sm) stay single-line inside 360px container
+  const narrowTabsLayout = app.layout("id:demo-narrow-tabs")!;
+  const narrowSegLayout = app.layout("id:demo-narrow-seg")!;
+  expect(narrowTabsLayout.width).toBeLessThanOrEqual(360);
+  expect(narrowTabsLayout.height).toBeLessThanOrEqual(36);
+  expect(narrowSegLayout.width).toBeLessThanOrEqual(360);
+  expect(narrowSegLayout.height).toBeLessThanOrEqual(32);
 
   await app.press("id:demo-tab-files");
   await app.press("id:demo-seg-grid");
-  expect(app.texts()).toContain("files:grid");
+  await app.press("id:demo-ntab-4");
+  await app.press("id:demo-nseg-5");
+  expect(app.texts()).toContain("files:grid:t4:s5");
 });

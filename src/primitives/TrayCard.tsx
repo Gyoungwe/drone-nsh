@@ -115,12 +115,14 @@ export function TrayCard(props: TrayCardProps) {
                 <InlineCount count={props.count!} />
               </If>
             </View>
-            <View style={{ flexShrink: 0, flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
-              <If when={props.count !== undefined && Boolean(props.trailing)}>
-                <InlineCount count={props.count!} />
-              </If>
-              {props.trailing}
-            </View>
+            <If when={Boolean(props.trailing)}>
+              <View style={{ flexShrink: 0, flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
+                <If when={props.count !== undefined}>
+                  <InlineCount count={props.count!} />
+                </If>
+                {props.trailing}
+              </View>
+            </If>
           </If>
         </View>
       </If>

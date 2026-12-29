@@ -16,29 +16,32 @@ test("[no-all-caps-heading] flags ALL-CAPS headings & letterSpacing >= 0.4 while
 
   // Non-false-positives: acronyms & sentence case
   for (const acronym of [
-    "API", "MCP", "PDF", "URL", "CPU", "MEM", "ID", "SSH", "UI", "OS",
-    "JSON", "CSV", "DNA", "RNA", "HTML", "PNG", "SVG", "DOI", "PMID",
+    "API", "MCP", "PDF", "URL", "CPU", "MEM", "ID", "UUID", "SSH", "UI", "OS",
+    "JSON", "CSV", "DNA", "RNA", "HTML", "PNG", "SVG", "DOI", "PMID", "WASM", "GRPC", "CUDA",
     "NCBI", "FDA", "HTTP", "HTTPS", "SHA", "KB", "MB", "GB", "UTC", "AI", "KPI",
-    "CPU / MEM", "ACP & MCP", "Projects & sessions", "Goal", "Official packs",
+    "API / UUID", "CPU / MEM", "ACP & MCP", "Projects & sessions", "Goal", "Official packs",
   ]) {
     assert.equal(isAllCapsHeadingText(acronym), false, `expected acronym/sentence-case allowed: ${acronym}`);
   }
 
   const badTsx = `
-    export function BadHeadings(props: { zh: boolean }) {
+    export function BadHeadings(props: { zh: boolean; count: number; tag: string }) {
       return (
         <View>
           <Text>GOAL</Text>
           <Text>{props.zh ? "项目与会话" : "PROJECTS & SESSIONS"}</Text>
+          <Text>RECENT ACTIVITY ({props.count})</Text>
+          <Text>{props.tag} ACTIVE RUNS</Text>
           <SectionHeader label={props.zh ? "官方包" : "OFFICIAL PACKS"} />
           <Text style={{ letterSpacing: 0.4 }}>Tight</Text>
+          <Text style={{ letterSpacing: .5 }}>Half</Text>
           <Text style={{ letterSpacing: 1.2 }}>Wide</Text>
         </View>
       );
     }
   `;
   const badRes = analyzeSourceFile("src/screens/demo/BadHeadings.tsx", badTsx);
-  assert.equal(badRes.noAllCapsHeadingCount, 5);
+  assert.equal(badRes.noAllCapsHeadingCount, 8);
 
   const badStrings = `
     export const STRINGS = {
@@ -89,14 +92,35 @@ test("[no-all-caps-heading] flags ALL-CAPS headings & letterSpacing >= 0.4 while
 
 test("[no-em-dash-copy] flags em-dash sentence copy while allowing standalone em-dash placeholders and comments", () => {
   const bad = `
-    export function BadCopy(props: { n: number }) {
+    export function BadCopy(props: { n: number; name: string }) {
       const a = "Welcome — start here";
       const b = \`\${props.n} sessions — click to resume\`;
-      return <Text>Note changed — conflict</Text>;
+      const c = "Escaped \\u2014 copy";
+      return (
+        <View>
+          <Text>Note changed — conflict</Text>
+          <Text>
+            Multiline — copy
+          </Text>
+          <Text>{props.n} items — click to open</Text>
+          <Text>Welcome — {props.name}</Text>
+        </View>
+      );
     }
   `;
   const badRes = analyzeSourceFile("src/screens/demo/BadCopy.tsx", bad);
-  assert.equal(badRes.noEmDashCopyCount, 3);
+  assert.equal(badRes.noEmDashCopyCount, 7);
+
+  // Non-JSX comparisons & TS generics containing strings/regexes must never double-count or false-positive
+  const nonJsxOps = `
+    export function NonJsxOps(a: number, b: number, s: string) {
+      const xs: Array<Item> = [];
+      const ok = a > 0 && /foo—bar/.test(s) && 1 < b && xs.length < b;
+      const once = a > 0 && "foo — bar".length < b;
+      return <View>{ok && once ? null : null}</View>;
+    }
+  `;
+  assert.equal(analyzeSourceFile("src/screens/demo/NonJsxOps.tsx", nonJsxOps).noEmDashCopyCount, 1);
 
   const clean = `
     // Em-dash in comment — never flagged
@@ -104,7 +128,7 @@ test("[no-em-dash-copy] flags em-dash sentence copy while allowing standalone em
     const NA_RE = /^(?:na|—|-)$/i;
     export function CleanCopy(props: { val?: string; parts: string[] }) {
       const fallback1 = props.val ?? "—";
-      const fallback2 = props.val || "—";
+      const fallback2 = props.val || "\\u2014";
       const joined = props.parts.join(" — ");
       const enDash = "Restarts in 1–2 seconds";
       if (!props.val) return "—";
@@ -180,15 +204,27 @@ test("[box-in-box-lint] flags nested bordered boxes inside <CardFrame> while all
   const badNestedFrame = `
     export function BadNestedFrame() {
       return (
-        <CardFrame title="Outer">
-          <CardFrame density="compact">
-            <Text>Nested frame</Text>
+        <View>
+          <CardFrame title="Outer">
+            <CardFrame density="compact"><Text>Nested frame</Text></CardFrame>
           </CardFrame>
-        </CardFrame>
+          <CardFrame title="Outer2">
+            <TrayCard title="Nested tray"><Text>Bad</Text></TrayCard>
+          </CardFrame>
+          <TrayCard title="OuterTray">
+            <CardFrame><Text>Nested card in tray</Text></CardFrame>
+          </TrayCard>
+          <TrayCard title="OuterTray2">
+            <TrayCard><Text>Nested tray in tray</Text></TrayCard>
+          </TrayCard>
+          <TrayCard title="OuterTray3">
+            <View style={{ borderWidth: 1 }}><Text>Bordered box in tray</Text></View>
+          </TrayCard>
+        </View>
       );
     }
   `;
-  assert.equal(analyzeSourceFile("src/screens/demo/BadNested.tsx", badNestedFrame).boxInBoxCount, 1);
+  assert.equal(analyzeSourceFile("src/screens/demo/BadNested.tsx", badNestedFrame).boxInBoxCount, 5);
 
   const clean = `
     // <CardFrame><View style={{ borderWidth: 1 }} /></CardFrame>

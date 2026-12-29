@@ -122,7 +122,7 @@ export function analyzeDesignRatchets(rel, codeOnly, noComments = codeOnly, stri
     inputMissingFocusCount,
     rawBreakpointCount,
     noAllCapsHeadingCount: countNoAllCapsHeading(rel, codeOnly, noComments, stringTokens),
-    noEmDashCopyCount: countNoEmDashCopy(rel, noComments, stringTokens),
+    noEmDashCopyCount: countNoEmDashCopy(rel, codeOnly, noComments, stringTokens),
     countBadgeCount: countCountBadge(codeOnly),
     boxInBoxCount: countBoxInBox(rel, codeOnly),
   };

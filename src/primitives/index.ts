@@ -159,10 +159,12 @@ export {
 } from "./InsetScrollArea";
 export {
   computeDotMatrix,
+  computeDotMatrixGeometry,
   DotMatrixSparkline,
   resolveDotMatrixColors,
   type DotMatrixColors,
   type DotMatrixColumn,
+  type DotMatrixGeometry,
   type DotMatrixHighlightMode,
   type DotMatrixModel,
   type DotMatrixSparklineProps,

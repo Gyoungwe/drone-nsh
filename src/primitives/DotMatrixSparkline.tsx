@@ -46,6 +46,14 @@ export interface DotMatrixColors {
   readonly highlight: string;
 }
 
+export interface DotMatrixGeometry {
+  readonly radius: number;
+  readonly rowStep: number;
+  readonly colStep: number;
+  readonly startX: number;
+  readonly bottomBaseY: number;
+}
+
 const DEFAULT_ROWS = 5;
 const MIN_ROWS = 1;
 const MAX_ROWS = 10;
@@ -97,8 +105,10 @@ export function computeDotMatrix(
 
   const highlightSet = new Set<number>();
   const explicit = options?.highlightIndex;
-  if (typeof explicit === "number" && Number.isInteger(explicit) && explicit >= 0 && explicit < safeValues.length) {
-    highlightSet.add(explicit);
+  if (explicit !== undefined) {
+    if (typeof explicit === "number" && Number.isInteger(explicit) && explicit >= 0 && explicit < safeValues.length) {
+      highlightSet.add(explicit);
+    }
   } else if (safeValues.length > 0) {
     const mode: DotMatrixHighlightMode = options?.highlightMode ?? "peak";
     if ((mode === "peak" || mode === "both") && peakIndex >= 0) {
@@ -127,6 +137,50 @@ export function computeDotMatrix(
 }
 
 /**
+ * Pure canvas layout geometry for `<DotMatrixSparkline>`:
+ * guards against non-finite / zero dimensions and tiny viewports so dots never
+ * produce NaN coordinates, negative radii, or clip outside `[0, width] x [0, height]`.
+ */
+export function computeDotMatrixGeometry(
+  model: DotMatrixModel,
+  width: number,
+  height: number,
+  dotSize: number = SPACE.xs,
+  gap: number = SPACE.xxs,
+): DotMatrixGeometry | null {
+  const cols = model.columns.length;
+  if (
+    cols === 0 ||
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    return null;
+  }
+  const safeDot = typeof dotSize === "number" && Number.isFinite(dotSize) && dotSize >= 2 ? dotSize : SPACE.xs;
+  const safeGap = typeof gap === "number" && Number.isFinite(gap) && gap >= 0 ? gap : SPACE.xxs;
+  const effectiveDot = Math.min(safeDot, width, height);
+  const radius = effectiveDot / 2;
+  if (!Number.isFinite(radius) || radius <= 0) return null;
+
+  const rowStep =
+    model.rows > 1
+      ? Math.max(0, Math.min(effectiveDot + safeGap, (height - effectiveDot) / (model.rows - 1)))
+      : 0;
+  const gridHeight = effectiveDot + rowStep * Math.max(0, model.rows - 1);
+  const bottomBaseY = height - Math.max(0, (height - gridHeight) / 2) - radius;
+
+  const naturalStep = effectiveDot + safeGap;
+  const maxStep = cols > 1 ? (width - effectiveDot) / (cols - 1) : 0;
+  const colStep = cols > 1 ? Math.max(0, Math.min(naturalStep * 2, maxStep)) : 0;
+  const totalWidth = effectiveDot + colStep * Math.max(0, cols - 1);
+  const startX = Math.max(0, (width - totalWidth) / 2) + radius;
+
+  return { radius, rowStep, colStep, startX, bottomBaseY };
+}
+
+/**
  * Low-noise dot-matrix micro-histogram for subtracted KPI cards (`DESIGN.md` §6.5).
  *
  * Renders neutral muted dots on a subtle track via native `<Canvas>`, lighting brand
@@ -137,6 +191,12 @@ export function DotMatrixSparkline(props: DotMatrixSparklineProps) {
   const rows = () => sanitizeRows(props.rows);
   const dotSize = () => (typeof props.dotSize === "number" && Number.isFinite(props.dotSize) && props.dotSize >= 2 ? props.dotSize : SPACE.xs);
   const gap = () => (typeof props.gap === "number" && Number.isFinite(props.gap) && props.gap >= 0 ? props.gap : SPACE.xxs);
+  const resolvedWidth = (): number | "100%" => {
+    if (typeof props.width === "number" && Number.isFinite(props.width) && props.width >= 0) {
+      return props.width;
+    }
+    return "100%";
+  };
   const resolvedHeight = () => {
     if (typeof props.height === "number" && Number.isFinite(props.height) && props.height > 0) {
       return props.height;
@@ -150,18 +210,18 @@ export function DotMatrixSparkline(props: DotMatrixSparklineProps) {
       testID={props.testID}
       accessibilityLabel={props.ariaLabel}
       style={{
-        width: props.width ?? "100%",
+        width: resolvedWidth(),
         height: resolvedHeight(),
         ...motionTransition("opacity", "micro"),
         ...props.style,
       }}
     >
       <Canvas
-        style={{ width: props.width ?? "100%", height: resolvedHeight() }}
+        style={{ width: resolvedWidth(), height: resolvedHeight() }}
         draw={(cx, size) => {
           const w = size.width;
           const h = size.height;
-          if (w <= 0 || h <= 0) return;
+          if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return;
           cx.clearRect(0, 0, w, h);
 
           const model = computeDotMatrix(props.values, {
@@ -169,31 +229,18 @@ export function DotMatrixSparkline(props: DotMatrixSparklineProps) {
             highlightIndex: props.highlightIndex,
             highlightMode: props.highlightMode,
           });
-          const cols = model.columns.length;
-          if (cols === 0) return;
+          const geom = computeDotMatrixGeometry(model, w, h, dotSize(), gap());
+          if (!geom) return;
 
           const colors = resolveDotMatrixColors(palette());
-          const d = dotSize();
-          const g = gap();
-          const radius = d / 2;
-          const rowStep = model.rows > 1 ? Math.min(d + g, Math.max(d, (h - d) / (model.rows - 1))) : 0;
-          const gridHeight = d + rowStep * Math.max(0, model.rows - 1);
-          const bottomBaseY = h - Math.max(0, (h - gridHeight) / 2) - radius;
-
-          const naturalStep = d + g;
-          const maxStep = cols > 1 ? (w - d) / (cols - 1) : 0;
-          const colStep = cols > 1 ? Math.max(0, Math.min(naturalStep * 2, maxStep)) : 0;
-          const totalWidth = d + colStep * Math.max(0, cols - 1);
-          const startX = Math.max(0, (w - totalWidth) / 2) + radius;
-
-          for (let c = 0; c < cols; c++) {
+          for (let c = 0; c < model.columns.length; c++) {
             const col = model.columns[c]!;
-            const cxPos = startX + c * colStep;
+            const cxPos = geom.startX + c * geom.colStep;
             for (let r = 0; r < model.rows; r++) {
               const isLit = r < col.litDots;
-              const cyPos = bottomBaseY - r * rowStep;
+              const cyPos = geom.bottomBaseY - r * geom.rowStep;
               cx.beginPath();
-              cx.arc(cxPos, cyPos, radius, 0, Math.PI * 2);
+              cx.arc(cxPos, cyPos, geom.radius, 0, Math.PI * 2);
               cx.fillStyle = isLit ? (col.highlighted ? colors.highlight : colors.active) : colors.empty;
               cx.fill();
             }

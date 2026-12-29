@@ -31,6 +31,8 @@ function UnslopWave0Harness() {
 
   const activeTab = signal<"overview" | "files">("overview");
   const activeSeg = signal<"list" | "grid">("list");
+  const narrowTab = signal("t1");
+  const narrowSeg = signal("s1");
 
   return (
     <View style={{ flex: 1, padding: SPACE.lg, gap: SPACE.md, backgroundColor: palette().shellBackdrop }}>
@@ -76,7 +78,42 @@ function UnslopWave0Harness() {
         ]}
       />
 
-      <Text testID="demo-active-state">{`${activeTab()}:${activeSeg()}`}</Text>
+      <View style={{ width: 360, gap: SPACE.xs }}>
+        <SlidingTabBar
+          testID="demo-narrow-tabs"
+          ariaLabel="Narrow 6 tabs"
+          size="md"
+          fullWidth
+          value={narrowTab()}
+          onChange={(v) => narrowTab.set(v)}
+          tabs={[
+            { id: "t1", label: "Overview", icon: "home", testID: "demo-ntab-1" },
+            { id: "t2", label: "Papers", icon: "book-open", testID: "demo-ntab-2" },
+            { id: "t3", label: "Datasets", icon: "folder", testID: "demo-ntab-3" },
+            { id: "t4", label: "Models", icon: "layers", testID: "demo-ntab-4" },
+            { id: "t5", label: "Notes", icon: "bookmark", testID: "demo-ntab-5" },
+            { id: "t6", label: "Settings", icon: "settings", testID: "demo-ntab-6" },
+          ]}
+        />
+        <Segmented
+          testID="demo-narrow-seg"
+          label="Narrow 6 segments"
+          size="sm"
+          fullWidth
+          value={narrowSeg()}
+          onChange={(v) => narrowSeg.set(v)}
+          options={[
+            { value: "s1", label: "Overview", icon: "home", testID: "demo-nseg-1" },
+            { value: "s2", label: "Papers", icon: "book-open", testID: "demo-nseg-2" },
+            { value: "s3", label: "Datasets", icon: "folder", testID: "demo-nseg-3" },
+            { value: "s4", label: "Models", icon: "layers", testID: "demo-nseg-4" },
+            { value: "s5", label: "Notes", icon: "bookmark", testID: "demo-nseg-5" },
+            { value: "s6", label: "Settings", icon: "settings", testID: "demo-nseg-6" },
+          ]}
+        />
+      </View>
+
+      <Text testID="demo-active-state">{`${activeTab()}:${activeSeg()}:${narrowTab()}:${narrowSeg()}`}</Text>
     </View>
   );
 }
