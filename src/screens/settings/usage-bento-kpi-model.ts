@@ -3,7 +3,7 @@ import type { DotMatrixHighlightMode } from "../../primitives";
 import { SPLIT_PANE_GEOMETRY, WINDOW_BREAKPOINTS } from "../../theme";
 import { cacheHitPct, formatElapsedDuration, safePos } from "./usage-format";
 import { usageBentoTFor, type UsageBentoStringKey } from "./usage-bento-strings";
-import { CNY_PER_USD, formatCompactTokens, formatCurrency, type CurrencyCode } from "./usage-heatmap-model";
+import { convertCurrencyAmount, formatCompactTokens, formatCurrency, type CurrencyCode } from "./usage-heatmap-model";
 
 export type UsageKpiCardId = "tokens" | "cost" | "cache" | "sessions";
 export interface UsageKpiAuditRow { readonly id: string; readonly label: string; readonly value: string; }
@@ -61,14 +61,20 @@ export function computePeriodDelta(values: readonly number[]): PeriodDeltaResult
   const curSlice = clean.slice(-DELTA_WINDOW_DAYS);
   const prevEnd = Math.max(0, clean.length - DELTA_WINDOW_DAYS);
   const prevSlice = clean.slice(Math.max(0, prevEnd - DELTA_WINDOW_DAYS), prevEnd);
-  const currentSum = curSlice.reduce((s, v) => s + v, 0);
-  const previousSum = prevSlice.reduce((s, v) => s + v, 0);
-  if (previousSum <= 0) return { pct: null, currentSum, previousSum: 0 };
-  return { pct: Math.round(((currentSum - previousSum) / previousSum) * 100), currentSum, previousSum };
+  const rawCurrent = curSlice.reduce((s, v) => s + v, 0);
+  const rawPrevious = prevSlice.reduce((s, v) => s + v, 0);
+  const currentSum = Number.isFinite(rawCurrent) ? rawCurrent : Number.MAX_VALUE;
+  const previousSum = Number.isFinite(rawPrevious) ? rawPrevious : Number.MAX_VALUE;
+  if (!Number.isFinite(rawCurrent) || !Number.isFinite(rawPrevious) || previousSum <= 0) {
+    return { pct: null, currentSum, previousSum: rawPrevious > 0 ? previousSum : 0 };
+  }
+  const rawPct = ((currentSum - previousSum) / previousSum) * 100;
+  if (!Number.isFinite(rawPct)) return { pct: null, currentSum, previousSum };
+  return { pct: Math.round(rawPct), currentSum, previousSum };
 }
 
 function formatDeltaBadge(delta: PeriodDeltaResult, fallbackFormatted: string, zh: boolean): string {
-  if (delta.pct !== null) return `${delta.pct > 0 ? "+" : ""}${delta.pct}%`;
+  if (delta.pct !== null && Number.isFinite(delta.pct)) return `${delta.pct > 0 ? "+" : ""}${delta.pct}%`;
   if (delta.currentSum > 0) return usageBentoTFor(zh, "deltaSevenDays", { value: fallbackFormatted });
   return usageBentoTFor(zh, "deltaNoChange");
 }
@@ -89,7 +95,8 @@ function topModelsByCost(models: readonly UsageModelItem[], totalCostUsd: number
     .sort((a, b) => safePos(b.costUsd) - safePos(a.costUsd))
     .slice(0, 2)
     .map((m, idx) => {
-      const share = totalCostUsd > 0 ? Math.round((safePos(m.costUsd) / totalCostUsd) * 100) : 0;
+      const rawShare = totalCostUsd > 0 ? (safePos(m.costUsd) / totalCostUsd) * 100 : 0;
+      const share = Number.isFinite(rawShare) ? Math.min(100, Math.max(0, Math.round(rawShare))) : 100;
       return { id: `model-cost-${idx}`, label: shortModelName(m.key), value: `${formatCurrency(m.costUsd, currency)} (${share}%)` };
     });
 }
@@ -212,7 +219,7 @@ export function buildUsageKpiCards(
       sparklineTestID: "usage-sparkline-cost",
       sublineTestID: "usage-total-cost-subline",
       label: t("kpiCostLabel"),
-      numericValue: currency === "CNY" ? costUsd * CNY_PER_USD : costUsd,
+      numericValue: convertCurrencyAmount(costUsd, currency),
       formattedValue: formatCurrency(costUsd, currency),
       deltaLabel: formatDeltaBadge(costDelta, formatCurrency(costDelta.currentSum, currency), zh),
       deltaTone: "default",

@@ -9,13 +9,13 @@ import { UsageKpiCards } from "./UsageKpiCards";
 import { usageBentoT } from "./usage-bento-strings";
 import {
   buildHeatmapGrid,
-  CNY_PER_USD,
   formatCompactTokens,
   formatCurrency,
   formatHeatmapDateLabel,
   getHeatLevel,
   type CurrencyCode,
 } from "./UsageHeatmapCard";
+import { convertCurrencyAmount } from "./usage-heatmap-model";
 
 export type CompactHeatmapDim = "tokens" | "sessions" | "tools";
 
@@ -90,11 +90,10 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
 
   const last7Days = computed<DailyBarRow[]>(() => {
     const pts = (props.report?.heatmap ?? []).slice(-7);
-    const mul = props.currency === "CNY" ? CNY_PER_USD : 1;
     return pts.map((pt) => {
       const tokens = typeof pt.tokens === "number" && Number.isFinite(pt.tokens) && pt.tokens > 0 ? pt.tokens : 0;
       const costUsd = typeof pt.costUsd === "number" && Number.isFinite(pt.costUsd) && pt.costUsd > 0 ? pt.costUsd : 0;
-      return { date: pt.date, shortLabel: pt.date.slice(5), tokens, costUsd, costDisplay: costUsd * mul };
+      return { date: pt.date, shortLabel: pt.date.slice(5), tokens, costUsd, costDisplay: convertCurrencyAmount(costUsd, props.currency) };
     });
   });
 

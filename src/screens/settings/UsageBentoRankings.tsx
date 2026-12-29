@@ -18,7 +18,8 @@ import {
 } from "../../theme";
 import { settingsT } from "./strings";
 import { cacheHitPct, safePos } from "./usage-format";
-import { CNY_PER_USD, formatCompactTokens, formatCurrency, type CurrencyCode } from "./UsageHeatmapCard";
+import { formatCompactTokens, formatCurrency, type CurrencyCode } from "./UsageHeatmapCard";
+import { convertCurrencyAmount } from "./usage-heatmap-model";
 import { UsageMetric } from "./UsageMetric";
 
 export interface UsageBentoRankingsProps {
@@ -261,7 +262,7 @@ export function UsageBentoRankings(props: UsageBentoRankingsProps) {
                         {settingsT("usageModelRequests", { count: Math.floor(safePos(m().requests)).toLocaleString("en-US") })}
                       </Text>
                       <UsageMetric
-                        value={props.currency === "CNY" ? safePos(m().costUsd) * CNY_PER_USD : safePos(m().costUsd)}
+                        value={convertCurrencyAmount(m().costUsd, props.currency)}
                         formatted={formatCurrency(m().costUsd, props.currency)}
                         fontSize={TYPOGRAPHY.fontSize.dense}
                         color={palette().inkMuted}

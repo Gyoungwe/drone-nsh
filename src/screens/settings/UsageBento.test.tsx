@@ -363,6 +363,90 @@ describe("Wave 3 Usage Bento Dashboard", () => {
       currentSum: 0,
       previousSum: 0,
     });
+
+    // Extreme values (MAX_VALUE sums, subnormal-to-huge ratios, MAX_VALUE CNY conversion, inconsistent model cost)
+    const overflowSumDelta = computePeriodDelta(Array.from({ length: 14 }, () => Number.MAX_VALUE));
+    expect(overflowSumDelta.pct).toBeNull();
+    expect(Number.isFinite(overflowSumDelta.currentSum)).toBe(true);
+    expect(Number.isFinite(overflowSumDelta.previousSum)).toBe(true);
+
+    const overflowRatioDelta = computePeriodDelta([1e-308, 0, 0, 0, 0, 0, 0, 1e20, 0, 0, 0, 0, 0, 0]);
+    expect(overflowRatioDelta.pct).toBeNull();
+    expect(Number.isFinite(overflowRatioDelta.currentSum)).toBe(true);
+
+    expect(formatCurrency(Number.MAX_VALUE, "CNY").includes("Infinity")).toBe(false);
+    expect(formatCurrency(Number.MAX_VALUE, "CNY").includes("NaN")).toBe(false);
+    expect(formatCurrency(1e-308, "USD")).toBe("$0.00");
+
+    const extremeHeatmap = Array.from({ length: 14 }, (_, i) =>
+      mkPoint(i + 1, i < 7 ? 1e-308 : 1e20, Number.MAX_VALUE, i < 7 ? 0 : 1, Number.MAX_VALUE),
+    );
+    const extremeCards = buildUsageKpiCards(
+      makeBaseReport({
+        heatmap: extremeHeatmap,
+        sessions: { total: 0, archived: 0, turns: 0, pricedSessions: 0 },
+        tokenTotals: {
+          totalTokens: Number.MAX_VALUE,
+          inputTokens: Number.MAX_VALUE,
+          outputTokens: 1e-308,
+          cacheReadTokens: Number.MAX_VALUE,
+          requests: Number.POSITIVE_INFINITY,
+          costUsd: Number.MAX_VALUE,
+        },
+        models: [
+          {
+            key: "anthropic/extreme",
+            requests: 1,
+            inputTokens: 1,
+            outputTokens: 1,
+            cacheReadTokens: 0,
+            totalTokens: 2,
+            costUsd: Number.MAX_VALUE,
+            lastUsedAt: "2026-12-16T00:00:00.000Z",
+          },
+        ],
+      }),
+      "CNY",
+      true,
+    );
+    for (const c of extremeCards) {
+      expect(Number.isFinite(c.numericValue)).toBe(true);
+      expect(c.formattedValue).not.toContain("NaN");
+      expect(c.formattedValue).not.toContain("Infinity");
+      expect(c.deltaLabel).not.toContain("NaN");
+      expect(c.deltaLabel).not.toContain("Infinity");
+      for (const row of c.auditRows) {
+        expect(row.value).not.toContain("NaN");
+        expect(row.value).not.toContain("Infinity");
+      }
+    }
+    const inconsistentCostCards = buildUsageKpiCards(
+      makeBaseReport({
+        tokenTotals: {
+          totalTokens: 100,
+          inputTokens: 50,
+          outputTokens: 50,
+          cacheReadTokens: 0,
+          requests: 1,
+          costUsd: 1e-308,
+        },
+        models: [
+          {
+            key: "anthropic/skewed",
+            requests: 1,
+            inputTokens: 50,
+            outputTokens: 50,
+            cacheReadTokens: 0,
+            totalTokens: 100,
+            costUsd: Number.MAX_VALUE,
+            lastUsedAt: "2026-12-16T00:00:00.000Z",
+          },
+        ],
+      }),
+      "USD",
+      false,
+    );
+    expect(inconsistentCostCards[1]!.auditRows.find((r) => r.id === "model-cost-0")?.value).not.toContain("Infinity");
     expect(resolveKpiGridColumns(1440)).toBe(4);
     expect(resolveKpiGridColumns(840)).toBe(4);
     expect(resolveKpiGridColumns(839)).toBe(2);
