@@ -4,7 +4,7 @@ import type { ChatMessage, UiNavRouteTarget } from "../../client";
 import { language } from "../../i18n";
 import { MetaTag, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
-import { UiSpecRenderer, type UiSpecActionHost } from "../../ui-custom";
+import { UiSpecRenderer, uiViewsStore, type UiSpecActionHost } from "../../ui-custom";
 
 const DRONE_VIEW_FENCE_RE = /```(?:drone-view|ui-spec)\s*\n([\s\S]*?)```/gi;
 
@@ -57,16 +57,16 @@ export interface InlineCustomPanelHostProps {
 export function InlineCustomPanelHost(props: InlineCustomPanelHostProps) {
   const hiddenKeys = signal<ReadonlySet<string>>(new Set());
   const zh = () => language() === "zh";
-  if (props.active === false || uiOverridesStore.safeMode()) return null;
+  const suppressed = () => props.active === false || uiOverridesStore.safeMode() || uiViewsStore.safeMode();
 
-  const specs = () => extractInlineCustomSpecs(props.message).filter((item) => !hiddenKeys().has(item.key));
+  const specs = () => (suppressed() ? [] : extractInlineCustomSpecs(props.message).filter((item) => !hiddenKeys().has(item.key)));
   const actionHost: UiSpecActionHost = {
     onSendPrompt: props.onSendPrompt, onOpenRoute: props.onOpenRoute,
     onOpenFile: props.onOpenFile, onRunSkill: props.onRunSkill, onOpenExternalUrl: props.onOpenExternalUrl,
   };
 
   return (
-    <If when={specs().length > 0}>
+    <If when={!suppressed() && specs().length > 0}>
       <View testID={`msg-inline-custom-panels-${props.message.id}`} style={{ gap: SPACE.sm, paddingTop: SPACE.xs }}>
         <Each of={specs()} key={(item) => item.key}>
           {(item) => {
@@ -91,7 +91,7 @@ export function InlineCustomPanelHost(props: InlineCustomPanelHostProps) {
                       </Text>
                     </View>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs, flexShrink: 0 }}>
-                      <MetaTag>{zh() ? "科研面板" : "Panel"}</MetaTag>
+                      <MetaTag style={{ alignSelf: "center" }}>{zh() ? "科研面板" : "Panel"}</MetaTag>
                       <If when={Boolean(viewId && props.onOpenInDock)}>
                         <V2Button
                           testID={`inline-custom-dock-${viewId}`} variant="ghost" size="xs" iconOnly

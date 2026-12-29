@@ -246,4 +246,252 @@ describe("Item #712 W2B: L2 actions, validator, panel registry & uiViewsStore", 
     unsub();
     expect(mock.getListenerCount()).toBe(0);
   });
+
+  test("Adversarial: DAG bomb (8 layers x 64 shared refs) is bounded <= 200 nodes with zero hang", () => {
+    const elements: Record<string, unknown> = {};
+    for (let layer = 1; layer <= 7; layer++) {
+      elements[`l${layer}`] = {
+        type: "Stack",
+        props: { direction: "column", gap: "xs" },
+        children: Array.from({ length: 64 }, () => `l${layer + 1}`),
+      };
+    }
+    elements.l8 = { type: "Text", props: { content: "leaf" } };
+    const dagBomb = {
+      schemaVersion: 1,
+      id: "dag-bomb",
+      title: "DAG Bomb",
+      mounts: ["dock"],
+      root: "l1",
+      elements,
+    };
+
+    const t0 = Date.now();
+    const res1 = validateUiSpecForRender(dagBomb);
+    const res2 = validateUiSpecForRender(dagBomb);
+    const elapsed = Date.now() - t0;
+
+    expect(res1.ok).toBe(false);
+    expect(res1.error).toContain("budget");
+    expect(res2.ok).toBe(false);
+    expect(elapsed).toBeLessThan(200);
+    // Subsequent valid spec is never affected by prior validation (no module-level counter)
+    expect(validateUiSpecForRender(VALID_SPEC).ok).toBe(true);
+  });
+
+  test("Adversarial: malformed props, Grid columns<=0, null Tabs/Table rows, BarRow NaN/Infinity & prototype keys fail closed without throwing", () => {
+    // Grid columns <= 0 / non-integer would cause infinite loop if unchecked
+    for (const badCols of [0, -1, 0.5, 5, Number.NaN, "2"]) {
+      const gridSpec = {
+        schemaVersion: 1, id: "grid-bad", title: "Grid", mounts: ["dock"], root: "g",
+        elements: { g: { type: "Grid", props: { columns: badCols }, children: ["t"] }, t: { type: "Text", props: { content: "x" } } },
+      };
+      expect(validateUiSpecForRender(gridSpec).ok).toBe(false);
+    }
+
+    // Tabs with null entry, empty array, or prototype bindStateKey must not throw
+    expect(validateUiSpecForRender({
+      schemaVersion: 1, id: "t1", title: "T", mounts: ["dock"], root: "tabs",
+      elements: { tabs: { type: "Tabs", props: { tabs: [null] } } },
+    }).ok).toBe(false);
+    expect(validateUiSpecForRender({
+      schemaVersion: 1, id: "t2", title: "T", mounts: ["dock"], root: "tabs",
+      elements: { tabs: { type: "Tabs", props: { tabs: [] } } },
+    }).ok).toBe(false);
+    expect(validateUiSpecForRender({
+      schemaVersion: 1, id: "t3", title: "T", mounts: ["dock"], root: "tabs",
+      elements: { tabs: { type: "Tabs", props: { bindStateKey: "constructor", tabs: [{ id: "a", label: "A" }] } } },
+    }).ok).toBe(false);
+
+    // Table with null row / non-array rows / object cell
+    expect(validateUiSpecForRender({
+      schemaVersion: 1, id: "tbl1", title: "Tbl", mounts: ["dock"], root: "t",
+      elements: { t: { type: "Table", props: { columns: [{ key: "a", label: "A" }], rows: [null] } } },
+    }).ok).toBe(false);
+    expect(validateUiSpecForRender({
+      schemaVersion: 1, id: "tbl2", title: "Tbl", mounts: ["dock"], root: "t",
+      elements: { t: { type: "Table", props: { columns: [{ key: "a", label: "A" }], rows: [{ a: { nested: 1 } }] } } },
+    }).ok).toBe(false);
+    expect(validateUiSpecForRender({
+      schemaVersion: 1, id: "tbl3", title: "Tbl", mounts: ["dock"], root: "t",
+      elements: { t: { type: "Table", props: { columns: null, rows: "bad" } } },
+    }).ok).toBe(false);
+
+    // BarRow with NaN / Infinity / max<=0
+    for (const props of [
+      { label: "x", value: Number.NaN, max: 100 },
+      { label: "x", value: Number.POSITIVE_INFINITY, max: 100 },
+      { label: "x", value: 10, max: 0 },
+      { label: "x", value: 10, max: -5 },
+    ]) {
+      expect(validateUiSpecForRender({
+        schemaVersion: 1, id: "bar", title: "Bar", mounts: ["dock"], root: "b",
+        elements: { b: { type: "BarRow", props } },
+      }).ok).toBe(false);
+    }
+
+    // Non-string child IDs, dangling child, object React child, prototype keys (constructor / toString / valueOf)
+    expect(validateUiSpecForRender({
+      schemaVersion: 1, id: "c1", title: "C", mounts: ["dock"], root: "r",
+      elements: { r: { type: "Stack", children: [null, 123] } },
+    }).ok).toBe(false);
+    expect(validateUiSpecForRender({
+      schemaVersion: 1, id: "c2", title: "C", mounts: ["dock"], root: "r",
+      elements: { r: { type: "Text", props: { content: { evil: "object-child" } } } },
+    }).ok).toBe(false);
+    for (const key of ["constructor", "prototype", "toString", "valueOf"]) {
+      const payload = JSON.parse(`{"schemaVersion":1,"id":"p","title":"P","mounts":["dock"],"root":"a","elements":{"a":{"type":"Text","props":{"content":"ok"}},"${key}":{"type":"Text","props":{"content":"bad"}}}}`);
+      expect(validateUiSpecForRender(payload).ok).toBe(false);
+    }
+  });
+
+  test("Adversarial: Link URL whitelist, open_file double-encoding/Windows reserved/traversal, run_skill flag bypass & toggle_state prototype keys", async () => {
+    // Link URL bypasses
+    for (const badHref of [
+      "javascript:alert(1)",
+      "JAVASCRIPT:alert(1)",
+      "file:///etc/passwd",
+      "data:text/html,<script>alert(1)</script>",
+      "http://example.com",
+      "vbscript:msgbox(1)",
+      "blob:https://example.com/uuid",
+      "//evil.example.com/path",
+      "https://user:pass@example.com",
+      "https://user@example.com",
+      "https://:pass@example.com",
+      "https://example.com/a\r\nb",
+      "https://example.com/a\tb",
+      "https://example.com/a\0b",
+      " https://example.com",
+      "https://example.com\u200b/x",
+      "https:///triple-slash.com",
+    ]) {
+      expect(isSafeHttpsHref(badHref)).toBe(false);
+    }
+
+    // open_file bypasses (double encoding, backslashes, Windows reserved devices, trailing spaces/dots, NUL, UNC)
+    for (const badPath of [
+      "../secret.txt",
+      "%2e%2e/secret.txt",
+      "%2E%2E%2Fsecret.txt",
+      "%252e%252e/secret.txt",
+      "%252E%252E%252Fsecret.txt",
+      "a\\..\\secret.txt",
+      "results\\file.tsv",
+      "/etc/passwd",
+      "C:\\Windows\\win.ini",
+      "\\\\server\\share\\file.txt",
+      "~/secret.txt",
+      "CON",
+      "con.txt",
+      "sub/PRN.log",
+      "sub/AUX",
+      "sub/NUL.tsv",
+      "sub/COM1.txt",
+      "sub/com9",
+      "sub/LPT1.csv",
+      "sub/lpt9.out",
+      "sub/CON .txt",
+      "a/.. /secret",
+      "a/ ../secret",
+      "a/.../secret",
+      "results/a\0b.tsv",
+      "results/%00.tsv",
+      "results/%2500.tsv",
+      "results/a\nb.tsv",
+    ]) {
+      expect(isSafeRelativeFilePath(badPath)).toBe(false);
+    }
+
+    // run_skill flag-embedded path traversal, shell metacharacters, double-encoding & oversized payloads
+    for (const badArgs of [
+      "; whoami",
+      "$(id)",
+      "`id`",
+      "a | b",
+      "a & b",
+      "a > /tmp/x",
+      "a < /tmp/x",
+      "a\nb",
+      "a\0b",
+      "--input=/etc/passwd",
+      "--out=../secret.txt",
+      "--cfg=~/.ssh/id_rsa",
+      "--file=C:/Windows/win.ini",
+      '"../etc/passwd"',
+      "%252e%252e/secret",
+      "x".repeat(401),
+    ]) {
+      expect(isSafeSkillArgs(badArgs)).toBe(false);
+    }
+
+    // toggle_state prototype pollution keys & invalid value types
+    const calls: string[] = [];
+    const host = {
+      onToggleState: (k: string, v?: unknown) => calls.push(`${k}:${String(v)}`),
+      onSendPrompt: (p: string) => calls.push(`prompt:${p}`),
+      onCopyText: (t: string) => { calls.push(`copy:${t}`); },
+      notify: () => {},
+    };
+    for (const badKey of ["__proto__", "constructor", "prototype", "toString", "valueOf", "hasOwnProperty"]) {
+      expect((await executeUiSpecAction({ kind: "toggle_state", key: badKey, value: true }, {}, host)).blocked).toBe(true);
+    }
+    expect((await executeUiSpecAction({ kind: "toggle_state", key: "okKey", value: { polluted: true } as unknown as boolean }, {}, host)).blocked).toBe(true);
+    expect((await executeUiSpecAction({ kind: "toggle_state", key: "okKey", value: Number.NaN }, {}, host)).blocked).toBe(true);
+    expect((await executeUiSpecAction({ kind: "toggle_state", key: "okKey", value: "a".repeat(201) }, {}, host)).blocked).toBe(true);
+    expect((await executeUiSpecAction({ kind: "send_prompt", prompt: "hello\0world" }, {}, host)).blocked).toBe(true);
+    expect((await executeUiSpecAction({ kind: "copy_text", text: "copy\0bad" }, {}, host)).blocked).toBe(true);
+    expect(calls.length).toBe(0);
+  });
+
+  test("Adversarial: uiViewsStore blocks empty expectedHash and prevents stale load/save race overwrite", async () => {
+    resetUiOverridesStoreForTests();
+    resetUiViewsStoreForTests();
+
+    let resolveFirst!: (val: UiViewsListResult) => void;
+    let resolveSecond!: (val: UiViewsListResult) => void;
+    let listCall = 0;
+    const staleList: UiViewsListResult = {
+      views: [], templates: [], status: "default", history: [], safeMode: false, projectTrusted: false, projectCwd: "/old",
+    };
+    const freshList: UiViewsListResult = {
+      views: [{ spec: VALID_SPEC, scope: "global", builtin: false }],
+      templates: [VALID_SPEC], status: "ok", history: [], safeMode: false, projectTrusted: true, projectCwd: "/new",
+    };
+    const raceClient = {
+      events: { subscribe: () => () => {} },
+      uiViews: {
+        list: () => new Promise<UiViewsListResult>((resolve) => {
+          listCall += 1;
+          if (listCall === 1) resolveFirst = resolve;
+          else resolveSecond = resolve;
+        }),
+        applyImport: async () => freshList,
+      },
+    } as unknown as DroneClient;
+
+    // Empty expectedHash must be rejected fail-closed
+    const blockedImport = await uiViewsStore.applyImport(raceClient, {
+      scope: "global",
+      bundle: "{}",
+      expectedHash: "   ",
+    });
+    expect(blockedImport).toBeNull();
+    expect(uiViewsStore.error()).toContain("expectedHash");
+
+    // Concurrent load race: older response resolves AFTER newer response and must be ignored
+    const p1 = uiViewsStore.load(raceClient, "/old");
+    const p2 = uiViewsStore.load(raceClient, "/new");
+    resolveSecond(freshList);
+    await p2;
+    expect(uiViewsStore.projectCwd()).toBe("/new");
+    expect(uiViewsStore.views().length).toBe(1);
+
+    resolveFirst(staleList);
+    await p1;
+    // Fresh state must remain intact (not overwritten by stale response)
+    expect(uiViewsStore.projectCwd()).toBe("/new");
+    expect(uiViewsStore.views().length).toBe(1);
+    expect(uiViewsStore.loading()).toBe(false);
+  });
 });

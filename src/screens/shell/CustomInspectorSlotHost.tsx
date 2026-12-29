@@ -29,7 +29,7 @@ export function CustomInspectorSlotHost(props: CustomInspectorSlotHostProps) {
   const zh = () => language() === "zh";
 
   effect(() => {
-    if (props.active === false || !props.client) return;
+    if (props.active === false || !props.client || uiOverridesStore.safeMode()) return;
     const client = props.client;
     const cwd = props.projectCwd;
     let cancelled = false;
@@ -93,7 +93,7 @@ export function CustomInspectorSlotHost(props: CustomInspectorSlotHostProps) {
                     </Text>
                   </View>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xxs, flexShrink: 0 }}>
-                    <MetaTag>{rec().scope === "project" ? (zh() ? "项目" : "Project") : (zh() ? "全局" : "Global")}</MetaTag>
+                    <MetaTag style={{ alignSelf: "center" }}>{rec().scope === "project" ? (zh() ? "项目" : "Project") : (zh() ? "全局" : "Global")}</MetaTag>
                     <If when={Boolean(props.onOpenInDock)}>
                       <V2Button
                         testID={`inspector-custom-dock-${rec().spec.id}`} variant="ghost" size="xs" iconOnly

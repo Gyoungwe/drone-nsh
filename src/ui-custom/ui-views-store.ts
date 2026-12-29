@@ -109,7 +109,7 @@ export const uiViewsStore = {
   viewsForMount(mount: UiSpecMountSlot): readonly UiViewRecord[] {
     if (effectiveSafeMode()) return [];
     const hidden = hiddenViewIds();
-    return views().filter((rec) => !hidden.has(rec.spec.id) && rec.spec.mounts.includes(mount));
+    return views().filter((rec) => !hidden.has(rec.spec.id) && Array.isArray(rec.spec.mounts) && rec.spec.mounts.includes(mount));
   },
 
   findViewById(id: string, includeTemplates = true): UiViewRecord | null {
@@ -157,7 +157,14 @@ export const uiViewsStore = {
   save: (client: DroneClient, params: UiViewSaveParams) => runMutation(client, (api) => api.save(params)),
   remove: (client: DroneClient, params: UiViewDeleteParams) => runMutation(client, (api) => api.delete(params)),
   rollback: (client: DroneClient, params: UiViewRollbackParams) => runMutation(client, (api) => api.rollback(params)),
-  applyImport: (client: DroneClient, params: UiViewApplyImportParams) => runMutation(client, (api) => api.applyImport(params)),
+  applyImport: (client: DroneClient, params: UiViewApplyImportParams) => {
+    const expectedHash = typeof params.expectedHash === "string" ? params.expectedHash.trim() : "";
+    if (!expectedHash) {
+      error.set("Missing expectedHash from audited import preview");
+      return Promise.resolve(null);
+    }
+    return runMutation(client, (api) => api.applyImport({ ...params, expectedHash }));
+  },
 
   async exportBundle(client: DroneClient, id: string, cwd?: string): Promise<UiViewExportResult | null> {
     const api = getUiViewsApi(client);

@@ -19,7 +19,7 @@ export function openCustomViewInDock(
   viewId: string,
 ): "focused-secondary" | "focused-main" | "opened-right" | null {
   const clean = viewId.trim();
-  if (!SAFE_VIEW_ID_RE.test(clean) || uiOverridesStore.safeMode()) return null;
+  if (!SAFE_VIEW_ID_RE.test(clean) || uiOverridesStore.safeMode() || uiViewsStore.safeMode()) return null;
   const panelKey = panelKeyFor("custom-view", clean);
   const owner = registry.ownerOf(panelKey);
   if (owner && owner !== "main") {
@@ -56,7 +56,7 @@ export function CustomViewDockPanel(props: CustomViewDockPanelProps) {
   const zh = () => language() === "zh";
 
   effect(() => {
-    if (props.active === false) return;
+    if (props.active === false || uiOverridesStore.safeMode()) return;
     const client = props.client;
     const cwd = props.projectCwd;
     const vid = props.viewId;
@@ -119,12 +119,12 @@ export function CustomViewDockPanel(props: CustomViewDockPanelProps) {
             >
               <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: SPACE.md, paddingBottom: SPACE.md, borderBottomWidth: 1, borderBottomColor: palette().border }}>
                 <View style={{ flex: 1, minWidth: 0, gap: SPACE.xs }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, minWidth: 0 }}>
                     <UiIcon name="dna" size={16} color={palette().primary} strokeWidth={1.7} />
-                    <Text style={{ fontFamily: "Georgia", fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: "600", color: palette().ink }}>
+                    <Text style={{ flexShrink: 1, minWidth: 0, fontFamily: "Georgia", fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
                       {rec.spec.title}
                     </Text>
-                    <MetaTag>
+                    <MetaTag style={{ alignSelf: "center" }}>
                       {rec.builtin ? (zh() ? "内置模板" : "Template") : rec.scope === "project" ? (zh() ? "项目" : "Project") : (zh() ? "全局" : "Global")}
                     </MetaTag>
                   </View>

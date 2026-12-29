@@ -19,6 +19,8 @@ export interface V2ButtonProps {
   iconOnly?: boolean;
   /** Optional leading 13px thin-stroke Lucide icon (clarifies ghost actions vs static labels). */
   icon?: UiIconName;
+  /** Optional subtle resting fill for `ghost` buttons so wrapped buttons keep clear left-edge alignment. */
+  subtleFill?: boolean;
   height?: number;
   maxWidth?: number;
   /** Explicit hit-area expansion; overrides default desktop hitSlop and touchSlop. */
@@ -144,7 +146,7 @@ export function V2Button(props: V2ButtonProps) {
       case "ghost":
         return {
           ...base,
-          backgroundColor: props.selected ? accentSoft() : "transparent",
+          backgroundColor: props.selected ? accentSoft() : props.subtleFill ? p.surfaceSubtle : "transparent",
           ...(props.selected ? { borderWidth: 1, borderColor: p.primary } : {}),
         };
       case "destructive":

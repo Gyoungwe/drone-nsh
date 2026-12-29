@@ -28,7 +28,7 @@ export function HomeCustomPanelsSection(props: HomeCustomPanelsSectionProps) {
   const zh = () => language() === "zh";
 
   effect(() => {
-    if (props.active === false || !props.client) return;
+    if (props.active === false || !props.client || uiOverridesStore.safeMode()) return;
     const client = props.client;
     const cwd = props.projectCwd;
     let cancelled = false;

@@ -197,7 +197,7 @@ export function ActionChip(props: ActionChipProps) {
 
 export interface MetaTagProps {
   framed?: boolean;
-  tone?: "default" | "accent" | "primary" | "warn" | "info" | "destructive";
+  tone?: "default" | "accent" | "ok" | "primary" | "warn" | "info" | "destructive";
   truncate?: boolean;
   onPress?: () => void;
   testID?: string;
@@ -213,7 +213,7 @@ export function MetaTag(props: MetaTagProps) {
   const borderColor = () => {
     const p = palette();
     if (tone() === "primary") return p.primary;
-    if (tone() === "accent") return p.stream.mid;
+    if (tone() === "accent" || tone() === "ok") return p.ok;
     if (tone() === "warn") return p.warn;
     if (tone() === "info") return p.info;
     if (tone() === "destructive") return p.destructive;
@@ -222,7 +222,7 @@ export function MetaTag(props: MetaTagProps) {
   const textColor = () => {
     const p = palette();
     if (tone() === "primary") return p.primary;
-    if (tone() === "accent") return p.ok;
+    if (tone() === "accent" || tone() === "ok") return p.ok;
     if (tone() === "warn") return p.warn;
     if (tone() === "info") return p.info;
     if (tone() === "destructive") return p.destructive;
@@ -232,6 +232,7 @@ export function MetaTag(props: MetaTagProps) {
     const p = palette();
     if (tone() === "default") return "transparent";
     if (tone() === "primary") return accentSoft();
+    if (tone() === "accent" || tone() === "ok") return p.okSurface;
     if (tone() === "info") return p.infoSurface;
     if (tone() === "destructive") return p.destructiveSurface;
     if (tone() === "warn") return p.warnSurface;

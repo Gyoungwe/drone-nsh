@@ -33,30 +33,54 @@ export interface CustomPanelsSectionProps {
  * - `.drone-view.json` scrubbed export & two-stage audit preview + `expectedHash` import
  * - 20-version rollback history
  */
+const MAX_IMPORT_BUNDLE_CHARS = 128 * 1024;
+
 export function CustomPanelsSection(props: CustomPanelsSectionProps) {
   const zh = () => language() === "zh";
   const bundleText = signal("");
   const importPreview = signal<UiViewImportPreviewResult | null>(props.initialImportPreview ?? null);
+  const previewedPayload = signal<string | null>(null);
+  const previewError = signal<string | null>(null);
+  const previewing = signal(false);
+  const exporting = signal(false);
   const exportedBundle = signal<UiViewExportResult | null>(null);
   const historyOpen = signal(false);
 
   let mounted = true;
+  let previewSeq = 0;
+  let exportSeq = 0;
   effect(() => {
     mounted = true;
     const client = props.client;
     const cwd = props.activeProjectCwd;
     let cancelled = false;
     const unsub = uiViewsStore.subscribe(client, () => props.activeProjectCwd);
-    cleanup(() => { cancelled = true; mounted = false; unsub(); });
+    cleanup(() => { cancelled = true; mounted = false; previewSeq += 1; exportSeq += 1; unsub(); });
     queueMicrotask(() => { if (!cancelled) void uiViewsStore.load(client, cwd); });
   });
 
   const isSafeMode = () => uiOverridesStore.safeMode() || uiViewsStore.safeMode();
-  const isBusy = () => uiViewsStore.saving();
+  const isBusy = () => uiViewsStore.saving() || previewing() || exporting();
   const enabledViews = () => uiViewsStore.views();
   const templates = () => uiViewsStore.templates();
   const history = () => uiViewsStore.history();
   const enabledIds = () => new Set(enabledViews().map((v) => v.spec.id));
+  const activeError = () => previewError() ?? uiViewsStore.error();
+
+  const clearPreviewState = () => {
+    previewSeq += 1;
+    previewing.set(false);
+    importPreview.set(null);
+    previewedPayload.set(null);
+  };
+
+  const handleChangeBundleText = (next: string) => {
+    bundleText.set(next);
+    previewError.set(null);
+    if (importPreview() !== null || previewedPayload() !== null || previewing()) {
+      clearPreviewState();
+    }
+  };
 
   const handleEnableTemplate = (tpl: UiSpecV1) => {
     if (isBusy() || isSafeMode()) return;
@@ -103,34 +127,84 @@ export function CustomPanelsSection(props: CustomPanelsSectionProps) {
 
   const handleExport = (viewId: string) => {
     if (isBusy()) return;
-    void uiViewsStore.exportBundle(props.client, viewId, props.activeProjectCwd).then((res) => {
-      if (res && mounted) {
-        exportedBundle.set(res);
-        droneToast.push({ title: zh() ? "已生成脱敏 .drone-view.json" : "Exported scrubbed .drone-view.json", tone: "success" });
-      }
-    });
+    const seq = ++exportSeq;
+    exporting.set(true);
+    void uiViewsStore.exportBundle(props.client, viewId, props.activeProjectCwd)
+      .then((res) => {
+        if (res && mounted && seq === exportSeq) {
+          exportedBundle.set(res);
+          droneToast.push({ title: zh() ? "已生成脱敏 .drone-view.json" : "Exported scrubbed .drone-view.json", tone: "success" });
+        }
+      })
+      .finally(() => {
+        if (mounted && seq === exportSeq) exporting.set(false);
+      });
   };
 
   const handlePreviewImport = () => {
     const raw = bundleText().trim();
     if (!raw || isBusy()) return;
-    void uiViewsStore.previewImport(props.client, raw).then((res) => {
-      if (res && mounted) importPreview.set(res);
-    });
+    previewError.set(null);
+    if (raw.length > MAX_IMPORT_BUNDLE_CHARS) {
+      clearPreviewState();
+      previewError.set(zh() ? "导入内容超过 128 KB 安全上限，已拦截。" : "Import payload exceeds 128 KB safety limit.");
+      return;
+    }
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("Expected JSON object");
+      }
+    } catch {
+      clearPreviewState();
+      previewError.set(zh() ? "导入内容不是合法的 .drone-view.json 对象，请检查 JSON 格式。" : "Invalid .drone-view.json object syntax.");
+      return;
+    }
+    const seq = ++previewSeq;
+    previewing.set(true);
+    importPreview.set(null);
+    previewedPayload.set(null);
+    void uiViewsStore.previewImport(props.client, raw)
+      .then((res) => {
+        if (!mounted || seq !== previewSeq || bundleText().trim() !== raw) return;
+        if (res && typeof res.previewHash === "string" && res.previewHash.trim()) {
+          importPreview.set(res);
+          previewedPayload.set(raw);
+        } else if (res) {
+          previewError.set(zh() ? "预览结果缺少安全校验摘要，已阻止导入。" : "Preview response missing security hash.");
+        }
+      })
+      .finally(() => {
+        if (mounted && seq === previewSeq) previewing.set(false);
+      });
   };
 
   const handleApplyImport = () => {
     const prev = importPreview();
     if (!prev || isBusy() || isSafeMode()) return;
-    const payload = bundleText().trim() || JSON.stringify({ format: "drone-view", bundleVersion: 1, spec: prev.spec });
+    const expectedHash = typeof prev.previewHash === "string" ? prev.previewHash.trim() : "";
+    if (!expectedHash) {
+      previewError.set(zh() ? "缺少有效的审计摘要，请重新执行安全预览。" : "Missing audited preview hash; please preview again.");
+      clearPreviewState();
+      return;
+    }
+    const auditedPayload = previewedPayload();
+    const currentInput = bundleText().trim();
+    if (auditedPayload !== null && currentInput !== auditedPayload) {
+      previewError.set(zh() ? "导入文本在预览后已变动，请重新点击安全预览。" : "Bundle changed after preview; please audit preview again.");
+      clearPreviewState();
+      return;
+    }
+    const payload = auditedPayload ?? (currentInput || JSON.stringify({ format: "drone-view", bundleVersion: 1, spec: prev.spec }));
     void uiViewsStore.applyImport(props.client, {
       scope: "global", cwd: props.activeProjectCwd, bundle: payload,
-      expectedHash: prev.previewHash,
+      expectedHash,
       summary: zh() ? `导入课题组面板：${prev.spec.title}` : `Import lab panel: ${prev.spec.title}`,
     }).then((res) => {
       if (res && mounted) {
-        importPreview.set(null);
+        clearPreviewState();
         bundleText.set("");
+        previewError.set(null);
         uiViewsStore.unhideViewLocally(prev.spec.id);
         droneToast.push({ title: zh() ? `已导入科研面板：${prev.spec.title}` : `Imported panel: ${prev.spec.title}`, tone: "success" });
       }
@@ -153,10 +227,17 @@ export function CustomPanelsSection(props: CustomPanelsSectionProps) {
         : "Pin safe native research cards across Inspector, Dock, Home, and Chat with scrubbed .drone-view.json sharing."}
       trailing={<InlineCount count={enabledViews().length} size="dense" />}
     >
-      <If when={Boolean(uiViewsStore.error())}>
+      <If when={Boolean(activeError())}>
         <InlineBanner
-          testID="custom-panels-error-banner" tone="err" title={uiViewsStore.error()!}
-          actions={<V2Button variant="ghost" size="xs" onPress={() => uiViewsStore.clearError()}>{zh() ? "关闭" : "Dismiss"}</V2Button>}
+          testID="custom-panels-error-banner" tone="err" title={activeError()!}
+          actions={
+            <V2Button
+              variant="ghost" size="xs"
+              onPress={() => { previewError.set(null); uiViewsStore.clearError(); }}
+            >
+              {zh() ? "关闭" : "Dismiss"}
+            </V2Button>
+          }
         />
       </If>
 
@@ -172,10 +253,10 @@ export function CustomPanelsSection(props: CustomPanelsSectionProps) {
 
       <View style={settingsDividerStyle()}>
         <CustomPanelImportPreview
-          bundleText={bundleText()} onChangeBundleText={(v) => bundleText.set(v)}
+          bundleText={bundleText()} onChangeBundleText={handleChangeBundleText}
           preview={importPreview()} exported={exportedBundle()} disabled={isBusy() || isSafeMode()}
           onPreview={handlePreviewImport} onApplyImport={handleApplyImport}
-          onCancelPreview={() => importPreview.set(null)} onDismissExport={() => exportedBundle.set(null)}
+          onCancelPreview={clearPreviewState} onDismissExport={() => exportedBundle.set(null)}
         />
       </View>
 

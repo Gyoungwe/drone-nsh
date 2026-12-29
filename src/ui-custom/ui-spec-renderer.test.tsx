@@ -28,7 +28,11 @@ describe("Item #712 W2B: L2 declarative panels renderer, 15 primitives, 4 slots 
     expect(app.shows("id:uispec-catalog-all-15-bad_link")).toBe(false);
     await app.waitFor("id:uispec-catalog-all-15-btn_toggle");
 
-    // Interactive Tabs switching renders tab2 EmptyState
+    // Interactive Tabs switching renders tab2 EmptyState and survives repeated switches without exhausting node budget
+    await app.waitFor("id:uispec-catalog-all-15-tab1_body");
+    await app.press("空态");
+    await app.waitFor("id:uispec-catalog-all-15-tab2_empty");
+    await app.press("概览");
     await app.waitFor("id:uispec-catalog-all-15-tab1_body");
     await app.press("空态");
     await app.waitFor("id:uispec-catalog-all-15-tab2_empty");
@@ -110,6 +114,26 @@ describe("Item #712 W2B: L2 declarative panels renderer, 15 primitives, 4 slots 
     // Confirming import installs the previewed view with expectedHash
     await app.press("id:custom-panels-apply-import-btn");
     await app.waitFor("id:custom-panel-row-literature-audit");
+  });
+
+  test("Settings TOCTOU defense: editing import input immediately clears stale preview & malformed JSON shows error cleanly", async () => {
+    const app = await open(L2_HARNESS, {
+      width: 1120,
+      height: 1200,
+      platform: "macos",
+      host: { params: { mode: "settings", theme: "warm-alabaster" } },
+    });
+    await app.waitFor("id:custom-panels-import-preview-card");
+    await app.waitFor("id:custom-panels-preview-hash");
+
+    // Mutating bundle input MUST immediately invalidate stale preview & hash (prevents TOCTOU)
+    await app.type("id:custom-panels-import-input", "{bad-json");
+    expect(app.shows("id:custom-panels-import-preview-card")).toBe(false);
+
+    // Submitting malformed JSON must surface error banner cleanly without crashing
+    await app.press("id:custom-panels-preview-import-btn");
+    await app.waitFor("id:custom-panels-error-banner");
+    expect(app.shows("id:custom-panels-import-preview-card")).toBe(false);
   });
 
   test("Malformed cyclic spec triggers UiSpecErrorBoundary fallback while main shell stays intact", async () => {

@@ -1,17 +1,53 @@
 import { Clipboard, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import type { UiSpecMountSlot, UiViewExportResult, UiViewImportPreviewResult } from "../../client";
+import type { UiSpecActionKind, UiSpecMountSlot, UiViewExportResult, UiViewImportPreviewResult } from "../../client";
 import { language } from "../../i18n";
 import { fieldStyle, InlineBanner, inputFocusStyle, MetaTag, UiIcon, V2Button } from "../../primitives";
 import { droneToast } from "../../primitives/ToastHost";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
-import { UiSpecRenderer } from "../../ui-custom";
+import { UiSpecRenderer, type UiSpecActionHost } from "../../ui-custom";
 
 export function mountLabel(slot: UiSpecMountSlot, zh: boolean): string {
   if (slot === "inspector") return zh ? "右边栏" : "Inspector";
   if (slot === "dock") return zh ? "独立面板" : "Dock";
   if (slot === "home") return zh ? "首页" : "Home";
   return zh ? "对话内联" : "Inline";
+}
+
+const ROUTE_LABELS_ZH: Readonly<Record<string, string>> = {
+  home: "首页",
+  projects: "项目",
+  knowledge: "知识库",
+  literature: "文献库",
+  slides: "幻灯片",
+  squadron: "智能体蜂群",
+  resources: "资源库",
+  settings: "设置",
+};
+
+const ROUTE_LABELS_EN: Readonly<Record<string, string>> = {
+  home: "Home",
+  projects: "Projects",
+  knowledge: "Knowledge",
+  literature: "Literature",
+  slides: "Slides",
+  squadron: "Squadron",
+  resources: "Resources",
+  settings: "Settings",
+};
+
+function formatAuditActionSummary(kind: UiSpecActionKind, targetSummary: string, zh: boolean): string {
+  const clean = targetSummary.trim();
+  if (kind === "send_prompt") return zh ? `发送分析指令：${clean}` : `Send analysis prompt: ${clean}`;
+  if (kind === "open_route") {
+    const label = zh ? (ROUTE_LABELS_ZH[clean] ?? clean) : (ROUTE_LABELS_EN[clean] ?? clean);
+    return zh ? `打开应用页面：${label}` : `Open page: ${label}`;
+  }
+  if (kind === "open_file") return zh ? `打开工作区文件：${clean}` : `Open workspace file: ${clean}`;
+  if (kind === "run_skill") return zh ? `运行科研技能：${clean}` : `Run research skill: ${clean}`;
+  if (kind === "copy_text") return zh ? `复制文本内容：${clean}` : `Copy text: ${clean}`;
+  if (kind === "toggle_state") return zh ? `切换面板状态：${clean}` : `Toggle panel state: ${clean}`;
+  return clean;
 }
 
 export interface CustomPanelImportPreviewProps {
@@ -40,6 +76,21 @@ export function CustomPanelImportPreview(props: CustomPanelImportPreviewProps) {
     void Clipboard.writeText(json).then(() => {
       droneToast.push({ title: zh() ? "已复制脱敏 .drone-view.json" : "Copied scrubbed .drone-view.json", tone: "success" });
     });
+  };
+
+  const blockPreviewSideEffect = () => {
+    droneToast.push({
+      title: zh() ? "只读预览模式不执行外部动作，请先点击「信任并导入」" : "Read-only preview blocks actions until trusted & imported",
+      tone: "info",
+    });
+  };
+  const sandboxActionHost: UiSpecActionHost = {
+    onSendPrompt: blockPreviewSideEffect,
+    onOpenRoute: blockPreviewSideEffect,
+    onOpenFile: blockPreviewSideEffect,
+    onRunSkill: blockPreviewSideEffect,
+    onCopyText: blockPreviewSideEffect,
+    onOpenExternalUrl: blockPreviewSideEffect,
   };
 
   return (
@@ -114,9 +165,7 @@ export function CustomPanelImportPreview(props: CustomPanelImportPreviewProps) {
               testID="custom-panels-import-preview-card"
               style={{
                 borderRadius: RADIUS.panel,
-                borderWidth: 1,
-                borderColor: palette().borderStrong,
-                backgroundColor: palette().canvas,
+                backgroundColor: palette().surfaceSubtle,
                 paddingHorizontal: SPACE.lg,
                 paddingVertical: SPACE.md,
                 gap: SPACE.mdOptical,
@@ -125,20 +174,26 @@ export function CustomPanelImportPreview(props: CustomPanelImportPreviewProps) {
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm, flexWrap: "wrap" }}>
                 <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: SPACE.smOptical }}>
                   <UiIcon name="alert-triangle" size={14} color={palette().warn} strokeWidth={1.8} />
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
+                  <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
                     {zh() ? `导入风险审计预览：${prev.spec.title}` : `Import Audit Preview: ${prev.spec.title}`}
                   </Text>
                 </View>
-                <MetaTag testID="custom-panels-preview-hash" framed={true}>
+                <MetaTag testID="custom-panels-preview-hash" framed={true} style={{ alignSelf: "center", backgroundColor: palette().canvas }}>
                   {`SHA ${prev.previewHash.slice(0, 12)}`}
                 </MetaTag>
               </View>
 
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.smOptical }}>
-                <MetaTag>{zh() ? `原语 ${risk.primitiveTypes.length} 种` : `${risk.primitiveTypes.length} primitives`}</MetaTag>
-                <MetaTag>{zh() ? `节点 ${risk.elementCount}` : `${risk.elementCount} nodes`}</MetaTag>
-                <MetaTag>{zh() ? `深度 ${risk.maxDepth}/8` : `Depth ${risk.maxDepth}/8`}</MetaTag>
-                <MetaTag>{risk.mounts.map((m) => mountLabel(m, zh())).join(" / ")}</MetaTag>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
+                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                  {zh()
+                    ? `组件 ${risk.primitiveTypes.length} 种 · 模块 ${risk.elementCount} 项 · 层级 ${risk.maxDepth}/8`
+                    : `${risk.primitiveTypes.length} components · ${risk.elementCount} blocks · Depth ${risk.maxDepth}/8`}
+                </Text>
+                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
+                  {zh()
+                    ? `挂载槽位：${risk.mounts.map((m) => mountLabel(m, true)).join(" / ")}`
+                    : `Mounts: ${risk.mounts.map((m) => mountLabel(m, false)).join(" / ")}`}
+                </Text>
               </View>
 
               <If when={risk.actions.length > 0}>
@@ -148,11 +203,15 @@ export function CustomPanelImportPreview(props: CustomPanelImportPreviewProps) {
                   </Text>
                   <Each of={risk.actions} key={(a) => a.id}>
                     {(act) => (
-                      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm, paddingVertical: SPACE.xxs, borderTopWidth: 1, borderTopColor: palette().border }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm, paddingVertical: SPACE.xs, borderTopWidth: 1, borderTopColor: palette().border }}>
                         <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
-                          {`${act().kind}: ${act().targetSummary}`}
+                          {formatAuditActionSummary(act().kind, act().targetSummary, zh())}
                         </Text>
-                        <MetaTag tone={act().risk === "medium" ? "warn" : "default"}>
+                        <MetaTag
+                          framed={true}
+                          tone={act().risk === "medium" ? "warn" : "default"}
+                          style={act().risk === "medium" ? { alignSelf: "center" } : { alignSelf: "center", backgroundColor: palette().canvas }}
+                        >
                           {act().risk === "medium" ? (zh() ? "中风险" : "Medium") : (zh() ? "低风险" : "Low")}
                         </MetaTag>
                       </View>
@@ -180,7 +239,16 @@ export function CustomPanelImportPreview(props: CustomPanelImportPreviewProps) {
                   </V2Button>
                 </View>
               </View>
-              <UiSpecRenderer testID="custom-panels-import-sandbox-preview" spec={prev.spec} compact={true} ignoreSafeMode={true} />
+              <View style={{ borderTopWidth: 1, borderTopColor: palette().border, paddingTop: SPACE.mdOptical }}>
+                <UiSpecRenderer
+                  testID="custom-panels-import-sandbox-preview"
+                  spec={prev.spec}
+                  compact={true}
+                  embedded={true}
+                  ignoreSafeMode={true}
+                  actionHost={sandboxActionHost}
+                />
+              </View>
             </View>
           );
         }}

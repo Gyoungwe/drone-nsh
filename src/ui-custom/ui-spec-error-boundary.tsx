@@ -13,13 +13,36 @@ export interface UiSpecFallbackCardProps {
   readonly testID?: string;
 }
 
+function localizeFallbackReason(raw: string, zh: boolean): string {
+  if (!raw) return zh ? "面板结构校验未通过" : "Panel specification failed validation";
+  if (!zh) return raw;
+  let m = raw.match(/^Circular reference detected at "(.+)"$/);
+  if (m) return `面板结构存在循环引用（节点 ${m[1]}）`;
+  m = raw.match(/^Nesting depth exceeded maximum (\d+)$/);
+  if (m) return `面板嵌套层级超过安全上限（最多 ${m[1]} 层）`;
+  m = raw.match(/^Rendered node budget exceeded maximum (\d+)$/);
+  if (m) return `面板渲染模块数量超出安全上限（最多 ${m[1]} 项）`;
+  m = raw.match(/^Element count (\d+) exceeds safe limit \(1\.\.(\d+)\)$/);
+  if (m) return `面板模块数量（${m[1]}）超出安全范围（1 至 ${m[2]} 项）`;
+  m = raw.match(/^Missing root element "(.+)"$/);
+  if (m) return `缺少根级面板节点（${m[1]}）`;
+  m = raw.match(/^Missing referenced element "(.+)"$/);
+  if (m) return `引用了不存在的面板节点（${m[1]}）`;
+  m = raw.match(/^Unsupported or non-whitelisted primitive "(.+)"$/);
+  if (m) return `包含未在安全白名单内的组件类型（${m[1]}）`;
+  if (raw === "Blocked forbidden prototype key or circular object") return "检测到不安全的键名或循环引用，已拦截";
+  if (raw === "Unsupported schemaVersion or missing view id") return "面板协议版本不受支持或缺少唯一标识";
+  if (raw === "Missing root element identifier" || raw === "Missing elements map") return "面板定义缺少根级节点或模块映射";
+  if (raw.startsWith("Invalid spec payload")) return "面板定义格式无效";
+  return raw;
+}
+
 /** Calm Quiet Monochrome fallback card isolating malformed/throwing L2 specs from the main shell. */
 export function UiSpecFallbackCard(props: UiSpecFallbackCardProps) {
   const zh = () => language() === "zh";
   const safeReason = () => {
-    const raw = (props.errorMessage || "").trim();
-    if (!raw) return zh() ? "面板结构校验未通过" : "Panel specification failed validation";
-    return raw.length > 180 ? `${raw.slice(0, 177)}...` : raw;
+    const localized = localizeFallbackReason((props.errorMessage || "").trim(), zh());
+    return localized.length > 180 ? `${localized.slice(0, 177)}...` : localized;
   };
 
   return (
