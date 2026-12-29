@@ -10,11 +10,13 @@ import type {
   SessionSummary,
 } from "../../client";
 import { language } from "../../i18n";
-import { CardFrame, EmptyState, ScrollArea, UiIcon, V2Button } from "../../primitives";
+import { CardFrame, EditorialModal, EmptyState, ScrollArea, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import { sanitizeContextualOptions } from "../conversation/ContextualApprovalCard";
 import { InlineAskCard } from "../conversation/InlineAskCard";
 import { sessionTitle } from "../conversation/layout";
 import { PermissionApprovalCard } from "../conversation/PermissionApprovalCard";
+import { formatReviewError, isBlockingReviewRequest, isStaleApprovalError } from "../conversation/review-errors";
 import { MobileChatComposer } from "./MobileChatComposer";
 import { MobileChatMessageRow } from "./MobileChatMessageRow";
 
@@ -48,6 +50,7 @@ export function MobileChatView(props: MobileChatViewProps) {
   const draft = signal("");
   const sending = signal(false);
   const actionBusy = signal(false);
+  const actionError = signal<string | null>(null);
   const expandedProcessIds = signal<Record<string, boolean>>({});
   let loadSeq = 0;
 
@@ -58,6 +61,7 @@ export function MobileChatView(props: MobileChatViewProps) {
     pendingPermissions.set([]);
     pendingAsks.set([]);
     loadError.set(null);
+    actionError.set(null);
     if (!sid) {
       messages.set([]);
       streaming.set(false);
@@ -186,23 +190,35 @@ export function MobileChatView(props: MobileChatViewProps) {
     try { await props.client.sessions.abort(sid); } catch {} finally { streaming.set(false); }
   };
 
-  const handlePermissionDecision = async (requestId: string, decision: ApproveActionInput) => {
+  const runReviewAction = async (run: () => Promise<void>, evict: () => void) => {
     if (actionBusy()) return;
+    const sid = props.activeSessionId;
     actionBusy.set(true);
+    actionError.set(null);
     try {
-      await props.client.ops.approveAction(requestId, decision);
-      pendingPermissions.update((prev) => prev.filter((p) => p.requestId !== requestId));
-    } catch {} finally { actionBusy.set(false); }
+      await run();
+      if (props.activeSessionId === sid) evict();
+    } catch (err) {
+      if (props.activeSessionId !== sid) return;
+      if (isStaleApprovalError(err)) evict();
+      else actionError.set(formatReviewError(err, isZh()));
+    } finally { actionBusy.set(false); }
   };
 
-  const handleSubmitAsk = async (requestId: string, answers: Record<string, string | string[]>) => {
-    if (actionBusy()) return;
-    actionBusy.set(true);
-    try {
-      await props.client.sessions.respondAsk(requestId, answers);
-      pendingAsks.update((prev) => prev.filter((a) => a.requestId !== requestId));
-    } catch {} finally { actionBusy.set(false); }
-  };
+  const handlePermissionDecision = (requestId: string, decision: ApproveActionInput) =>
+    runReviewAction(
+      () => props.client.ops.approveAction(requestId, decision),
+      () => pendingPermissions.update((prev) => prev.filter((p) => p.requestId !== requestId)),
+    );
+
+  const handleSubmitAsk = (requestId: string, answers: Record<string, string | string[]>) =>
+    runReviewAction(
+      () => props.client.sessions.respondAsk(requestId, answers),
+      () => pendingAsks.update((prev) => prev.filter((a) => a.requestId !== requestId)),
+    );
+
+  const blockingPermissions = () => pendingPermissions().filter((p) => isBlockingReviewRequest(p)).slice(0, 1);
+  const inlinePermissions = () => pendingPermissions().filter((p) => !isBlockingReviewRequest(p));
 
   const headerTitle = () =>
     props.activeSession ? sessionTitle(props.activeSession.title) : isZh() ? "新对话" : "New Chat";
@@ -308,7 +324,13 @@ export function MobileChatView(props: MobileChatViewProps) {
           )}
         </Each>
 
-        <Each of={pendingPermissions()} key={(p) => p.requestId}>
+        <If when={Boolean(actionError()) && blockingPermissions().length === 0}>
+          <Text testID="mobile-review-error" role="alert" style={{ color: palette().destructive, fontSize: TYPOGRAPHY.fontSize.xs }}>
+            {actionError() ?? ""}
+          </Text>
+        </If>
+
+        <Each of={inlinePermissions()} key={(p) => p.requestId}>
           {(p) => (
             <CardFrame testID={`mobile-perm-card-${p().requestId}`}>
               <PermissionApprovalCard
@@ -316,6 +338,8 @@ export function MobileChatView(props: MobileChatViewProps) {
                 client={props.client}
                 projectCwd={props.activeSession?.cwd}
                 busy={actionBusy()}
+                inline={true}
+                shortcutsEnabled={false}
                 onDecision={(id, decision) => void handlePermissionDecision(id, decision)}
               />
             </CardFrame>
@@ -328,12 +352,33 @@ export function MobileChatView(props: MobileChatViewProps) {
               <InlineAskCard
                 request={a()}
                 busy={actionBusy()}
+                inline={true}
                 onSubmit={(id, answers) => void handleSubmitAsk(id, answers)}
               />
             </CardFrame>
           )}
         </Each>
       </ScrollArea>
+
+      <Each of={blockingPermissions()} key={(p) => p.requestId}>
+        {(entry) => {
+          const item = entry();
+          const hasEscape = sanitizeContextualOptions(item).some((o) => o.effect === "deny" || o.shortcut?.toLowerCase() === "esc");
+          const modalTitle = item.scenario === "bash_irreversible"
+            ? (isZh() ? "高风险不可逆操作确认" : "Irreversible command confirmation")
+            : item.scenario === "protected_write"
+              ? (isZh() ? "受保护路径写入确认" : "Protected write confirmation")
+              : (isZh() ? "高风险操作审批" : "High-risk approval");
+          return (
+            <EditorialModal open={true} testID="mobile-review-dialog" backdropTestID="mobile-review-backdrop" title={modalTitle} tone="danger" size="sm" autoFocus={false} closeOnBackdropClick={false} closeOnEscape={!hasEscape && !actionBusy()} animation="none">
+              <If when={Boolean(actionError())}>
+                <Text testID="mobile-review-error" role="alert" style={{ color: palette().destructive, fontSize: TYPOGRAPHY.fontSize.xs }}>{actionError() ?? ""}</Text>
+              </If>
+              <PermissionApprovalCard request={item} client={props.client} projectCwd={props.activeSession?.cwd} busy={actionBusy()} inline={false} shortcutsEnabled={true} onDecision={(id, decision) => void handlePermissionDecision(id, decision)} />
+            </EditorialModal>
+          );
+        }}
+      </Each>
 
       <MobileChatComposer
         isZh={isZh()}

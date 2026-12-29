@@ -1,11 +1,16 @@
-import { effect, signal, Text, View } from "nsh";
+import { cleanup, effect, type JSX, linkedSignal, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { ApproveActionInput, ContextualApprovalOption, DroneClient, PermissionRequest } from "../../client";
 import { language } from "../../i18n";
 import { Checkbox, fieldStyle, inputFocusStyle, MetaTag, PressableRow, Segmented, UiIcon, V2Button } from "../../primitives";
 import { accentSoft, EDITORIAL_MONO_FONT, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import {
-  ApprovalOptionList, bindApprovalOptionKeymap, fallbackCredentialStoredOptions, redactCredentialError,
+  ApprovalOptionList,
+  bindApprovalOptionKeymap,
+  collectAllowedMcpConsumers,
+  fallbackCredentialStoredOptions,
+  filterAllowedExtraConsumerIds,
+  redactCredentialError,
 } from "./approval-option-list";
 
 export interface CredentialGrantInlineCardProps {
@@ -13,36 +18,57 @@ export interface CredentialGrantInlineCardProps {
   readonly client: DroneClient;
   readonly projectCwd?: string;
   readonly busy?: boolean;
+  readonly shortcutsEnabled?: boolean;
+  readonly headerTrailing?: JSX.Element;
   readonly onDecision: (requestId: string, decision: ApproveActionInput) => void;
 }
 
 export function CredentialGrantInlineCard(props: CredentialGrantInlineCardProps) {
   const isZh = () => language() === "zh";
   const ctx = () => props.request.credentialContext!;
+  const targetConsumers = () => (Array.isArray(ctx().targetConsumers) ? ctx().targetConsumers : []);
+  const allowedDomains = () => (Array.isArray(ctx().allowedDomains) ? ctx().allowedDomains : []);
+  const envKeys = () => (Array.isArray(ctx().envKeys) ? ctx().envKeys : []);
   const storedOptions = () => (props.request.options?.length ? props.request.options : fallbackCredentialStoredOptions(ctx(), isZh()));
-  const mcpConsumers = () => ctx().targetConsumers.filter((c) => c.kind === "mcp_server");
+  const mcpConsumers = () => collectAllowedMcpConsumers(ctx());
 
-  const pickedId = signal<string | null>(null);
+  const pickedId = linkedSignal<string | null>(() => { void props.request.requestId; return null; });
   const selectedId = () => {
     const opts = storedOptions();
     const cur = pickedId();
     return cur && opts.some((o) => o.id === cur) ? cur : (opts.find((o) => o.recommended)?.id ?? opts[0]?.id ?? "grant_global");
   };
-  const includeMcp = signal(false);
-  const feedback = signal("");
-  const secretDraft = signal("");
-  const setupScope = signal<"global" | "project">("global");
+  const includeMcp = linkedSignal(() => { void props.request.requestId; return false; });
+  const feedback = linkedSignal(() => { void props.request.requestId; return ""; });
+  const secretDraft = linkedSignal(() => { void props.request.requestId; return ""; });
+  const setupScope = linkedSignal<"global" | "project">(() => { void props.request.requestId; return "global"; });
   const connecting = signal(false);
-  const connectError = signal<string | null>(null);
+  const connectError = linkedSignal<string | null>(() => { void props.request.requestId; return null; });
+  const connectedScope = linkedSignal<"global" | "project" | null>(() => { void props.request.requestId; return null; });
+  const composing = linkedSignal(() => { void props.request.requestId; return false; });
+  let disposed = false;
+
+  cleanup(() => {
+    disposed = true;
+    secretDraft.set("");
+    connectError.set(null);
+  });
 
   const selectedOpt = () => storedOptions().find((o) => o.id === selectedId()) ?? storedOptions()[0];
   const denyOpt = () => storedOptions().find((o) => o.effect === "deny");
   const isBusy = () => Boolean(props.busy || connecting());
 
+  const resolveScopeOptionId = (scope: "global" | "project"): string => {
+    const targetEffect = scope === "global" ? "grant_credential_global" : "grant_credential_project";
+    return props.request.options?.find((o) => o.effect === targetEffect)?.id ?? (scope === "global" ? "grant_global" : "grant_project");
+  };
+
   const submitStored = (opt: ContextualApprovalOption | undefined) => {
     if (!opt || isBusy()) return;
     const isDeny = opt.effect === "deny";
-    const extraIds = !isDeny && (opt.effect === "grant_credential_with_mcp" || includeMcp()) ? mcpConsumers().map((c) => c.id) : [];
+    const extraIds = !isDeny && (opt.effect === "grant_credential_with_mcp" || includeMcp())
+      ? filterAllowedExtraConsumerIds(ctx())
+      : [];
     const fb = feedback().trim();
     props.onDecision(props.request.requestId, {
       optionId: opt.id,
@@ -52,8 +78,20 @@ export function CredentialGrantInlineCard(props: CredentialGrantInlineCardProps)
   };
 
   const submitConnectAndGrant = async () => {
-    const secret = secretDraft().trim();
-    if (!secret || isBusy()) return;
+    if (isBusy()) return;
+    const reqId = props.request.requestId;
+    const alreadyConnected = connectedScope();
+    if (alreadyConnected) {
+      const extraIds = includeMcp() ? filterAllowedExtraConsumerIds(ctx()) : [];
+      props.onDecision(reqId, {
+        optionId: resolveScopeOptionId(alreadyConnected),
+        ...(extraIds.length > 0 ? { extraConsumerIds: extraIds } : {}),
+      });
+      return;
+    }
+    const rawSecret = secretDraft();
+    const secret = rawSecret.trim();
+    if (!secret) return;
     const accountsApi = props.client.plugins?.accounts;
     if (!accountsApi) {
       connectError.set(isZh() ? "当前后台暂不支持内联保存凭据，请前往设置配置。" : "Inline credential setup is unavailable on this host.");
@@ -61,30 +99,37 @@ export function CredentialGrantInlineCard(props: CredentialGrantInlineCardProps)
     }
     connecting.set(true);
     connectError.set(null);
-    const primary = ctx().targetConsumers.find((c) => c.kind === "plugin") ?? ctx().targetConsumers[0];
+    const consumers = targetConsumers();
+    const primary = consumers.find((c) => c.kind === "plugin") ?? consumers[0];
     const scope = setupScope();
     try {
       await accountsApi.connect({
         provider: ctx().provider, method: "api_key", secret, scope,
         projectCwd: scope === "project" ? props.projectCwd : undefined,
         consumerKind: primary?.kind ?? "plugin", consumerId: primary?.id,
-        domains: [...ctx().allowedDomains], envKeys: [...ctx().envKeys],
+        domains: [...allowedDomains()], envKeys: [...envKeys()],
       });
       secretDraft.set("");
-      const extraIds = includeMcp() ? mcpConsumers().map((c) => c.id) : [];
-      props.onDecision(props.request.requestId, {
-        optionId: scope === "global" ? "grant_global" : "grant_project",
+      if (disposed || props.request.requestId !== reqId) return;
+      connectedScope.set(scope);
+      const extraIds = includeMcp() ? filterAllowedExtraConsumerIds(ctx()) : [];
+      props.onDecision(reqId, {
+        optionId: resolveScopeOptionId(scope),
         ...(extraIds.length > 0 ? { extraConsumerIds: extraIds } : {}),
       });
     } catch (err) {
-      connectError.set(redactCredentialError(err, secret, isZh()));
+      if (disposed || props.request.requestId !== reqId) {
+        secretDraft.set("");
+        return;
+      }
+      connectError.set(redactCredentialError(err, secret, isZh(), rawSecret));
     } finally {
       connecting.set(false);
     }
   };
 
   effect(() => {
-    if (!ctx().hasStoredAccount || isBusy()) return;
+    if (!ctx().hasStoredAccount || isBusy() || props.shortcutsEnabled === false) return;
     return bindApprovalOptionKeymap({
       options: storedOptions(),
       getSelectedId: () => selectedId(),
@@ -93,9 +138,14 @@ export function CredentialGrantInlineCard(props: CredentialGrantInlineCardProps)
     });
   });
 
-  const consumersLabel = () => ctx().targetConsumers.map((c) => c.label).join(isZh() ? "、" : ", ");
+  const consumersLabel = () => targetConsumers().map((c) => c.label).filter(Boolean).join(isZh() ? "、" : ", ");
   const mcpLabels = () => mcpConsumers().map((c) => c.label).join(isZh() ? "、" : ", ");
-  const showExtraMcpToggle = () => mcpConsumers().length > 0 && (!ctx().hasStoredAccount || selectedOpt()?.effect === "grant_credential_global" || selectedOpt()?.effect === "grant_credential_project");
+  const hasExplicitMcpOption = () => storedOptions().some((o) => o.effect === "grant_credential_with_mcp");
+  const showExtraMcpToggle = () =>
+    mcpConsumers().length > 0 &&
+    (!ctx().hasStoredAccount ||
+      (!hasExplicitMcpOption() &&
+        (selectedOpt()?.effect === "grant_credential_global" || selectedOpt()?.effect === "grant_credential_project")));
 
   return (
     <View testID={"credential-grant-card-" + props.request.requestId} style={{ gap: SPACE.md, minWidth: 0 }}>
@@ -107,7 +157,10 @@ export function CredentialGrantInlineCard(props: CredentialGrantInlineCardProps)
           </Text>
           <If when={Boolean(ctx().existingAccountScopeHint)}><MetaTag testID="cred-scope-hint" tone="info">{ctx().existingAccountScopeHint ?? ""}</MetaTag></If>
         </View>
-        <MetaTag testID="cred-zero-secret-badge" framed tone="primary">{isZh() ? "不暴露密文 · 仅域名白名单" : "Zero plaintext · Domain allowlist"}</MetaTag>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flexShrink: 0 }}>
+          <MetaTag testID="cred-zero-secret-badge" framed tone="primary">{isZh() ? "不暴露密文 · 仅域名白名单" : "Zero plaintext · Domain allowlist"}</MetaTag>
+          {props.headerTrailing}
+        </View>
       </View>
 
       <Text testID="cred-intent-summary" style={{ fontSize: TYPOGRAPHY.fontSize.sm, lineHeight: 20, color: palette().ink }}>
@@ -116,8 +169,10 @@ export function CredentialGrantInlineCard(props: CredentialGrantInlineCardProps)
 
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.sm }}>
         <If when={Boolean(consumersLabel())}><Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>{isZh() ? `作用目标：${consumersLabel()}` : `Targets: ${consumersLabel()}`}</Text></If>
-        <If when={ctx().allowedDomains.length > 0}><Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: EDITORIAL_MONO_FONT, color: palette().inkMuted }}>{isZh() ? `域名：${ctx().allowedDomains.join(", ")}` : `Domains: ${ctx().allowedDomains.join(", ")}`}</Text></If>
-        <If when={ctx().envKeys.length > 0}><Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: EDITORIAL_MONO_FONT, color: palette().inkSubtle }}>{isZh() ? `键名：${ctx().envKeys.join(", ")}` : `Keys: ${ctx().envKeys.join(", ")}`}</Text></If>
+        <If when={Boolean(consumersLabel()) && allowedDomains().length > 0}><Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>·</Text></If>
+        <If when={allowedDomains().length > 0}><Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: EDITORIAL_MONO_FONT, color: palette().inkMuted }}>{isZh() ? `域名：${allowedDomains().join(", ")}` : `Domains: ${allowedDomains().join(", ")}`}</Text></If>
+        <If when={(Boolean(consumersLabel()) || allowedDomains().length > 0) && envKeys().length > 0}><Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>·</Text></If>
+        <If when={envKeys().length > 0}><Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: EDITORIAL_MONO_FONT, color: palette().inkSubtle }}>{isZh() ? `键名：${envKeys().join(", ")}` : `Keys: ${envKeys().join(", ")}`}</Text></If>
       </View>
 
       <If when={ctx().hasStoredAccount}>
@@ -134,8 +189,9 @@ export function CredentialGrantInlineCard(props: CredentialGrantInlineCardProps)
             autoCorrect={false}
             focusVisibleStyle={inputFocusStyle()}
             placeholder={isZh() ? `输入 ${ctx().providerDisplayName} 密钥（密文直存本地凭据库，绝不进入对话）` : `Enter ${ctx().providerDisplayName} API key (stored securely, never in chat)`}
+            onCompositionChange={(e) => composing.set(e.composing)}
             onChange={(e) => { secretDraft.set(e.value); connectError.set(null); }}
-            onSubmit={() => void submitConnectAndGrant()}
+            onSubmit={() => { if (!composing()) void submitConnectAndGrant(); }}
             style={fieldStyle({ density: "compact", tone: "surface" })}
           />
           <Segmented
@@ -172,18 +228,19 @@ export function CredentialGrantInlineCard(props: CredentialGrantInlineCardProps)
             value={feedback()}
             placeholder={isZh() ? "拒绝并附带说明（可选）：例如「改用匿名限速检索」…" : "Deny with note (optional)…"}
             focusVisibleStyle={inputFocusStyle()}
+            onCompositionChange={(e) => composing.set(e.composing)}
             onChange={(e) => { feedback.set(e.value); const d = denyOpt(); if (e.value.trim() && d) pickedId.set(d.id); }}
-            onSubmit={() => { const d = denyOpt(); if (d) { pickedId.set(d.id); submitStored(d); } }}
+            onSubmit={() => { if (composing()) return; const d = denyOpt(); if (d) { pickedId.set(d.id); submitStored(d); } }}
             style={{ ...fieldStyle({ density: "compact", tone: "surface" }), flex: 1, minWidth: 0 }}
           />
         </If>
         <If when={!ctx().hasStoredAccount}>
-          <V2Button testID={"cred-stay-anon-" + props.request.requestId} variant="ghost" size="sm" disabled={isBusy()} onPress={() => { secretDraft.set(""); props.onDecision(props.request.requestId, { optionId: "deny" }); }}>
+          <V2Button testID={"cred-stay-anon-" + props.request.requestId} variant="ghost" size="sm" disabled={isBusy()} onPress={() => { secretDraft.set(""); connectError.set(null); props.onDecision(props.request.requestId, { optionId: denyOpt()?.id ?? "deny" }); }}>
             {isZh() ? "保持匿名不授权" : "Stay anonymous"}
           </V2Button>
           <View style={{ flex: 1 }} />
-          <V2Button testID={"cred-save-grant-" + props.request.requestId} variant="primary" size="sm" disabled={isBusy() || !secretDraft().trim()} busy={connecting()} onPress={() => void submitConnectAndGrant()}>
-            {isZh() ? "保存并授权" : "Save & Authorize"}
+          <V2Button testID={"cred-save-grant-" + props.request.requestId} variant="primary" size="sm" disabled={isBusy() || (!secretDraft().trim() && !connectedScope())} busy={connecting()} onPress={() => void submitConnectAndGrant()}>
+            {connectedScope() ? (isZh() ? "重试授权" : "Retry authorize") : (isZh() ? "保存并授权" : "Save & Authorize")}
           </V2Button>
         </If>
         <If when={ctx().hasStoredAccount}>

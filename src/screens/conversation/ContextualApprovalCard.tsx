@@ -1,9 +1,9 @@
-import { Clipboard, effect, Scroll, signal, Text, View, windowSize } from "nsh";
+import { cleanup, Clipboard, effect, type JSX, linkedSignal, Scroll, Text, View, windowSize } from "nsh";
 import { Input } from "nsh/base";
 import type { ApprovalScenario, ApproveActionInput, ContextualApprovalOption, PermissionRequest } from "../../client";
 import { language } from "../../i18n";
-import { fieldStyle, inputFocusStyle, MetaTag, UiIcon, type UiIconName, V2Button } from "../../primitives";
-import { EDITORIAL_MONO_FONT, palette, SPACE, TYPOGRAPHY } from "../../theme";
+import { fieldStyle, inputFocusStyle, MetaTag, PressableRow, UiIcon, type UiIconName, V2Button } from "../../primitives";
+import { EDITORIAL_MONO_FONT, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { buildApprovalDisplay } from "./approval-display";
 import { ApprovalOptionList, bindApprovalOptionKeymap } from "./approval-option-list";
 import { ApprovalCodeReviewBox } from "./ApprovalCodeReviewBox";
@@ -12,6 +12,8 @@ export interface ContextualApprovalCardProps {
   readonly request: PermissionRequest;
   readonly busy?: boolean;
   readonly inline?: boolean;
+  readonly shortcutsEnabled?: boolean;
+  readonly headerTrailing?: JSX.Element;
   readonly onDecision: (requestId: string, decision: ApproveActionInput) => void;
 }
 
@@ -44,15 +46,49 @@ function scenarioIcon(scenario: ApprovalScenario | undefined): UiIconName {
   return "terminal";
 }
 
-export function sanitizeContextualOptions(request: PermissionRequest): readonly ContextualApprovalOption[] {
-  const raw = request.options ?? [];
-  if (request.scenario === "bash_irreversible" || request.scenario === "protected_write") {
-    return raw.filter((o) => o.effect === "allow_once" || o.effect === "deny");
+function denyFeedbackPlaceholder(scenario: ApprovalScenario | undefined, isZh: boolean): string {
+  if (scenario === "bash_irreversible" || scenario === "protected_write") {
+    return isZh
+      ? "拒绝并说明更安全的替代方案（可选）：例如「仅清理临时缓存目录」…"
+      : "Deny and suggest a safer alternative (optional): e.g. \"Clean temp cache only\"…";
   }
-  return raw;
+  if (scenario === "bash_exec" || scenario === "ssh_command" || scenario === "bash_read" || scenario === "path_outside") {
+    return isZh
+      ? "拒绝并附带说明（可选）：例如「改用只读模式或限定范围」…"
+      : "Deny with feedback (optional): e.g. \"Use read-only mode or narrow scope\"…";
+  }
+  return isZh
+    ? "拒绝并附带说明（可选）：例如「改用其他工具或调整参数」…"
+    : "Deny with feedback (optional): e.g. \"Use another tool or adjust parameters\"…";
 }
 
-function defaultOptionId(options: readonly ContextualApprovalOption[]): string {
+export function sanitizeContextualOptions(request: PermissionRequest): readonly ContextualApprovalOption[] {
+  const raw = Array.isArray(request.options) ? request.options : [];
+  const seen = new Set<string>();
+  const clean: ContextualApprovalOption[] = [];
+  for (const o of raw) {
+    if (!o || typeof o.id !== "string" || !o.id.trim() || seen.has(o.id)) continue;
+    if (
+      (request.scenario === "bash_irreversible" || request.scenario === "protected_write") &&
+      o.effect !== "allow_once" &&
+      o.effect !== "deny"
+    ) {
+      continue;
+    }
+    seen.add(o.id);
+    clean.push(o);
+  }
+  return clean;
+}
+
+export function resolveDefaultContextualOptionId(
+  options: readonly ContextualApprovalOption[],
+  isHighRisk: boolean,
+): string {
+  if (isHighRisk) {
+    const deny = options.find((o) => o.effect === "deny");
+    if (deny) return deny.id;
+  }
   return options.find((o) => o.recommended)?.id ?? options[0]?.id ?? "";
 }
 
@@ -64,20 +100,24 @@ export function ContextualApprovalCard(props: ContextualApprovalCardProps) {
   const isLowRisk = () =>
     !isHighRisk() && (props.request.risk === "low" || Boolean(props.request.scenario && LOW_RISK_SCENARIOS.has(props.request.scenario)));
 
-  const pickedId = signal<string | null>(null);
+  const pickedId = linkedSignal<string | null>(() => { void props.request.requestId; return null; });
   const selectedId = () => {
     const opts = options();
     const cur = pickedId();
-    return cur && opts.some((o) => o.id === cur) ? cur : defaultOptionId(opts);
+    return cur && opts.some((o) => o.id === cur) ? cur : resolveDefaultContextualOptionId(opts, isHighRisk());
   };
-  const feedback = signal("");
-  const showPreview = signal(isHighRisk() || Boolean(model().secondaryCommand) || Boolean(model().hasHiddenChars));
-  const codeExpanded = signal(false);
-  const copiedKey = signal<string | undefined>(undefined);
+  const feedback = linkedSignal(() => { void props.request.requestId; return ""; });
+  const composing = linkedSignal(() => { void props.request.requestId; return false; });
+  const showPreview = linkedSignal(() => {
+    void props.request.requestId;
+    return isHighRisk() || Boolean(model().secondaryCommand) || Boolean(model().hasHiddenChars);
+  });
+  const codeExpanded = linkedSignal(() => { void props.request.requestId; return false; });
+  const copiedKey = linkedSignal<string | undefined>(() => { void props.request.requestId; return undefined; });
   let disposed = false;
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
-  effect(() => () => { disposed = true; if (copyTimer !== undefined) clearTimeout(copyTimer); });
+  cleanup(() => { disposed = true; if (copyTimer !== undefined) clearTimeout(copyTimer); });
 
   const copyText = (key: string, text: string) => {
     if (!text) return;
@@ -102,7 +142,7 @@ export function ContextualApprovalCard(props: ContextualApprovalCardProps) {
   };
 
   effect(() => {
-    if (props.busy) return;
+    if (props.busy || props.shortcutsEnabled === false) return;
     return bindApprovalOptionKeymap({
       options: options(),
       getSelectedId: () => selectedId(),
@@ -132,7 +172,10 @@ export function ContextualApprovalCard(props: ContextualApprovalCardProps) {
           <If when={Boolean(model().scopeBadge)}><MetaTag framed tone="default">{model().scopeBadge ?? ""}</MetaTag></If>
           <If when={Boolean(model().hasHiddenChars)}><MetaTag testID="approval-hidden-chars-alert" framed tone="warn">{isZh() ? "含控制/双向字符" : "Hidden chars"}</MetaTag></If>
         </View>
-        <MetaTag testID="contextual-risk-badge" framed tone={badgeTone()}>{riskText()}</MetaTag>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flexShrink: 0 }}>
+          <MetaTag testID="contextual-risk-badge" framed tone={badgeTone()}>{riskText()}</MetaTag>
+          {props.headerTrailing}
+        </View>
       </View>
 
       <Text testID="contextual-intent-summary" style={{ fontSize: TYPOGRAPHY.fontSize.md, lineHeight: 20, fontWeight: "600", color: palette().ink }}>
@@ -153,11 +196,25 @@ export function ContextualApprovalCard(props: ContextualApprovalCardProps) {
             </View>
           </If>
           <If when={Boolean(model().command) && !isHighRisk()}>
-            <View style={{ flexDirection: "row", alignItems: "center" }}>
-              <V2Button testID={"contextual-preview-toggle-" + props.request.requestId} variant="ghost" size="xs" onPress={() => showPreview.set(!showPreview())}>
+            <PressableRow
+              testID={"contextual-preview-toggle-" + props.request.requestId}
+              accessibilityLabel={showPreview() ? (isZh() ? "收起命令详情" : "Hide command details") : (isZh() ? "查看详情" : "Inspect details")}
+              onPress={() => showPreview.set(!showPreview())}
+              radius={RADIUS.tag}
+              style={{
+                alignSelf: "flex-start",
+                flexDirection: "row",
+                alignItems: "center",
+                gap: SPACE.xs,
+                paddingHorizontal: SPACE.xxs,
+                paddingVertical: SPACE.xxs,
+              }}
+            >
+              <UiIcon name={showPreview() ? "chevron-down" : "chevron-right"} size={12} color={palette().inkMuted} />
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().inkMuted }}>
                 {showPreview() ? (isZh() ? "收起命令详情" : "Hide command details") : (isZh() ? `查看详情 · ${model().commandLabel ?? ""}` : `Inspect · ${model().commandLabel ?? ""}`)}
-              </V2Button>
-            </View>
+              </Text>
+            </PressableRow>
           </If>
           <If when={Boolean(model().command) && showPreview()}>
             <ApprovalCodeReviewBox
@@ -198,6 +255,7 @@ export function ContextualApprovalCard(props: ContextualApprovalCardProps) {
         selectedId={selectedId()}
         isZh={isZh()}
         busy={props.busy}
+        highRiskSafeDeny={isHighRisk()}
         onSelect={(id) => pickedId.set(id)}
       />
 
@@ -206,21 +264,30 @@ export function ContextualApprovalCard(props: ContextualApprovalCardProps) {
           <Input
             testID={"contextual-deny-feedback-" + props.request.requestId}
             value={feedback()}
-            placeholder={isZh() ? "拒绝并附带说明（可选）：例如「改用 PubMed 检索」…" : "Deny with feedback (optional): e.g. \"Use PubMed instead\"…"}
+            placeholder={denyFeedbackPlaceholder(props.request.scenario, isZh())}
             focusVisibleStyle={inputFocusStyle()}
+            onCompositionChange={(e) => composing.set(e.composing)}
             onChange={(e) => {
               feedback.set(e.value);
               const deny = denyOption();
               if (e.value.trim() && deny) pickedId.set(deny.id);
             }}
-            onSubmit={() => { const deny = denyOption(); if (deny) { pickedId.set(deny.id); submitOption(deny); } }}
+            onSubmit={() => {
+              if (composing()) return;
+              const deny = denyOption();
+              if (deny) { pickedId.set(deny.id); submitOption(deny); }
+            }}
             style={{ ...fieldStyle({ density: "compact", tone: "surface" }), flex: 1, minWidth: 0 }}
           />
         </If>
         <If when={!props.request.allowDenyFeedback || !denyOption()}><View style={{ flex: 1 }} /></If>
         <V2Button
           testID={"contextual-confirm-" + props.request.requestId}
-          variant={selectedOption()?.effect === "deny" ? "destructive" : "primary"}
+          variant={
+            isHighRisk()
+              ? (selectedOption()?.effect === "deny" ? "primary" : "destructive")
+              : (selectedOption()?.effect === "deny" ? "destructive" : "primary")
+          }
           size="sm"
           disabled={props.busy || !selectedOption()}
           busy={props.busy}
@@ -228,7 +295,9 @@ export function ContextualApprovalCard(props: ContextualApprovalCardProps) {
         >
           {selectedOption()?.effect === "deny"
             ? (isZh() ? (feedback().trim() ? "拒绝并说明" : "确认拒绝") : (feedback().trim() ? "Deny with note" : "Confirm deny"))
-            : (isZh() ? "确认" : "Confirm")}
+            : isHighRisk()
+              ? (isZh() ? "确认执行高危操作" : "Confirm dangerous action")
+              : (isZh() ? "确认" : "Confirm")}
         </V2Button>
       </View>
     </View>

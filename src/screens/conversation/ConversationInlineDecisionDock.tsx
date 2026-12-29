@@ -3,6 +3,7 @@ import type { AskRequest, DroneClient, PermissionRequest } from "../../client";
 import { language } from "../../i18n";
 import { MetaTag, V2Button } from "../../primitives";
 import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import { sanitizeContextualOptions } from "./ContextualApprovalCard";
 import { createAnswerDraft, InlineAskCard } from "./InlineAskCard";
 import { PermissionApprovalCard } from "./PermissionApprovalCard";
 import {
@@ -18,12 +19,17 @@ export interface ConversationInlineDecisionDockProps {
   readonly reviews: ReturnType<typeof createReviews>;
   readonly client: DroneClient;
   readonly projectCwd?: string;
+  readonly active?: boolean;
+  readonly focused?: boolean;
 }
 
 function hasContextualEscapeHandler(item: ReviewItem): boolean {
   if ("questions" in item) return false;
-  if (item.scenario === "credential_grant" && item.credentialContext?.hasStoredAccount) return true;
-  return Boolean(item.options && item.options.length > 0);
+  if (item.scenario === "credential_grant" && item.credentialContext) {
+    return Boolean(item.credentialContext.hasStoredAccount);
+  }
+  const opts = sanitizeContextualOptions(item);
+  return opts.some((o) => o.effect === "deny" || o.shortcut?.toLowerCase() === "esc");
 }
 
 /**
@@ -64,16 +70,18 @@ export function ConversationInlineDecisionDock(props: ConversationInlineDecision
     if (!reviews.busy()) reviews.later.set(true);
   };
 
+  const shortcutsActive = () => props.active !== false && props.focused !== false;
+
   effect(() => {
     const head = inlineItems()[0];
-    if (!head || reviews.busy() || hasContextualEscapeHandler(head)) return;
+    if (!head || reviews.busy() || !shortcutsActive() || hasContextualEscapeHandler(head)) return;
     return keymap.bind({ escape: defer }, { when: "notEditing" });
   });
 
   const position = () => {
     const len = reviews.pending().length;
-    if (len === 0) return "";
     const total = reviews.processed() + len;
+    if (len === 0 || total <= 1) return "";
     const cur = Math.min(reviews.processed() + 1, total);
     return isZh() ? `第 ${cur}/${total} 条` : `${cur} of ${total}`;
   };
@@ -86,13 +94,20 @@ export function ConversationInlineDecisionDock(props: ConversationInlineDecision
             const item = entry();
             const ask = "questions" in item;
             const draft = ask ? getOrCreateDraft(item.requestId) : undefined;
-            const isContextual = !ask && (item.scenario === "credential_grant" || Boolean(item.options?.length));
-            const headerLabel = () => {
-              if (ask) return isZh() ? "待确认问题" : "Questions to confirm";
-              if (item.scenario === "credential_grant") return isZh() ? "安全凭据授权" : "Credential authorization";
-              if (isContextual) return isZh() ? "操作决策" : "Action decision";
-              return isZh() ? "操作审批" : "Action approval";
-            };
+            const isContextual = !ask && ((item.scenario === "credential_grant" && Boolean(item.credentialContext)) || sanitizeContextualOptions(item).length > 0);
+            const headerLabel = () => (ask ? (isZh() ? "待确认问题" : "Questions to confirm") : (isZh() ? "操作审批" : "Action approval"));
+            const inlineHeaderTrailing = (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flexShrink: 0 }}>
+                <If when={Boolean(position())}>
+                  <MetaTag testID="review-position" framed tone="default">
+                    {position()}
+                  </MetaTag>
+                </If>
+                <V2Button testID="review-later" variant="ghost" size="xs" disabled={reviews.busy()} onPress={defer}>
+                  {isZh() ? "稍后" : "Later"}
+                </V2Button>
+              </View>
+            );
             return (
               <View
                 testID="review-dialog"
@@ -107,33 +122,23 @@ export function ConversationInlineDecisionDock(props: ConversationInlineDecision
                   minWidth: 0,
                 }}
               >
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flexShrink: 1, minWidth: 0 }}>
-                    <Text
-                      style={{
-                        fontSize: isContextual ? TYPOGRAPHY.fontSize.xs : TYPOGRAPHY.fontSize.sm,
-                        fontWeight: isContextual ? "500" : "600",
-                        color: isContextual ? palette().inkMuted : palette().ink,
-                      }}
-                    >
-                      {headerLabel()}
-                    </Text>
-                    <If when={Boolean(position())}>
-                      <MetaTag testID="review-position" framed tone="default">
-                        {position()}
-                      </MetaTag>
-                    </If>
+                <If when={!isContextual}>
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flexShrink: 1, minWidth: 0 }}>
+                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
+                        {headerLabel()}
+                      </Text>
+                      <If when={Boolean(position())}>
+                        <MetaTag testID="review-position" framed tone="default">
+                          {position()}
+                        </MetaTag>
+                      </If>
+                    </View>
+                    <V2Button testID="review-later" variant="ghost" size="xs" disabled={reviews.busy()} onPress={defer}>
+                      {isZh() ? "稍后" : "Later"}
+                    </V2Button>
                   </View>
-                  <V2Button
-                    testID="review-later"
-                    variant="ghost"
-                    size="xs"
-                    disabled={reviews.busy()}
-                    onPress={defer}
-                  >
-                    {isZh() ? "稍后" : "Later"}
-                  </V2Button>
-                </View>
+                </If>
 
                 <If when={Boolean(reviews.errorMessage())}>
                   <Text testID="review-error" role="alert" style={{ color: palette().destructive, fontSize: TYPOGRAPHY.fontSize.xs }}>
@@ -158,6 +163,8 @@ export function ConversationInlineDecisionDock(props: ConversationInlineDecision
                     projectCwd={props.projectCwd}
                     busy={reviews.busy()}
                     inline={true}
+                    shortcutsEnabled={shortcutsActive()}
+                    headerTrailing={isContextual ? inlineHeaderTrailing : undefined}
                     onDecision={(id, decision) =>
                       reviews.submit(item, () => props.client.ops.approveAction(id, decision), {
                         client: props.client,

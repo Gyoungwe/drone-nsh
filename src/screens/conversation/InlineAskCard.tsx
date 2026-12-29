@@ -1,4 +1,4 @@
-import { Scroll, signal, Text, View, windowSize } from "nsh";
+import { linkedSignal, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Input } from "nsh/base";
 import type { AskQuestionItem, AskQuestionOption, AskRequest } from "../../client";
 import { language } from "../../i18n";
@@ -32,31 +32,57 @@ export interface NormalizedAskOption {
   readonly recommended: boolean;
 }
 
-/** Normalize both legacy `string` and structured `{ label, description?, recommended? }` ask options. */
+/** Normalize both legacy `string` and structured `{ label, description?, recommended? }` ask options safely. */
 export function normalizeAskOption(
-  option: AskQuestionOption,
+  option: AskQuestionOption | null | undefined,
   recommendedValue?: string,
   hasExplicitRecommended = false,
 ): NormalizedAskOption {
+  const safeRecVal = typeof recommendedValue === "string" ? recommendedValue.trim().toLowerCase() : "";
   if (typeof option === "string") {
-    const rec = Boolean(!hasExplicitRecommended && recommendedValue && option.toLowerCase() === recommendedValue.toLowerCase());
-    return { label: option, recommended: rec };
+    const label = option.trim();
+    const rec = Boolean(!hasExplicitRecommended && safeRecVal && label.toLowerCase() === safeRecVal);
+    return { label, recommended: rec };
   }
+  if (!option || typeof option !== "object") {
+    return { label: "", recommended: false };
+  }
+  const rawLabel = (option as { readonly label?: unknown }).label;
+  const label = typeof rawLabel === "string" ? rawLabel.trim() : "";
+  const rawDesc = (option as { readonly description?: unknown }).description;
+  const description = typeof rawDesc === "string" ? rawDesc.trim() || undefined : undefined;
+  const rawRec = (option as { readonly recommended?: unknown }).recommended;
   const rec =
-    typeof option.recommended === "boolean"
-      ? option.recommended
-      : Boolean(!hasExplicitRecommended && recommendedValue && option.label.toLowerCase() === recommendedValue.toLowerCase());
+    typeof rawRec === "boolean"
+      ? rawRec
+      : Boolean(!hasExplicitRecommended && safeRecVal && label.toLowerCase() === safeRecVal);
   return {
-    label: option.label,
-    description: option.description?.trim() || undefined,
+    label,
+    ...(description ? { description } : {}),
     recommended: rec,
   };
 }
 
-function normalizedOptionsFor(q: AskQuestionItem): readonly NormalizedAskOption[] {
-  const hasExplicit = q.options.some((o) => typeof o !== "string" && Boolean(o.recommended));
-  const recVal = q.recommendation?.value?.trim();
-  return q.options.map((o) => normalizeAskOption(o, recVal, hasExplicit));
+export function normalizedOptionsFor(q: AskQuestionItem): readonly NormalizedAskOption[] {
+  const rawList = Array.isArray(q.options) ? q.options : [];
+  const hasExplicit = rawList.some((o) => Boolean(o && typeof o === "object" && (o as { recommended?: unknown }).recommended === true));
+  const recVal = typeof q.recommendation?.value === "string" ? q.recommendation.value.trim() : undefined;
+  const byLabel = new Map<string, NormalizedAskOption>();
+  for (const raw of rawList) {
+    const norm = normalizeAskOption(raw, recVal, hasExplicit);
+    if (!norm.label) continue;
+    const prev = byLabel.get(norm.label);
+    if (!prev) {
+      byLabel.set(norm.label, norm);
+    } else {
+      byLabel.set(norm.label, {
+        label: prev.label,
+        description: prev.description ?? norm.description,
+        recommended: prev.recommended || norm.recommended,
+      });
+    }
+  }
+  return [...byLabel.values()];
 }
 
 /**
@@ -97,12 +123,18 @@ export function createAnswerDraft() {
 
 export function InlineAskCard(props: InlineAskCardProps) {
   const isZh = () => language() === "zh";
-  const { selections, freeNotes, page } = props.draft ?? createAnswerDraft();
+  const localSelections = linkedSignal<Record<string, string[]>>(() => { void props.request.requestId; return {}; });
+  const localFreeNotes = linkedSignal<Record<string, string>>(() => { void props.request.requestId; return {}; });
+  const localPage = linkedSignal(() => { void props.request.requestId; return 0; });
+  const selections = props.draft ? props.draft.selections : localSelections;
+  const freeNotes = props.draft ? props.draft.freeNotes : localFreeNotes;
+  const page = props.draft ? props.draft.page : localPage;
+  const questions = () => (Array.isArray(props.request.questions) ? props.request.questions : []);
   const perPage = () =>
-    windowSize().height < 700 || props.request.questions.some((item) => item.options.length > 4)
+    windowSize().height < 700 || questions().some((item) => normalizedOptionsFor(item).length > 4)
       ? 1
       : 2;
-  const pages = () => Math.max(1, Math.ceil(props.request.questions.length / perPage()));
+  const pages = () => Math.max(1, Math.ceil(questions().length / perPage()));
   const start = () => Math.min(page(), pages() - 1) * perPage();
 
   const toggleOption = (q: AskQuestionItem, label: string) => {
@@ -132,10 +164,10 @@ export function InlineAskCard(props: InlineAskCardProps) {
   };
 
   const selectedCount = (): number =>
-    props.request.questions.reduce((sum, q) => sum + (selections()[q.id]?.length ?? 0), 0);
+    questions().reduce((sum, q) => sum + (selections()[q.id]?.length ?? 0), 0);
 
   const hasAnyAnswer = (): boolean =>
-    props.request.questions.some((q) => {
+    questions().some((q) => {
       const picked = selections()[q.id];
       const note = q.allowCustomText === false ? "" : (freeNotes()[q.id]?.trim() ?? "");
       return (picked !== undefined && picked.length > 0) || Boolean(note);
@@ -143,11 +175,11 @@ export function InlineAskCard(props: InlineAskCardProps) {
 
   const buildPayload = (): Record<string, string | string[]> => {
     const result: Record<string, string | string[]> = {};
-    for (const q of props.request.questions) {
+    for (const q of questions()) {
       const picked = selections()[q.id] ?? [];
       const note = q.allowCustomText === false ? "" : (freeNotes()[q.id]?.trim() ?? "");
       if (q.multiSelect) {
-        result[q.id] = note ? [...picked, note] : picked;
+        result[q.id] = note && !picked.includes(note) ? [...picked, note] : picked;
       } else {
         const primary = picked[0] ?? "";
         result[q.id] = primary && note ? `${primary} (${note})` : primary || note || "";
@@ -179,15 +211,26 @@ export function InlineAskCard(props: InlineAskCardProps) {
       : Math.max(260, Math.min(480, h - 230));
   };
 
+  const singleQ = () => (questions().length === 1 ? questions()[0] : undefined);
+  const showEyebrowRow = () => hasEyebrow() || Boolean(singleQ());
+
   return (
     <View testID={props.testID ?? "ask-card-" + props.request.requestId} style={{ gap: SPACE.md }}>
       <Scroll style={{ maxHeight: scrollMaxHeight() }} contentStyle={{ gap: props.inline ? SPACE.md : SPACE.lg, paddingRight: SPACE.xxs }}>
-        <If when={hasEyebrow()}>
+        <If when={showEyebrowRow()}>
           <View testID="ask-card-eyebrow" style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flexWrap: "wrap" }}>
             <If when={Boolean(props.request.kind)}>
               <MetaTag testID="ask-card-kind" tone={props.request.kind === "authorization" ? "warn" : "info"}>
                 {kindLabel()}
               </MetaTag>
+            </If>
+            <If when={Boolean(singleQ())}>
+              <MetaTag framed>{singleQ()?.multiSelect ? ct("conv.askMulti") : ct("conv.askSingle")}</MetaTag>
+            </If>
+            <If when={Boolean(singleQ()?.multiSelect) && normalizedOptionsFor(singleQ()!).length >= 2}>
+              <V2Button testID={`ask-toggle-all-${singleQ()!.id}`} variant="ghost" size="xs" onPress={() => toggleAll(singleQ()!)}>
+                {isAllSelected(singleQ()!) ? ct("conv.askClearAll") : ct("conv.askSelectAll")}
+              </V2Button>
             </If>
             <If when={Boolean(sourceLabel())}>
               <Text testID="ask-card-source" style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}>
@@ -199,30 +242,30 @@ export function InlineAskCard(props: InlineAskCardProps) {
 
         <If when={shouldShowAskCardTitle(props.request)}>
           <Text testID="ask-card-title" style={{ fontSize: TYPOGRAPHY.fontSize.md, lineHeight: 22, fontWeight: "600", color: palette().ink }}>
-            {props.request.title.trim()}
+            {(typeof props.request.title === "string" ? props.request.title : "").trim()}
           </Text>
         </If>
 
-        <Each of={props.request.questions.slice(start(), start() + perPage())} key={(q) => q.id}>
+        <Each of={questions().slice(start(), start() + perPage())} key={(q) => q.id}>
           {(q) => {
             const opts = () => normalizedOptionsFor(q());
             return (
               <View style={{ gap: SPACE.mdOptical }}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm }}>
-                  <MetaTag>{q().multiSelect ? ct("conv.askMulti") : ct("conv.askSingle")}</MetaTag>
-                  <If when={q().multiSelect && q().options.length >= 2}>
-                    <V2Button testID={`ask-toggle-all-${q().id}`} variant="ghost" size="xs" onPress={() => toggleAll(q())}>
-                      {isAllSelected(q()) ? ct("conv.askClearAll") : ct("conv.askSelectAll")}
-                    </V2Button>
-                  </If>
-                </View>
+                <If when={!singleQ()}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm }}>
+                    <MetaTag framed>{q().multiSelect ? ct("conv.askMulti") : ct("conv.askSingle")}</MetaTag>
+                    <If when={Boolean(q().multiSelect) && opts().length >= 2}>
+                      <V2Button testID={`ask-toggle-all-${q().id}`} variant="ghost" size="xs" onPress={() => toggleAll(q())}>
+                        {isAllSelected(q()) ? ct("conv.askClearAll") : ct("conv.askSelectAll")}
+                      </V2Button>
+                    </If>
+                  </View>
+                </If>
 
                 <View
                   testID={`ask-prompt-${q().id}`}
                   style={{
                     backgroundColor: palette().surfaceSubtle,
-                    borderWidth: 1,
-                    borderColor: palette().border,
                     borderRadius: RADIUS.control,
                     paddingHorizontal: SPACE.md,
                     paddingVertical: SPACE.mdOptical,
@@ -267,7 +310,7 @@ export function InlineAskCard(props: InlineAskCardProps) {
                           </If>
                           <View style={{ flex: 1, minWidth: 0, gap: SPACE.xxs }}>
                             <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, flexWrap: "wrap" }}>
-                              <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, lineHeight: 18, fontWeight: selected() ? "600" : "400", color: palette().ink }}>
+                              <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, lineHeight: 18, fontWeight: selected() ? "600" : "500", color: palette().ink }}>
                                 {opt().label}
                               </Text>
                               <If when={opt().recommended}>
@@ -313,19 +356,19 @@ export function InlineAskCard(props: InlineAskCardProps) {
             {start() / perPage() + 1 + "/" + pages()}
           </Text>
         </If>
-        <If when={start() + perPage() < props.request.questions.length}>
+        <If when={start() + perPage() < questions().length}>
           <V2Button variant="secondary" size="sm" onPress={() => page.set(start() / perPage() + 1)}>
             {isZh() ? "下一页" : "Next"}
           </V2Button>
         </If>
-        <If when={start() + perPage() >= props.request.questions.length}>
+        <If when={start() + perPage() >= questions().length}>
           <V2Button
             variant="primary"
             size="sm"
             testID={"ask-submit-" + props.request.requestId}
             disabled={!hasAnyAnswer() || props.busy}
             busy={props.busy}
-            onPress={() => void props.onSubmit(props.request.requestId, buildPayload())}
+            onPress={() => { if (!props.busy && hasAnyAnswer()) void props.onSubmit(props.request.requestId, buildPayload()); }}
           >
             {submitLabel()}
           </V2Button>

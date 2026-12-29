@@ -1,7 +1,12 @@
 import { describe, expect, open, test } from "nsh/test";
-import type { AskRequest, PermissionRequest } from "../../client";
-import { sanitizeContextualOptions } from "./ContextualApprovalCard";
-import { normalizeAskOption } from "./InlineAskCard";
+import type { AskRequest, PermissionCredentialContext, PermissionRequest } from "../../client";
+import {
+  collectAllowedMcpConsumers,
+  filterAllowedExtraConsumerIds,
+  redactCredentialError,
+} from "./approval-option-list";
+import { resolveDefaultContextualOptionId, sanitizeContextualOptions } from "./ContextualApprovalCard";
+import { normalizeAskOption, normalizedOptionsFor } from "./InlineAskCard";
 import { isBlockingReviewRequest, shouldReconcileAfterDecision } from "./ReviewDialogs";
 
 const HARNESS = "../../../tests/harnesses/screens/conversation/__i700_w3b_decision_cards_harness__.tsx";
@@ -132,8 +137,13 @@ describe("Item #700 Wave 3B: Contextual Approval, Zero-Secret Credential Grant &
     const app = await open(HARNESS, { width: 1200, height: 820, host: { params: { mode: "bash-irreversible" } } });
     await app.waitFor("id:review-backdrop");
     expect(app.shows("id:conversation-inline-decision-dock")).toBe(false);
+    expect(app.shows("id:review-position")).toBe(false);
     expect(app.shows("id:contextual-option-injected_remember")).toBe(false);
     expect(app.shows("id:approval-code-card")).toBe(true);
+    // Safe default (deny) shows calm primary confirm; switching to allow_once flips to explicit dangerous action CTA
+    expect(app.texts().join("\n")).toContain("确认拒绝");
+    await app.keyboard.press("1");
+    expect(app.texts().join("\n")).toContain("确认执行高危操作");
 
     // Esc submits deny cleanly
     await app.keyboard.press("escape");
@@ -142,11 +152,14 @@ describe("Item #700 Wave 3B: Contextual Approval, Zero-Secret Credential Grant &
     expect(payload.decision).toEqual({ optionId: "deny" });
   });
 
-  test("CredentialGrantInlineCard (Case A: stored account): shows metadata & scope hint, supports extraConsumerIds MCP toggle", async () => {
+  test("CredentialGrantInlineCard (Case A: stored account): shows metadata & scope hint, avoids duplicate MCP checkbox, and sends extraConsumerIds on grant_with_mcp", async () => {
     const app = await open(HARNESS, { width: 1200, height: 820, host: { params: { mode: "cred-stored" } } });
     await app.waitFor("id:conversation-inline-decision-dock");
     expect(app.shows("id:review-backdrop")).toBe(false);
+    expect(app.shows("id:review-position")).toBe(false);
     expect(app.shows("id:credential-grant-card-perm-cred-stored")).toBe(true);
+    // Stored options already include grant_credential_with_mcp -> hide redundant bottom MCP checkbox
+    expect(app.shows("id:cred-extra-mcp-toggle-perm-cred-stored")).toBe(false);
 
     const text = app.texts().join("\n");
     expect(text).toContain("OpenAlex API");
@@ -155,14 +168,14 @@ describe("Item #700 Wave 3B: Contextual Approval, Zero-Secret Credential Grant &
     expect(text).toContain("已配置，目前仅授权给其他项目");
     expect(text).toContain("不暴露密文 · 仅域名白名单");
 
-    // Toggle extra MCP consumer grant while grant_global (recommended) is selected
-    await app.press("id:cred-extra-mcp-toggle-perm-cred-stored");
+    // Selecting option 3 (grant_with_mcp) passes validated extraConsumerIds cleanly
+    await app.press("id:cred-option-grant_with_mcp");
     await app.press("id:cred-confirm-perm-cred-stored");
     await app.waitFor("id:w3b-last-event");
 
     const payload = findJsonPayload(app.texts(), "approveAction");
     expect(payload.decision).toEqual({
-      optionId: "grant_global",
+      optionId: "grant_with_mcp",
       extraConsumerIds: ["tooluniverse"],
     });
   });
@@ -256,6 +269,245 @@ describe("Item #700 Wave 3B: Contextual Approval, Zero-Secret Credential Grant &
       kind: "respondAsk",
       requestId: "ask-legacy-01",
       answers: { "q-fmt": "TSV 制表符分隔" },
+    });
+  });
+
+  test("security: redactCredentialError scrubs raw, URL-encoded, Bearer/KV tokens, stack traces & paths; extraConsumerIds whitelist enforces targetConsumers", () => {
+    const secret = "oa_key/with+special=chars&secret99";
+    const encoded = encodeURIComponent(secret);
+    const err = new Error(
+      `HTTP 401 for https://alice:pw@api.openalex.org?key=${encoded} Bearer sk-proj_1234567890abcdef secret=${secret}\n  at connect (/Users/alice/app/auth.ts:42:9)`,
+    );
+    const out = redactCredentialError(err, secret, true, `  ${secret}  `);
+    expect(out).not.toContain(secret);
+    expect(out).not.toContain(encoded);
+    expect(out).not.toContain("alice:pw");
+    expect(out).not.toContain("sk-proj_1234567890abcdef");
+    expect(out).not.toContain("/Users/alice");
+    expect(out).not.toContain("at connect");
+
+    // Error echoing ONLY the secret collapses to safe generic message
+    const secretOnly = redactCredentialError(new Error(secret), secret, true);
+    expect(secretOnly).toBe("凭据保存失败，请检查密钥后重试。");
+    expect(secretOnly).not.toContain(secret);
+
+    // Plain JSON-RPC error object is also redacted
+    const rpcErr = redactCredentialError({ message: `Rejected token ${secret}` }, secret, false);
+    expect(rpcErr).not.toContain(secret);
+    expect(rpcErr).toContain("[redacted]");
+
+    // extraConsumerIds whitelist rejects arbitrary/duplicate/non-MCP consumer IDs
+    const ctx: PermissionCredentialContext = {
+      provider: "openalex",
+      providerDisplayName: "OpenAlex",
+      hasStoredAccount: true,
+      targetConsumers: [
+        { kind: "plugin", id: "builtin:literature", label: "Lit" },
+        { kind: "mcp_server", id: "tooluniverse", label: "ToolUniverse" },
+        { kind: "mcp_server", id: "tooluniverse", label: "Duplicate" },
+        { kind: "mcp_server", id: "  ", label: "Blank" },
+      ],
+      allowedDomains: ["api.openalex.org"],
+      envKeys: ["OPENALEX_API_KEY"],
+    };
+    expect(collectAllowedMcpConsumers(ctx).map((c) => c.id)).toEqual(["tooluniverse"]);
+    expect(
+      filterAllowedExtraConsumerIds(ctx, ["tooluniverse", "injected_evil_mcp", "builtin:literature", "tooluniverse", ""]),
+    ).toEqual(["tooluniverse"]);
+  });
+
+  test("security: isBlockingReviewRequest fail-safes on unknown scenario, missing/unknown risk, and legacy explicit; high-risk default always prefers deny", () => {
+    // Unknown future scenario -> fail-safe blocking
+    expect(
+      isBlockingReviewRequest({
+        requestId: "p-unknown-scen",
+        sessionId: "s1",
+        action: "command",
+        subject: "x",
+        risk: "medium",
+        scenario: "future_destructive_op" as unknown as PermissionRequest["scenario"],
+      }),
+    ).toBe(true);
+
+    // Missing or unknown risk -> fail-safe blocking
+    expect(
+      isBlockingReviewRequest({
+        requestId: "p-no-risk",
+        sessionId: "s1",
+        action: "command",
+        subject: "x",
+        risk: undefined as unknown as PermissionRequest["risk"],
+        scenario: "bash_exec",
+      }),
+    ).toBe(true);
+
+    // Legacy backend (no scenario) with explicit: true -> fail-safe blocking
+    expect(
+      isBlockingReviewRequest({
+        requestId: "p-legacy-exp",
+        sessionId: "s1",
+        action: "command",
+        subject: "rm -rf /tmp/x",
+        risk: "high",
+        explicit: true,
+      }),
+    ).toBe(true);
+
+    // Unclassified high-risk explicit -> fail-safe blocking
+    expect(
+      isBlockingReviewRequest({
+        requestId: "p-other-high",
+        sessionId: "s1",
+        action: "command",
+        subject: "x",
+        risk: "high",
+        explicit: true,
+        scenario: "other",
+      }),
+    ).toBe(true);
+
+    // High-risk default option always selects deny even if allow_once is first and marked recommended
+    const highRiskOpts = [
+      { id: "allow_once", effect: "allow_once" as const, label: "Allow", recommended: true },
+      { id: "deny", effect: "deny" as const, label: "Deny" },
+    ];
+    expect(resolveDefaultContextualOptionId(highRiskOpts, true)).toBe("deny");
+    expect(resolveDefaultContextualOptionId(highRiskOpts, false)).toBe("allow_once");
+
+    // Malformed & duplicate options are stripped
+    const deduped = sanitizeContextualOptions({
+      requestId: "p-dup",
+      sessionId: "s1",
+      action: "command",
+      subject: "x",
+      risk: "high",
+      scenario: "protected_write",
+      options: [
+        { id: "", effect: "allow_once", label: "Empty" },
+        { id: "allow_once", effect: "allow_once", label: "Once" },
+        { id: "allow_once", effect: "allow_once", label: "Once Dup" },
+        { id: "allow_project_rule", effect: "allow_project_rule", label: "Bad" },
+        { id: "deny", effect: "deny", label: "Deny" },
+      ],
+    });
+    expect(deduped.map((o) => o.id)).toEqual(["allow_once", "deny"]);
+  });
+
+  test("security: inactive/unfocused pane and deferred high-risk modal must NOT fire approval shortcuts", async () => {
+    // 1. Inactive ConversationScreen (KeepAliveSlot hidden) must ignore 1 / Enter
+    const inactiveApp = await open(HARNESS, { width: 1200, height: 820, host: { params: { mode: "mcp-read-inactive" } } });
+    await inactiveApp.waitFor("id:contextual-approval-card-perm-mcp-read");
+    await inactiveApp.keyboard.press("1");
+    await inactiveApp.keyboard.press("enter");
+    await new Promise((r) => setTimeout(r, 30));
+    expect(inactiveApp.shows("id:w3b-last-event")).toBe(false);
+
+    // 2. Deferred blocking modal (after clicking Later) must ignore 1 / Enter / Esc
+    const deferredApp = await open(HARNESS, { width: 1200, height: 820, host: { params: { mode: "bash-irreversible" } } });
+    await deferredApp.waitFor("id:review-backdrop");
+    await deferredApp.press("id:review-later");
+    await deferredApp.waitFor("id:review-resume");
+    await deferredApp.keyboard.press("1");
+    await deferredApp.keyboard.press("enter");
+    await deferredApp.keyboard.press("escape");
+    await new Promise((r) => setTimeout(r, 30));
+    expect(deferredApp.shows("id:w3b-last-event")).toBe(false);
+  });
+
+  test("security: CredentialGrantInlineCard clears secret on unmount (Later), guards double-submit, and retries approveAction without re-calling accounts.connect", async () => {
+    const secret = "oa_ephemeral_secret_4242";
+
+    // 1. Unmount via Later clears secret so resuming starts clean
+    const unmountApp = await open(HARNESS, { width: 1200, height: 820, host: { params: { mode: "cred-missing" } } });
+    await unmountApp.waitFor("id:cred-secret-input-perm-cred-missing");
+    await unmountApp.type("id:cred-secret-input-perm-cred-missing", secret);
+    await unmountApp.press("id:review-later");
+    await unmountApp.waitFor("id:review-resume");
+    await unmountApp.press("id:review-resume");
+    await unmountApp.waitFor("id:cred-secret-input-perm-cred-missing");
+    expect(unmountApp.texts().join("\n")).not.toContain(secret);
+
+    // 2. Double-submit in-flight guard: pressing Save + immediate Enter while connect is pending calls accounts.connect strictly once
+    const dblApp = await open(HARNESS, { width: 1200, height: 820, host: { params: { mode: "cred-double-submit" } } });
+    await dblApp.waitFor("id:cred-secret-input-perm-cred-missing");
+    await dblApp.type("id:cred-secret-input-perm-cred-missing", secret);
+    await dblApp.press("id:cred-save-grant-perm-cred-missing");
+    await dblApp.keyboard.press("enter");
+    await dblApp.waitFor("id:w3b-last-event");
+    const dblPayload = findJsonPayload(dblApp.texts(), "approveAction");
+    expect(dblPayload.connectCount).toBe(1);
+    expect(dblPayload.approveCount).toBe(1);
+
+    // 3. Transient approveAction failure after accounts.connect succeeds allows retry without re-calling accounts.connect
+    const retryApp = await open(HARNESS, { width: 1200, height: 820, host: { params: { mode: "cred-approve-retry" } } });
+    await retryApp.waitFor("id:cred-secret-input-perm-cred-missing");
+    await retryApp.type("id:cred-secret-input-perm-cred-missing", secret);
+    await retryApp.press("id:cred-save-grant-perm-cred-missing");
+    await retryApp.waitFor("id:review-error");
+    // Secret was already cleared, button switches to retry authorize
+    expect(retryApp.texts().join("\n")).toContain("重试授权");
+    await retryApp.press("id:cred-save-grant-perm-cred-missing");
+    await retryApp.waitFor("id:w3b-last-event");
+    const retryPayload = findJsonPayload(retryApp.texts(), "approveAction");
+    expect(retryPayload.connectCount).toBe(1);
+    expect(retryPayload.approveCount).toBe(2);
+    expect(retryPayload.decision).toEqual({ optionId: "grant_global" });
+  });
+
+  test("MobileChatView: routes bash_irreversible to blocking modal while keeping mcp_read inline with zero double-render", async () => {
+    const app = await open(HARNESS, { width: 393, height: 852, host: { params: { mode: "mobile-mixed" } } });
+    await app.waitFor("id:mobile-review-backdrop");
+    expect(app.shows("id:mobile-review-dialog")).toBe(true);
+    // bash_irreversible MUST NOT double-render inline
+    expect(app.shows("id:mobile-perm-card-perm-bash-irrev")).toBe(false);
+    // low-risk mcp_read stays in inline stream
+    expect(app.shows("id:mobile-perm-card-perm-mcp-read")).toBe(true);
+
+    // Esc denies the blocking modal and reveals inline stream unobstructed
+    await app.keyboard.press("escape");
+    await app.waitFor("id:w3b-last-event");
+    const payload = findJsonPayload(app.texts(), "approveAction");
+    expect(payload.requestId).toBe("perm-bash-irrev");
+    expect(payload.decision).toEqual({ optionId: "deny" });
+    await app.waitUntil(() => !app.shows("id:mobile-review-backdrop"));
+  });
+
+  test("InlineAskCard: zero-crash on null/{}/blank/duplicate mixed options and submits clean trimmed label", async () => {
+    expect(normalizeAskOption(null)).toEqual({ label: "", recommended: false });
+    expect(normalizeAskOption({} as unknown as string)).toEqual({ label: "", recommended: false });
+    expect(normalizeAskOption({ label: "  OpenAlex  ", description: "  Wide  " }, "openalex", false)).toEqual({
+      label: "OpenAlex",
+      description: "Wide",
+      recommended: true,
+    });
+    const dedup = normalizedOptionsFor({
+      id: "q1",
+      prompt: "Pick",
+      recommendation: { value: "OpenAlex", reason: "Best" },
+      options: [
+        null as unknown as string,
+        {} as unknown as string,
+        "  ",
+        " OpenAlex ",
+        { label: "OpenAlex", description: "Merged desc" },
+        { label: "PubMed" },
+      ],
+    });
+    expect(dedup).toEqual([
+      { label: "OpenAlex", description: "Merged desc", recommended: true },
+      { label: "PubMed", recommended: false },
+    ]);
+
+    const app = await open(HARNESS, { width: 1200, height: 820, host: { params: { mode: "ask-malformed" } } });
+    await app.waitFor("id:ask-card-ask-malformed-01");
+    expect(app.texts().join("\n")).toContain("覆盖开放全文与引用图谱");
+    await app.press("OpenAlex");
+    await app.press("id:ask-submit-ask-malformed-01");
+    await app.waitFor("id:w3b-last-event");
+    expect(findJsonPayload(app.texts(), "respondAsk")).toEqual({
+      kind: "respondAsk",
+      requestId: "ask-malformed-01",
+      answers: { "q-mix": "OpenAlex" },
     });
   });
 });

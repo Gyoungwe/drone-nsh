@@ -4,6 +4,7 @@ import { language } from "../../i18n";
 import { EditorialModal, V2Button } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
 import { isWideApprovalRequest } from "./approval-display";
+import { sanitizeContextualOptions } from "./ContextualApprovalCard";
 import { PermissionApprovalCard } from "./PermissionApprovalCard";
 import {
   formatReviewError,
@@ -271,14 +272,18 @@ export function ReviewDialogs(props: {
   reviews: ReturnType<typeof createReviews>;
   client: DroneClient;
   projectCwd?: string;
+  active?: boolean;
+  focused?: boolean;
 }) {
   const reviews = props.reviews;
   const isZh = () => language() === "zh";
   const defer = () => { if (!reviews.busy()) reviews.later.set(true); };
+  const modalVisible = () => !reviews.later() && props.active !== false;
+  const shortcutsActive = () => modalVisible() && props.focused !== false;
   const position = () => {
     const len = reviews.pending().length;
-    if (len === 0) return "";
     const total = reviews.processed() + len;
+    if (len === 0 || total <= 1) return "";
     const cur = Math.min(reviews.processed() + 1, total);
     return isZh() ? `第 ${cur}/${total} 条` : `${cur} of ${total}`;
   };
@@ -288,7 +293,8 @@ export function ReviewDialogs(props: {
     <Each of={blockingItems()} key={key}>
       {(entry) => {
         const item = entry();
-        const hasContextualOptions = Boolean(item.options && item.options.length > 0);
+        const opts = sanitizeContextualOptions(item);
+        const hasContextualEscape = opts.some((o) => o.effect === "deny" || o.shortcut?.toLowerCase() === "esc");
         const title = () =>
           item.scenario === "bash_irreversible"
             ? (isZh() ? "高风险不可逆操作确认" : "Irreversible command confirmation")
@@ -297,7 +303,7 @@ export function ReviewDialogs(props: {
               : (isZh() ? "高风险操作审批" : "High-risk approval");
         return (
           <EditorialModal
-            open={!reviews.later()}
+            open={modalVisible()}
             testID="review-dialog"
             backdropTestID="review-backdrop"
             title={title()}
@@ -306,7 +312,8 @@ export function ReviewDialogs(props: {
             tone="danger"
             size={isWideApprovalRequest(item) ? "lg" : "md"}
             closeOnBackdropClick={false}
-            closeOnEscape={!hasContextualOptions && !reviews.busy()}
+            closeOnEscape={!hasContextualEscape && !reviews.busy() && modalVisible()}
+            autoFocus={false}
             animation="none"
             onClose={defer}
             headerTrailing={
@@ -326,6 +333,7 @@ export function ReviewDialogs(props: {
               projectCwd={props.projectCwd}
               busy={reviews.busy()}
               inline={false}
+              shortcutsEnabled={shortcutsActive()}
               onDecision={(id, decision) =>
                 reviews.submit(item, () => props.client.ops.approveAction(id, decision), {
                   client: props.client,

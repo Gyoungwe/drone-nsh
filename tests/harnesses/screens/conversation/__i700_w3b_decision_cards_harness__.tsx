@@ -10,6 +10,7 @@ import type {
 import type { AccountsConnectInput } from "../../../../src/client/protocol.generated";
 import { setLanguage } from "../../../../src/i18n";
 import { ConversationScreen } from "../../../../src/screens/conversation";
+import { MobileChatView } from "../../../../src/screens/mobile/MobileChatView";
 import { applyDroneTheme, setDroneThemePreset, type DroneThemePreset } from "../../../../src/theme";
 import { createMockFixtureDriver } from "../../../mocks";
 
@@ -17,11 +18,16 @@ type HarnessMode =
   | "cred-stored"
   | "cred-missing"
   | "cred-error"
+  | "cred-approve-retry"
+  | "cred-double-submit"
   | "mcp-read"
+  | "mcp-read-inactive"
   | "bash-exec"
   | "bash-irreversible"
+  | "mobile-mixed"
   | "ask-rich"
-  | "ask-legacy";
+  | "ask-legacy"
+  | "ask-malformed";
 
 const SESSION_ID = "sess-i700-w3b";
 const PROJECT_CWD = "/research/water-land-insect-genome";
@@ -113,7 +119,7 @@ function buildFixture(mode: HarnessMode): {
     };
   }
 
-  if (mode === "cred-missing" || mode === "cred-error") {
+  if (mode === "cred-missing" || mode === "cred-error" || mode === "cred-approve-retry" || mode === "cred-double-submit") {
     return {
       pendingPermissions: [
         {
@@ -143,7 +149,7 @@ function buildFixture(mode: HarnessMode): {
     };
   }
 
-  if (mode === "mcp-read") {
+  if (mode === "mcp-read" || mode === "mcp-read-inactive") {
     return {
       pendingPermissions: [
         {
@@ -316,6 +322,43 @@ function buildFixture(mode: HarnessMode): {
     };
   }
 
+  if (mode === "mobile-mixed") {
+    return {
+      pendingPermissions: [
+        ...(buildFixture("bash-irreversible").pendingPermissions ?? []),
+        ...(buildFixture("mcp-read").pendingPermissions ?? []),
+      ],
+    };
+  }
+
+  if (mode === "ask-malformed") {
+    return {
+      pendingAsks: [
+        {
+          requestId: "ask-malformed-01",
+          sessionId: SESSION_ID,
+          title: "混合与容错选项测试",
+          questions: [
+            {
+              id: "q-mix",
+              prompt: "请选择目标数据库：",
+              multiSelect: false,
+              recommendation: { value: "OpenAlex", reason: "免费开放且字段全" },
+              options: [
+                null as unknown as string,
+                {} as unknown as string,
+                { label: "   " },
+                " OpenAlex ",
+                { label: "OpenAlex", description: "覆盖开放全文与引用图谱" },
+                { label: "PubMed" },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+  }
+
   return {
     pendingAsks: [
       {
@@ -349,6 +392,8 @@ export default function I700W3bDecisionCardsHarness() {
   const lastEvent = signal("");
   const lastConnect = signal("");
   const sentMessages: string[] = [];
+  let connectCount = 0;
+  let approveCount = 0;
 
   const client: DroneClient = {
     ...base,
@@ -380,7 +425,11 @@ export default function I700W3bDecisionCardsHarness() {
     ops: {
       ...base.ops,
       approveAction: async (requestId: string, decision: ApproveActionInput) => {
-        lastEvent.set(JSON.stringify({ kind: "approveAction", requestId, decision, sentMessages }));
+        approveCount += 1;
+        if (mode === "cred-approve-retry" && approveCount === 1) {
+          throw new Error("Transient approve failure");
+        }
+        lastEvent.set(JSON.stringify({ kind: "approveAction", requestId, decision, sentMessages, connectCount, approveCount }));
       },
     },
     plugins: {
@@ -388,12 +437,17 @@ export default function I700W3bDecisionCardsHarness() {
       accounts: {
         ...(base.plugins?.accounts ?? {}),
         connect: async (input: AccountsConnectInput) => {
+          connectCount += 1;
+          if (mode === "cred-double-submit") {
+            await new Promise((r) => setTimeout(r, 120));
+          }
           if (mode === "cred-error") {
             throw new Error(`Upstream rejected secret ${input.secret ?? ""}`);
           }
           lastConnect.set(
             JSON.stringify({
               kind: "accounts.connect",
+              count: connectCount,
               provider: input.provider,
               method: input.method,
               scope: input.scope,
@@ -420,11 +474,40 @@ export default function I700W3bDecisionCardsHarness() {
     } as DroneClient["plugins"],
   };
 
+  if (mode === "mobile-mixed") {
+    return (
+      <View style={{ flex: 1, width: "100%", height: "100%" }}>
+        <MobileChatView
+          client={client}
+          activeSessionId={SESSION_ID}
+          activeSession={{
+            id: SESSION_ID,
+            title: "移动端高危阻断测试",
+            cwd: PROJECT_CWD,
+            botId: "dragonfly",
+            updatedAt: Date.now(),
+            messageCount: BASE_MESSAGES.length,
+            running: false,
+          }}
+          models={[]}
+          selectedModelId=""
+          onOpenSessions={() => {}}
+          onOpenHostFiles={() => {}}
+          onNewSession={() => {}}
+        />
+        <If when={!params.qa && Boolean(lastEvent())}>
+          <Text testID="w3b-last-event">{lastEvent()}</Text>
+        </If>
+      </View>
+    );
+  }
+
   return (
     <View style={{ flex: 1, width: "100%", height: "100%" }}>
       <ConversationScreen
         sessionId={SESSION_ID}
-        active={true}
+        active={mode !== "mcp-read-inactive"}
+        focused={mode !== "mcp-read-inactive"}
         client={client}
         workspacePath={PROJECT_CWD}
         selectedBot="dragonfly"

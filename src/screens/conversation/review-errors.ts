@@ -7,21 +7,46 @@ export type Review = AskRequest | PermissionRequest;
 
 export const reviewKey = (item: Review) => ("questions" in item ? "ask:" : "permission:") + item.requestId;
 
-const BLOCKING_APPROVAL_SCENARIOS = new Set<ApprovalScenario>([
+const BLOCKING_APPROVAL_SCENARIOS = new Set<string>([
   "bash_irreversible",
   "protected_write",
   "project_trust",
 ]);
 
+const INLINE_APPROVAL_SCENARIOS = new Set<string>([
+  "credential_grant",
+  "mcp_read",
+  "mcp_write",
+  "bash_read",
+  "bash_exec",
+  "ssh_command",
+  "path_outside",
+  "bot_definition",
+  "resource_proposal",
+  "other",
+]);
+
+const KNOWN_APPROVAL_RISKS = new Set<string>(["low", "medium", "high"]);
+
 /**
- * Only explicit high-risk irreversible commands, protected writes, and project trust
- * prompts keep a blocking confirmation modal; all other approvals, credential grants,
- * and ask cards render non-blockingly in `ConversationInlineDecisionDock`.
+ * Explicit high-risk irreversible commands, protected writes, and project trust
+ * prompts keep a blocking confirmation modal; unknown scenarios, missing/unknown
+ * risk fields, and legacy explicit-confirmation prompts fail safe to blocking.
+ * Known low/medium approvals, credential grants, and ask cards render non-blockingly
+ * in `ConversationInlineDecisionDock`.
  */
 export function isBlockingReviewRequest(item: Review): boolean {
   if ("questions" in item) return false;
-  if (item.scenario) return BLOCKING_APPROVAL_SCENARIOS.has(item.scenario);
-  return item.action === "project_trust";
+  if (item.action === "project_trust") return true;
+  const risk = typeof item.risk === "string" ? item.risk : "";
+  if (!KNOWN_APPROVAL_RISKS.has(risk)) return true;
+  if (item.scenario !== undefined) {
+    if (BLOCKING_APPROVAL_SCENARIOS.has(item.scenario)) return true;
+    if (!INLINE_APPROVAL_SCENARIOS.has(item.scenario)) return true;
+    if (item.scenario === "other" && risk === "high" && item.explicit) return true;
+    return false;
+  }
+  return Boolean(item.explicit);
 }
 
 export function shouldReconcileAfterDecision(request: PermissionRequest, decision: ApproveActionInput): boolean {

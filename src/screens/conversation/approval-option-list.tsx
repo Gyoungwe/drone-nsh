@@ -1,13 +1,51 @@
 import { keymap, Text, View } from "nsh";
-import type { ContextualApprovalOption, PermissionCredentialContext } from "../../client";
+import type { ContextualApprovalOption, PermissionCredentialConsumer, PermissionCredentialContext } from "../../client";
 import { MetaTag, PressableRow } from "../../primitives";
 import { accentSoft, CONTROL_HEIGHT, EDITORIAL_MONO_FONT, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
+import { sanitizeErrorSnippet } from "./approval-mcp";
+
+/** Return validated, deduplicated `mcp_server` consumers strictly from `ctx.targetConsumers`. */
+export function collectAllowedMcpConsumers(
+  ctx: PermissionCredentialContext | undefined,
+): readonly PermissionCredentialConsumer[] {
+  const raw = Array.isArray(ctx?.targetConsumers) ? ctx.targetConsumers : [];
+  const seen = new Set<string>();
+  const out: PermissionCredentialConsumer[] = [];
+  for (const c of raw) {
+    if (!c || c.kind !== "mcp_server" || typeof c.id !== "string") continue;
+    const id = c.id.trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ kind: "mcp_server", id, label: typeof c.label === "string" && c.label.trim() ? c.label.trim() : id });
+  }
+  return out;
+}
+
+/** Whitelist-filter & deduplicate `extraConsumerIds` strictly against `ctx.targetConsumers` MCP servers. */
+export function filterAllowedExtraConsumerIds(
+  ctx: PermissionCredentialContext | undefined,
+  candidateIds?: readonly string[],
+): string[] {
+  const allowed = collectAllowedMcpConsumers(ctx).map((c) => c.id);
+  if (!candidateIds) return allowed;
+  const allowSet = new Set(allowed);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const rawId of candidateIds) {
+    if (typeof rawId !== "string") continue;
+    const id = rawId.trim();
+    if (!id || !allowSet.has(id) || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
 
 export function fallbackCredentialStoredOptions(
   ctx: PermissionCredentialContext,
   isZh: boolean,
 ): readonly ContextualApprovalOption[] {
-  const mcp = ctx.targetConsumers.filter((c) => c.kind === "mcp_server");
+  const mcp = collectAllowedMcpConsumers(ctx);
   const out: ContextualApprovalOption[] = [
     {
       id: "grant_global",
@@ -48,10 +86,32 @@ export function fallbackCredentialStoredOptions(
   return out;
 }
 
-export function redactCredentialError(err: unknown, secret: string, isZh: boolean): string {
-  let msg = err instanceof Error ? err.message : typeof err === "string" ? err : "";
-  if (secret) msg = msg.split(secret).join("[redacted]");
-  msg = msg.replace(/\s+/g, " ").trim().slice(0, 120);
+export function redactCredentialError(err: unknown, secret: string, isZh: boolean, rawSecret?: string): string {
+  let msg =
+    err instanceof Error
+      ? err.message
+      : typeof err === "string"
+        ? err
+        : err && typeof err === "object" && typeof (err as { message?: unknown }).message === "string"
+          ? (err as { message: string }).message
+          : "";
+  const candidates = new Set<string>();
+  for (const s of [secret, rawSecret]) {
+    if (typeof s !== "string" || !s) continue;
+    candidates.add(s);
+    const trimmed = s.trim();
+    if (trimmed) {
+      candidates.add(trimmed);
+      try {
+        const encoded = encodeURIComponent(trimmed);
+        if (encoded && encoded !== trimmed) candidates.add(encoded);
+      } catch {}
+    }
+  }
+  for (const token of candidates) {
+    if (token) msg = msg.split(token).join("[redacted]");
+  }
+  msg = sanitizeErrorSnippet(msg).slice(0, 120).trim();
   if (!msg) return isZh ? "凭据保存失败，请检查密钥后重试。" : "Could not save credential. Check the key and retry.";
   return isZh ? `凭据保存失败：${msg}` : `Credential setup failed: ${msg}`;
 }
@@ -63,6 +123,7 @@ export interface ApprovalOptionListProps {
   readonly selectedId: string;
   readonly isZh: boolean;
   readonly busy?: boolean;
+  readonly highRiskSafeDeny?: boolean;
   readonly onSelect: (optionId: string) => void;
 }
 
@@ -93,10 +154,17 @@ export function bindApprovalOptionKeymap(params: {
       onSubmit(deny);
     };
   }
+  for (const target of options) {
+    if (target.shortcut && /^[1-4]$/.test(target.shortcut) && !(target.shortcut in bindings)) {
+      bindings[target.shortcut] = () => setSelectedId(target.id);
+    }
+  }
   for (let i = 0; i < Math.min(4, options.length); i++) {
     const target = options[i]!;
-    const keyName = target.shortcut && /^[1-4]$/.test(target.shortcut) ? target.shortcut : String(i + 1);
-    if (target.shortcut?.toLowerCase() !== "esc") {
+    if (target.shortcut?.toLowerCase() === "esc") continue;
+    if (target.shortcut && /^[1-4]$/.test(target.shortcut)) continue;
+    const keyName = String(i + 1);
+    if (!(keyName in bindings)) {
       bindings[keyName] = () => setSelectedId(target.id);
     }
   }
@@ -110,9 +178,17 @@ export function ApprovalOptionList(props: ApprovalOptionListProps) {
       <Each of={props.options} key={(o) => o.id}>
         {(o) => {
           const selected = () => props.selectedId === o().id;
-          const isDestructive = () => o().tone === "destructive" || o().effect === "deny";
+          const isDeny = () => o().effect === "deny";
+          const isDestructive = () =>
+            props.highRiskSafeDeny
+              ? !isDeny()
+              : (o().tone === "destructive" || isDeny());
           const edge = () =>
-            isDestructive() ? palette().destructive : o().tone === "warn" ? palette().warn : palette().primary;
+            isDestructive()
+              ? palette().destructive
+              : !props.highRiskSafeDeny && o().tone === "warn"
+                ? palette().warn
+                : palette().primary;
           const bg = () =>
             selected()
               ? (isDestructive() ? palette().destructiveSurface : accentSoft())

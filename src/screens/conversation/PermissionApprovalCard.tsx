@@ -1,11 +1,11 @@
-import { Clipboard, effect, Scroll, signal, Text, View, windowSize } from "nsh";
+import { cleanup, Clipboard, type JSX, linkedSignal, Scroll, Text, View, windowSize } from "nsh";
 import type { ApproveActionInput, DroneClient, PermissionDecision, PermissionRequest } from "../../client";
 import { language } from "../../i18n";
 import { MetaTag, V2Button } from "../../primitives";
 import { EDITORIAL_MONO_FONT, palette, RADIUS, SPACE, TYPOGRAPHY } from "../../theme";
 import { buildApprovalDisplay } from "./approval-display";
 import { ApprovalCodeReviewBox } from "./ApprovalCodeReviewBox";
-import { ContextualApprovalCard } from "./ContextualApprovalCard";
+import { ContextualApprovalCard, sanitizeContextualOptions } from "./ContextualApprovalCard";
 import { CredentialGrantInlineCard } from "./CredentialGrantInlineCard";
 import { ct } from "./strings";
 
@@ -15,6 +15,8 @@ export interface PermissionApprovalCardProps {
   readonly projectCwd?: string;
   readonly busy?: boolean;
   readonly inline?: boolean;
+  readonly shortcutsEnabled?: boolean;
+  readonly headerTrailing?: JSX.Element;
   readonly onDecision: (requestId: string, decision: ApproveActionInput) => void;
 }
 
@@ -32,16 +34,20 @@ export function PermissionApprovalCard(props: PermissionApprovalCardProps) {
         client={props.client}
         projectCwd={props.projectCwd}
         busy={props.busy}
+        shortcutsEnabled={props.shortcutsEnabled}
+        headerTrailing={props.headerTrailing}
         onDecision={props.onDecision}
       />
     );
   }
-  if (props.request.options && props.request.options.length > 0) {
+  if (sanitizeContextualOptions(props.request).length > 0) {
     return (
       <ContextualApprovalCard
         request={props.request}
         busy={props.busy}
         inline={props.inline}
+        shortcutsEnabled={props.shortcutsEnabled}
+        headerTrailing={props.headerTrailing}
         onDecision={props.onDecision}
       />
     );
@@ -49,12 +55,12 @@ export function PermissionApprovalCard(props: PermissionApprovalCardProps) {
 
   const isZh = () => language() === "zh";
   const model = () => buildApprovalDisplay(props.request, isZh());
-  const expanded = signal(false);
-  const copiedKey = signal<string | undefined>(undefined);
+  const expanded = linkedSignal(() => { void props.request.requestId; return false; });
+  const copiedKey = linkedSignal<string | undefined>(() => { void props.request.requestId; return undefined; });
   let disposed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  effect(() => () => {
+  cleanup(() => {
     disposed = true;
     if (timer !== undefined) clearTimeout(timer);
   });
@@ -150,7 +156,7 @@ export function PermissionApprovalCard(props: PermissionApprovalCardProps) {
         <V2Button variant="destructive" size="sm" testID={"perm-deny-" + props.request.requestId} disabled={props.busy} onPress={() => decide("deny")}>{ct("conv.permDeny")}</V2Button>
         <View style={{ flexGrow: 1 }} />
         <V2Button variant="secondary" size="sm" testID={"perm-once-" + props.request.requestId} disabled={props.busy} onPress={() => decide("once")}>{ct("conv.permOnce")}</V2Button>
-        <If when={!props.request.explicit && !model().hostUnresolved}>
+        <If when={!props.request.explicit && !model().hostUnresolved && props.request.scenario !== "bash_irreversible" && props.request.scenario !== "protected_write"}>
           <V2Button variant="secondary" size="sm" testID={"perm-session-" + props.request.requestId} disabled={props.busy} onPress={() => decide("session")}>
             {props.request.sessionScope ? (isZh() ? "本会话允许此主机" : "Allow host for session") : ct("conv.permSession")}
           </V2Button>

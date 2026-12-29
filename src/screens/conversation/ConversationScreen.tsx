@@ -62,6 +62,8 @@ export function ConversationScreen(props: ConversationScreenProps) {
         reviews={reviews}
         client={props.client}
         projectCwd={props.workspacePath ?? sessionMeta()?.cwd}
+        active={props.active}
+        focused={props.focused}
       />
       <If when={reviews.later() && reviews.pending().length > 0}>
         <View style={{ ...readingColumnStyle(), flexDirection: "row", justifyContent: "center" }}>
@@ -185,6 +187,8 @@ export function ConversationScreen(props: ConversationScreenProps) {
             reviews={reviews}
             client={props.client}
             projectCwd={props.workspacePath ?? sessionMeta()?.cwd}
+            active={props.active}
+            focused={props.focused}
           />
 
           {/* Native 4-Piece Composer (Bot + Enabled Model + Attach + Stop/Send) */}

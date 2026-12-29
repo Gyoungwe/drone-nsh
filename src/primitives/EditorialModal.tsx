@@ -26,6 +26,7 @@ export interface EditorialModalProps {
   maxHeight?: number | `${number}%`;
   closeOnBackdropClick?: boolean;
   closeOnEscape?: boolean;
+  autoFocus?: boolean;
   animation?: "fade" | "none";
   onClose?: () => void;
   closeTestID?: string;
@@ -83,7 +84,7 @@ export function EditorialModal(props: EditorialModalProps) {
       accessibilityLabel={props.title}
       accessibilityDescription={props.subtitle}
       closeOnBackdropPress={props.closeOnBackdropClick ?? true}
-      autoFocus={true}
+      autoFocus={props.autoFocus ?? true}
       onClose={() => props.restoreFocus?.()}
       closeOnEscape={props.closeOnEscape ?? true}
       animation={motionFadeAllowed() ? props.animation ?? "fade" : "none"}
