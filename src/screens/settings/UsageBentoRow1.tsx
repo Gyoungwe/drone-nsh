@@ -1,12 +1,12 @@
 import { computed, signal, Text, View } from "nsh";
 import { Bar, Cell, Grid, Plot, PlotAxis } from "nsh/base/plot";
-import type { UsageDailyPoint, UsageStatsReport, UsageTokenTotals } from "../../client";
+import type { UsageDailyPoint, UsageStatsReport } from "../../client";
 import { language } from "../../i18n";
 import { DRONE_PLOT_MOTION } from "../../motion";
 import { Segmented, V2Button } from "../../primitives";
-import { palette, RADIUS, SPACE, surfaceProps, TYPOGRAPHY } from "../../theme";
-import { UsageMetric } from "./UsageMetric";
-import { cacheHitPct, formatElapsedDuration } from "./usage-format";
+import { palette, RADIUS, SPACE, STAGE_BREAKPOINTS, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { UsageKpiCards } from "./UsageKpiCards";
+import { usageBentoT } from "./usage-bento-strings";
 import {
   buildHeatmapGrid,
   CNY_PER_USD,
@@ -61,10 +61,6 @@ export function computeCompactHeatmapDimensions(weekCount: number) {
   } as const;
 }
 
-const EMPTY_TOKENS: UsageTokenTotals = {
-  totalTokens: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, requests: 0, costUsd: 0,
-};
-
 function safeInt(v: unknown): number {
   return typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
 }
@@ -81,6 +77,8 @@ function formatAxisCost(v: number, currency: CurrencyCode): string {
   return v >= 10 ? `${sym}${Math.round(v)}` : `${sym}${v.toFixed(1)}`;
 }
 
+const PLOT_AXIS_LEFT_INSET = SPACE.xl + SPACE.lg;
+
 export function UsageBentoRow1(props: UsageBentoRow1Props) {
   const isZh = () => language() === "zh";
   const compactDim = signal<CompactHeatmapDim>("tokens");
@@ -88,67 +86,7 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
   const hoveredCellIdx = signal<number | null>(null);
 
   const width = () => props.contentWidth ?? 1200;
-  const isWide = () => width() >= 1100;
-  const isMedium = () => width() >= 720 && width() < 1100;
-
-  const kpiCells = computed(() => {
-    const rep = props.report;
-    const tt = rep?.tokenTotals ?? EMPTY_TOKENS;
-    const sess = rep?.sessions;
-    const toolsSum = rep?.toolsSummary;
-    const timing = rep?.timing;
-    const hitPct = cacheHitPct(tt.totalTokens, tt.cacheReadTokens);
-    const totalSess = safeInt(sess?.total);
-    const pricedSess = safeInt(sess?.pricedSessions);
-    const toolCalls = toolsSum ? safeInt(toolsSum.calls) : safeInt(rep?.totals?.tools);
-    const modelReqs = timing ? safeInt(timing.modelRequests) : safeInt(tt.requests);
-    const zh = isZh();
-
-    return [
-      {
-        testID: "usage-kpi-sessions",
-        label: zh ? "全部会话" : "Sessions",
-        numericValue: totalSess,
-        value: totalSess.toLocaleString("en-US"),
-        sub: zh ? `已归档 ${safeInt(sess?.archived)} · 轮次 ${safeInt(sess?.turns)}` : `Archived ${safeInt(sess?.archived)} · Turns ${safeInt(sess?.turns)}`,
-      },
-      {
-        testID: "usage-total-tokens",
-        label: zh ? "Token 消耗" : "Tokens",
-        numericValue: tt.totalTokens,
-        value: formatCompactTokens(tt.totalTokens),
-        sub: zh ? `输入 ${formatCompactTokens(tt.inputTokens)} · 输出 ${formatCompactTokens(tt.outputTokens)}` : `In ${formatCompactTokens(tt.inputTokens)} · Out ${formatCompactTokens(tt.outputTokens)}`,
-      },
-      {
-        testID: "usage-total-cost",
-        label: zh ? "预估费用" : "Est. Cost",
-        numericValue: props.currency === "CNY" ? tt.costUsd * CNY_PER_USD : tt.costUsd,
-        value: formatCurrency(tt.costUsd, props.currency),
-        sub: zh ? `已计价 ${pricedSess}/${totalSess} 会话` : `Priced ${pricedSess}/${totalSess} sessions`,
-      },
-      {
-        testID: "usage-kpi-cache",
-        label: zh ? "缓存命中" : "Cache Hit",
-        numericValue: hitPct,
-        value: `${hitPct}%`,
-        sub: `Prompt Cache · ${formatCompactTokens(tt.cacheReadTokens)}`,
-      },
-      {
-        testID: "usage-kpi-tools",
-        label: zh ? "工具调用" : "Tool Calls",
-        numericValue: toolCalls,
-        value: toolCalls.toLocaleString("en-US"),
-        sub: zh ? `工具执行 ${formatElapsedDuration(toolsSum?.execDurationMs ?? 0)}` : `Exec ${formatElapsedDuration(toolsSum?.execDurationMs ?? 0)}`,
-      },
-      {
-        testID: "usage-kpi-active",
-        label: zh ? "活跃时长" : "Active Time",
-        numericValue: timing?.activeDurationMs ?? 0,
-        value: formatElapsedDuration(timing?.activeDurationMs ?? 0),
-        sub: zh ? `模型调用 ${modelReqs.toLocaleString("en-US")} 次` : `Model calls ${modelReqs.toLocaleString("en-US")}`,
-      },
-    ];
-  });
+  const chartsSideBySide = () => width() >= STAGE_BREAKPOINTS.twoColumnMin;
 
   const last7Days = computed<DailyBarRow[]>(() => {
     const pts = (props.report?.heatmap ?? []).slice(-7);
@@ -183,47 +121,23 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
     return { rows, weekKeys };
   });
 
-  const cardStyle = () => ({ ...surfaceProps("card"), borderRadius: RADIUS.panel, borderWidth: 1, padding: SPACE.lg, gap: SPACE.mdOptical, minWidth: 0 });
+  const cardStyle = () => ({
+    ...surfaceProps("card"),
+    borderRadius: RADIUS.panel,
+    borderWidth: 1,
+    padding: SPACE.lg,
+    gap: SPACE.mdOptical,
+    minWidth: 0,
+  });
   const hoveredBar = () => (hoveredBarIdx() !== null ? last7Days()[hoveredBarIdx()!] ?? null : null);
   const hoveredCell = () => (hoveredCellIdx() !== null ? compactHeatmap().rows[hoveredCellIdx()!] ?? null : null);
-
-  const renderKpiCard = () => (
-    <View testID="usage-bento-kpi-card" style={{ ...cardStyle(), flex: isWide() ? 1.05 : isMedium() ? 1 : undefined }}>
-      <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>{isZh() ? "核心指标" : "Key Metrics"}</Text>
-      <View testID="usage-kpi-grid" style={{ borderTopWidth: 1, borderTopColor: palette().border }}>
-        <Each of={[0, 2, 4]} key={(r) => `kpi-row-${r}`}>
-          {(rowStart, rowIdx) => (
-            <View style={{ flexDirection: "row", borderBottomWidth: rowIdx() < 2 ? 1 : 0, borderBottomColor: palette().border }}>
-              <Each of={kpiCells().slice(rowStart(), rowStart() + 2)} key={(item) => item.testID}>
-                {(item, colIdx) => (
-                  <View
-                    testID={`usage-kpi-cell-${item().testID}`}
-                    style={{
-                      flex: 1, minWidth: 0, paddingVertical: SPACE.mdOptical, gap: SPACE.xs,
-                      paddingLeft: colIdx() === 0 ? SPACE.xxs : SPACE.md, paddingRight: colIdx() === 0 ? SPACE.md : SPACE.xxs,
-                      borderRightWidth: colIdx() === 0 ? 1 : 0, borderRightColor: palette().border,
-                    }}
-                  >
-                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, numberOfLines: 1 }}>{item().label}</Text>
-                    <UsageMetric testID={item().testID} value={item().numericValue} formatted={item().value} fontSize={17} color={palette().ink} pending={props.pending} />
-                    <Text testID={`${item().testID}-subline`} style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums], numberOfLines: 1, textOverflow: "ellipsis" }}>
-                      {item().sub}
-                    </Text>
-                  </View>
-                )}
-              </Each>
-            </View>
-          )}
-        </Each>
-      </View>
-    </View>
-  );
+  const compactHeatmapDims = () => computeCompactHeatmapDimensions(compactHeatmap().weekKeys.length);
 
   const render7dBarCard = () => (
-    <View testID="usage-bento-7d-bar-card" style={{ ...cardStyle(), flex: isWide() ? 1.15 : isMedium() ? 1 : undefined }}>
+    <View testID="usage-bento-7d-bar-card" style={{ ...cardStyle(), flex: chartsSideBySide() ? 1.2 : undefined }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
         <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>
-          {isZh() ? "近 7 天用量与费用" : "Last 7 Days · Tokens & Cost"}
+          {usageBentoT("chart7dTitle")}
         </Text>
         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.mdOptical }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
@@ -232,12 +146,12 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
             <View style={{ width: 8, height: 8, borderRadius: RADIUS.swatch, backgroundColor: palette().chartSeries[1] }} />
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted }}>{isZh() ? "费用" : "Cost"}</Text>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted }}>{usageBentoT("chart7dCostLegend")}</Text>
           </View>
         </View>
       </View>
 
-      <View style={{ paddingLeft: 36, paddingRight: 40, paddingBottom: SPACE.xl, paddingTop: SPACE.smOptical }}>
+      <View style={{ paddingLeft: PLOT_AXIS_LEFT_INSET, paddingRight: SPACE.section, paddingBottom: SPACE.xl, paddingTop: SPACE.smOptical }}>
         <Plot<DailyBarRow>
           testID="usage-7d-dual-bar-plot"
           data={last7Days()}
@@ -248,7 +162,7 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
           alignTicks={true}
           onHoverChange={(e) => hoveredBarIdx.set(e.index)}
           tooltipPlacement="top"
-          tooltipOffset={6}
+          tooltipOffset={SPACE.smOptical}
           tooltipContent={hoveredBar() ? (
             <View style={{ ...surfaceProps("floatingSolid"), borderWidth: 1, borderRadius: RADIUS.tag, paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, gap: SPACE.xxs }}>
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>{hoveredBar()!.date}</Text>
@@ -268,34 +182,42 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
         </Plot>
       </View>
       <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>
-        {isZh() ? "仅含支持计价映射的模型" : "Includes only models with pricing mappings"}
+        {usageBentoT("chart7dPricingNote")}
       </Text>
     </View>
   );
 
-  const compactHeatmapDims = () => computeCompactHeatmapDimensions(compactHeatmap().weekKeys.length);
-
   const renderCompactHeatmapCard = () => (
-    <View testID="usage-bento-heatmap-card" style={{ ...cardStyle(), flex: isWide() ? 1.05 : undefined, justifyContent: "space-between" }}>
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}>
+    <View testID="usage-bento-heatmap-card" style={{ ...cardStyle(), flex: chartsSideBySide() ? 1 : undefined, justifyContent: "space-between" }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.smOptical, flexWrap: "wrap" }}>
         <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
-          {isZh() ? "近 12 周活跃度" : "12-Week Activity"}
+          {usageBentoT("heatmap12wTitle")}
         </Text>
         <Segmented<CompactHeatmapDim>
           testID="usage-compact-heatmap-dim"
           size="sm"
-          label={isZh() ? "热力图维度" : "Heatmap metric"}
+          label={usageBentoT("heatmap12wAria")}
           value={compactDim()}
           options={[
             { value: "tokens", label: "Token", testID: "compact-dim-tokens" },
-            { value: "sessions", label: isZh() ? "会话" : "Sessions", testID: "compact-dim-sessions" },
-            { value: "tools", label: isZh() ? "工具" : "Tools", testID: "compact-dim-tools" },
+            { value: "sessions", label: usageBentoT("heatmap12wSessions"), testID: "compact-dim-sessions" },
+            { value: "tools", label: usageBentoT("heatmap12wTools"), testID: "compact-dim-tools" },
           ]}
           onChange={(next) => compactDim.set(next)}
         />
       </View>
 
-      <View testID="usage-heatmap-compact-frame" style={{ width: "100%", flex: 1, justifyContent: "center", alignItems: isWide() ? "flex-end" : "flex-start", paddingVertical: 12, overflow: "hidden" }}>
+      <View
+        testID="usage-heatmap-compact-frame"
+        style={{
+          width: "100%",
+          flex: 1,
+          justifyContent: "center",
+          alignItems: chartsSideBySide() ? "flex-end" : "flex-start",
+          paddingVertical: SPACE.md,
+          overflow: "hidden",
+        }}
+      >
         <Plot<CompactCellRow>
           testID="usage-heatmap-compact-plot"
           data={compactHeatmap().rows}
@@ -309,7 +231,7 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
             if (cell) props.onSelectDate(props.selectedDate === cell.point.date ? null : cell.point.date);
           }}
           tooltipPlacement="top"
-          tooltipOffset={6}
+          tooltipOffset={SPACE.smOptical}
           tooltipContent={hoveredCell() ? (
             <View style={{ ...surfaceProps("floatingSolid"), borderWidth: 1, borderRadius: RADIUS.tag, paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, gap: SPACE.xxs }}>
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>{formatHeatmapDateLabel(hoveredCell()!.point.date, isZh())}</Text>
@@ -318,7 +240,7 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
               </Text>
             </View>
           ) : undefined}
-          style={{ width: compactHeatmapDims().width, height: compactHeatmapDims().height }}
+          style={{ width: compactHeatmapDims().width, height: compactHeatmapDims().height, flexShrink: 0 }}
         >
           <Cell<CompactCellRow> x="week" y="day" color="level" cornerRadii={RADIUS.swatch} hoverCellStyle={{ borderWidth: 1.5, borderColor: palette().ink, borderRadius: RADIUS.swatch }} />
         </Plot>
@@ -326,35 +248,39 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
 
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.smOptical }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs }}>
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>{isZh() ? "少" : "Less"}</Text>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>{usageBentoT("heatmapLess")}</Text>
           <Each of={palette().heatmapScale} key={(_, i) => `c-leg-${i}`}>
             {(c) => <View style={{ width: COMPACT_HEATMAP_CELL, height: COMPACT_HEATMAP_CELL, borderRadius: RADIUS.swatch, backgroundColor: c() }} />}
           </Each>
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>{isZh() ? "多" : "More"}</Text>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>{usageBentoT("heatmapMore")}</Text>
         </View>
-        <V2Button testID="usage-heatmap-expand-53w" variant="ghost" size="xs" onPress={props.onToggleExpand53w}>
-          {props.expanded53w ? (isZh() ? "收起全年 53 周" : "Hide 53 Weeks") : (isZh() ? "展开全年 53 周 ↗" : "Expand 53 Weeks ↗")}
+        <V2Button testID="usage-heatmap-expand-53w" variant="ghost" size="xs" icon="external-link" onPress={props.onToggleExpand53w}>
+          {props.expanded53w ? usageBentoT("heatmapHide53w") : usageBentoT("heatmapExpand53w")}
         </V2Button>
       </View>
     </View>
   );
 
   return (
-    <View testID="usage-bento-row1" style={{ gap: 12 }}>
-      <If when={isWide()}>
-        <View style={{ flexDirection: "row", alignItems: "stretch", gap: 12 }}>
-          {renderKpiCard()}{render7dBarCard()}{renderCompactHeatmapCard()}
-        </View>
-      </If>
-      <If when={isMedium()}>
-        <View style={{ gap: 12 }}>
-          <View style={{ flexDirection: "row", alignItems: "stretch", gap: 12 }}>{renderKpiCard()}{render7dBarCard()}</View>
-          {renderCompactHeatmapCard()}
-        </View>
-      </If>
-      <If when={!isWide() && !isMedium()}>
-        <View style={{ gap: 12 }}>{renderKpiCard()}{render7dBarCard()}{renderCompactHeatmapCard()}</View>
-      </If>
+    <View testID="usage-bento-row1" style={{ gap: SPACE.md }}>
+      <UsageKpiCards
+        report={props.report}
+        pending={props.pending}
+        currency={props.currency}
+        contentWidth={width()}
+      />
+
+      <View
+        testID="usage-bento-charts-row"
+        style={{
+          flexDirection: chartsSideBySide() ? "row" : "column",
+          alignItems: "stretch",
+          gap: SPACE.md,
+        }}
+      >
+        {render7dBarCard()}
+        {renderCompactHeatmapCard()}
+      </View>
     </View>
   );
 }

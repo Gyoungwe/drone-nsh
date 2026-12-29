@@ -1,7 +1,7 @@
 import { effect, signal, Text, View } from "nsh";
 import type { DroneClient, UsageStatsReport } from "../../client";
 import { CountBadge, V2Button } from "../../primitives";
-import { palette } from "../../theme";
+import { palette, SPACE, TYPOGRAPHY } from "../../theme";
 import { waveC3T } from "./strings-wave-c3";
 import {
   governanceCount,
@@ -54,10 +54,10 @@ export function UsageGovernanceInspector(props: UsageGovernanceInspectorProps) {
   });
 
   return (
-    <View testID="inspector-governance" style={{ gap: 12, padding: 12 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1, minWidth: 0 }}>
-          <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>{waveC3T("govTitle")}</Text>
+    <View testID="inspector-governance" style={{ gap: SPACE.md, padding: SPACE.md }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flexShrink: 1, minWidth: 0 }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>{waveC3T("govTitle")}</Text>
           <CountBadge count={governanceCount(report(), ignoredRecommendations())} />
         </View>
         <V2Button testID="inspector-governance-close" variant="ghost" size="xs" onPress={props.onClose}>
@@ -66,10 +66,10 @@ export function UsageGovernanceInspector(props: UsageGovernanceInspectorProps) {
       </View>
 
       <If when={loading() && report() === null}>
-        <Text style={{ fontSize: 12, color: palette().inkSubtle }}>{waveC3T("govLoading")}</Text>
+        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>{waveC3T("govLoading")}</Text>
       </If>
       <If when={failed()}>
-        <Text style={{ fontSize: 12, color: palette().warn }}>{waveC3T("govLoadFailed")}</Text>
+        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().warn }}>{waveC3T("govLoadFailed")}</Text>
       </If>
       <If when={report() !== null}>
         <UsageGovernancePanel

@@ -4,7 +4,7 @@ import type { UsageStatsReport } from "../../client";
 import { language } from "../../i18n";
 import { DRONE_PLOT_MOTION } from "../../motion";
 import { MetaTag } from "../../primitives";
-import { palette, RADIUS, SPACE, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, SPACE, surfaceProps, TYPOGRAPHY, WINDOW_BREAKPOINTS } from "../../theme";
 import { formatElapsedDuration, safePos } from "./usage-format";
 import { formatCompactTokens } from "./UsageHeatmapCard";
 import { UsageMetric } from "./UsageMetric";
@@ -177,13 +177,13 @@ function DonutCard(props: {
       </View>
 
       <If when={nonZero().length === 0}>
-        <Text style={{ fontSize: 12, color: palette().inkSubtle, paddingVertical: 20 }}>
+        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, paddingVertical: SPACE.xl }}>
           {props.emptyText}
         </Text>
       </If>
 
       <If when={nonZero().length > 0}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.lg, flexWrap: "wrap" }}>
           <View style={{ width: 132, height: 132, position: "relative", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
             <Plot<DonutSlice>
               testID={props.plotTestID}
@@ -218,7 +218,7 @@ function DonutCard(props: {
               <UsageMetric
                 value={props.centerValue}
                 formatted={props.centerPrimary}
-                fontSize={15}
+                fontSize={TYPOGRAPHY.fontSize.md}
                 color={palette().ink}
                 pending={props.pending}
                 align="center"
@@ -277,7 +277,7 @@ function DonutCard(props: {
 
 export function UsageBentoDonuts(props: UsageBentoDonutsProps) {
   const isZh = () => language() === "zh";
-  const twoCol = () => (props.contentWidth ?? 1200) >= 860;
+  const twoCol = () => (props.contentWidth ?? WINDOW_BREAKPOINTS.largeMin) >= WINDOW_BREAKPOINTS.expandedMin;
   const tokenData = computed(() => buildTokenBreakdownSlices(props.report, isZh()));
   const timingData = computed(() => buildTimingBreakdownSlices(props.report, isZh()));
 
@@ -287,7 +287,7 @@ export function UsageBentoDonuts(props: UsageBentoDonutsProps) {
       style={{
         flexDirection: twoCol() ? "row" : "column",
         alignItems: "stretch",
-        gap: 12,
+        gap: SPACE.md,
       }}
     >
       <DonutCard
