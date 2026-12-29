@@ -7,7 +7,7 @@ import { droneToast } from "../primitives/ToastHost";
 import { openLocalAttachment } from "../screens/conversation/files";
 import { LazyArtifactWebView } from "../screens/literature/LazyArtifactWebView";
 import { sanitizeBotDocPreviewMarkdown } from "../screens/ops/doc-preview";
-import { palette, RADIUS, TYPOGRAPHY } from "../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../theme";
 import {
   activeCommentsRuntime, buildTextViewSearchMatches, createArtifactCommentsStore,
   isArtifactReadyForCommentJump, matchesArtifactCommentJumpPath, pendingCommentJump,
@@ -375,7 +375,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
         </If>
 
         <If when={isContentReady() && (fmt().kind === "binary" || (Boolean(props.artifact.readOnly) && ((fmt().kind === "image" && !props.artifact.dataUrl) || fmt().kind === "pdf")))}>
-          <View testID="artifact-preview-binary-card" onContextMenu={(e) => openContextMenu({ kind: "binary" }, e.pagePosition)} style={{ width: "100%", borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surfaceSubtle, padding: 14, gap: 8 }}>
+          <View testID="artifact-preview-binary-card" onContextMenu={(e) => openContextMenu({ kind: "binary" }, e.pagePosition)} style={{ width: "100%", borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surfaceSubtle, padding: SPACE.lg, gap: SPACE.sm }}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>{props.artifact.title}</Text>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, lineHeight: 18 }}>{props.artifact.readOnly && props.artifact.content ? props.artifact.content : (isZh() ? (fmt().descriptionZh ?? "二进制数据文件，不支持纯文本直接展示。") : (fmt().descriptionEn ?? "Binary file. Open with the system default application."))}</Text>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: "monospace", color: palette().inkSubtle }}>{props.artifact.path}</Text>

@@ -2,7 +2,7 @@ import { signal, Text, View } from "nsh";
 import type { ArtifactComment } from "../client";
 import { language } from "../i18n";
 import { PressableRow, UiIcon } from "../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../theme";
 import { overlayShadow } from "../theme/overlay";
 import { resolveCommentRangeInPlainText } from "./artifact-markdown-highlight";
 
@@ -214,7 +214,7 @@ export function ArtifactMarginCommentGutter(props: ArtifactMarginCommentGutterPr
                       right: -4,
                       minWidth: 15,
                       height: 15,
-                      paddingHorizontal: 3,
+                      paddingHorizontal: SPACE.xs,
                       borderRadius: RADIUS.pill,
                       backgroundColor: palette().accent,
                       alignItems: "center",
@@ -285,9 +285,9 @@ export function ArtifactCornerCommentBadges(props: ArtifactCornerCommentBadgesPr
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
-                  gap: 3,
+                  gap: SPACE.xs,
                   height: BUBBLE_SIZE,
-                  paddingHorizontal: 8,
+                  paddingHorizontal: SPACE.sm,
                   borderRadius: RADIUS.pill,
                   borderWidth: 1,
                   borderColor: isSelected() ? palette().primary : palette().borderStrong,

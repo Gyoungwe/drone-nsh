@@ -2,7 +2,7 @@ import { cleanup, effect, signal, Text, untracked, View } from "nsh";
 import type { ConnectionState, DroneClient, InterruptedRestartSession } from "../client";
 import { language } from "../i18n";
 import { PressableRow, V2Button } from "../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../theme";
 
 const MAX_VISIBLE_SESSIONS = 5;
 const MAX_LABEL_LEN = 64;
@@ -105,8 +105,8 @@ export function InterruptedRestartBanner(props: InterruptedRestartBannerProps) {
     const n = sessions().length;
     if (isZh()) return `上次重启前有 ${n} 个研究会话正在运行，点击可立即续接`;
     return n === 1
-      ? "1 research session was running before restart — click to resume"
-      : `${n} research sessions were running before restart — click to resume`;
+      ? "1 research session was running before restart. Click to resume."
+      : `${n} research sessions were running before restart. Click to resume.`;
   };
 
   const visibleSessions = () => sessions().slice(0, MAX_VISIBLE_SESSIONS);
@@ -117,13 +117,13 @@ export function InterruptedRestartBanner(props: InterruptedRestartBannerProps) {
       <View
         testID="interrupted-restart-banner"
         accessibilityLiveRegion="polite"
-        style={{ paddingHorizontal: 14, paddingTop: 8, paddingBottom: 4, backgroundColor: palette().canvas }}
+        style={{ paddingHorizontal: SPACE.lg, paddingTop: SPACE.sm, paddingBottom: SPACE.xs, backgroundColor: palette().canvas }}
       >
-        <View style={{ borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surface, paddingHorizontal: 12, paddingVertical: 10, gap: 8 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
+        <View style={{ borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surface, paddingHorizontal: SPACE.md, paddingVertical: SPACE.mdOptical, gap: SPACE.sm }}>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.mdOptical }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flex: 1, minWidth: 0 }}>
               <View style={{ width: 8, height: 8, borderRadius: RADIUS.pill, backgroundColor: palette().warn }} />
-              <Text testID="interrupted-restart-title" style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink, flex: 1 }}>
+              <Text testID="interrupted-restart-title" style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink, flex: 1, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                 {titleText()}
               </Text>
             </View>
@@ -156,7 +156,7 @@ export function InterruptedRestartBanner(props: InterruptedRestartBannerProps) {
                 );
               })}
               <If when={overflowCount() > 0}>
-                <Text testID="interrupted-restart-overflow" style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, paddingHorizontal: 8, paddingTop: 2 }}>
+                <Text testID="interrupted-restart-overflow" style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, paddingHorizontal: SPACE.sm, paddingTop: SPACE.xxs, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                   {isZh() ? `等 ${overflowCount()} 个会话` : `and ${overflowCount()} more sessions`}
                 </Text>
               </If>

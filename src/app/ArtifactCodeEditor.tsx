@@ -240,7 +240,7 @@ export function ArtifactCodeEditor(props: ArtifactCodeEditorProps) {
     );
   };
 
-  const fontSize = () => Math.max(10, Math.round(Math.max(11, droneFontSize() - 1) * (props.fontScale ?? 1)));
+  const fontSize = () => Math.max(11, Math.round(Math.max(11, droneFontSize() - 1) * (props.fontScale ?? 1)));
   const lineHeight = () => Math.round(fontSize() * 1.52);
 
   const activeSelection = () => (props.selection !== undefined ? props.selection : codeSelection());

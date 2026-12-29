@@ -228,7 +228,7 @@ export function bindOptimisticSessionActions(
 
   const handleInitialPromptFailed = (sid: string, prompt: string, err: unknown, clientRef: ReturnType<typeof state.client>) => {
     if (state.client() !== clientRef) return;
-    const detail = actionError(err, "首条消息发送失败，已恢复到输入框，请重试。", "Failed to send the initial message. Restored to composer—please retry.");
+    const detail = actionError(err, "首条消息发送失败，已恢复到输入框，请重试。", "Failed to send the initial message. Restored to composer; please retry.");
     state.sessions.update((list) => list.map((s) => (s.id === sid ? { ...s, running: false } : s)));
     recordSessionFailedDraft(sid, { text: prompt, errorMessage: detail });
     deps.onInitialPromptFailed?.(sid, prompt, detail);

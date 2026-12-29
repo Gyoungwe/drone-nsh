@@ -6,7 +6,7 @@ import { language } from "../../i18n";
 import { BloubInsectAvatar, EditorialModal, UiIcon } from "../../primitives";
 import { EmptyState } from "../../primitives/Frames";
 import { droneToast } from "../../primitives/ToastHost";
-import { INSECT_COLORS, palette, RADIUS, scaledFontSize, TYPOGRAPHY, type InsectId } from "../../theme";
+import { INSECT_COLORS, palette, RADIUS, SPACE, TYPOGRAPHY, type InsectId } from "../../theme";
 import {
   buildCommandCatalog,
   buildObjectCommandItems,
@@ -247,8 +247,8 @@ export function CommandPalette(props: CommandPaletteProps) {
   });
 
   const renderGroup = (group: CommandGroup) => (
-    <View style={{ paddingHorizontal: 10, paddingTop: 8, paddingBottom: 4 }}>
-      <Text style={{ fontSize: 10, fontWeight: "600", color: palette().inkSubtle }}>
+    <View style={{ paddingHorizontal: SPACE.mdOptical, paddingTop: SPACE.sm, paddingBottom: SPACE.xs }}>
+      <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().inkSubtle }}>
         {group.heading}
       </Text>
     </View>
@@ -260,24 +260,24 @@ export function CommandPalette(props: CommandPaletteProps) {
     const badge = entityBadgeStyle(spec?.entityKind);
 
     return (
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, width: "100%" }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: SPACE.mdOptical, width: "100%" }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flex: 1, minWidth: 0 }}>
           <If when={insectColor !== null}>
             <BloubInsectAvatar id={spec?.insectId ?? "bee"} size={20} liveEyes={false} />
           </If>
           <If when={badge !== null}>
-            <View style={{ paddingHorizontal: 5, paddingVertical: 1, borderRadius: RADIUS.tag, backgroundColor: badge?.bg ?? palette().surfaceSubtle, flexShrink: 0 }}>
-              <Text style={{ fontSize: 10, fontWeight: "600", color: badge?.fg ?? palette().inkMuted }}>
+            <View style={{ paddingHorizontal: SPACE.smOptical, paddingVertical: SPACE.xxs, borderRadius: RADIUS.tag, backgroundColor: badge?.bg ?? palette().surfaceSubtle, flexShrink: 0 }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: badge?.fg ?? palette().inkMuted }}>
                 {badge ? (isZh() ? badge.labelZh : badge.labelEn) : ""}
               </Text>
             </View>
           </If>
-          <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-            <Text style={{ fontSize: scaledFontSize(13), fontWeight: entry.checked ? "600" : "400", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
+          <View style={{ flex: 1, minWidth: 0, gap: SPACE.xxs }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: entry.checked ? "600" : "400", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
               {entry.label}
             </Text>
             <If when={Boolean(spec?.subtitle)}>
-              <Text style={{ fontSize: 11, color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
                 {spec?.subtitle ?? ""}
               </Text>
             </If>
@@ -287,8 +287,8 @@ export function CommandPalette(props: CommandPaletteProps) {
           </If>
         </View>
         <If when={Boolean(entry.shortcutLabel)}>
-          <View style={{ borderRadius: RADIUS.tag, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surfaceSubtle, paddingHorizontal: 6, paddingVertical: 1 }}>
-            <Text style={{ fontSize: 10, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+          <View style={{ borderRadius: RADIUS.tag, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surfaceSubtle, paddingHorizontal: SPACE.smOptical, paddingVertical: SPACE.xxs }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
               {entry.shortcutLabel ?? ""}
             </Text>
           </View>
@@ -336,15 +336,15 @@ export function CommandPalette(props: CommandPaletteProps) {
           minHeight: 36,
           gap: 8,
         }}
-        searchPrefix={<Text style={{ fontSize: 12, color: palette().inkSubtle }}>⌘</Text>}
-        searchStyle={{ flex: 1, fontSize: scaledFontSize(13), color: palette().ink, placeholderColor: palette().inkSubtle, paddingVertical: 6 }}
-        listStyle={{ maxHeight: 360, marginTop: 8 }}
-        itemStyle={{ paddingHorizontal: 10, paddingVertical: 8, borderRadius: RADIUS.control, color: palette().ink, fontSize: scaledFontSize(13) }}
-        separatorStyle={{ height: 1, backgroundColor: palette().border, marginVertical: 4 }}
+        searchPrefix={<Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>⌘</Text>}
+        searchStyle={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.sm, color: palette().ink, placeholderColor: palette().inkSubtle, paddingVertical: SPACE.smOptical }}
+        listStyle={{ maxHeight: 360, marginTop: SPACE.sm }}
+        itemStyle={{ paddingHorizontal: SPACE.mdOptical, paddingVertical: SPACE.sm, borderRadius: RADIUS.control, color: palette().ink, fontSize: TYPOGRAPHY.fontSize.sm }}
+        separatorStyle={{ height: 1, backgroundColor: palette().border, marginVertical: SPACE.xs }}
         empty={<EmptyState density="compact" testID="command-palette-empty" title={cmdT("emptyTitle")} hint={cmdT("emptyHint")} />}
         footer={
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingTop: 8, borderTopWidth: 1, borderTopColor: palette().border }}>
-            <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingTop: SPACE.sm, borderTopWidth: 1, borderTopColor: palette().border }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>
               {isZh() ? "↵ 跳转 · ⇧↵ 插入 @ 引用 · ⌥↵ 右栏分屏 · Esc 关闭" : "↵ Open · ⇧↵ Cite @ · ⌥↵ Right Split · Esc Close"}
             </Text>
           </View>

@@ -22,7 +22,7 @@ import type {
   WorkbenchWindowRegistry,
 } from "../screens/shell/workbench-window-registry";
 import { EmbeddedTerminalPanel } from "../screens/terminal/EmbeddedTerminalPanel";
-import { palette, RADIUS, scaledFontSize, surfaceProps } from "../theme";
+import { palette, RADIUS, scaledFontSize, SPACE, surfaceProps, TYPOGRAPHY } from "../theme";
 import {
   DetachedNotePane,
   DetachedPaperPane,
@@ -131,7 +131,7 @@ export function SecondaryWindowDockPane(props: SecondaryWindowDockPaneProps) {
       );
     }
     return (
-      <View testID={`tearoff-panel-${panelKey}`} style={{ ...surfaceProps("stage"), flex: 1, padding: 14, gap: 8 }}>
+      <View testID={`tearoff-panel-${panelKey}`} style={{ ...surfaceProps("stage"), flex: 1, padding: SPACE.lg, gap: SPACE.sm }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <UiIcon name="external-link" size={13} color={palette().primary} strokeWidth={1.7} />
           <Text style={{ fontSize: scaledFontSize(13), fontWeight: "600", color: palette().ink }}>
@@ -151,7 +151,7 @@ export function SecondaryWindowDockPane(props: SecondaryWindowDockPaneProps) {
     return (
       <View
         testID={`secondary-dock-tab-${props.record.id}-${tab.panel}`}
-        style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, paddingVertical: 4 }}
+        style={{ flexDirection: "row", alignItems: "center", gap: SPACE.smOptical, paddingHorizontal: SPACE.mdOptical, paddingVertical: SPACE.xs }}
       >
         <Text
           style={{
@@ -179,16 +179,16 @@ export function SecondaryWindowDockPane(props: SecondaryWindowDockPaneProps) {
         style={{
           flexDirection: "row",
           alignItems: "center",
-          gap: 4,
-          paddingHorizontal: 7,
-          paddingVertical: 3,
+          gap: SPACE.xs,
+          paddingHorizontal: SPACE.sm,
+          paddingVertical: SPACE.xs,
           borderRadius: RADIUS.tag,
           backgroundColor: "transparent",
         }}
         hoverStyle={{ backgroundColor: palette().surfaceHover }}
       >
         <UiIcon name="panel-left" size={11} color={palette().inkMuted} strokeWidth={1.7} />
-        <Text style={{ fontSize: 11, color: palette().inkMuted }}>{isZh() ? "归位主窗" : "Dock Back"}</Text>
+        <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted }}>{isZh() ? "归位主窗" : "Dock Back"}</Text>
       </Button>
       <CloseButton
         testID={`secondary-close-panel-${props.record.id}-${tab.panel}`}

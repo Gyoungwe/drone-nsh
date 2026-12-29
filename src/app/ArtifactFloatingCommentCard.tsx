@@ -4,7 +4,7 @@ import type { ArtifactComment, ArtifactCommentAnchor } from "../client";
 import { language } from "../i18n";
 import { fieldStyle, inputFocusStyle, PressableRow, V2Button } from "../primitives";
 import { droneToast } from "../primitives/ToastHost";
-import { palette, RADIUS, TYPOGRAPHY } from "../theme";
+import { palette, RADIUS, SPACE, TYPOGRAPHY } from "../theme";
 import { popupPaper } from "../theme/overlay";
 import { computeFloatingCardTopBelowAnchor, computeFloatingOverlayTop } from "./ArtifactCommentPopover";
 
@@ -237,14 +237,14 @@ export function ArtifactFloatingCommentCard(props: ArtifactFloatingCommentCardPr
               </V2Button>
               <PressableRow
                 testID="artifact-comment-composer-save"
-                radius={RADIUS.pill}
+                radius={RADIUS.control}
                 disabled={!bodyDraft().trim() || saving()}
                 accessibilityLabel={isEditing() ? (zh() ? "保存评论" : "Save comment") : (zh() ? "添加评论" : "Add comment")}
                 onPress={() => void handleSave()}
                 style={{
                   height: 28,
-                  paddingHorizontal: 14,
-                  borderRadius: RADIUS.pill,
+                  paddingHorizontal: SPACE.md,
+                  borderRadius: RADIUS.control,
                   backgroundColor: palette().primary,
                   opacity: !bodyDraft().trim() || saving() ? 0.45 : 1,
                   alignItems: "center",
