@@ -283,6 +283,8 @@ export default function I702W3bQaHarness() {
     theme?: DroneThemePreset;
     lang?: "zh" | "en";
     projectCwd?: string;
+    switchToProjectCwd?: string;
+    staleRace?: boolean;
     sidecarUrl?: string;
     instanceId?: string;
     bootstrapTicket?: string;
@@ -301,6 +303,7 @@ export default function I702W3bQaHarness() {
     screenshot?: boolean;
   };
   const effectiveCwd = params.projectCwd ?? PROJECT_CWD;
+  const activeCwd = signal(effectiveCwd);
   const scene: QaScene = params.scene ?? "proposal-pack";
   const theme: DroneThemePreset = params.theme ?? "warm-alabaster";
   setLanguage(params.lang ?? "zh");
@@ -488,9 +491,31 @@ export default function I702W3bQaHarness() {
     settings: {
       ...baseClient.settings,
       auditSkillRedundancy: async (input) => {
+        const reqCwd = input?.cwd ?? null;
+        if (params.staleRace && reqCwd === effectiveCwd) {
+          await new Promise((r) => setTimeout(r, 140));
+          const staleItem = {
+            ...redundancyState.archivable[0]!,
+            id: "skill:stale_proj_alpha_only",
+            name: "stale_proj_alpha_only",
+            relativePath: "stale_proj_alpha_only",
+          };
+          return { ...buildRedundancyReport(), items: [staleItem], archivableItems: [staleItem] };
+        }
+        if (params.staleRace && reqCwd === params.switchToProjectCwd) {
+          const freshItem = {
+            ...redundancyState.archivable[0]!,
+            id: "skill:fresh_proj_beta_only",
+            name: "fresh_proj_beta_only",
+            relativePath: "fresh_proj_beta_only",
+          };
+          redundancyState.archivable = [freshItem];
+          lastEvent.set(JSON.stringify({ kind: "auditRedundancy", cwd: reqCwd }));
+          return { ...buildRedundancyReport(), items: [freshItem], archivableItems: [freshItem] };
+        }
         if (scene === "redundancy-drawer" && !auditRecorded) {
           auditRecorded = true;
-          lastEvent.set(JSON.stringify({ kind: "auditRedundancy", cwd: input?.cwd ?? null }));
+          lastEvent.set(JSON.stringify({ kind: "auditRedundancy", cwd: reqCwd }));
         }
         return buildRedundancyReport();
       },
@@ -698,9 +723,14 @@ export default function I702W3bQaHarness() {
   }
 
   if (scene === "redundancy-drawer") {
+    if (params.switchToProjectCwd) {
+      setTimeout(() => {
+        activeCwd.set(params.switchToProjectCwd!);
+      }, 30);
+    }
     return (
       <View style={{ flex: 1, backgroundColor: palette().shellBackdrop }}>
-        <RedundancyAuditDrawer open={true} client={client} projectCwd={effectiveCwd} onClose={() => {}} />
+        <RedundancyAuditDrawer open={true} client={client} projectCwd={activeCwd()} onClose={() => {}} />
         <If when={!params.screenshot && Boolean(lastEvent())}>
           <Text testID="w3b-qa-last-event" style={{ fontSize: 11, color: palette().inkSubtle }}>{lastEvent()}</Text>
         </If>

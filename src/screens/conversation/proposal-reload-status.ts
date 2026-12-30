@@ -194,8 +194,11 @@ export function formatProposalApplyReceipt(
   isZh: boolean,
 ): FormattedProposalReceipt | null {
   if (!receipt || typeof receipt !== "object") return null;
-  const rawCode = typeof receipt.errorCode === "string" ? receipt.errorCode : typeof receipt.error === "string" ? receipt.error : "";
-  const code = rawCode.trim().toUpperCase();
+  const code = (
+    (typeof receipt.errorCode === "string" ? receipt.errorCode.trim() : "") ||
+    (typeof receipt.error === "string" ? receipt.error.trim() : "")
+  ).toUpperCase();
+  const safeMessage = typeof receipt.message === "string" ? sanitizeErrorSnippet(receipt.message).slice(0, 160) : "";
   const failedDetail = formatFailedItemsList(receipt.failedItems, isZh);
 
   if (code === "APPROVAL_BINDING_DRIFT" || receipt.requiresRePreview === true) {
@@ -203,7 +206,7 @@ export function formatProposalApplyReceipt(
       tone: "warn",
       eyebrow: isZh ? "需重新确认" : "Re-confirmation needed",
       title: isZh ? "目标配置已变化，请重新预览后再确认" : "Target configuration changed; re-preview before confirming",
-      detail: receipt.message ? sanitizeErrorSnippet(receipt.message).slice(0, 160) || undefined : undefined,
+      detail: safeMessage || undefined,
     };
   }
   if (code === "ALREADY_UP_TO_DATE") {
@@ -218,7 +221,7 @@ export function formatProposalApplyReceipt(
       tone: "err",
       eyebrow: isZh ? "审批异常" : "Approval error",
       title: isZh ? "审批确认过程异常，未做任何改动" : "Approval confirmation failed; no changes were made",
-      detail: receipt.message ? sanitizeErrorSnippet(receipt.message).slice(0, 160) || undefined : undefined,
+      detail: safeMessage || undefined,
     };
   }
   if (code === "CANCELLED" || receipt.cancelled === true) {
@@ -229,7 +232,7 @@ export function formatProposalApplyReceipt(
     };
   }
   if (receipt.applied === false || Boolean(code)) {
-    const rawDetail = failedDetail ?? (receipt.message ? sanitizeErrorSnippet(receipt.message).slice(0, 160) : undefined);
+    const rawDetail = failedDetail ?? (safeMessage || undefined);
     return {
       tone: "err",
       eyebrow: isZh ? "变更未完成" : "Change failed",
@@ -240,7 +243,7 @@ export function formatProposalApplyReceipt(
 
   const mcpFailed = receipt.mcpReloadReceipt?.failed ?? [];
   const hasMcpFailures = Array.isArray(mcpFailed) && mcpFailed.length > 0;
-  const reloadErrorClean = receipt.reloadError ? sanitizeErrorSnippet(receipt.reloadError).slice(0, 160) : "";
+  const reloadErrorClean = typeof receipt.reloadError === "string" ? sanitizeErrorSnippet(receipt.reloadError).slice(0, 160) : "";
   const deferredCount = receipt.mcpReloadReceipt?.deferred ?? 0;
   const isDeferred = receipt.pendingReload === true || deferredCount > 0;
   if (
@@ -249,13 +252,14 @@ export function formatProposalApplyReceipt(
     !isDeferred &&
     receipt.reloaded !== true
   ) {
+    const skippedDetail = [failedDetail, reloadErrorClean].filter(Boolean).join(isZh ? "；" : "; ");
     return {
       tone: "warn",
       eyebrow: isZh ? "重载已取消" : "Reload skipped",
       title: isZh
         ? "变更已保存，重载已取消（请手动刷新或下一回合生效）"
         : "Changes saved; reload was cancelled (refresh manually or apply on next turn)",
-      detail: reloadErrorClean || undefined,
+      detail: skippedDetail || undefined,
     };
   }
   if (failedDetail || hasMcpFailures || (!isDeferred && Boolean(reloadErrorClean))) {

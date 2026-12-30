@@ -6,8 +6,10 @@ import {
   formatPartialRestoreNotice,
   formatRestoreNameConflictNotice,
   isBlockedByProtectedAsset,
+  isPartialRestoreError,
   isRestoreConflictError,
   middleTruncateSkillPath,
+  sanitizeRedundancyText,
   toggleArchivableSelection,
 } from "../settings/redundancy-audit-helpers";
 import {
@@ -948,5 +950,160 @@ describe("Item #702 R2-C: Real events-bridge-dispatch P0-1 contract & P1-1 hones
     expect(isBlockedByProtectedAsset(smuggled, [protNoPath])).toBe(true);
     expect(isBlockedByProtectedAsset({ ...smuggled, id: "skill:custom-skill" }, [protNoPath])).toBe(true);
     expect(isBlockedByProtectedAsset({ ...smuggled, id: "skill:abs", name: "abs", relativePath: "/etc/passwd" }, [])).toBe(true);
+
+    // 7. R4 adversarial closure: unsanitized reloadError fallback, extended path/BiDi redaction, RPC envelopes & R3-B1 edge combinations
+    const stackReloadErr = extractRedundancyReloadError({
+      reloadError: "at reloadMcp (/Users/alice/secret.ts:10:2) Bearer sk-1234567890",
+    });
+    expect(stackReloadErr).toBe("reload failed");
+    expect(stackReloadErr).not.toContain("/Users/alice");
+    expect(stackReloadErr).not.toContain("sk-1234567890");
+    expect(extractRedundancyReloadError({ reloadError: "\x1b[31m\x00\x07" })).toBe("reload failed");
+    expect(
+      extractRedundancyReloadError({
+        reloadReceipt: { reloaded: 0, deferred: 0, failed: [{ sessionId: "", error: "at boom (/Users/alice/app.ts:1:1)" }] },
+      }),
+    ).toBe("reload failed");
+
+    // RESTORE_NAME_CONFLICT vs PARTIAL_RESTORE strict separation + path/BiDi/envelope redaction
+    expect(isPartialRestoreError({ code: "RESTORE_NAME_CONFLICT" })).toBe(false);
+    expect(isRestoreConflictError({ code: "PARTIAL_RESTORE" })).toBe(false);
+    const winConflict = formatRestoreNameConflictNotice(
+      { code: "RESTORE_NAME_CONFLICT", conflictPaths: ["C:/Users/alice/.pi/skills/my_skill", "/Users/Jane Doe/.pi/skills/space_skill", "/Volumes/LabSecret/alice/vol_skill"] },
+      true,
+    );
+    expect(winConflict).toContain("my_skill");
+    expect(winConflict).toContain("space_skill");
+    expect(winConflict).toContain("vol_skill");
+    expect(winConflict).not.toContain("C:/Users");
+    expect(winConflict).not.toContain("Jane");
+    expect(winConflict).not.toContain("Volumes");
+    expect(winConflict).not.toContain("已还原");
+    const bidiConflict = formatRestoreNameConflictNotice(
+      { code: "RESTORE_NAME_CONFLICT", conflictPaths: ["bad\u202e\u009b31mskill"] },
+      true,
+    );
+    expect(bidiConflict).not.toContain("\u202e");
+    expect(bidiConflict).not.toContain("\u009b");
+    const httpEnvelopeConflict = {
+      ok: false,
+      code: "RESTORE_NAME_CONFLICT",
+      error: "Restore aborted: target already exists: env_skill\nstack line",
+    };
+    expect(isRestoreConflictError(httpEnvelopeConflict)).toBe(true);
+    expect(isPartialRestoreError(httpEnvelopeConflict)).toBe(false);
+    expect(formatRestoreNameConflictNotice(httpEnvelopeConflict, true)).toContain("env_skill");
+    const nestedConflict = { error: { errorCode: "RESTORE_NAME_CONFLICT", message: "target already exists: nested_skill" } };
+    expect(isRestoreConflictError(nestedConflict)).toBe(true);
+    expect(formatRestoreNameConflictNotice(nestedConflict, true)).toContain("nested_skill");
+
+    const partialRedacted = formatPartialRestoreNotice(
+      1,
+      Number.NaN,
+      "EBUSY C:/Users/alice/reload",
+      true,
+      "EBUSY: rmdir C:/Users/alice/archive /Volumes/LabSecret/a \u202e\u009b31m",
+    );
+    expect(partialRedacted).toContain("EBUSY");
+    expect(partialRedacted).not.toContain("C:/Users/alice");
+    expect(partialRedacted).not.toContain("Volumes/LabSecret");
+    expect(partialRedacted).not.toContain("\u202e");
+    expect(partialRedacted).not.toContain("\u009b");
+    expect(partialRedacted).not.toContain("同名");
+
+    // R3-B1 combinations: reloadSkippedByCancel + failedItems, pendingReload/reloaded precedence, whitespace errorCode & non-string message
+    const skippedWithFailed = formatProposalApplyReceipt(
+      {
+        applied: true,
+        reloaded: false,
+        pendingReload: false,
+        reloadSkippedByCancel: true,
+        reloadError: "Cancelled before hot reload completed",
+        failedItems: [{ name: "skill-x", error: "checksum failed" }],
+      },
+      true,
+    );
+    expect(skippedWithFailed?.tone).toBe("warn");
+    expect(skippedWithFailed?.title).not.toContain("当前任务结束后自动重载生效");
+    expect(skippedWithFailed?.detail).toContain("skill-x");
+    expect(skippedWithFailed?.detail).toContain("Cancelled");
+    expect(
+      formatProposalApplyReceipt({ applied: true, reloaded: false, pendingReload: true, reloadSkippedByCancel: true }, true)?.title,
+    ).toBe("配置已保存，当前任务结束后自动重载生效");
+    expect(
+      formatProposalApplyReceipt({ applied: true, reloaded: true, pendingReload: false, reloadSkippedByCancel: true }, true)?.title,
+    ).toBe("已热重载生效");
+    const wsErrorCodeApproval = formatProposalApplyReceipt(
+      { applied: false, errorCode: "  ", error: "APPROVAL_ERROR", cancelled: true, message: 500 as unknown as string },
+      true,
+    );
+    expect(wsErrorCodeApproval).toMatchObject({ tone: "err", eyebrow: "审批异常", title: "审批确认过程异常，未做任何改动" });
+    expect(() =>
+      formatProposalApplyReceipt(
+        { applied: true, reloaded: false, pendingReload: false, reloadSkippedByCancel: true, reloadError: { bad: 1 } as unknown as string },
+        true,
+      ),
+    ).not.toThrow();
+
+    // R3-C1 UI E2E: active project switch triggers re-audit with new cwd & drops stale delayed response from old project
+    const appSwitch = await open(HARNESS, {
+      width: 1200,
+      height: 820,
+      host: {
+        params: {
+          scene: "redundancy-drawer",
+          projectCwd: "/research/proj-alpha",
+          switchToProjectCwd: "/research/proj-beta",
+          staleRace: true,
+        },
+      },
+    });
+    await appSwitch.waitFor("id:redundancy-item-skill:fresh_proj_beta_only");
+    // Wait past the 140ms delayed proj-alpha audit response to prove epoch drops stale overwrite
+    await new Promise((r) => setTimeout(r, 240));
+    expect(appSwitch.shows("id:redundancy-item-skill:fresh_proj_beta_only")).toBe(true);
+    expect(appSwitch.shows("id:redundancy-item-skill:stale_proj_alpha_only")).toBe(false);
+    await appSwitch.press("id:redundancy-item-skill:fresh_proj_beta_only");
+    await appSwitch.press("id:redundancy-archive-submit");
+    await appSwitch.waitFor("id:redundancy-notice-banner");
+    expect(appSwitch.texts().join("\n")).toContain('"cwd":"/research/proj-beta"');
+
+    // Security micro-fixes: spaced-username/dir extended path redaction before sanitizePluginError, leaf-only conflict extraction & non-string code safety
+    for (const [sample, forbidden] of [
+      ["EBUSY: rmdir /Users/Jane Doe/.pi/archive failed", ["Jane", "Doe", ".pi", "archive"]],
+      ["EPERM: unlink '/Users/Jane Doe/My Archive'", ["Jane", "Doe", "My Archive"]],
+      ["Access denied at C:/Users/alice/.pi/archive: EACCES", ["C:/", "alice", ".pi", "archive"]],
+      ["Failed removing /Library/Application Support/Drone/skills", ["Application Support", "Drone", "skills"]],
+      ["Cross-device cleanup failed in /Volumes/My Lab Drive/archive", ["My Lab Drive", "archive"]],
+      ["Cannot move ~\\Users\\alice\\skills", ["alice", "skills"]],
+    ] as const) {
+      const sanitized = sanitizeRedundancyText(sample);
+      expect(sanitized).toContain("[path]");
+      for (const leak of forbidden) {
+        expect(sanitized).not.toContain(leak);
+      }
+    }
+    const leafOnlyConflict = formatRestoreNameConflictNotice(
+      {
+        code: "RESTORE_NAME_CONFLICT",
+        conflictPaths: [
+          "'/Users/Jane Doe/.pi/skills/my_skill'",
+          "research-packs/bioskills/clinvar-lookup",
+          "\"C:\\Users\\alice\\skills\\nested_leaf\"",
+        ],
+      },
+      true,
+    );
+    expect(leafOnlyConflict).toContain("my_skill");
+    expect(leafOnlyConflict).toContain("clinvar-lookup");
+    expect(leafOnlyConflict).toContain("nested_leaf");
+    expect(leafOnlyConflict).not.toContain("Jane");
+    expect(leafOnlyConflict).not.toContain("research-packs");
+    expect(leafOnlyConflict).not.toContain("bioskills");
+    expect(leafOnlyConflict).not.toContain("alice");
+    expect(leafOnlyConflict).not.toContain("'");
+    expect(leafOnlyConflict).not.toContain('"');
+    expect(() => isPartialRestoreError({ code: 500, status: "restored" })).not.toThrow();
+    expect(isPartialRestoreError({ code: 500, status: "restored" })).toBe(false);
   });
 });

@@ -63,7 +63,7 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
     mutationEpoch++;
   });
 
-  const currentProjectCwd = () => props.projectCwd?.trim() || undefined;
+  const currentProjectCwd = () => (typeof props.projectCwd === "string" ? props.projectCwd.trim() || undefined : undefined);
 
   const loadAudit = async (opts?: { readonly preserveNotice?: boolean }): Promise<boolean> => {
     const api = props.client?.settings.auditSkillRedundancy;
@@ -75,6 +75,7 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
     }
     const epoch = ++loadEpoch;
     const cwd = currentProjectCwd();
+    if (!opts?.preserveNotice) notice.set(null);
     loading.set(true);
     try {
       const next = await api(cwd ? { cwd } : undefined);
@@ -195,27 +196,34 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
       if (disposed || epoch !== mutationEpoch) return;
       const restored = Array.isArray(res?.restored) ? res.restored : [];
       const restoredCount = Array.isArray(res?.restoredItems) ? res.restoredItems.length : restored.length;
+      const remainingCount =
+        typeof res?.remainingCount === "number" && Number.isFinite(res.remainingCount)
+          ? Math.max(0, res.remainingCount)
+          : Array.isArray(res?.remainingItems)
+            ? res.remainingItems.length
+            : 0;
       const reloadErr = extractRedundancyReloadError(res);
       const reloadSuffix = formatRedundancyReloadSuffix(reloadErr, isZh());
       const isPartial =
         res?.status === "partial_restore" ||
-        res?.errorCode === "PARTIAL_RESTORE" ||
-        res?.code?.toUpperCase() === "PARTIAL_RESTORE" ||
+        isPartialRestoreError(res) ||
         res?.partialRestore === true;
       if (isPartial) {
         notice.set({
           tone: "warn",
-          text: formatPartialRestoreNotice(restoredCount, res.remainingCount, reloadErr, isZh(), res.cleanupError),
+          text: formatPartialRestoreNotice(restoredCount, remainingCount, reloadErr, isZh(), res.cleanupError),
         });
+      } else if (isRestoreConflictError(res)) {
+        notice.set({ tone: "warn", text: formatRestoreNameConflictNotice(res, isZh()) });
       } else if (restoredCount === 0) {
         notice.set({
           tone: "err",
           text: (isZh() ? "未还原任何技能，请重新扫描检查归档状态。" : "No items were restored. Rescan to check archive state.") + reloadSuffix,
         });
-      } else if (res.remainingCount > 0) {
+      } else if (remainingCount > 0) {
         notice.set({
           tone: reloadErr ? "warn" : "info",
-          text: (isZh() ? `已原位还原 ${restoredCount} 项技能，仍有 ${res.remainingCount} 项留在归档中` : `Restored ${restoredCount} item(s); ${res.remainingCount} remain archived`) + reloadSuffix,
+          text: (isZh() ? `已原位还原 ${restoredCount} 项技能，仍有 ${remainingCount} 项留在归档中` : `Restored ${restoredCount} item(s); ${remainingCount} remain archived`) + reloadSuffix,
         });
       } else {
         notice.set({
@@ -233,9 +241,12 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
         const refreshed = refreshedOk ? report()?.archives.find((a) => a.archiveId === archive.archiveId) : undefined;
         const afterRemaining = refreshed ? refreshed.remainingCount : 0;
         const restoredDelta = refreshed ? Math.max(0, beforeRemaining - afterRemaining) : 0;
+        const errCleanup = typeof (err as { cleanupError?: unknown })?.cleanupError === "string"
+          ? (err as { cleanupError: string }).cleanupError
+          : undefined;
         notice.set({
           tone: "warn",
-          text: formatPartialRestoreNotice(restoredDelta, afterRemaining, undefined, isZh()),
+          text: formatPartialRestoreNotice(restoredDelta, afterRemaining, undefined, isZh(), errCleanup),
         });
         props.onChanged?.();
       } else if (isRestoreConflictError(err)) {
