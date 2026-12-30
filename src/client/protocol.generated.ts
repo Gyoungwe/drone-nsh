@@ -171,6 +171,7 @@ export interface ResourceProposalApplyReceipt {
 	readonly effectiveScope?: "global" | "project";
 	readonly reloaded: boolean;
 	readonly pendingReload: boolean;
+	readonly reloadSkippedByCancel?: boolean;
 	readonly matchedSessions?: number;
 	readonly reloadError?: string;
 	readonly errorCode?: string;
@@ -4528,9 +4529,39 @@ export interface SkillsUpdateResult {
 	readonly reloadError?: string;
 }
 
+export interface SkillsAuditRedundancyInput {
+	readonly cwd?: string;
+}
+
+export interface SkillsArchiveRedundantInput {
+	readonly itemIds: readonly string[];
+	readonly cwd?: string;
+}
+
+export interface SkillsRestoreArchiveInput {
+	readonly archiveId: string;
+	readonly itemIds?: readonly string[];
+}
+
+export interface SkillsRestoreArchiveResult {
+	readonly archiveId: string;
+	readonly restored: readonly unknown[];
+	readonly remainingCount: number;
+	readonly status?: "restored" | "partial_restore";
+	readonly errorCode?: "PARTIAL_RESTORE";
+	readonly restoredItems?: readonly string[];
+	readonly remainingItems?: readonly string[];
+	readonly cleanupError?: string;
+	readonly reloadReceipt?: McpReloadReceipt;
+	readonly reloadError?: string;
+}
+
 export interface NshSkillsRpcMethods {
 	"skills.checkUpdates": (input?: SkillsCheckUpdatesInput) => Promise<SkillsCheckUpdatesResult>;
 	"skills.update": (input?: SkillsUpdateInput) => Promise<SkillsUpdateResult>;
+	"skills.auditRedundancy": (input?: SkillsAuditRedundancyInput) => Promise<unknown>;
+	"skills.archiveRedundant": (input: SkillsArchiveRedundantInput) => Promise<unknown>;
+	"skills.restoreArchive": (input: SkillsRestoreArchiveInput) => Promise<SkillsRestoreArchiveResult>;
 }
 
 // --- types-telemetry.ts ---

@@ -4,8 +4,11 @@ import type {
   BioContextServerToolsParams,
   BioContextServerToolsResult,
   McpReloadReceipt,
+  SkillsArchiveRedundantInput,
+  SkillsAuditRedundancyInput,
   SkillsCheckUpdatesInput,
   SkillsCheckUpdatesResult,
+  SkillsRestoreArchiveInput,
   SkillsUpdateInput,
   SkillsUpdateResult,
 } from "./protocol.generated";
@@ -95,6 +98,11 @@ export interface RedundancyRestoreResult {
   readonly archiveId: string;
   readonly restored: readonly RedundancyArchiveEntryDto[];
   readonly remainingCount: number;
+  readonly status?: "restored" | "partial_restore";
+  readonly errorCode?: "PARTIAL_RESTORE";
+  readonly restoredItems?: readonly string[];
+  readonly remainingItems?: readonly string[];
+  readonly cleanupError?: string;
   readonly code?: string;
   readonly partialRestore?: boolean;
   readonly reloadReceipt?: McpReloadReceipt;
@@ -106,12 +114,9 @@ export interface DroneCatalogUpdatesSettingsApi {
   getBioContextServerTools(params: BioContextServerToolsParams | string): Promise<BioContextServerToolsResult>;
   checkSkillUpdates(input?: SkillsCheckUpdatesInput): Promise<SkillsCheckUpdatesResult>;
   updateSkills(input?: SkillsUpdateInput): Promise<SkillsUpdateResult>;
-  auditSkillRedundancy?(): Promise<RedundancyAuditResult>;
-  archiveRedundantSkills?(input: { readonly itemIds: readonly string[] }): Promise<RedundancyArchiveResult>;
-  restoreRedundancyArchive?(input: {
-    readonly archiveId: string;
-    readonly itemIds?: readonly string[];
-  }): Promise<RedundancyRestoreResult>;
+  auditSkillRedundancy?(input?: SkillsAuditRedundancyInput): Promise<RedundancyAuditResult>;
+  archiveRedundantSkills?(input: SkillsArchiveRedundantInput): Promise<RedundancyArchiveResult>;
+  restoreRedundancyArchive?(input: SkillsRestoreArchiveInput): Promise<RedundancyRestoreResult>;
 }
 
 export function createCatalogUpdatesSettingsRpcApi(
@@ -126,8 +131,14 @@ export function createCatalogUpdatesSettingsRpcApi(
       invoke("skills.checkUpdates", input !== undefined ? [input] : []),
     updateSkills: (input) =>
       invoke("skills.update", input !== undefined ? [input] : []),
-    auditSkillRedundancy: () => invoke("skills.auditRedundancy", []),
-    archiveRedundantSkills: (input) => invoke("skills.archiveRedundant", [input]),
+    auditSkillRedundancy: (input) => {
+      const cwd = input?.cwd?.trim();
+      return invoke("skills.auditRedundancy", cwd ? [{ cwd }] : []);
+    },
+    archiveRedundantSkills: (input) => {
+      const cwd = input.cwd?.trim();
+      return invoke("skills.archiveRedundant", [cwd ? { itemIds: input.itemIds, cwd } : { itemIds: input.itemIds }]);
+    },
     restoreRedundancyArchive: (input) => invoke("skills.restoreArchive", [input]),
   };
 }

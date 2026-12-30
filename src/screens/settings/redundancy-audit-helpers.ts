@@ -222,7 +222,7 @@ function extractErrorCode(err: unknown): string {
     return (err as { code: string }).code.trim().toUpperCase();
   }
   const msg = err instanceof Error ? err.message : typeof err === "string" ? err : "";
-  const match = /\b(PARTIAL_RESTORE|RESTORE_CONFLICT)\b/i.exec(msg);
+  const match = /\b(PARTIAL_RESTORE|RESTORE_NAME_CONFLICT|RESTORE_CONFLICT)\b/i.exec(msg);
   return match?.[1]?.toUpperCase() ?? "";
 }
 
@@ -231,7 +231,36 @@ export function isPartialRestoreError(err: unknown): boolean {
 }
 
 export function isRestoreConflictError(err: unknown): boolean {
-  return extractErrorCode(err) === "RESTORE_CONFLICT";
+  const code = extractErrorCode(err);
+  return code === "RESTORE_NAME_CONFLICT" || code === "RESTORE_CONFLICT";
+}
+
+/** Extracts sanitized, concise conflict paths from a `RESTORE_NAME_CONFLICT` error. */
+export function formatRestoreNameConflictNotice(err: unknown, isZh: boolean): string {
+  const rawPaths: string[] = [];
+  if (err && typeof err === "object" && "conflictPaths" in err && Array.isArray((err as { conflictPaths?: unknown }).conflictPaths)) {
+    for (const entry of (err as { conflictPaths: unknown[] }).conflictPaths.slice(0, 3)) {
+      if (typeof entry === "string" && entry.trim()) rawPaths.push(entry.trim());
+    }
+  }
+  if (rawPaths.length === 0) {
+    const msg = err instanceof Error ? err.message : typeof err === "string" ? err : "";
+    const m = /target already exists:\s*(.+)$/i.exec(msg);
+    if (m?.[1]) {
+      for (const seg of m[1].split(",").slice(0, 3)) {
+        if (seg.trim()) rawPaths.push(seg.trim());
+      }
+    }
+  }
+  const safeNames = rawPaths
+    .map((p) => sanitizePluginError(middleTruncateSkillPath(p, 36), "").trim())
+    .filter((p) => Boolean(p) && p !== "—");
+  const suffix = safeNames.length > 0
+    ? (isZh ? `（冲突项：${safeNames.join("、")}）` : ` (conflicts: ${safeNames.join(", ")})`)
+    : "";
+  return isZh
+    ? `目标位置存在同名技能冲突，本次还原已中止且未改动任何文件${suffix}`
+    : `Restore aborted due to same-name skill conflict; no files were modified${suffix}`;
 }
 
 /** Extracts an honest reload error string from redundancy archive/restore RPC results. */
@@ -264,25 +293,31 @@ export function formatRedundancyReloadSuffix(reloadError: string | undefined, is
   return isZh ? `（但会话热重载未完成：${reloadError}）` : ` (session hot-reload failed: ${reloadError})`;
 }
 
-/** Formats a clear partial-restore notice detailing restored vs remaining conflicting items. */
+/**
+ * Formats an honest `PARTIAL_RESTORE` notice (cross-device restore succeeded on target
+ * while original archive cleanup failed). Never mislabels it as a name conflict.
+ */
 export function formatPartialRestoreNotice(
   restoredCount: number,
   remainingCount: number,
   reloadError: string | undefined,
   isZh: boolean,
+  cleanupError?: string,
 ): string {
+  const cleanErr = cleanupError ? sanitizePluginError(cleanupError, "").trim() : "";
+  const cleanupSuffix = cleanErr
+    ? (isZh ? `（清理详情：${cleanErr}）` : ` (cleanup detail: ${cleanErr})`)
+    : "";
   const reloadSuffix = formatRedundancyReloadSuffix(reloadError, isZh);
-  if (remainingCount > 0) {
-    return isZh
-      ? `已还原 ${restoredCount} 项 · 未能还原 ${remainingCount} 项（存在同名文件冲突，原归档记录已保留）${reloadSuffix}`
-      : `Restored ${restoredCount} item(s) · ${remainingCount} could not be restored (name conflict; original archive kept)${reloadSuffix}`;
-  }
+  const remainingNote = remainingCount > 0
+    ? (isZh ? `，另有 ${remainingCount} 项留在归档中` : `; ${remainingCount} item(s) remain archived`)
+    : "";
   if (restoredCount > 0) {
     return isZh
-      ? `已还原 ${restoredCount} 项 · 但原归档目录清理未完成，请核对残留文件${reloadSuffix}`
-      : `Restored ${restoredCount} item(s) · Archive cleanup was incomplete; check remaining archive files${reloadSuffix}`;
+      ? `已还原 ${restoredCount} 项并尝试重载，但原归档目录清理未完成（已保留记录，可稍后清理${remainingNote}）${cleanupSuffix}${reloadSuffix}`
+      : `Restored ${restoredCount} item(s) and attempted reload, but archive cleanup did not finish (record kept for later cleanup${remainingNote})${cleanupSuffix}${reloadSuffix}`;
   }
   return isZh
-    ? `部分技能已还原，未能还原项存在同名文件冲突，原归档记录已保留${reloadSuffix}`
-    : `Partially restored; conflicting items were skipped and original archive records kept${reloadSuffix}`;
+    ? `部分技能已还原，但原归档目录清理未完成（已保留记录，请重新扫描核对${remainingNote}）${cleanupSuffix}${reloadSuffix}`
+    : `Restore partially completed, but archive cleanup did not finish (record kept; rescan to verify${remainingNote})${cleanupSuffix}${reloadSuffix}`;
 }

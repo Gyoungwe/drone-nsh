@@ -147,6 +147,7 @@ export interface ResourceProposalApplyReceipt {
   readonly effectiveScope?: "global" | "project";
   readonly reloaded?: boolean;
   readonly pendingReload?: boolean;
+  readonly reloadSkippedByCancel?: boolean;
   readonly matchedSessions?: number;
   readonly reloadError?: string;
   readonly errorCode?: string;
@@ -212,6 +213,14 @@ export function formatProposalApplyReceipt(
       title: isZh ? "当前已是最新版本，无需变更" : "Already up to date; no changes needed",
     };
   }
+  if (code === "APPROVAL_ERROR") {
+    return {
+      tone: "err",
+      eyebrow: isZh ? "审批异常" : "Approval error",
+      title: isZh ? "审批确认过程异常，未做任何改动" : "Approval confirmation failed; no changes were made",
+      detail: receipt.message ? sanitizeErrorSnippet(receipt.message).slice(0, 160) || undefined : undefined,
+    };
+  }
   if (code === "CANCELLED" || receipt.cancelled === true) {
     return {
       tone: "info",
@@ -234,6 +243,21 @@ export function formatProposalApplyReceipt(
   const reloadErrorClean = receipt.reloadError ? sanitizeErrorSnippet(receipt.reloadError).slice(0, 160) : "";
   const deferredCount = receipt.mcpReloadReceipt?.deferred ?? 0;
   const isDeferred = receipt.pendingReload === true || deferredCount > 0;
+  if (
+    receipt.applied === true &&
+    receipt.reloadSkippedByCancel === true &&
+    !isDeferred &&
+    receipt.reloaded !== true
+  ) {
+    return {
+      tone: "warn",
+      eyebrow: isZh ? "重载已取消" : "Reload skipped",
+      title: isZh
+        ? "变更已保存，重载已取消（请手动刷新或下一回合生效）"
+        : "Changes saved; reload was cancelled (refresh manually or apply on next turn)",
+      detail: reloadErrorClean || undefined,
+    };
+  }
   if (failedDetail || hasMcpFailures || (!isDeferred && Boolean(reloadErrorClean))) {
     const mcpDetail = hasMcpFailures
       ? formatFailedItemsList(mcpFailed.map((f) => ({ name: f.sessionId, error: f.error })), isZh)

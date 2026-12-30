@@ -155,6 +155,7 @@ export function DiscoveryGrid(props: HubProps) {
     <RedundancyAuditDrawer
       open={auditOpen()}
       client={hub.client}
+      projectCwd={hub.activeProjectCwd?.()}
       onClose={() => auditOpen.set(false)}
       onChanged={hub.refresh}
     />

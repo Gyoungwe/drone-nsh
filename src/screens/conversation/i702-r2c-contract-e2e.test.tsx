@@ -1,10 +1,12 @@
 import { describe, expect, open, test } from "nsh/test";
-import type { PermissionRequest, RedundancyAuditItemDto } from "../../client";
+import { createCatalogUpdatesSettingsRpcApi, type PermissionRequest, type RedundancyAuditItemDto } from "../../client";
 import {
   extractArchiveEntryName,
   extractRedundancyReloadError,
   formatPartialRestoreNotice,
+  formatRestoreNameConflictNotice,
   isBlockedByProtectedAsset,
+  isRestoreConflictError,
   middleTruncateSkillPath,
   toggleArchivableSelection,
 } from "../settings/redundancy-audit-helpers";
@@ -539,13 +541,34 @@ describe("Item #702 R2-C: Real events-bridge-dispatch P0-1 contract & P1-1 hones
     ).toBe("foo");
   });
 
-  test("UI: RedundancyAuditDrawer honest copy, PARTIAL_RESTORE, reloadError & live production PermissionApprovalCard receipt", async () => {
-    const appDrawer = await open(HARNESS, { width: 1200, height: 820, host: { params: { scene: "redundancy-drawer" } } });
+  test("UI: RedundancyAuditDrawer cwd passthrough, RESTORE_NAME_CONFLICT vs PARTIAL_RESTORE, reloadSkippedByCancel & APPROVAL_ERROR", async () => {
+    // R3-C1: RPC client forwards optional cwd to skills.auditRedundancy and skills.archiveRedundant
+    const rpcCalls: Array<{ method: string; args: unknown[] }> = [];
+    const rpcApi = createCatalogUpdatesSettingsRpcApi(async (method, args) => {
+      rpcCalls.push({ method, args: [...args] });
+      return {} as never;
+    });
+    await rpcApi.auditSkillRedundancy?.({ cwd: "/research/proj-a" });
+    await rpcApi.auditSkillRedundancy?.();
+    await rpcApi.archiveRedundantSkills?.({ itemIds: ["skill:old"], cwd: "/research/proj-a" });
+    expect(rpcCalls).toEqual([
+      { method: "skills.auditRedundancy", args: [{ cwd: "/research/proj-a" }] },
+      { method: "skills.auditRedundancy", args: [] },
+      { method: "skills.archiveRedundant", args: [{ itemIds: ["skill:old"], cwd: "/research/proj-a" }] },
+    ]);
+
+    // R3-C1: RedundancyAuditDrawer passes projectCwd to both auditSkillRedundancy and archiveRedundantSkills
+    const appDrawer = await open(HARNESS, {
+      width: 1200,
+      height: 820,
+      host: { params: { scene: "redundancy-drawer", projectCwd: "/research/proj-alpha" } },
+    });
     await appDrawer.waitFor("id:redundancy-item-skill:alphagenome_single_variant_analysis");
+    expect(appDrawer.texts().join("\n")).toContain('"kind":"auditRedundancy","cwd":"/research/proj-alpha"');
     await appDrawer.press("id:redundancy-item-skill:alphagenome_single_variant_analysis");
     const drawerText = appDrawer.texts().join("\n");
     expect(drawerText).toContain("移出活动目录");
-    expect(drawerText).toContain("若目标位置已有同名文件将跳过冲突项并保留归档");
+    expect(drawerText).toContain("若目标位置存在同名冲突将中止并保留归档");
     expect(drawerText).not.toContain("预计释放");
     expect(drawerText).not.toContain("释放 1.");
     expect(drawerText).not.toContain("软链");
@@ -553,12 +576,15 @@ describe("Item #702 R2-C: Real events-bridge-dispatch P0-1 contract & P1-1 hones
     expect((drawerText.match(/alphagenome_single_variant_analysis/g) ?? []).length).toBe(1);
     expect(appDrawer.shows("id:redundancy-protected-hint-bioskills")).toBe(true);
     expect(drawerText).toContain("含自建内容，整包受保护");
+    await appDrawer.press("id:redundancy-archive-submit");
+    await appDrawer.waitFor("id:redundancy-notice-banner");
+    expect(appDrawer.texts().join("\n")).toContain('"cwd":"/research/proj-alpha"');
 
-    // R2-P0-C P1: PARTIAL_RESTORE refreshes archive list and surfaces restored vs conflicting counts
+    // R3-C2: PARTIAL_RESTORE (status: "partial_restore") refreshes list, shows cleanupError & reloadError, NEVER says 同名冲突
     const appPartial = await open(HARNESS, {
       width: 1200,
       height: 820,
-      host: { params: { scene: "redundancy-drawer", partialRestore: true } },
+      host: { params: { scene: "redundancy-drawer", partialRestore: true, reloadError: "session reload exploded" } },
     });
     await appPartial.waitFor("id:redundancy-tab-bar");
     await appPartial.press("归档还原 (1)");
@@ -566,7 +592,29 @@ describe("Item #702 R2-C: Real events-bridge-dispatch P0-1 contract & P1-1 hones
     await appPartial.press("id:redundancy-restore-dedup-20261229-180500");
     await appPartial.waitFor("id:redundancy-notice-banner");
     const partialText = appPartial.texts().join("\n");
-    expect(partialText).toContain("已还原 1 项 · 未能还原 1 项（存在同名文件冲突，原归档记录已保留）");
+    expect(partialText).toContain("已还原 1 项并尝试重载，但原归档目录清理未完成（已保留记录，可稍后清理");
+    expect(partialText).toContain("EBUSY");
+    expect(partialText).toContain("session reload exploded");
+    expect(partialText).not.toContain("同名文件冲突");
+    expect(partialText).not.toContain("同名技能冲突");
+
+    // R3-C2: RESTORE_NAME_CONFLICT reports whole-batch abort with zero files modified
+    const appConflict = await open(HARNESS, {
+      width: 1200,
+      height: 820,
+      host: { params: { scene: "redundancy-drawer", restoreConflict: true } },
+    });
+    await appConflict.waitFor("id:redundancy-tab-bar");
+    await appConflict.press("归档还原 (1)");
+    await appConflict.waitFor("id:redundancy-restore-dedup-20261229-180500");
+    await appConflict.press("id:redundancy-restore-dedup-20261229-180500");
+    await appConflict.waitFor("id:redundancy-notice-banner");
+    const conflictText = appConflict.texts().join("\n");
+    expect(conflictText).toContain("目标位置存在同名技能冲突，本次还原已中止且未改动任何文件");
+    expect(conflictText).toContain("alphagenome_model");
+    expect(conflictText).not.toContain("已还原");
+    expect(isRestoreConflictError({ code: "RESTORE_NAME_CONFLICT" })).toBe(true);
+    expect(formatRestoreNameConflictNotice({ code: "RESTORE_NAME_CONFLICT", conflictPaths: ["/Users/alice/.pi/skills/my_skill"] }, true)).not.toContain("/Users/alice");
 
     // R2-P0-C P1: archiveRedundant reloadError is surfaced honestly instead of silently ignored
     const appReloadErr = await open(HARNESS, {
@@ -579,6 +627,46 @@ describe("Item #702 R2-C: Real events-bridge-dispatch P0-1 contract & P1-1 hones
     await appReloadErr.press("id:redundancy-archive-submit");
     await appReloadErr.waitFor("id:redundancy-notice-banner");
     expect(appReloadErr.texts().join("\n")).toContain("session reload exploded");
+
+    // R3-B1: reloadSkippedByCancel: true honestly shows reload cancelled (NEVER "当前任务结束后自动重载生效")
+    const skippedFmt = formatProposalApplyReceipt(
+      { applied: true, reloaded: false, pendingReload: false, reloadSkippedByCancel: true },
+      true,
+    );
+    expect(skippedFmt?.tone).toBe("warn");
+    expect(skippedFmt?.title).toBe("变更已保存，重载已取消（请手动刷新或下一回合生效）");
+    expect(skippedFmt?.title).not.toContain("当前任务结束后自动重载生效");
+
+    const appReloadSkipped = await open(HARNESS, {
+      width: 1080,
+      height: 760,
+      host: { params: { scene: "proposal-pack", reloadSkippedByCancel: true } },
+    });
+    await appReloadSkipped.waitFor("id:resource-proposal-receipt-banner");
+    const skippedText = appReloadSkipped.texts().join("\n");
+    expect(skippedText).toContain("变更已保存，重载已取消（请手动刷新或下一回合生效）");
+    expect(skippedText).not.toContain("当前任务结束后自动重载生效");
+    expect(appReloadSkipped.shows("id:resource-proposal-approve-prop-pack")).toBe(false);
+
+    // R3-B1: APPROVAL_ERROR renders dedicated error notice (never mislabeled as "已取消")
+    const approvalErrFmt = formatProposalApplyReceipt(
+      { applied: false, errorCode: "APPROVAL_ERROR", cancelled: true },
+      true,
+    );
+    expect(approvalErrFmt).toMatchObject({
+      tone: "err",
+      eyebrow: "审批异常",
+      title: "审批确认过程异常，未做任何改动",
+    });
+    const appApprovalErr = await open(HARNESS, {
+      width: 1080,
+      height: 760,
+      host: { params: { scene: "proposal-pack", approvalError: true } },
+    });
+    await appApprovalErr.waitFor("id:resource-proposal-receipt-banner");
+    const approvalErrText = appApprovalErr.texts().join("\n");
+    expect(approvalErrText).toContain("审批确认过程异常，未做任何改动");
+    expect(approvalErrText).not.toContain("已取消，未做任何改动");
 
     // R2-P0-B: Production PermissionApprovalCard subscribes to real resource_proposal_receipt and switches to read-only result card
     const appLiveReceipt = await open(HARNESS, { width: 1080, height: 760, host: { params: { scene: "proposal-pack", pendingReload: true } } });
