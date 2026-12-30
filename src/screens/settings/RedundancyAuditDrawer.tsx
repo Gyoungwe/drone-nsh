@@ -1,4 +1,4 @@
-import { cleanup, effect, signal, Text, View } from "nsh";
+import { cleanup, effect, signal, Text, untracked, View } from "nsh";
 import type { DroneClient, RedundancyArchiveManifestDto, RedundancyAuditItemDto, RedundancyAuditResult } from "../../client";
 import { language } from "../../i18n";
 import { Checkbox, EditorialSheet, InlineBanner, InsetScrollArea, MetaTag, PressableRow, Segmented, UiIcon, V2Button } from "../../primitives";
@@ -13,6 +13,7 @@ import {
   formatRedundancyBytes,
   formatRedundancyError,
   formatRedundancyReloadSuffix,
+  formatRestoreNameConflictNotice,
   isBlockedByProtectedAsset,
   isPartialRestoreError,
   isRestoreConflictError,
@@ -23,6 +24,7 @@ import { RedundancyArchiveHistoryList, RedundancyReadOnlySections } from "./Redu
 export interface RedundancyAuditDrawerProps {
   readonly open: boolean;
   readonly client?: DroneClient;
+  readonly projectCwd?: string;
   readonly onClose: () => void;
   readonly onChanged?: () => void;
 }
@@ -52,6 +54,7 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
   let loadEpoch = 0;
   let mutationEpoch = 0;
   let lastClient: DroneClient | undefined = props.client;
+  let lastProjectCwd: string | undefined = props.projectCwd?.trim() || undefined;
   let disposed = false;
 
   cleanup(() => {
@@ -59,6 +62,8 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
     loadEpoch++;
     mutationEpoch++;
   });
+
+  const currentProjectCwd = () => (typeof props.projectCwd === "string" ? props.projectCwd.trim() || undefined : undefined);
 
   const loadAudit = async (opts?: { readonly preserveNotice?: boolean }): Promise<boolean> => {
     const api = props.client?.settings.auditSkillRedundancy;
@@ -69,9 +74,11 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
       return false;
     }
     const epoch = ++loadEpoch;
+    const cwd = currentProjectCwd();
+    if (!opts?.preserveNotice) notice.set(null);
     loading.set(true);
     try {
-      const next = await api();
+      const next = await api(cwd ? { cwd } : undefined);
       if (disposed || epoch !== loadEpoch) return false;
       const nextArchivable = Array.isArray(next?.archivableItems) ? next.archivableItems : [];
       const nextProtected = Array.isArray(next?.protectedItems) ? next.protectedItems : [];
@@ -95,18 +102,23 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
 
   effect(() => {
     const client = props.client;
-    if (client !== lastClient) {
-      lastClient = client;
-      selectedIds.set(new Set());
-      report.set(null);
-    }
-    loadEpoch++;
-    mutationEpoch++;
-    loading.set(false);
-    busyAction.set(null);
-    if (!props.open) return;
-    notice.set(null);
-    void loadAudit();
+    const nextCwd = currentProjectCwd();
+    const isOpen = props.open;
+    untracked(() => {
+      if (client !== lastClient || nextCwd !== lastProjectCwd) {
+        lastClient = client;
+        lastProjectCwd = nextCwd;
+        selectedIds.set(new Set());
+        report.set(null);
+      }
+      loadEpoch++;
+      mutationEpoch++;
+      loading.set(false);
+      busyAction.set(null);
+      if (!isOpen) return;
+      notice.set(null);
+      void loadAudit();
+    });
   });
 
   const protectedItems = () => report()?.protectedItems ?? [];
@@ -126,10 +138,11 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
     const api = props.client?.settings.archiveRedundantSkills;
     if (!ids.length || !api || isBusyOrLoading()) return;
     const epoch = ++mutationEpoch;
+    const cwd = currentProjectCwd();
     busyAction.set("archive");
     notice.set(null);
     try {
-      const res = await api({ itemIds: ids });
+      const res = await api(cwd ? { itemIds: ids, cwd } : { itemIds: ids });
       if (disposed || epoch !== mutationEpoch) return;
       const archived = Array.isArray(res?.archived) ? res.archived : [];
       const archivedIdSet = new Set(archived.map((e) => e.id));
@@ -182,30 +195,44 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
       const res = await api({ archiveId: archive.archiveId });
       if (disposed || epoch !== mutationEpoch) return;
       const restored = Array.isArray(res?.restored) ? res.restored : [];
+      const restoredCount = Array.isArray(res?.restoredItems) ? res.restoredItems.length : restored.length;
+      const remainingCount =
+        typeof res?.remainingCount === "number" && Number.isFinite(res.remainingCount)
+          ? Math.max(0, res.remainingCount)
+          : Array.isArray(res?.remainingItems)
+            ? res.remainingItems.length
+            : 0;
       const reloadErr = extractRedundancyReloadError(res);
       const reloadSuffix = formatRedundancyReloadSuffix(reloadErr, isZh());
       const isPartial =
-        res?.code?.toUpperCase() === "PARTIAL_RESTORE" ||
-        res?.partialRestore === true ||
-        (restored.length > 0 && res.remainingCount > 0);
+        res?.status === "partial_restore" ||
+        isPartialRestoreError(res) ||
+        res?.partialRestore === true;
       if (isPartial) {
         notice.set({
           tone: "warn",
-          text: formatPartialRestoreNotice(restored.length, res.remainingCount, reloadErr, isZh()),
+          text: formatPartialRestoreNotice(restoredCount, remainingCount, reloadErr, isZh(), res.cleanupError),
         });
-      } else if (restored.length === 0) {
+      } else if (isRestoreConflictError(res)) {
+        notice.set({ tone: "warn", text: formatRestoreNameConflictNotice(res, isZh()) });
+      } else if (restoredCount === 0) {
         notice.set({
           tone: "err",
           text: (isZh() ? "未还原任何技能，请重新扫描检查归档状态。" : "No items were restored. Rescan to check archive state.") + reloadSuffix,
         });
+      } else if (remainingCount > 0) {
+        notice.set({
+          tone: reloadErr ? "warn" : "info",
+          text: (isZh() ? `已原位还原 ${restoredCount} 项技能，仍有 ${remainingCount} 项留在归档中` : `Restored ${restoredCount} item(s); ${remainingCount} remain archived`) + reloadSuffix,
+        });
       } else {
         notice.set({
           tone: reloadErr ? "warn" : "ok",
-          text: (isZh() ? `已原位还原 ${restored.length} 项技能，原目录已恢复` : `Restored ${restored.length} item(s) in place`) + reloadSuffix,
+          text: (isZh() ? `已原位还原 ${restoredCount} 项技能，原目录已恢复` : `Restored ${restoredCount} item(s) in place`) + reloadSuffix,
         });
       }
       await loadAudit({ preserveNotice: true });
-      if (!disposed && epoch === mutationEpoch && (restored.length > 0 || isPartial)) props.onChanged?.();
+      if (!disposed && epoch === mutationEpoch && (restoredCount > 0 || isPartial)) props.onChanged?.();
     } catch (err) {
       if (disposed || epoch !== mutationEpoch) return;
       if (isPartialRestoreError(err)) {
@@ -214,17 +241,18 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
         const refreshed = refreshedOk ? report()?.archives.find((a) => a.archiveId === archive.archiveId) : undefined;
         const afterRemaining = refreshed ? refreshed.remainingCount : 0;
         const restoredDelta = refreshed ? Math.max(0, beforeRemaining - afterRemaining) : 0;
+        const errCleanup = typeof (err as { cleanupError?: unknown })?.cleanupError === "string"
+          ? (err as { cleanupError: string }).cleanupError
+          : undefined;
         notice.set({
           tone: "warn",
-          text: formatPartialRestoreNotice(restoredDelta, afterRemaining, undefined, isZh()),
+          text: formatPartialRestoreNotice(restoredDelta, afterRemaining, undefined, isZh(), errCleanup),
         });
         props.onChanged?.();
       } else if (isRestoreConflictError(err)) {
         notice.set({
           tone: "warn",
-          text: isZh()
-            ? "目标目录已存在同名文件，已跳过冲突项并保留原归档记录。"
-            : "Target directory already has a same-name item; skipped conflict and kept archive.",
+          text: formatRestoreNameConflictNotice(err, isZh()),
         });
         await loadAudit({ preserveNotice: true });
       } else {
@@ -244,11 +272,11 @@ export function RedundancyAuditDrawer(props: RedundancyAuditDrawerProps) {
         <Text testID="redundancy-selected-summary" style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 16, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
           {selectedCount() > 0
             ? (isZh()
-              ? `已选 ${selectedCount()} 项 · 移出活动目录 ${formatRedundancyBytes(selectedBytes())}（可随时恢复；若目标位置已有同名文件将跳过冲突项并保留归档）`
-              : `${selectedCount()} selected · Move ${formatRedundancyBytes(selectedBytes())} out of active dir (reversible; conflicts skipped & kept in archive)`)
+              ? `已选 ${selectedCount()} 项 · 移出活动目录 ${formatRedundancyBytes(selectedBytes())}（可随时原位恢复；若目标位置存在同名冲突将中止并保留归档）`
+              : `${selectedCount()} selected · Move ${formatRedundancyBytes(selectedBytes())} out of active dir (reversible; aborts & keeps archive on conflict)`)
             : (isZh()
-              ? "归档支持随时恢复；若目标位置已有同名文件将跳过冲突项并保留归档"
-              : "Archival is reversible; same-name conflicts are skipped and kept in archive")}
+              ? "归档支持随时原位恢复；若目标位置存在同名冲突将中止并保留归档"
+              : "Archival is reversible; aborts & keeps archive on same-name conflict")}
         </Text>
         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm }}>
           <If when={selectedCount() > 0}>

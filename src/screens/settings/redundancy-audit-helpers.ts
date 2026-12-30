@@ -113,6 +113,13 @@ export function classificationTone(
 
 const PROTECTED_ID_PREFIX_RE = /^(?:protected|symlink):/i;
 const PATH_CONTROL_RE = /[\u0000-\u001f\u007f-\u009f\p{Cf}]/u;
+const EXTRA_ANSI_RE = /\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1B]*(?:\x07|\x1B\\)|[@-Z\\-_])|\u009b[0-?]*[ -/]*[@-~]/g;
+const EXTRA_CTRL_OR_BIDI_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\p{Cf}]/gu;
+const EXTENDED_QUOTED_PATH_RE =
+  /(['"])(?:~[\\/]|\/(?:Users|home|private|var|tmp|etc|opt|root|Volumes|mnt|Library|Applications|srv|usr|bin|sbin|lib|data)\/|[A-Za-z]:[\\/])[^'"\r\n]+\1/gu;
+const EXTENDED_ABS_PATH_RE =
+  /(?:~[\\/]|\/(?:Users|home|private|var|tmp|etc|opt|root|Volumes|mnt|Library|Applications|srv|usr|bin|sbin|lib|data)\/|\b[A-Za-z]:[\\/])(?:[^\\/\r\n'",;)\]:]+[\\/])*[^\s'",;)\]:]*/gu;
+const OUTER_QUOTE_PUNCT_RE = /^['"`(\[\s]+|['"`)\].;:\s]+$/g;
 
 function normalizeRelPath(p: string | undefined): string | null {
   if (typeof p !== "string") return "";
@@ -213,16 +220,55 @@ export function computeSelectedSavingsBytes(
   return total;
 }
 
+function extractRawErrorMessage(err: unknown): string {
+  if (typeof err === "string") return err;
+  if (err instanceof Error) return err.message;
+  if (err && typeof err === "object") {
+    const rec = err as Record<string, unknown>;
+    if (typeof rec.message === "string" && rec.message.trim()) return rec.message;
+    if (typeof rec.error === "string" && rec.error.trim()) return rec.error;
+    if (rec.error && typeof rec.error === "object") {
+      const nested = rec.error as Record<string, unknown>;
+      if (typeof nested.message === "string" && nested.message.trim()) return nested.message;
+      if (typeof nested.error === "string" && nested.error.trim()) return nested.error;
+    }
+  }
+  return "";
+}
+
+export function sanitizeRedundancyText(raw: unknown): string {
+  const msg = extractRawErrorMessage(raw);
+  if (!msg) return "";
+  const redacted = msg
+    .replace(EXTRA_ANSI_RE, "")
+    .replace(EXTRA_CTRL_OR_BIDI_RE, "")
+    .replace(EXTENDED_QUOTED_PATH_RE, "$1[path]$1")
+    .replace(EXTENDED_ABS_PATH_RE, "[path]");
+  const clean = sanitizePluginError(redacted, "");
+  if (!clean) return "";
+  return clean
+    .replace(EXTENDED_QUOTED_PATH_RE, "$1[path]$1")
+    .replace(EXTENDED_ABS_PATH_RE, "[path]")
+    .replace(EXTRA_CTRL_OR_BIDI_RE, "")
+    .trim();
+}
+
 export function formatRedundancyError(err: unknown, fallback: string): string {
-  return sanitizePluginError(err, fallback);
+  return sanitizeRedundancyText(err) || fallback;
 }
 
 function extractErrorCode(err: unknown): string {
-  if (err && typeof err === "object" && "code" in err && typeof (err as { code?: unknown }).code === "string") {
-    return (err as { code: string }).code.trim().toUpperCase();
+  if (err && typeof err === "object") {
+    const rec = err as Record<string, unknown>;
+    const nested = rec.error && typeof rec.error === "object" ? (rec.error as Record<string, unknown>) : null;
+    for (const candidate of [rec.code, rec.errorCode, nested?.code, nested?.errorCode]) {
+      if (typeof candidate === "string" && candidate.trim()) {
+        return candidate.trim().toUpperCase();
+      }
+    }
   }
-  const msg = err instanceof Error ? err.message : typeof err === "string" ? err : "";
-  const match = /\b(PARTIAL_RESTORE|RESTORE_CONFLICT)\b/i.exec(msg);
+  const msg = extractRawErrorMessage(err);
+  const match = /\b(PARTIAL_RESTORE|RESTORE_NAME_CONFLICT|RESTORE_CONFLICT)\b/i.exec(msg);
   return match?.[1]?.toUpperCase() ?? "";
 }
 
@@ -231,7 +277,53 @@ export function isPartialRestoreError(err: unknown): boolean {
 }
 
 export function isRestoreConflictError(err: unknown): boolean {
-  return extractErrorCode(err) === "RESTORE_CONFLICT";
+  const code = extractErrorCode(err);
+  return code === "RESTORE_NAME_CONFLICT" || code === "RESTORE_CONFLICT";
+}
+
+/** Extracts sanitized, concise conflict paths from a `RESTORE_NAME_CONFLICT` error. */
+export function formatRestoreNameConflictNotice(err: unknown, isZh: boolean): string {
+  const rawPaths: string[] = [];
+  const rec = err && typeof err === "object" ? (err as Record<string, unknown>) : null;
+  const nested = rec?.error && typeof rec.error === "object" ? (rec.error as Record<string, unknown>) : null;
+  const list = Array.isArray(rec?.conflictPaths) ? rec.conflictPaths : Array.isArray(nested?.conflictPaths) ? nested.conflictPaths : null;
+  if (list) {
+    for (const entry of list.slice(0, 3)) {
+      if (typeof entry === "string" && entry.trim()) rawPaths.push(entry.trim());
+    }
+  }
+  if (rawPaths.length === 0) {
+    const msg = extractRawErrorMessage(err);
+    const m = /target already exists:\s*([^\r\n]+)/i.exec(msg);
+    if (m?.[1]) {
+      for (const seg of m[1].split(",").slice(0, 3)) {
+        if (seg.trim()) rawPaths.push(seg.trim());
+      }
+    }
+  }
+  const safeNames = rawPaths
+    .map((raw) => {
+      const cleaned = raw
+        .replace(EXTRA_ANSI_RE, "")
+        .replace(EXTRA_CTRL_OR_BIDI_RE, "")
+        .trim()
+        .replace(OUTER_QUOTE_PUNCT_RE, "");
+      if (!cleaned) return "";
+      const leaf = cleaned
+        .split(/[\\/]/)
+        .map((s) => s.trim().replace(OUTER_QUOTE_PUNCT_RE, ""))
+        .filter((s) => Boolean(s) && s !== "." && s !== ".." && s !== "~" && !/^[A-Za-z]:$/.test(s))
+        .at(-1) ?? "";
+      if (!leaf) return "";
+      return sanitizeRedundancyText(leaf.slice(0, 36));
+    })
+    .filter((p) => Boolean(p) && p !== "—" && p !== "[path]");
+  const suffix = safeNames.length > 0
+    ? (isZh ? `（冲突项：${safeNames.join("、")}）` : ` (conflicts: ${safeNames.join(", ")})`)
+    : "";
+  return isZh
+    ? `目标位置存在同名技能冲突，本次还原已中止且未改动任何文件${suffix}`
+    : `Restore aborted due to same-name skill conflict; no files were modified${suffix}`;
 }
 
 /** Extracts an honest reload error string from redundancy archive/restore RPC results. */
@@ -241,7 +333,7 @@ export function extractRedundancyReloadError(res: {
 } | null | undefined): string | undefined {
   if (!res || typeof res !== "object") return undefined;
   const direct = typeof res.reloadError === "string" ? res.reloadError.trim() : "";
-  if (direct) return sanitizePluginError(direct, direct);
+  if (direct) return sanitizeRedundancyText(direct) || "reload failed";
   const failed = res.reloadReceipt?.failed;
   if (Array.isArray(failed) && failed.length > 0) {
     const parts: string[] = [];
@@ -253,36 +345,45 @@ export function extractRedundancyReloadError(res: {
       else if (err || sid) parts.push(err || sid);
     }
     const raw = parts.join("; ");
-    if (raw) return sanitizePluginError(raw, raw);
+    if (raw) return sanitizeRedundancyText(raw) || "reload failed";
   }
   return undefined;
 }
 
 /** Formats an honest suffix when archiving or restoring succeeded on disk but session hot-reload failed. */
 export function formatRedundancyReloadSuffix(reloadError: string | undefined, isZh: boolean): string {
-  if (!reloadError) return "";
-  return isZh ? `（但会话热重载未完成：${reloadError}）` : ` (session hot-reload failed: ${reloadError})`;
+  const clean = sanitizeRedundancyText(reloadError);
+  if (!clean) return "";
+  return isZh ? `（但会话热重载未完成：${clean}）` : ` (session hot-reload failed: ${clean})`;
 }
 
-/** Formats a clear partial-restore notice detailing restored vs remaining conflicting items. */
+/**
+ * Formats an honest `PARTIAL_RESTORE` notice (cross-device restore succeeded on target
+ * while original archive cleanup failed). Never mislabels it as a name conflict.
+ */
 export function formatPartialRestoreNotice(
   restoredCount: number,
   remainingCount: number,
   reloadError: string | undefined,
   isZh: boolean,
+  cleanupError?: string,
 ): string {
+  const safeRestored = Number.isFinite(restoredCount) && restoredCount > 0 ? Math.floor(restoredCount) : 0;
+  const safeRemaining = Number.isFinite(remainingCount) && remainingCount > 0 ? Math.floor(remainingCount) : 0;
+  const cleanErr = sanitizeRedundancyText(cleanupError);
+  const cleanupSuffix = cleanErr
+    ? (isZh ? `（清理详情：${cleanErr}）` : ` (cleanup detail: ${cleanErr})`)
+    : "";
   const reloadSuffix = formatRedundancyReloadSuffix(reloadError, isZh);
-  if (remainingCount > 0) {
+  const remainingNote = safeRemaining > 0
+    ? (isZh ? `，另有 ${safeRemaining} 项留在归档中` : `; ${safeRemaining} item(s) remain archived`)
+    : "";
+  if (safeRestored > 0) {
     return isZh
-      ? `已还原 ${restoredCount} 项 · 未能还原 ${remainingCount} 项（存在同名文件冲突，原归档记录已保留）${reloadSuffix}`
-      : `Restored ${restoredCount} item(s) · ${remainingCount} could not be restored (name conflict; original archive kept)${reloadSuffix}`;
-  }
-  if (restoredCount > 0) {
-    return isZh
-      ? `已还原 ${restoredCount} 项 · 但原归档目录清理未完成，请核对残留文件${reloadSuffix}`
-      : `Restored ${restoredCount} item(s) · Archive cleanup was incomplete; check remaining archive files${reloadSuffix}`;
+      ? `已还原 ${safeRestored} 项并尝试重载，但原归档目录清理未完成（已保留记录，可稍后清理${remainingNote}）${cleanupSuffix}${reloadSuffix}`
+      : `Restored ${safeRestored} item(s) and attempted reload, but archive cleanup did not finish (record kept for later cleanup${remainingNote})${cleanupSuffix}${reloadSuffix}`;
   }
   return isZh
-    ? `部分技能已还原，未能还原项存在同名文件冲突，原归档记录已保留${reloadSuffix}`
-    : `Partially restored; conflicting items were skipped and original archive records kept${reloadSuffix}`;
+    ? `部分技能已还原，但原归档目录清理未完成（已保留记录，请重新扫描核对${remainingNote}）${cleanupSuffix}${reloadSuffix}`
+    : `Restore partially completed, but archive cleanup did not finish (record kept; rescan to verify${remainingNote})${cleanupSuffix}${reloadSuffix}`;
 }

@@ -283,6 +283,8 @@ export default function I702W3bQaHarness() {
     theme?: DroneThemePreset;
     lang?: "zh" | "en";
     projectCwd?: string;
+    switchToProjectCwd?: string;
+    staleRace?: boolean;
     sidecarUrl?: string;
     instanceId?: string;
     bootstrapTicket?: string;
@@ -292,12 +294,16 @@ export default function I702W3bQaHarness() {
     exportedBytes?: number;
     autoExport?: boolean;
     pendingReload?: boolean;
+    reloadSkippedByCancel?: boolean;
+    approvalError?: boolean;
     emitReceiptOnApprove?: boolean;
     partialRestore?: boolean;
+    restoreConflict?: boolean;
     reloadError?: string;
     screenshot?: boolean;
   };
   const effectiveCwd = params.projectCwd ?? PROJECT_CWD;
+  const activeCwd = signal(effectiveCwd);
   const scene: QaScene = params.scene ?? "proposal-pack";
   const theme: DroneThemePreset = params.theme ?? "warm-alabaster";
   setLanguage(params.lang ?? "zh");
@@ -305,6 +311,7 @@ export default function I702W3bQaHarness() {
   applyDroneTheme();
 
   const lastEvent = signal("");
+  let auditRecorded = false;
   const baseClient = createMockFixtureDriver();
   const eventListeners = new Set<(ev: DroneEvent) => void>();
   const emitEvent = (ev: DroneEvent) => {
@@ -483,8 +490,36 @@ export default function I702W3bQaHarness() {
     },
     settings: {
       ...baseClient.settings,
-      auditSkillRedundancy: async () => buildRedundancyReport(),
-      archiveRedundantSkills: async ({ itemIds }) => {
+      auditSkillRedundancy: async (input) => {
+        const reqCwd = input?.cwd ?? null;
+        if (params.staleRace && reqCwd === effectiveCwd) {
+          await new Promise((r) => setTimeout(r, 140));
+          const staleItem = {
+            ...redundancyState.archivable[0]!,
+            id: "skill:stale_proj_alpha_only",
+            name: "stale_proj_alpha_only",
+            relativePath: "stale_proj_alpha_only",
+          };
+          return { ...buildRedundancyReport(), items: [staleItem], archivableItems: [staleItem] };
+        }
+        if (params.staleRace && reqCwd === params.switchToProjectCwd) {
+          const freshItem = {
+            ...redundancyState.archivable[0]!,
+            id: "skill:fresh_proj_beta_only",
+            name: "fresh_proj_beta_only",
+            relativePath: "fresh_proj_beta_only",
+          };
+          redundancyState.archivable = [freshItem];
+          lastEvent.set(JSON.stringify({ kind: "auditRedundancy", cwd: reqCwd }));
+          return { ...buildRedundancyReport(), items: [freshItem], archivableItems: [freshItem] };
+        }
+        if (scene === "redundancy-drawer" && !auditRecorded) {
+          auditRecorded = true;
+          lastEvent.set(JSON.stringify({ kind: "auditRedundancy", cwd: reqCwd }));
+        }
+        return buildRedundancyReport();
+      },
+      archiveRedundantSkills: async ({ itemIds, cwd }) => {
         const picked = redundancyState.archivable.filter((i) => itemIds.includes(i.id));
         redundancyState.archivable = redundancyState.archivable.filter((i) => !itemIds.includes(i.id));
         const archiveId = "dedup-20261230-004500";
@@ -508,7 +543,7 @@ export default function I702W3bQaHarness() {
           remainingCount: entries.length,
           totalBytes,
         });
-        lastEvent.set(JSON.stringify({ kind: "archiveRedundant", itemIds, archiveId }));
+        lastEvent.set(JSON.stringify({ kind: "archiveRedundant", itemIds, cwd: cwd ?? null, archiveId }));
         return {
           archiveId,
           archiveDir: `~/.pi/agent/drone/archive/${archiveId}`,
@@ -522,12 +557,28 @@ export default function I702W3bQaHarness() {
         const idx = redundancyState.archives.findIndex((a) => a.archiveId === archiveId);
         const target = redundancyState.archives[idx];
         lastEvent.set(JSON.stringify({ kind: "restoreArchive", archiveId }));
+        if (params.restoreConflict) {
+          throw Object.assign(
+            new Error("Restore aborted (no files moved): target already exists: alphagenome_model"),
+            { code: "RESTORE_NAME_CONFLICT", conflictPaths: ["alphagenome_model"] },
+          );
+        }
         if (params.partialRestore && target && idx >= 0) {
           const entries = target.entries.map((e, i) => (i === 0 ? { ...e, restoredAt: "2026-12-30T00:46:00.000Z" } : e));
-          const remaining = Math.max(1, target.entries.length - 1);
-          redundancyState.archives[idx] = { ...target, remainingCount: remaining, entries };
-          const err = Object.assign(new Error("PARTIAL_RESTORE: Restored 1 item, 1 conflict kept"), { code: "PARTIAL_RESTORE" });
-          throw err;
+          const restored = entries.filter((e) => Boolean(e.restoredAt));
+          const remaining = entries.filter((e) => !e.restoredAt);
+          redundancyState.archives[idx] = { ...target, remainingCount: remaining.length, entries };
+          return {
+            archiveId,
+            restored,
+            remainingCount: remaining.length,
+            status: "partial_restore" as const,
+            errorCode: "PARTIAL_RESTORE" as const,
+            restoredItems: restored.map((e) => e.id),
+            remainingItems: remaining.map((e) => e.id),
+            cleanupError: "EBUSY: source archive directory busy",
+            ...(params.reloadError ? { reloadError: params.reloadError } : {}),
+          };
         }
         const restored = (target?.entries ?? []).map((e) => ({ ...e, restoredAt: "2026-12-30T00:46:00.000Z" }));
         if (target && idx >= 0) {
@@ -537,6 +588,9 @@ export default function I702W3bQaHarness() {
           archiveId,
           restored,
           remainingCount: 0,
+          status: "restored" as const,
+          restoredItems: restored.map((e) => e.id),
+          remainingItems: [],
           ...(params.reloadError ? { reloadError: params.reloadError } : {}),
         };
       },
@@ -669,29 +723,65 @@ export default function I702W3bQaHarness() {
   }
 
   if (scene === "redundancy-drawer") {
+    if (params.switchToProjectCwd) {
+      setTimeout(() => {
+        activeCwd.set(params.switchToProjectCwd!);
+      }, 30);
+    }
     return (
       <View style={{ flex: 1, backgroundColor: palette().shellBackdrop }}>
-        <RedundancyAuditDrawer open={true} client={client} onClose={() => {}} />
+        <RedundancyAuditDrawer open={true} client={client} projectCwd={activeCwd()} onClose={() => {}} />
+        <If when={!params.screenshot && Boolean(lastEvent())}>
+          <Text testID="w3b-qa-last-event" style={{ fontSize: 11, color: palette().inkSubtle }}>{lastEvent()}</Text>
+        </If>
       </View>
     );
   }
 
-  if ((scene === "proposal-pack" || scene === "proposal-failsafe") && params.pendingReload) {
+  if ((scene === "proposal-pack" || scene === "proposal-failsafe") && (params.pendingReload || params.reloadSkippedByCancel || params.approvalError)) {
     const req = buildProposal(scene)!;
-    const injectedReceipt = {
-      requestId: req.requestId,
-      sessionId: req.sessionId,
-      proposalId: req.resourceProposalContext?.targetId ?? "pack:builtin:literature",
-      targetId: req.resourceProposalContext?.targetId ?? "pack:builtin:literature",
-      proposalType: req.resourceProposalContext?.proposalType ?? ("install_missing" as const),
-      applied: true,
-      effectiveScope: "global" as const,
-      reloaded: false,
-      pendingReload: true,
-      matchedSessions: 1,
-      sourceOrigin: "drone_bundled" as const,
-      bundleSha256: "4b75658aa2e74995920adb275ba7077de9adf161",
-    };
+    const injectedReceipt = params.approvalError
+      ? {
+          requestId: req.requestId,
+          sessionId: req.sessionId,
+          proposalId: req.resourceProposalContext?.targetId ?? "pack:builtin:literature",
+          targetId: req.resourceProposalContext?.targetId ?? "pack:builtin:literature",
+          proposalType: req.resourceProposalContext?.proposalType ?? ("install_missing" as const),
+          applied: false,
+          reloaded: false,
+          pendingReload: false,
+          errorCode: "APPROVAL_ERROR",
+          cancelled: true,
+        }
+      : params.reloadSkippedByCancel
+        ? {
+            requestId: req.requestId,
+            sessionId: req.sessionId,
+            proposalId: req.resourceProposalContext?.targetId ?? "pack:builtin:literature",
+            targetId: req.resourceProposalContext?.targetId ?? "pack:builtin:literature",
+            proposalType: req.resourceProposalContext?.proposalType ?? ("install_missing" as const),
+            applied: true,
+            effectiveScope: "global" as const,
+            reloaded: false,
+            pendingReload: false,
+            reloadSkippedByCancel: true,
+            reloadError: "Cancelled before hot reload completed",
+            sourceOrigin: "drone_bundled" as const,
+          }
+        : {
+            requestId: req.requestId,
+            sessionId: req.sessionId,
+            proposalId: req.resourceProposalContext?.targetId ?? "pack:builtin:literature",
+            targetId: req.resourceProposalContext?.targetId ?? "pack:builtin:literature",
+            proposalType: req.resourceProposalContext?.proposalType ?? ("install_missing" as const),
+            applied: true,
+            effectiveScope: "global" as const,
+            reloaded: false,
+            pendingReload: true,
+            matchedSessions: 1,
+            sourceOrigin: "drone_bundled" as const,
+            bundleSha256: "4b75658aa2e74995920adb275ba7077de9adf161",
+          };
     setTimeout(() => {
       emitEvent({
         type: "resource_proposal_receipt",
